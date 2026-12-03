@@ -1660,7 +1660,7 @@ function buildLarge(taf, tafStale, met) {
   foot.bottomAlignContent();
   const wl = foot.addStack();
   wl.layoutVertically();
-  if (!addWarningLines(wl, warnings, 2)) {
+  if (!addWarningLines(wl, warnings, 3)) {
     txt(wl, taf ? `No selected hazards flagged (${TEMPO_LOOKAHEAD_HRS} h · gusts ${GUST_LOOKAHEAD_HRS} h)` : obs ? "No observed hazards flagged" : "", 10, "", C.label);
   }
   foot.addSpacer();
