@@ -959,9 +959,9 @@ function header(w, ctx, size) {
 function chips(w, ctx) {
   const row = w.addStack();
   row.spacing = 5; // five chips: weight, press alt, temp, wind, DA
-  const chip = (label, value, color) => {
-    // Each box has a flexible spacer after its text, so the five boxes share the
-    // row's spare width and together fill it edge to edge
+  const chip = (label, value, color, grow = false) => {
+    // Boxes fit their text; the Weight box (grow) takes the row's spare width, so the
+    // row fills edge to edge and "Weight (assumed)" is never cut off
     const c = row.addStack();
     c.setPadding(5, 7, 5, 7);
     c.cornerRadius = 9;
@@ -970,10 +970,10 @@ function chips(w, ctx) {
     inner.layoutVertically();
     txt(inner, label, 10, "", COL.label);
     txt(inner, value, 12, "semi", color || COL.white);
-    c.addSpacer();
+    if (grow) c.addSpacer();
   };
   const wt = ctx.weight;
-  chip(ctx.defaultWeight ? "Weight (assumed)" : "Weight", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white);
+  chip(ctx.defaultWeight ? "Weight (assumed)" : "Weight", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white, true);
   chip("Press alt", ft(ctx.ev.pa));
   chip("Temp", `${Math.round(ctx.ev.t)}°C`);
   const spd = Number(ctx.m.wspd) || 0;
