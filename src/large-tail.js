@@ -80,7 +80,7 @@ function buildLarge(taf, tafStale, met) {
   badge.cornerRadius = 10;
   badge.backgroundColor = new Color(CAT[catKey].top);
   const b1 = badge.addStack(); b1.addSpacer(); txt(b1, CAT[catKey].label, 22, "heavy", WHITE); b1.addSpacer();
-  const b2 = badge.addStack(); b2.addSpacer(); txt(b2, obs ? "now" : shown ? "fcst now" : "no obs", 10, "semi", SOFT); b2.addSpacer();
+  const b2 = badge.addStack(); b2.addSpacer(); txt(b2, obs ? "Observed" : shown ? "Forecast" : "no obs", 10, "semi", SOFT); b2.addSpacer();
   top.addSpacer(10);
   const info = top.addStack();
   info.layoutVertically();
@@ -95,8 +95,10 @@ function buildLarge(taf, tafStale, met) {
     // Wind from the same report as the ceiling and visibility (never a cached METAR's
     // wind with the TAF's sky); the runway grid below says when it uses a cached METAR.
     const windSrc = obs ? metar : shown;
-    txt(info, `🧭 ${windText(windSrc)}${obs ? rangeText(metar) : ""}${windNote()}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
-      windColor(windSrc, C.text));
+    // Two lines: wind, then sky and visibility
+    txt(info, `🧭 ${windText(windSrc)}${obs ? rangeText(metar) : ""}${windNote()}`, 12, "semi", windColor(windSrc, C.text));
+    info.addSpacer(1);
+    txt(info, `☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi", C.text);
   }
   if (obs && cur && tafStarted && obs.cat !== cur.cat) {
     info.addSpacer(1);
