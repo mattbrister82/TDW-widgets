@@ -684,9 +684,9 @@ function addRow(w, rwy, best) {
   row.cornerRadius = 10;
   row.backgroundColor = best ? C.bestBg : C.rowBg;
 
-  // Best runway: ✅, or ⚠️ if it could see a tailwind (reported, in gusts, or in a variable range)
+  // Best runway: ⭐, or ⚠️ if it could see a tailwind (reported, in gusts, or in a variable range)
   const tailRisk = rwy.hw < 0 || rwy.gtw > 0 || rwy.vtw > 0;
-  const name = row.addText(best ? `${rwyLabel(rwy)} ${tailRisk ? "⚠️" : "✅"}` : rwyLabel(rwy));
+  const name = row.addText(best ? `${rwyLabel(rwy)} ${tailRisk ? "⚠️" : "⭐"}` : rwyLabel(rwy));
   name.font = Font.heavySystemFont(20);
   name.textColor = C.white;
   name.lineLimit = 1;
