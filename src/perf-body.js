@@ -435,13 +435,17 @@ function chips(w, ctx) {
   const row = w.addStack();
   row.spacing = 5; // five chips: weight, press alt, temp, wind, DA
   const chip = (label, value, color) => {
+    // Each box has a flexible spacer after its text, so the five boxes share the
+    // row's spare width and together fill it edge to edge
     const c = row.addStack();
-    c.layoutVertically();
-    c.setPadding(5, 6, 5, 6);
+    c.setPadding(5, 7, 5, 7);
     c.cornerRadius = 9;
     c.backgroundColor = COL.card;
-    txt(c, label, 10, "", COL.label);
-    txt(c, value, 12, "semi", color || COL.white);
+    const inner = c.addStack();
+    inner.layoutVertically();
+    txt(inner, label, 10, "", COL.label);
+    txt(inner, value, 12, "semi", color || COL.white);
+    c.addSpacer();
   };
   const wt = ctx.weight;
   chip(ctx.defaultWeight ? "Weight (assumed)" : "Weight", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white);
