@@ -1417,7 +1417,9 @@ function buildMedium(w, { taf, stale, now, cur, obs, shown, catKey, style, warni
     });
   }
   right.addSpacer();
-  addIssuedLine(right, taf, stale);
+  const issued = right.addStack(); // right-aligned in the bottom-right corner, like TDW Runway's "Updated"
+  issued.addSpacer();
+  addIssuedLine(issued, taf, stale);
 }
 
 function errorWidget(msg) {
