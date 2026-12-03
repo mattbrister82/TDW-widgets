@@ -33,7 +33,7 @@ const TDW = {
 const PARAM_TOKENS = String((typeof args !== "undefined" && args.widgetParameter) || "")
   .toUpperCase().split(/[\s,]+/).filter(Boolean);
 const NEAREST = PARAM_TOKENS.some((t) => ["NEAREST", "NEAR", "HERE"].includes(t));
-const RESERVED_WORDS = ["NEAREST", "NEAR", "HERE", "OBS", "WET"]; // never airport codes (OBS, WET, AC: TDW Perf options)
+const RESERVED_WORDS = ["NEAREST", "NEAR", "HERE", "OBS", "WET", "NOAC"]; // never airport codes (OBS, WET, NOAC: TDW Perf options)
 const PARAM_CODES = NEAREST ? [] : PARAM_TOKENS.filter((c) => !RESERVED_WORDS.includes(c) && !/^\d+FT$/.test(c) && /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(c))
   .map((c) => (/^[A-Z]{3}$/.test(c) ? "K" + c : c));
 // These can change at run time when NEAREST is used (see resolveNearest).
@@ -530,8 +530,9 @@ const CAUTION_PCT = 70;         // orange at or above this share of the runway
 const XW_LIMIT_KT = 21;         // crosswind planning threshold: 21 kt = SR22T max demonstrated (POH: not limiting)
 const TW_LIMIT_KT = 10;         // SR22T limitation, AFM P/N 44767-001 p. 2-4: max tailwind for takeoff and landing 10 kt
 const DEFAULT_WEIGHT_LB = 3600; // used when Parameter has no weight
-// Air conditioner ON for takeoff (+100 ft roll, +150 ft total): set true, or put "AC" in Parameter
-const AC_ON = false || PARAM_TOKENS.includes("AC");
+// Air conditioner assumed ON for takeoff (POH: +100 ft roll, +150 ft over 50 ft).
+// Put "NOAC" in Parameter for takeoff with it off.
+const AC_ON = !PARAM_TOKENS.includes("NOAC");
 // Runway condition: "WET" in Parameter = wet grass corrections (POH: takeoff +30%, landing +60% of
 // ground roll). The POH has no wet-pavement data, so paved numbers stay dry ones (flagged).
 const WET = PARAM_TOKENS.includes("WET");
@@ -1085,7 +1086,6 @@ function footer(w, ctx) {
   if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
   if (ctx.weight < 3600) notes.push("LDG at 3,600 lb");
   if (ctx.m._source !== STATION) notes.push(`${shortId(ctx.m._source)} wx: estimate`);
-  if (AC_ON) notes.push("A/C on");
   if (WET) notes.push(b && b.paved ? "WET: no POH wet-pavement data (dry used)" : "WET grass");
   if (SITE.known && SITE.known.note) notes.push(SITE.known.note);
   if (!SITE.known) notes.push("rwy data approx: no slope or displaced thresholds");
@@ -1098,7 +1098,7 @@ function footer(w, ctx) {
   const daText = isFinite(ctx.ev.da) ? `DA ${daApprox ? "~" : ""}${ft(ctx.ev.da)}` : "DA —";
   txt(f, notes.length ? notes.join(" · ") : daText, 10, "", notes.length ? COL.orangeT : COL.label);
   f.addSpacer();
-  txt(f, `${OBS_ALL ? "TO over 50′" : "TO roll"} · × ${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
+  txt(f, `${OBS_ALL ? "TO over 50′" : "TO roll"} · ${AC_ON ? "A/C on" : "A/C off"} · × ${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
   f.lineLimit = 2;
 }
 
