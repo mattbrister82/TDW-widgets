@@ -88,6 +88,7 @@ let LABEL = shortId(STATION);
 // rather than whichever nearby airport happens to publish its own METAR.
 const HOME_BASES = [{ station: "KTDW", backup: "KAMA", lat: 35.17, lon: -101.83 }];
 let NEAREST_NM = null;
+let LOCATION_OLD = false; // NEAREST used the last saved location (no fix right now)
 const ELEV_OVERRIDE_FT = (() => {
   const t = PARAM_TOKENS.find((x) => /^\d{2,5}FT$/.test(x));
   return t ? parseInt(t, 10) : null;
@@ -126,7 +127,7 @@ function setStation(id, backup, tafBackup = backup) {
   BACKUP_STATION = backup && backup !== id ? backup : null;
   BACKUP_TAF_STATION = tafBackup && tafBackup !== id ? tafBackup : null;
   CUSTOM = id !== TDW.station;
-  LABEL = "📍" + shortId(id);
+  LABEL = "📍" + shortId(id) + (LOCATION_OLD ? " (last fix)" : ""); // last fix = saved location, up to 12 h old
 }
 
 // For "NEAREST": find where you are and pick the nearest airport with a current
@@ -146,7 +147,10 @@ async function resolveNearest(needTaf) {
   } catch (e) {
     // No location right now: use the last one, if it's from the last 12 hours.
     const saved = readJson(fm, cache);
-    if (saved && saved.t && Date.now() - saved.t < 12 * 3600000) loc = { lat: saved.lat, lon: saved.lon };
+    if (saved && saved.t && Date.now() - saved.t < 12 * 3600000 && isFinite(saved.lat) && isFinite(saved.lon)) {
+      loc = { lat: saved.lat, lon: saved.lon };
+      LOCATION_OLD = true;
+    }
   }
   if (!loc) { LABEL = "TDW (no GPS)"; return; } // no location: Tradewind, and says so
   for (const h of HOME_BASES) {
@@ -404,6 +408,7 @@ async function loadSite(needElev = true) {
   }
   const md = String(a.magdec || "").trim().match(/^(-?\d+(?:\.\d+)?)\s*([EW])?/i);
   if (md) SITE.magVarEast = Number(md[1]) * (md[2] && md[2].toUpperCase() === "W" ? -1 : 1);
+  else SITE.magVarUnknown = true; // headings can be off by the local variation: shown as "var?"
   SITE.runways = runwaysFrom(a.runways);
 }
 
@@ -476,6 +481,7 @@ function useMetarElevation(m) {
     SITE.elevFt = Math.round(pick);
   } else if (sensorFt !== null) {
     SITE.elevFt = Math.round(sensorFt);
+    SITE.elevApprox = true;               // the weather sensor's elevation, not the field's
   }
   if (ELEV_OVERRIDE_FT !== null) {
     SITE.elevFt = ELEV_OVERRIDE_FT;
@@ -1211,7 +1217,8 @@ function rankRunways(metar) {
     }
     if (rangeMag) {
       const w = rangeWorst(rangeMag, Math.max(spd, gst), r.hdg);
-      const vx = Math.round(w.xw), vt = Math.round(w.tw);
+      // Upper bounds ("≤"): rounded up, so 20.4 shows as ≤21, never ≤20
+      const vx = Math.ceil(w.xw - 1e-9), vt = Math.ceil(w.tw - 1e-9);
       if (vx > Math.max(c.xw, c.gxw || 0)) c.vxw = vx;
       if (vt > 0 && vt > Math.max(c.hw < 0 ? -c.hw : 0, c.gtw || 0)) c.vtw = vt;
     }
@@ -1275,7 +1282,9 @@ function addRow(w, rwy, best) {
   row.cornerRadius = 10;
   row.backgroundColor = best ? C.bestBg : C.rowBg;
 
-  const name = row.addText(best ? `${rwyLabel(rwy)} ✅` : rwyLabel(rwy));
+  // Best runway: ✅, or ⚠️ if it could see a tailwind (reported, in gusts, or in a variable range)
+  const tailRisk = rwy.hw < 0 || rwy.gtw > 0 || rwy.vtw > 0;
+  const name = row.addText(best ? `${rwyLabel(rwy)} ${tailRisk ? "⚠️" : "✅"}` : rwyLabel(rwy));
   name.font = Font.heavySystemFont(20);
   name.textColor = C.white;
   name.lineLimit = 1;
@@ -1404,7 +1413,7 @@ function buildLarge(taf, tafStale, met) {
   info.addSpacer(2);
   if (shown) {
     const windSrc = metar || shown;
-    txt(info, `🧭 ${windText(windSrc)}${metar ? rangeText(metar) : ""}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
+    txt(info, `🧭 ${windText(windSrc)}${metar ? rangeText(metar) : ""}${SITE.magVarUnknown ? " · var?" : ""}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
       windColor(windSrc, C.text));
   }
   if (obs && cur && tafStarted && obs.cat !== cur.cat) {
@@ -1427,7 +1436,7 @@ function buildLarge(taf, tafStale, met) {
     txt(w, `No runway data for ${LABEL}`, 13, "semi", C.warn);
   } else if (ranked.mode !== "wind") {
     const variable = ranked.mode === "variable";
-    txt(w, variable ? `Variable ${Number(metar.wspd)} kt · no wind preference · XW up to ${ranked.max}` : "Calm · no wind preference",
+    txt(w, variable ? `Variable ${Number(metar.wspd)} kt · no wind preference · XW/TW up to ${ranked.max}` : "Calm · no wind preference",
       13, "semi", variable && ranked.max >= 10 ? C.warn : C.text);
   } else {
     addGrid(w, ranked.list, 2);

@@ -91,7 +91,7 @@ function buildLarge(taf, tafStale, met) {
   info.addSpacer(2);
   if (shown) {
     const windSrc = metar || shown;
-    txt(info, `🧭 ${windText(windSrc)}${metar ? rangeText(metar) : ""}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
+    txt(info, `🧭 ${windText(windSrc)}${metar ? rangeText(metar) : ""}${SITE.magVarUnknown ? " · var?" : ""}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
       windColor(windSrc, C.text));
   }
   if (obs && cur && tafStarted && obs.cat !== cur.cat) {
@@ -114,7 +114,7 @@ function buildLarge(taf, tafStale, met) {
     txt(w, `No runway data for ${LABEL}`, 13, "semi", C.warn);
   } else if (ranked.mode !== "wind") {
     const variable = ranked.mode === "variable";
-    txt(w, variable ? `Variable ${Number(metar.wspd)} kt · no wind preference · XW up to ${ranked.max}` : "Calm · no wind preference",
+    txt(w, variable ? `Variable ${Number(metar.wspd)} kt · no wind preference · XW/TW up to ${ranked.max}` : "Calm · no wind preference",
       13, "semi", variable && ranked.max >= 10 ? C.warn : C.text);
   } else {
     addGrid(w, ranked.list, 2);

@@ -365,7 +365,7 @@ function bar(stack, r, len, width) {
 function windText(e) {
   if (e.w.vrb) return `VRB XW≤${Math.round(e.w.gxw)}`;
   const hw = e.w.tw > 0 ? `TW ${Math.round(e.w.tw)}` : `HW ${Math.round(e.w.hw)}`;
-  const xw = Math.round(e.w.xw), gx = Math.round(e.w.gx1), rx = Math.round(e.w.rxw || 0);
+  const xw = Math.round(e.w.xw), gx = Math.round(e.w.gx1), rx = Math.ceil((e.w.rxw || 0) - 1e-9); // "≤": rounded up
   // "≤22": crosswind up to 22 kt somewhere in a variable wind range
   return `${hw} · XW ${xw}${xw ? e.w.side : ""}${gx > xw ? " G" + gx : ""}${rx > Math.max(xw, gx) ? " ≤" + rx : ""}`;
 }
@@ -530,6 +530,7 @@ function footer(w, ctx) {
   if (ctx.weightNote) notes.push(ctx.weightNote);
   notes.push(...ctx.ev.flags);
   if (!SITE.known) notes.push("rwy data approx: no slope or displaced thresholds");
+  if (SITE.magVarUnknown) notes.push("mag var unknown: wind components approx");
   else if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);
   const f = w.addStack();

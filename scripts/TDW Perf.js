@@ -93,6 +93,7 @@ let LABEL = shortId(STATION);
 // rather than whichever nearby airport happens to publish its own METAR.
 const HOME_BASES = [{ station: "KTDW", backup: "KAMA", lat: 35.17, lon: -101.83 }];
 let NEAREST_NM = null;
+let LOCATION_OLD = false; // NEAREST used the last saved location (no fix right now)
 const ELEV_OVERRIDE_FT = (() => {
   const t = PARAM_TOKENS.find((x) => /^\d{2,5}FT$/.test(x));
   return t ? parseInt(t, 10) : null;
@@ -131,7 +132,7 @@ function setStation(id, backup, tafBackup = backup) {
   BACKUP_STATION = backup && backup !== id ? backup : null;
   BACKUP_TAF_STATION = tafBackup && tafBackup !== id ? tafBackup : null;
   CUSTOM = id !== TDW.station;
-  LABEL = "📍" + shortId(id);
+  LABEL = "📍" + shortId(id) + (LOCATION_OLD ? " (last fix)" : ""); // last fix = saved location, up to 12 h old
 }
 
 // For "NEAREST": find where you are and pick the nearest airport with a current
@@ -151,7 +152,10 @@ async function resolveNearest(needTaf) {
   } catch (e) {
     // No location right now: use the last one, if it's from the last 12 hours.
     const saved = readJson(fm, cache);
-    if (saved && saved.t && Date.now() - saved.t < 12 * 3600000) loc = { lat: saved.lat, lon: saved.lon };
+    if (saved && saved.t && Date.now() - saved.t < 12 * 3600000 && isFinite(saved.lat) && isFinite(saved.lon)) {
+      loc = { lat: saved.lat, lon: saved.lon };
+      LOCATION_OLD = true;
+    }
   }
   if (!loc) { LABEL = "TDW (no GPS)"; return; } // no location: Tradewind, and says so
   for (const h of HOME_BASES) {
@@ -409,6 +413,7 @@ async function loadSite(needElev = true) {
   }
   const md = String(a.magdec || "").trim().match(/^(-?\d+(?:\.\d+)?)\s*([EW])?/i);
   if (md) SITE.magVarEast = Number(md[1]) * (md[2] && md[2].toUpperCase() === "W" ? -1 : 1);
+  else SITE.magVarUnknown = true; // headings can be off by the local variation: shown as "var?"
   SITE.runways = runwaysFrom(a.runways);
 }
 
@@ -481,6 +486,7 @@ function useMetarElevation(m) {
     SITE.elevFt = Math.round(pick);
   } else if (sensorFt !== null) {
     SITE.elevFt = Math.round(sensorFt);
+    SITE.elevApprox = true;               // the weather sensor's elevation, not the field's
   }
   if (ELEV_OVERRIDE_FT !== null) {
     SITE.elevFt = ELEV_OVERRIDE_FT;
@@ -854,7 +860,7 @@ function bar(stack, r, len, width) {
 function windText(e) {
   if (e.w.vrb) return `VRB XW≤${Math.round(e.w.gxw)}`;
   const hw = e.w.tw > 0 ? `TW ${Math.round(e.w.tw)}` : `HW ${Math.round(e.w.hw)}`;
-  const xw = Math.round(e.w.xw), gx = Math.round(e.w.gx1), rx = Math.round(e.w.rxw || 0);
+  const xw = Math.round(e.w.xw), gx = Math.round(e.w.gx1), rx = Math.ceil((e.w.rxw || 0) - 1e-9); // "≤": rounded up
   // "≤22": crosswind up to 22 kt somewhere in a variable wind range
   return `${hw} · XW ${xw}${xw ? e.w.side : ""}${gx > xw ? " G" + gx : ""}${rx > Math.max(xw, gx) ? " ≤" + rx : ""}`;
 }
@@ -1019,6 +1025,7 @@ function footer(w, ctx) {
   if (ctx.weightNote) notes.push(ctx.weightNote);
   notes.push(...ctx.ev.flags);
   if (!SITE.known) notes.push("rwy data approx: no slope or displaced thresholds");
+  if (SITE.magVarUnknown) notes.push("mag var unknown: wind components approx");
   else if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);
   const f = w.addStack();
