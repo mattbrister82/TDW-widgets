@@ -3,7 +3,7 @@
 // It downloads the free OurAirports database (ourairports.com: US airports with
 // elevation, runways, surfaces, headings and displaced thresholds), keeps the US
 // airports and saves them in small files in Scriptable's iCloud folder
-// ("Airport Directory"), so iPhone and iPad both get them. The four TDW widgets look
+// ("Airport Data" folder), so iPhone and iPad both get them. The four TDW widgets look
 // airports up there first and only go online for airports it doesn't have.
 //
 // Not a widget: run it in the app. It takes 10–30 seconds.
@@ -132,7 +132,7 @@ async function build() {
   }
   let fm, icloud = true;
   try { fm = FileManager.iCloud(); fm.documentsDirectory(); } catch (e) { fm = FileManager.local(); icloud = false; }
-  const dir = fm.joinPath(fm.documentsDirectory(), "Airport Directory");
+  const dir = fm.joinPath(fm.documentsDirectory(), "Airport Data");
   if (!fm.fileExists(dir)) fm.createDirectory(dir, true);
   let bytes = 0;
   for (const [k, v] of Object.entries(shards)) {
@@ -141,6 +141,12 @@ async function build() {
     fm.writeString(fm.joinPath(dir, `${k}.json`), s);
   }
   fm.writeString(fm.joinPath(dir, "info.json"), JSON.stringify({ updated: new Date().toISOString(), airports: count, countries: COUNTRIES }));
+  // Remove the data folders older versions used: one had the same name as this
+  // script and showed up as a second "Airport Directory" in Scriptable.
+  for (const oldName of ["Airport Directory", "TDW Airports"]) {
+    const old = fm.joinPath(fm.documentsDirectory(), oldName);
+    try { if (fm.fileExists(old) && fm.isDirectory(old)) fm.remove(old); } catch (e) { /* leave it */ }
+  }
   return { count, bytes, icloud };
 }
 

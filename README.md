@@ -8,7 +8,7 @@ Scriptable widgets for flying out of Tradewind (KTDW), Amarillo, and other airpo
 | **TDW TAF** | Flight category, TAF timeline and warnings (small, medium) |
 | **TDW Large** | Runways, conditions and TAF in one large widget |
 | **TDW Perf** | SR22T takeoff and landing distances from the POH tables |
-| **Airport Directory** | Saves offline airport data (OurAirports) the widgets use. Run in the app; rerun every few months |
+| **Airport Directory** | Saves offline airport data (OurAirports) in the "Airport Data" folder for the widgets. Run in the app; rerun every few months |
 | **Update TDW Widgets** | Installs the latest versions of all of the above |
 
 ## Updating

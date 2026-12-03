@@ -259,6 +259,7 @@ function applyRecord(k) {
 }
 
 // Offline airport data, saved by the "Airport Directory" script (OurAirports database)
+// in the "Airport Data" folder
 // in Scriptable's iCloud folder. Headings there are TRUE, so magVarEast is 0.
 // Returns a KNOWN_AIRPORTS-style record, or null. OFFLINE_DATA: false = no data saved yet.
 let OFFLINE_DATA = false;
@@ -268,9 +269,13 @@ async function loadOffline(id) {
   const managers = [];
   try { managers.push(FileManager.iCloud()); } catch (e) { /* iCloud off */ }
   managers.push(FileManager.local());
-  for (const fm of managers) {
+  // Folder "Airport Data"; older versions used "Airport Directory" (same name as the
+  // script, which showed up as a second "Airport Directory" in Scriptable).
+  const spots = [];
+  for (const fm of managers) for (const folder of ["Airport Data", "Airport Directory"]) spots.push([fm, folder]);
+  for (const [fm, folder] of spots) {
     try {
-      const path = fm.joinPath(fm.joinPath(fm.documentsDirectory(), "Airport Directory"), `${key.slice(-1)}.json`);
+      const path = fm.joinPath(fm.joinPath(fm.documentsDirectory(), folder), `${key.slice(-1)}.json`);
       if (!fm.fileExists(path)) continue;
       OFFLINE_DATA = true;
       if (fm.isFileStoredIniCloud && fm.isFileStoredIniCloud(path) && !fm.isFileDownloaded(path)) {
