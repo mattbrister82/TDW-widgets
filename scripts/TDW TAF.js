@@ -1324,17 +1324,15 @@ function buildWidget(taf, stale, obs) {
 }
 
 function buildSmall(w, { taf, stale, now, cur, obs, shown, catKey, style, warnings, started, fromFcst }) {
-  // Header: icon + name, and always the TAF issue time (orange ⚠️ when cached)
-  const backup = taf._source && taf._source !== STATION;
+  // Header: icon + name; on the right only what needs attention: TAF not started yet,
+  // a newer TAF coming, or a cached TAF (the issue time and airport are at the bottom right)
   const head = w.addStack();
   head.centerAlignContent();
   addLine(head, `${headerIcon(catKey)} ${LABEL} TAF`, Font.boldSystemFont(10), SOFT);
   head.addSpacer();
-  // TAF issue time, or when it starts if it isn't in effect yet
-  const when = !started ? `starts ${timeText(taf.validTimeFrom)}`
-    : taf._newFrom && !stale ? `new ${timeText(taf._newFrom)}` : issuedText(taf); // previous TAF until the new one starts
-  const tag = `${stale ? "⚠️ " : ""}${backup ? shortId(taf._source) + " " : ""}${when}`;
-  addLine(head, tag, Font.semiboldSystemFont(9), stale || !started ? WARN : SOFT);
+  const note = !started ? `starts ${timeText(taf.validTimeFrom)}`
+    : taf._newFrom && !stale ? `new ${timeText(taf._newFrom)}` : stale ? "⚠️ cached" : "";
+  if (note) addLine(head, note, Font.semiboldSystemFont(9), stale || !started ? WARN : SOFT);
 
   w.addSpacer(2);
 
@@ -1363,7 +1361,15 @@ function buildSmall(w, { taf, stale, now, cur, obs, shown, catKey, style, warnin
   }
 
   w.addSpacer();
-  addMetarAge(w, obs);
+  // METAR time on the left, TAF airport and issue time on the right
+  const bot = w.addStack();
+  bot.centerAlignContent();
+  // Same airport for both: name it once, on the TAF side ("METAR 9:09 PM · AMA TAF 6:00 PM")
+  const tafSrc = taf._source || STATION;
+  addMetarAge(bot, obs && obs.source === tafSrc ? { ...obs, source: STATION } : obs);
+  bot.addSpacer(4);
+  bot.addSpacer();
+  addLine(bot, `${shortId(tafSrc)} TAF ${issuedText(taf)}`, Font.systemFont(9), stale ? WARN : FAINT);
   w.addSpacer(1);
   if (!addWarningLines(w, warnings, 1)) {
     const until = !started ? `TAF starts ${dayTimeText(taf.validTimeFrom)}`
