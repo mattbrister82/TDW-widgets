@@ -1,0 +1,1272 @@
+// TDW TAF — Home Screen widget for Scriptable, small or medium (Forecast option 3 · Timeline)
+// Medium adds wind and a longer timeline.
+// Colors the widget by the flight category right now — from the latest METAR
+// when there is one, else from the TAF:
+//   green = VFR, blue = MVFR, red = IFR, magenta = LIFR
+// Uses the KTDW TAF, or the KAMA TAF if KTDW has none (same for the METAR).
+// Any other airport: put its code in the widget's Parameter field.
+// Warns about thunderstorms, freezing precip, snow, low-level wind shear,
+// worse TEMPO/PROB conditions and strong gusts.
+
+// ---------- Airport (the widget's Parameter field) ----------
+// Leave Parameter blank for Tradewind (TDW). Or type an airport code, e.g.
+// "KLBB" or "LBB" (3-letter US codes get a K added). A second code is a backup
+// station for weather when the first has no report, e.g. "KHHF KAMA".
+// Numbers (like a weight, "3200") are ignored here; scripts that use them read them separately.
+// "NEAREST" (or "NEAR" / "HERE") uses the airport nearest your current location instead.
+// An airport with no weather of its own (e.g. "F21") automatically uses the
+// nearest airport that has it, unless you give a backup code yourself.
+// A field elevation can be given too, e.g. "F21 2102FT" (otherwise it comes from
+// the airport record, or from the ground elevation at the airport if that's missing).
+const TDW = {
+  station: "KTDW", backup: "KAMA", lat: 35.17, lon: -101.83,
+  elevFt: 3649,      // Tradewind field elevation
+  magVarEast: 6,     // METAR wind is TRUE, runway numbers are MAGNETIC
+  runways: [         // exact magnetic headings
+    { id: "17", hdg: 172 },
+    { id: "35", hdg: 352 },
+    { id: "05", hdg: 50 },
+    { id: "23", hdg: 230 },
+  ],
+};
+const PARAM_TOKENS = String((typeof args !== "undefined" && args.widgetParameter) || "")
+  .toUpperCase().split(/[\s,]+/).filter(Boolean);
+const NEAREST = PARAM_TOKENS.some((t) => ["NEAREST", "NEAR", "HERE"].includes(t));
+const RESERVED_WORDS = ["NEAREST", "NEAR", "HERE", "OBS"]; // never airport codes
+const PARAM_CODES = NEAREST ? [] : PARAM_TOKENS.filter((c) => !RESERVED_WORDS.includes(c) && /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(c))
+  .map((c) => (/^[A-Z]{3}$/.test(c) ? "K" + c : c));
+// These can change at run time when NEAREST is used (see resolveNearest).
+let CUSTOM = PARAM_CODES.length > 0 && PARAM_CODES[0] !== TDW.station;
+let STATION = CUSTOM ? PARAM_CODES[0] : TDW.station;
+// Backups are kept separately for the METAR and the TAF: the nearest airport with
+// a current METAR isn't always the nearest one with a TAF. A second code in
+// Parameter is used for both.
+let BACKUP_STATION = CUSTOM ? PARAM_CODES[1] || null : TDW.backup;     // METAR backup
+let BACKUP_TAF_STATION = BACKUP_STATION;                               // TAF backup
+// A saved JSON file, or null if it's missing or damaged (never throws, so one bad
+// file can't take the whole widget down).
+function readJson(fm, path) {
+  try { return fm.fileExists(path) ? JSON.parse(fm.readString(path)) : null; } catch (e) { return null; }
+}
+const shortId = (id) => (id ? String(id).replace(/^K(?=[A-Z]{3}$)/, "") : "");
+let LABEL = shortId(STATION);
+
+// ---------- Nearest airport (Parameter "NEAREST") ----------
+// Home bases: within 3 nm of one of these, use it (with its backup weather)
+// rather than whichever nearby airport happens to publish its own METAR.
+const HOME_BASES = [{ station: "KTDW", backup: "KAMA", lat: 35.17, lon: -101.83 }];
+let NEAREST_NM = null;
+const ELEV_OVERRIDE_FT = (() => {
+  const t = PARAM_TOKENS.find((x) => /^\d{2,5}FT$/.test(x));
+  return t ? parseInt(t, 10) : null;
+})();
+
+function distNm(a, b) {
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 3440.065 * 2 * Math.asin(Math.sqrt(h));
+}
+
+// Airports publishing a METAR or TAF near a point, nearest first.
+async function stationsNear(loc, kind) {
+  for (const span of [1.0, 2.5]) {
+    try {
+      const box = [loc.lat - span, loc.lon - span * 1.3, loc.lat + span, loc.lon + span * 1.3].map((v) => v.toFixed(3)).join(",");
+      const req = new Request(`https://aviationweather.gov/api/data/${kind}?bbox=${box}&format=json`);
+      req.timeoutInterval = 8;
+      const data = await req.loadJSON();
+      const list = (Array.isArray(data) ? data : [])
+        .filter((x) => /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null)
+        .map((x) => ({ id: x.icaoId, d: distNm(loc, { lat: num(x.lat), lon: num(x.lon) }) }))
+        .sort((a, b) => a.d - b.d);
+      const seen = new Set();
+      const unique = list.filter((x) => (seen.has(x.id) ? false : seen.add(x.id)));
+      if (unique.length) return unique;
+    } catch (e) { /* try a wider box, then give up */ }
+  }
+  return [];
+}
+
+function setStation(id, backup, tafBackup = backup) {
+  STATION = id;
+  BACKUP_STATION = backup && backup !== id ? backup : null;
+  BACKUP_TAF_STATION = tafBackup && tafBackup !== id ? tafBackup : null;
+  CUSTOM = id !== TDW.station;
+  LABEL = "📍" + shortId(id);
+}
+
+// For "NEAREST": find where you are and pick the nearest airport with a current
+// METAR (the search only returns airports reporting now). Its METAR backup is the
+// next nearest one; with needTaf, the TAF backup is the nearest TAF airport.
+// No location: the last known one is used; failing that, TDW.
+async function resolveNearest(needTaf) {
+  if (!NEAREST) return;
+  const fm = FileManager.local();
+  const cache = fm.joinPath(fm.documentsDirectory(), "nearest-location.json");
+  let loc = null;
+  try {
+    Location.setAccuracyToThreeKilometers();
+    const l = await Location.current();
+    loc = { lat: l.latitude, lon: l.longitude };
+    fm.writeString(cache, JSON.stringify({ ...loc, t: Date.now() }));
+  } catch (e) {
+    // No location right now: use the last one, if it's from the last 12 hours.
+    const saved = readJson(fm, cache);
+    if (saved && saved.t && Date.now() - saved.t < 12 * 3600000) loc = { lat: saved.lat, lon: saved.lon };
+  }
+  if (!loc) return; // stays on TDW
+  for (const h of HOME_BASES) {
+    if (distNm(loc, h) <= 3) {
+      setStation(h.station, h.backup);
+      NEAREST_NM = distNm(loc, h);
+      return;
+    }
+  }
+  const mets = await stationsNear(loc, "metar");
+  if (!mets.length) return;
+  // Backups only within 60 nm of you (same limit as for airports typed in), so a
+  // distant airport's weather is never used without you asking for it.
+  const backup = mets[1] && mets[1].d <= 60 ? mets[1].id : null;
+  let tafBackup = null;
+  if (needTaf) {
+    const tafs = await stationsNear(loc, "taf");
+    const other = tafs.find((t) => t.id !== mets[0].id && t.d <= 60);
+    tafBackup = other ? other.id : null;
+  }
+  setStation(mets[0].id, backup, tafBackup);
+  NEAREST_NM = mets[0].d;
+  // Far from the nearest reporting airport: show how far, e.g. "📍GUY 74nm"
+  if (NEAREST_NM > 25) LABEL += ` ${Math.round(NEAREST_NM)}nm`;
+}
+
+// Where the airport is, its elevation, variation and runways. TDW's are set
+// above; any other airport's come from aviationweather.gov airport info
+// (saved for 30 days). There, runway headings are runway number x 10.
+// Exact data for airports we've looked up, shared by all four widgets so they
+// always agree on wind components. Each runway: both end IDs, FAA magnetic
+// headings, takeoff length, landing length (less if a threshold is displaced),
+// threshold elevations (for slope) and surface (paved: false = grass, unless
+// surf: "dirt" or "gravel"). magVarEast goes with the
+// headings: METAR wind (true) minus magVarEast = magnetic wind.
+// obsTO: [from ids[0], from ids[1]] — true if there's an obstacle off the departure
+// end when taking off from that end (TDW Perf then uses the 50 ft numbers there).
+// Other airports come from the aviationweather.gov airport feed (headings =
+// runway number x 10, no slope, no displaced thresholds).
+const KNOWN_AIRPORTS = {
+  KTDW: { lat: 35.17, lon: -101.83, elevFt: 3649, magVarEast: 6, runways: [
+    // FAA: displaced thresholds 290 ft (17) and 289 ft (35): landing 4,808 / 4,809 ft
+    { ids: ["17", "35"], hdg: [172, 352], len: 5098, lda: [4808, 4809], elev: [3648.5, 3639.2], paved: true },
+    { ids: ["05", "23"], hdg: [50, 230], len: 3000, lda: [3000, 3000], elev: [3642.6, 3626.9], paved: true,
+      // FAA: "Housing and school surrounds Rwy 23 end" (the NE end) = off the departure end taking off on 05
+      obsTO: [true, false], obsNote: ["houses & school off departure end", null] },
+  ] },
+  F21: { lat: 34.7396, lon: -100.5297, elevFt: 2102, magVarEast: 8, runways: [
+    { ids: ["17", "35"], hdg: [173, 353], len: 4670, lda: [4670, 4670], elev: [2102.0, 2070.0], paved: true },
+    { ids: ["08", "26"], hdg: [82, 262], len: 2750, lda: [2750, 2750], elev: [null, null], paved: false },
+  ] },
+  // River Falls, Amarillo. FAA: 17/35 runs true N-S (180/360), var 5°E. Rwy 17's
+  // displaced threshold is listed as 151 ft and as 415 ft; 415 is used (landing 17: 5,600 ft).
+  // At night 17/35 is limited to 5,000 ft (not modeled).
+  H81: { lat: 35.0814, lon: -101.7558, elevFt: 3585, magVarEast: 5, runways: [
+    { ids: ["17", "35"], hdg: [175, 355], len: 6015, lda: [5600, 6015], elev: [3585.0, 3570.0], paved: true },
+    { ids: ["04", "22"], hdg: [39, 219], len: 3200, lda: [3200, 3200], elev: [3575.0, 3580.0], paved: false },
+  ] },
+  KAPA: { lat: 39.57, lon: -104.85, elevFt: 5885, magVarEast: 8, runways: [
+    { ids: ["17L", "35R"], hdg: [170, 350], len: 10001, lda: [10001, 10001], elev: [5793.0, 5884.9], paved: true },
+    { ids: ["17R", "35L"], hdg: [170, 350], len: 7001, lda: [7001, 7001], elev: [5803.7, 5868.7], paved: true },
+    { ids: ["10", "28"], hdg: [103, 283], len: 4800, lda: [4400, 4800], elev: [5824.1, 5793.8], paved: true },
+  ] },
+};
+
+// Grass, dirt and gravel runways are marked (🌱 = grass) and never picked as the
+// best runway while a paved one exists. false = treat them like any other runway.
+const AVOID_UNPAVED = true;
+
+// Surface from the airport feed: null = paved, else "grass", "dirt" or "gravel".
+function surfaceKind(s) {
+  const u = String(s || "").toUpperCase().trim();
+  if (/DIRT|SOIL|SAND/.test(u) || u === "D") return "dirt";
+  if (/GVL|GRVL|GRAVEL/.test(u) || u === "G") return "gravel";
+  if (/TURF|GRS|GRAS/.test(u) || u === "T") return "grass";
+  return null;
+}
+// Runway name with its surface mark: "26 🌱", "26 dirt"; paved = just "26".
+function rwyLabel(r) {
+  if (!r || !r.surf) return r ? r.id : "";
+  return r.surf === "grass" ? `${r.id} 🌱` : `${r.id} ${r.surf}`;
+}
+// Paved first (when AVOID_UNPAVED), then the given order.
+const pavedFirst = (a, b) => (AVOID_UNPAVED ? (a.surf ? 1 : 0) - (b.surf ? 1 : 0) : 0);
+
+let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
+  runways: TDW.runways, exact: true };
+
+// Parallel runways have the same wind: 17L + 17R -> "17L/R" (for the wind widgets).
+function mergeParallels(pairs) {
+  const groups = {};
+  for (const [a, b] of pairs) {
+    const key = `${a.hdg}/${b.hdg}/${a.surf || ""}`; // grass next to paved stays separate
+    (groups[key] = groups[key] || { a: [], b: [], ha: a.hdg, hb: b.hdg, surf: a.surf || null }).a.push(a.id);
+    groups[key].b.push(b.id);
+  }
+  const order = { L: 0, C: 1, R: 2 };
+  const name = (ids) => {
+    const n = ids[0].replace(/[LRC]$/, "");
+    const sides = ids.map((i) => (i.match(/[LRC]$/) || [""])[0]).filter(Boolean)
+      .sort((x, y) => order[x] - order[y]);
+    return n + [...new Set(sides)].join("/");
+  };
+  const out = [];
+  for (const g of Object.values(groups)) out.push({ id: name(g.a), hdg: g.ha, surf: g.surf }, { id: name(g.b), hdg: g.hb, surf: g.surf });
+  return out;
+}
+
+// Use the exact data when we have it. Returns true if the airport is known.
+function applyKnown() {
+  const k = KNOWN_AIRPORTS[STATION];
+  if (!k) return false;
+  applyRecord(k);
+  return true;
+}
+
+// SITE from a full airport record (KNOWN_AIRPORTS, or the offline airport data).
+function applyRecord(k) {
+  const pairs = k.runways.map((r) => {
+    const surf = r.paved ? null : r.surf || "grass";
+    return [{ id: r.ids[0], hdg: r.hdg[0], surf }, { id: r.ids[1], hdg: r.hdg[1], surf }];
+  });
+  SITE = { lat: k.lat, lon: k.lon, elevFt: k.elevFt, elevRaw: null, magVarEast: k.magVarEast,
+    runways: mergeParallels(pairs), exact: true, known: k };
+}
+
+// Offline airport data, saved by the "Airport Directory" script (OurAirports database)
+// in Scriptable's iCloud folder. Headings there are TRUE, so magVarEast is 0.
+// Returns a KNOWN_AIRPORTS-style record, or null. OFFLINE_DATA: false = no data saved yet.
+let OFFLINE_DATA = false;
+async function loadOffline(id) {
+  const key = String(id || "").toUpperCase();
+  if (!key) return null;
+  const managers = [];
+  try { managers.push(FileManager.iCloud()); } catch (e) { /* iCloud off */ }
+  managers.push(FileManager.local());
+  for (const fm of managers) {
+    try {
+      const path = fm.joinPath(fm.joinPath(fm.documentsDirectory(), "Airport Directory"), `${key.slice(-1)}.json`);
+      if (!fm.fileExists(path)) continue;
+      OFFLINE_DATA = true;
+      if (fm.isFileStoredIniCloud && fm.isFileStoredIniCloud(path) && !fm.isFileDownloaded(path)) {
+        await fm.downloadFileFromiCloud(path);
+      }
+      const rec = JSON.parse(fm.readString(path))[key];
+      if (!rec) return null;
+      const [lat, lon, elevFt, rwys] = rec;
+      return { lat, lon, elevFt, magVarEast: 0, offline: true, runways: rwys.map((r) => ({
+        ids: [r[0], r[1]], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
+        paved: !r[9], surf: r[9] || null, hdgApprox: !!r[10] })) };
+    } catch (e) { /* try the next place */ }
+  }
+  return null;
+}
+
+// Ground elevation (ft) at a point from Open-Meteo, or null.
+async function groundElevFt(lat, lon) {
+  try {
+    const req = new Request(`https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lon}`);
+    req.timeoutInterval = 8;
+    const d = await req.loadJSON();
+    const g = num(d && d.elevation && d.elevation[0]);
+    return g === null ? null : Math.round(g * 3.28084);
+  } catch (e) {
+    SITE.elevWhy = "ground elevation lookup failed";
+    return null;
+  }
+}
+const num = (v) => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
+
+// needElev = false (TDW TAF): the field elevation isn't needed, so the ground
+// elevation lookup is skipped.
+async function loadSite(needElev = true) {
+  if (applyKnown()) return; // TDW, Centennial, F21 ...: exact data, no lookup needed
+  if (!CUSTOM) return;
+  const off = await loadOffline(STATION); // the Airport Directory data
+  if (off) {
+    applyRecord(off);
+    if (off.elevFt === null && needElev) {   // rare: no elevation in the data
+      SITE.elevFt = await groundElevFt(off.lat, off.lon);
+      SITE.elevApprox = SITE.elevFt !== null;
+      if (SITE.elevFt === null && !SITE.elevWhy) SITE.elevWhy = "no elevation in the airport data";
+    }
+    return;
+  }
+  const fm = FileManager.local();
+  const cache = fm.joinPath(fm.documentsDirectory(), `airport-${STATION}.json`);
+  let a = null;
+  const recent = fm.fileExists(cache) &&
+    Date.now() - fm.modificationDate(cache).getTime() < 30 * 86400000;
+  if (recent) a = readJson(fm, cache);
+  if (!a) {
+    try {
+      const req = new Request(`https://aviationweather.gov/api/data/airport?ids=${STATION}&format=json`);
+      req.timeoutInterval = 8;
+      const data = await req.loadJSON();
+      if (Array.isArray(data) && data.length) {
+        a = data[0];
+        fm.writeString(cache, JSON.stringify(a));
+      }
+    } catch (e) { /* use the saved copy below, if any */ }
+    if (!a) a = readJson(fm, cache);
+  }
+  SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, runways: [], exact: false };
+  if (!a) {
+    SITE.elevWhy = OFFLINE_DATA ? "not in the airport data"
+      : "not in the online airport data. Run the Airport Directory script once to add offline data";
+    return;
+  }
+  SITE.raw = a; // full airport record (runway lengths, surfaces) for scripts that need it
+  SITE.lat = num(a.lat);
+  SITE.lon = num(a.lon);
+  const e = num(a.elev) ?? num(a.elevation);
+  if (e !== null) {
+    SITE.elevRaw = e;                       // field elevation; see useMetarElevation
+    SITE.elevFt = Math.round(e * 3.28084); // the feed gives meters
+  } else if (needElev && SITE.lat !== null && SITE.lon !== null) {
+    // No elevation in the airport record: use the ground elevation at the
+    // airport's coordinates (Open-Meteo, meters), saved with the record.
+    let g = num(a._groundElevM);
+    if (g === null) {
+      try {
+        const req = new Request(`https://api.open-meteo.com/v1/elevation?latitude=${SITE.lat}&longitude=${SITE.lon}`);
+        req.timeoutInterval = 8;
+        const d = await req.loadJSON();
+        g = num(d && d.elevation && d.elevation[0]);
+        if (g !== null) {
+          a._groundElevM = g;
+          fm.writeString(cache, JSON.stringify(a));
+        }
+      } catch (err) { SITE.elevWhy = "ground elevation lookup failed"; }
+    }
+    if (g !== null) {
+      SITE.elevRaw = g;
+      SITE.elevFt = Math.round(g * 3.28084);
+      SITE.elevApprox = true;               // ground elevation, not the surveyed field elevation
+    }
+  }
+  if (SITE.elevFt === null && !SITE.elevWhy) {
+    SITE.elevWhy = SITE.lat === null ? "no position in the airport data" : "no elevation in the airport data or ground lookup";
+  }
+  const md = String(a.magdec || "").trim().match(/^(-?\d+(?:\.\d+)?)\s*([EW])?/i);
+  if (md) SITE.magVarEast = Number(md[1]) * (md[2] && md[2].toUpperCase() === "W" ? -1 : 1);
+  SITE.runways = runwaysFrom(a.runways);
+}
+
+// "17R/35L" -> two ends, heading = runway number x 10. Helipads and
+// water lanes without numbers are skipped. Parallel runways have the same
+// wind, so they're merged: 17L/35R + 17R/35L -> "17L/R" and "35L/R".
+function runwaysFrom(list) {
+  const pairs = {};
+  for (const r of list || []) {
+    const parts = String(r.id || "").split("/");
+    if (parts.length !== 2) continue;
+    const ends = parts.map((p) => p.trim().match(/^(\d{1,2})([LRC]?)$/));
+    if (!ends[0] || !ends[1]) continue;
+    if (/WATER/i.test(String(r.surface || "")) || String(r.surface || "").trim().toUpperCase() === "W") continue;
+    const surf = surfaceKind(r.surface);
+    const [a, b] = Number(ends[0][1]) <= Number(ends[1][1]) ? ends : [ends[1], ends[0]];
+    const key = `${a[1]}/${b[1]}/${surf || ""}`; // grass next to paved stays separate
+    pairs[key] = pairs[key] || { a: { num: a[1], sides: [] }, b: { num: b[1], sides: [] }, surf };
+    if (a[2]) pairs[key].a.sides.push(a[2]);
+    if (b[2]) pairs[key].b.sides.push(b[2]);
+  }
+  const order = { L: 0, C: 1, R: 2 };
+  const name = (e) => e.num + [...new Set(e.sides)].sort((x, y) => order[x] - order[y]).join("/");
+  const out = [];
+  for (const k of Object.keys(pairs)) {
+    const { a, b, surf } = pairs[k];
+    out.push({ id: name(a), hdg: Number(a.num) * 10, surf }, { id: name(b), hdg: Number(b.num) * 10, surf });
+  }
+  return out;
+}
+
+// Backups for airports with no backup given: the nearest airport within 60 nm with
+// a current METAR, and (needTaf, for the TAF widgets) separately the nearest with a
+// TAF. Remembered for 30 days per airport so it doesn't cost a lookup every refresh.
+async function fillBackup(needTaf) {
+  if (!CUSTOM || NEAREST) return;
+  if (SITE.lat === null || SITE.lat === undefined || SITE.lon === null || SITE.lon === undefined) return;
+  if (!BACKUP_STATION) BACKUP_STATION = await nearestWith("metar");
+  if (needTaf && !BACKUP_TAF_STATION) BACKUP_TAF_STATION = await nearestWith("taf");
+}
+
+async function nearestWith(kind) {
+  const fm = FileManager.local();
+  const cache = fm.joinPath(fm.documentsDirectory(), `wx-near-${STATION}-${kind}.json`);
+  const saved = readJson(fm, cache);
+  if (saved && Date.now() - fm.modificationDate(cache).getTime() < 30 * 86400000) return saved.id || null;
+  const list = await stationsNear({ lat: SITE.lat, lon: SITE.lon }, kind);
+  const pick = list.find((x) => x.id !== STATION && x.d <= 60);
+  if (!pick) return null;
+  fm.writeString(cache, JSON.stringify({ id: pick.id, nm: Math.round(pick.d) }));
+  return pick.id;
+}
+
+// Density altitude needs the airport's FIELD elevation. The METAR's elevation
+// is the weather sensor's, which can be ~100 ft different (KBIL: 3,572 vs 3,662),
+// so it's only a fallback. It's also used to confirm the airport feed's units:
+// whichever reading (meters or feet) is closer to the sensor's wins.
+function useMetarElevation(m) {
+  if (!CUSTOM || SITE.exact) {
+    if (ELEV_OVERRIDE_FT !== null) SITE.elevFt = ELEV_OVERRIDE_FT;
+    return;
+  }
+  const sensorFt = m && m._source === STATION && num(m.elev) !== null ? num(m.elev) * 3.28084 : null;
+  const raw = SITE.elevRaw;
+  if (raw !== null && raw !== undefined) {
+    const asM = raw * 3.28084, asFt = raw;
+    const pick = sensorFt !== null && Math.abs(asFt - sensorFt) < Math.abs(asM - sensorFt) ? asFt : asM;
+    SITE.elevFt = Math.round(pick);
+  } else if (sensorFt !== null) {
+    SITE.elevFt = Math.round(sensorFt);
+  }
+  if (ELEV_OVERRIDE_FT !== null) {
+    SITE.elevFt = ELEV_OVERRIDE_FT;
+    SITE.elevApprox = false;
+  }
+}
+
+// ---------- Settings ----------
+const REFRESH_MINUTES = 30;
+const OBS_MAX_AGE_MINUTES = 90; // older METARs aren't used for "now"
+const METAR_OLD_MINUTES = 60;   // METAR age shows in orange past this
+// Warn about TEMPO/PROB groups starting within this many hours.
+// 0 = only warn while one is in effect right now.
+const TEMPO_LOOKAHEAD_HRS = 12;
+// Size shown when you run the script inside the Scriptable app: "small" or "medium".
+// On the Home Screen the widget picks its layout from the size you chose.
+const PREVIEW_SIZE = "small";
+const MEDIUM_ROWS = 5; // timeline rows in the medium widget
+// Wind: the medium timeline also starts a new row when the wind or gust changes
+// by this many knots, or gusts begin. Gusts at or above GUST_ALERT_KT show in
+// orange, and the bottom line warns about them (when there's no TEMPO warning).
+const WIND_CHANGE_KT = 10;
+// ...or when the wind direction swings this many degrees (both winds at least WIND_DIR_MIN_KT).
+const WIND_DIR_CHANGE_DEG = 60;
+const WIND_DIR_MIN_KT = 8;
+const GUST_ALERT_KT = 20;
+const GUST_LOOKAHEAD_HRS = 24;
+
+// ---------- Colors ----------
+const CAT = {
+  VFR:  { label: "VFR",  top: "#22A447", bottom: "#146C2E" },
+  MVFR: { label: "MVFR", top: "#2F6FEB", bottom: "#1B3FA0" },
+  IFR:  { label: "IFR",  top: "#E0352B", bottom: "#8E1712" },
+  LIFR: { label: "LIFR", top: "#C2339A", bottom: "#6A1053" }, // magenta, the usual LIFR color
+  UNK:  { label: "N/A",  top: "#475569", bottom: "#1E293B" },
+};
+const ICON = { VFR: "☀️", MVFR: "🌥️", IFR: "☁️", LIFR: "🌫️", UNK: "❔" }; // header icon
+// Header icon between sunset and sunrise. There's no cloud-and-moon emoji,
+// so MVFR uses the moon with a cloud beside it.
+const NIGHT_ICON = { VFR: "🌙", MVFR: "🌙☁️" };
+const DOT = { VFR: "🟢", MVFR: "🔵", IFR: "🔴", LIFR: "🟣", UNK: "⚪️" };
+const ROW_NOW = new Color("#FFFFFF", 0.22);
+const ROW_LATER = new Color("#000000", 0.14);
+const WARN = new Color("#FFD9A8");
+const WHITE = Color.white();
+const SOFT = new Color("#FFFFFF", 0.82);
+const FAINT = new Color("#FFFFFF", 0.65);
+
+// ---------- Data ----------
+async function loadTaf(id) {
+  if (!id) return null;
+  try {
+    const req = new Request(`https://aviationweather.gov/api/data/taf?ids=${id}&format=json`);
+    req.timeoutInterval = 8;
+    const data = await req.loadJSON();
+    if (!Array.isArray(data) || data.length === 0) return null;
+    const taf = data[0];
+    const now = Date.now() / 1000;
+    if (!taf.fcsts || taf.fcsts.length === 0) return null;
+    if (taf.validTimeTo && taf.validTimeTo < now) return null; // expired
+    taf._source = id;
+    return taf;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function fetchTaf() {
+  const fm = FileManager.local();
+  const cache = fm.joinPath(fm.documentsDirectory(),
+    CUSTOM ? `taf-${STATION}-cache.json` : "tdw-forecast-cache.json");
+  let taf = await loadTaf(STATION);
+  if (!taf) taf = await loadTaf(BACKUP_TAF_STATION);
+  // Neither has a usable TAF: try the next two nearest TAF airports within 60 nm.
+  if (!taf && SITE.lat !== null && SITE.lat !== undefined) {
+    const tried = [STATION, BACKUP_TAF_STATION];
+    const more = (await stationsNear({ lat: SITE.lat, lon: SITE.lon }, "taf"))
+      .filter((x) => !tried.includes(x.id) && x.d <= 60).slice(0, 2);
+    for (const x of more) if (!taf) taf = await loadTaf(x.id);
+  }
+  if (taf) {
+    // A newly issued TAF can start up to an hour from now. Until it does, keep
+    // the one in effect (saved last time, from this airport or its TAF backup;
+    // the widget shows which) rather than show the new one's first period as now.
+    const nowS = Date.now() / 1000;
+    const prev = taf.validTimeFrom && taf.validTimeFrom > nowS ? readJson(fm, cache) : null;
+    if (prev) {
+      const ours = [STATION, BACKUP_TAF_STATION].includes(prev._source);
+      if (ours && prev.validTimeFrom <= nowS && prev.validTimeTo > nowS) {
+        return { taf: prev, stale: false };
+      }
+    }
+    fm.writeString(cache, JSON.stringify(taf));
+    return { taf, stale: false };
+  }
+  const cached = readJson(fm, cache);
+  if (cached && cached.fcsts) {
+    if (!cached.validTimeTo || cached.validTimeTo > Date.now() / 1000) {
+      return { taf: cached, stale: true };
+    }
+  }
+  throw new Error("No TAF");
+}
+
+// Latest METAR (the airport, else its backup), or null if neither has a recent report.
+async function loadMetar(id) {
+  if (!id) return null;
+  try {
+    const req = new Request(`https://aviationweather.gov/api/data/metar?ids=${id}&format=json`);
+    req.timeoutInterval = 8;
+    const data = await req.loadJSON();
+    if (!Array.isArray(data) || data.length === 0) return null;
+    const m = data[0];
+    const t = m.obsTime ? m.obsTime * 1000 : (m.reportTime ? new Date(m.reportTime).getTime() : NaN);
+    if (isNaN(t) || (Date.now() - t) / 60000 > OBS_MAX_AGE_MINUTES) return null;
+    m._source = id;
+    return m;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function fetchObs() {
+  const m = (await loadMetar(STATION)) || (await loadMetar(BACKUP_STATION));
+  if (!m) return null;
+  const o = { clouds: m.clouds || [], visib: m.visib, vertVis: m.vertVis,
+    wdir: m.wdir, wspd: m.wspd, wgst: m.wgst, wx: m.wxString, source: m._source };
+  o.ceil = ceilingOf(o);
+  o.vis = parseVis(o.visib);
+  o.time = m.obsTime ? new Date(m.obsTime * 1000) : (m.reportTime ? new Date(m.reportTime) : null);
+  o.cat = obsCategory(o, m.fltCat);
+  return o.cat ? o : null;
+}
+
+// Flight category of an observation. With a visibility, from ceiling and visibility
+// (no cloud layers = no ceiling). Without one, the worse of the category the report
+// itself gives and what the ceiling alone allows, so a missing value never looks better.
+function obsCategory(o, fltCat) {
+  if (o.vis !== null) return category(o.ceil, o.vis);
+  const given = RANK[fltCat] > RANK.UNK ? fltCat : null;
+  const fromCeil = o.ceil !== null ? category(o.ceil, null) : null;
+  if (given && fromCeil) return RANK[fromCeil] > RANK[given] ? fromCeil : given;
+  return given || fromCeil;
+}
+
+// ---------- Parsing ----------
+// Visibility in statute miles from the feed: a number, or text like "P6SM", "6+",
+// "1 1/2SM", "1/2", or "M1/4SM" (less than 1/4). More-than values get +0.01 and
+// less-than values -0.01, so "P6SM" counts as over 6 and "M1/4" as under 1/4.
+// Anything unreadable is null (unknown), never a guess.
+function parseVis(v) {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  let s = String(v).toUpperCase().replace(/\s+/g, " ").trim().replace(/\s*SM$/, "").trim();
+  const plus = s.startsWith("P") || s.endsWith("+");
+  const minus = s.startsWith("M");
+  s = s.replace(/^[PM]\s*/, "").replace(/\+$/, "").trim();
+  if (!/^\d+( \d+\/\d+)?$|^\d+\/\d+$|^\d*\.\d+$/.test(s)) return null;
+  let val = 0;
+  for (const part of s.split(" ")) {
+    if (part.includes("/")) {
+      const [a, b] = part.split("/").map(Number);
+      if (!b) return null;
+      val += a / b;
+    } else val += Number(part);
+  }
+  return plus ? val + 0.01 : minus ? Math.max(0, val - 0.01) : val;
+}
+
+// Lowest BKN/OVC/OVX layer (or vertical visibility), in feet AGL. null = no ceiling.
+function ceilingOf(p) {
+  let ceil = null;
+  for (const c of p.clouds || []) {
+    if (["BKN", "OVC", "OVX", "VV"].includes(c.cover) && c.base !== null && c.base !== undefined) {
+      if (ceil === null || c.base < ceil) ceil = c.base;
+    }
+  }
+  if (p.vertVis !== null && p.vertVis !== undefined) {
+    if (ceil === null || p.vertVis < ceil) ceil = p.vertVis;
+  }
+  return ceil;
+}
+
+// Flight category. Neither a ceiling nor a visibility = "UNK" (shows as N/A):
+// unknown conditions are never shown as VFR. (No cloud layers but a visibility
+// = no ceiling, which is a real report.)
+function category(ceil, vis) {
+  if (vis === null && ceil === null) return "UNK";
+  const c = ceil === null ? Infinity : ceil;
+  const v = vis === null ? Infinity : vis;
+  if (c < 500 || v < 1) return "LIFR";
+  if (c < 1000 || v < 3) return "IFR";
+  if (c <= 3000 || v <= 5) return "MVFR";
+  return "VFR";
+}
+
+// A group with a probability (PROB30 / PROB40) is always temporary, even if the
+// feed leaves its change type blank, so it can never replace the main forecast.
+const hasProb = (p) => p.probability !== null && p.probability !== undefined && p.probability !== 0;
+const isTemp = (p) => p.fcstChange === "TEMPO" || (p.fcstChange || "").startsWith("PROB") || hasProb(p);
+const RANK = { UNK: -1, VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 }; // UNK never counts as worse
+const isBase = (p) => !isTemp(p) && (!p.fcstChange || p.fcstChange === "FM" || p.fcstChange === "BECMG");
+
+const fresh = (p) => ({
+  clouds: p.clouds || [], visib: p.visib, vertVis: p.vertVis,
+  wdir: p.wdir, wspd: p.wspd, wgst: p.wgst, wx: p.wxString,
+});
+
+// Conditions after a BECMG has finished: it changes only what it lists.
+// True when a BECMG/TEMPO/PROB group's raw text forecasts clear sky (SKC, NSC,
+// CLR or NCD). Used when the decoded group lists no cloud layers, which could mean
+// either "clear" or "clouds not mentioned": the raw text says which.
+function rawClearSky(taf, p) {
+  if (!taf) return false;
+  const g = rawGroups(taf).find((x) => x.kind !== "BASE" && x.kind !== "FM" && Math.abs(x.s - p.timeFrom) < 60 &&
+    (x.kind === p.fcstChange || (x.kind !== "BECMG") === isTemp(p)));
+  return !!g && /\b(SKC|NSC|CLR|NCD)\b/.test(g.g);
+}
+
+function becmgResult(cur, p, taf) {
+  const next = { ...cur };
+  if (p.clouds && p.clouds.length) { next.clouds = p.clouds; next.vertVis = p.vertVis; }
+  else if (p.vertVis !== null && p.vertVis !== undefined) next.vertVis = p.vertVis;
+  else if (rawClearSky(taf, p)) { next.clouds = []; next.vertVis = null; } // BECMG ... SKC
+  if (p.visib !== null && p.visib !== undefined) next.visib = p.visib;
+  if (p.wspd !== null && p.wspd !== undefined) {
+    next.wdir = p.wdir; next.wspd = p.wspd; next.wgst = p.wgst;
+  }
+  if (p.wxString) next.wx = p.wxString === "NSW" ? "" : p.wxString; // NSW = weather ends
+  return next;
+}
+
+// While a BECMG is in transition, assume the worse of before and after for
+// each item: lower ceiling, lower visibility, stronger wind. So a worsening
+// shows from the start of the transition, an improvement only at its end.
+function worseOf(a, b) {
+  const ca = ceilingOf(a) ?? Infinity, cb = ceilingOf(b) ?? Infinity;
+  const sky = cb < ca ? b : a;
+  const va = parseVis(a.visib) ?? Infinity, vb = parseVis(b.visib) ?? Infinity;
+  const gust = (x) => Math.max(Number(x.wspd) || 0, Number(x.wgst) || 0);
+  const wind = gust(b) > gust(a) ? b : a;
+  return {
+    clouds: sky.clouds, vertVis: sky.vertVis,
+    visib: vb < va ? b.visib : a.visib,
+    wdir: wind.wdir, wspd: wind.wspd, wgst: wind.wgst,
+    wx: [a.wx, b.wx].filter(Boolean).join(" "), // either one's weather may occur
+  };
+}
+
+// Prevailing conditions at time t (epoch seconds): FM resets, BECMG changes
+// what it lists (conservatively while it is in transition).
+function prevailingAt(taf, t) {
+  let cur = null;
+  const bases = taf.fcsts.filter(isBase).sort((a, b) => a.timeFrom - b.timeFrom);
+  for (const p of bases) {
+    if (p.timeFrom > t) break;
+    if (!cur || p.fcstChange !== "BECMG") {
+      cur = fresh(p);
+    } else {
+      const after = becmgResult(cur, p, taf);
+      const done = !p.timeTo || t >= p.timeTo;
+      cur = done ? after : worseOf(cur, after);
+    }
+  }
+  if (!cur && bases.length) cur = fresh(bases[0]);
+  if (!cur) return null;
+  const ceil = ceilingOf(cur);
+  const vis = parseVis(cur.visib);
+  return { ...cur, ceil, vis, cat: category(ceil, vis) };
+}
+
+// Worst TEMPO/PROB group that is in effect now or starts within
+// TEMPO_LOOKAHEAD_HRS, if it is worse than the prevailing conditions
+// at the time it starts. Ties go to the one that starts first.
+function temporaryAhead(taf, now) {
+  const end = now + TEMPO_LOOKAHEAD_HRS * 3600;
+  let worst = null;
+  for (const p of taf.fcsts.filter(isTemp)) {
+    if (p.timeTo <= now) continue;                                 // already over
+    if (p.timeFrom > now && p.timeFrom >= end) continue;           // too far ahead
+    const t = Math.max(p.timeFrom, now);
+    const prevailing = prevailingAt(taf, t);
+    if (!prevailing) continue;
+    // A TEMPO that lists clouds replaces the clouds; only borrow the main
+    // forecast's ceiling when the TEMPO says nothing about clouds.
+    const hasSky = (p.clouds && p.clouds.length) || (p.vertVis !== null && p.vertVis !== undefined) ||
+      rawClearSky(taf, p);
+    const ceil = hasSky ? ceilingOf(p) : prevailing.ceil;
+    const vis = parseVis(p.visib) ?? prevailing.vis;
+    const cat = category(ceil, vis);
+    if (RANK[cat] <= RANK[prevailing.cat]) continue;
+    if (!worst || RANK[cat] > RANK[worst.cat] || (RANK[cat] === RANK[worst.cat] && t < worst.t)) {
+      const prob = hasProb(p) ? `PROB${p.probability}` : "";
+      const tempo = p.fcstChange === "TEMPO" ? "TEMPO" : "";
+      worst = {
+        cat,
+        t,
+        active: p.timeFrom <= now,
+        type: prob || tempo || "PROB", // e.g. "TEMPO", "PROB30"
+      };
+    }
+  }
+  return worst;
+}
+
+// Times where the main forecast can change: each FM/BECMG start, and each
+// BECMG transition end (an FM1530 shows as 3:30 PM, not the next hour).
+function changeTimes(taf, from, to) {
+  const times = [];
+  for (const p of taf.fcsts.filter(isBase)) {
+    times.push(p.timeFrom);
+    if (p.fcstChange === "BECMG" && p.timeTo) times.push(p.timeTo);
+  }
+  return [...new Set(times)].filter((t) => t > from && t < to).sort((a, b) => a - b);
+}
+
+const speed = (p) => Number(p && p.wspd) || 0;
+const gustOf = (p) => Number(p && p.wgst) || 0;
+
+// A wind change worth its own timeline row: speed or peak wind changes by
+// WIND_CHANGE_KT or more, or gusts begin.
+function windShift(a, b) {
+  if (Math.abs(speed(b) - speed(a)) >= WIND_CHANGE_KT) return true;
+  const peakA = Math.max(speed(a), gustOf(a)), peakB = Math.max(speed(b), gustOf(b));
+  if (Math.abs(peakB - peakA) >= WIND_CHANGE_KT) return true;
+  if (gustOf(b) > 0 && gustOf(a) === 0) return true;
+  // Direction swing (e.g. a front: 180 -> 360), when both winds are strong enough to matter
+  const da = Number(a && a.wdir), db = Number(b && b.wdir);
+  if (!isNaN(da) && !isNaN(db) && a.wdir !== "VRB" && b.wdir !== "VRB" &&
+      speed(a) >= WIND_DIR_MIN_KT && speed(b) >= WIND_DIR_MIN_KT) {
+    const diff = Math.abs((((db - da) % 360) + 540) % 360 - 180);
+    if (diff >= WIND_DIR_CHANGE_DEG) return true;
+  }
+  return false;
+}
+
+// Next time after `from` that the category changes (or, with withWind, the wind).
+function nextChange(taf, from, lastP, withWind) {
+  const end = taf.validTimeTo || from + 30 * 3600;
+  for (const t of changeTimes(taf, from, end)) {
+    const p = prevailingAt(taf, t);
+    if (p && (p.cat !== lastP.cat || (withWind && windShift(lastP, p)))) return { t, cat: p.cat, p };
+  }
+  return null;
+}
+
+// Timeline rows: now, then the next changes (3 rows small, MEDIUM_ROWS medium).
+// Small marks category changes only; medium also marks big wind changes.
+// If the forecast changes less often, later rows step ahead 3 hours.
+function timeline(taf, now, cur, count = 3, withWind = false) {
+  const rows = [{ t: now, cat: cur.cat, now: true, p: cur }];
+  const end = taf.validTimeTo || now + 30 * 3600;
+  let last = rows[0];
+  while (rows.length < count) {
+    const ch = nextChange(taf, last.t, last.p, withWind);
+    if (ch) {
+      last = { t: ch.t, cat: ch.cat, now: false, p: ch.p };
+    } else {
+      const t = Math.floor(last.t / 3600) * 3600 + 3 * 3600;
+      if (t >= end) break;
+      const p = prevailingAt(taf, t);
+      last = { t, cat: p ? p.cat : last.cat, now: false, p: p || last.p };
+    }
+    rows.push(last);
+  }
+  return rows;
+}
+
+// First gust at or above GUST_ALERT_KT, now or within GUST_LOOKAHEAD_HRS,
+// in the main forecast or in a TEMPO/PROB group.
+function gustAhead(taf, now) {
+  const end = now + GUST_LOOKAHEAD_HRS * 3600;
+  const hits = [];
+  const t0 = tafStart(taf, now);
+  for (const t of [t0, ...changeTimes(taf, t0, end)]) {
+    const g = gustOf(prevailingAt(taf, t));
+    if (g >= GUST_ALERT_KT) hits.push({ t, g });
+  }
+  for (const p of taf.fcsts.filter(isTemp)) {
+    if (p.timeTo <= now || p.timeFrom >= end) continue;
+    if (gustOf(p) >= GUST_ALERT_KT) hits.push({ t: Math.max(p.timeFrom, now), g: gustOf(p) });
+  }
+  if (!hits.length) return null;
+  hits.sort((a, b) => a.t - b.t || b.g - a.g);
+  return { ...hits[0], active: hits[0].t <= now };
+}
+
+// Significant weather in a weather string like "-TSRA BR", most serious first.
+const HAZARDS = [
+  { re: /FC/,            rank: 9, icon: "🌪️", code: "FC" },   // funnel cloud
+  { re: /TS/,            rank: 8, icon: "⛈️", code: "TS" },   // thunderstorm (incl. VCTS)
+  { re: /FZRA/,          rank: 7, icon: "🧊", code: "FZRA" }, // freezing rain
+  { re: /FZDZ/,          rank: 7, icon: "🧊", code: "FZDZ" }, // freezing drizzle
+  { re: /GR/,            rank: 7, icon: "🧊", code: "GR" },   // hail
+  { re: /PL/,            rank: 6, icon: "🧊", code: "PL" },   // ice pellets
+  { re: /\+[A-Z]*SN/,    rank: 6, icon: "❄️", code: "+SN" },  // heavy snow
+  { re: /SN/,            rank: 5, icon: "❄️", code: "SN" },   // snow
+  { re: /SQ/,            rank: 5, icon: "💨", code: "SQ" },   // squall
+  { re: /FZFG/,          rank: 4, icon: "🧊", code: "FZFG" }, // freezing fog
+];
+function wxHazard(wx) {
+  if (!wx) return null;
+  return HAZARDS.find((h) => h.re.test(wx)) || null;
+}
+
+const groupTag = (p) => (hasProb(p) ? `PROB${p.probability} ` : p.fcstChange === "TEMPO" ? "TEMPO " : "");
+const whenText = (t, now) => (t <= now ? "now" : timeText(t));
+
+// The raw TAF text split into its parts, with times in epoch seconds:
+// [{ g: text, kind: "BASE" | "FM" | "BECMG" | "TEMPO" | "PROB", s: start, e: end }].
+// The opening part and FM last until the next FM; BECMG lasts until the next FM
+// (its change stays); TEMPO/PROB end at their stated time. Worked out once per TAF.
+function rawGroups(taf) {
+  if (taf._groups) return taf._groups;
+  const raw = String(taf.rawTAF || "").replace(/\s+/g, " ");
+  const from = taf.validTimeFrom, to = taf.validTimeTo || (from ? from + 30 * 3600 : null);
+  if (!from || !raw) return (taf._groups = []);
+  const base = new Date(from * 1000);
+  const at = (dd, hh, mm = 0) => {   // day/hour in the TAF's month (or the next, at month end)
+    let t = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), dd, hh, mm) / 1000;
+    if (t < from - 2 * 86400) t = Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + 1, dd, hh, mm) / 1000;
+    return t;
+  };
+  const groups = raw.split(/ (?=FM\d{6}|BECMG |TEMPO |PROB\d{2} )/).map((g, i) => {
+    let m, s = from, e = null;
+    const kind = i === 0 ? "BASE" : (g.match(/^(FM|BECMG|TEMPO|PROB)/) || [, "BASE"])[1];
+    if ((m = g.match(/^FM(\d{2})(\d{2})(\d{2})/))) s = at(+m[1], +m[2], +m[3]);
+    else if (i > 0 && (m = g.match(/\b(\d{2})(\d{2})\/(\d{2})(\d{2})\b/))) {
+      s = at(+m[1], +m[2]);
+      if (kind !== "BECMG") e = at(+m[3], +m[4]);
+    }
+    return { g, kind, s, e };
+  });
+  for (let i = 0; i < groups.length; i++) {
+    if (groups[i].e !== null) continue;
+    const next = groups.slice(i + 1).find((x) => (x.kind === "FM") && x.s > groups[i].s);
+    groups[i].e = next ? next.s : to;
+  }
+  return (taf._groups = groups);
+}
+
+// Times of the raw-TAF parts that contain wind shear (WSxxx/xxxxxKT): [{ s, e }].
+function rawShearTimes(taf) {
+  return rawGroups(taf).filter((x) => /\bWS\d{3}\/\d{5,6}KT/.test(x.g)).map(({ s, e }) => ({ s, e }));
+}
+
+// Every warning for now and the next TEMPO_LOOKAHEAD_HRS (gusts: GUST_LOOKAHEAD_HRS),
+// most serious first; ties go to the soonest. One per kind.
+function collectWarnings(taf, now, obs) {
+  const end = now + TEMPO_LOOKAHEAD_HRS * 3600;
+  const list = [];
+  const add = (key, rank, t, text) => list.push({ key, rank, t, text });
+
+  // Weather observed right now
+  const oh = obs && wxHazard(obs.wx);
+  if (oh) add(oh.code, oh.rank + 0.5, now, `${oh.icon} ${oh.code} now`);
+
+  // Weather in the main forecast, and in TEMPO/PROB groups
+  const t0 = tafStart(taf, now);
+  for (const t of [t0, ...changeTimes(taf, t0, end)]) {
+    const h = wxHazard((prevailingAt(taf, t) || {}).wx);
+    if (h) add(h.code, h.rank, t, `${h.icon} ${h.code} ${whenText(t, now)}`);
+  }
+  for (const p of taf.fcsts.filter(isTemp)) {
+    if (p.timeTo <= now || p.timeFrom >= end) continue;
+    const h = wxHazard(p.wxString);
+    const t = Math.max(p.timeFrom, now);
+    if (h) add(h.code, h.rank, t, `${h.icon} ${groupTag(p)}${h.code} ${whenText(t, now)}`);
+  }
+
+  // Low-level wind shear (WS group), only when it's in effect within the window.
+  // From the decoded groups; if the feed decoded none, from the raw TAF text.
+  let decoded = false;
+  for (const p of taf.fcsts) {
+    const has = (p.wshearHgt !== null && p.wshearHgt !== undefined) || (p.wshearSpd !== null && p.wshearSpd !== undefined);
+    if (!has) continue;
+    decoded = true;
+    if ((p.timeTo && p.timeTo <= now) || p.timeFrom >= end) continue;
+    const t = Math.max(p.timeFrom, now);
+    add("LLWS", 7, t, `🌀 LLWS ${whenText(t, now)}`);
+  }
+  if (!decoded) {
+    for (const g of rawShearTimes(taf)) {
+      if (g.e <= now || g.s >= end) continue;
+      const t = Math.max(g.s, now);
+      add("LLWS", 7, t, `🌀 LLWS ${whenText(t, now)}`);
+    }
+  }
+
+  // TEMPO/PROB worse category
+  const temp = temporaryAhead(taf, now);
+  if (temp) {
+    const when = temp.active ? "" : ` ${timeText(temp.t)}`;
+    add("CAT", { LIFR: 6, IFR: 5, MVFR: 3 }[temp.cat] || 3, temp.t, `⚠️ ${temp.type} ${CAT[temp.cat].label}${when}`);
+  }
+
+  // Gusts
+  const gust = gustAhead(taf, now);
+  if (gust) add("GUST", 2, gust.t, `💨 G${gust.g} ${gust.active ? "now" : "at " + timeText(gust.t)}`);
+
+  // Soonest of each kind, then most serious first
+  const best = {};
+  for (const w of list.sort((a, b) => a.t - b.t || b.rank - a.rank)) if (!best[w.key]) best[w.key] = w;
+  return Object.values(best).sort((a, b) => b.rank - a.rank || a.t - b.t);
+}
+
+// ---------- Text ----------
+function ceilText(p) {
+  // No cloud layers AND no visibility: the sky isn't known, so don't claim SKC
+  if (p.ceil === null && !(p.clouds || []).length && (p.vis === null || p.vis === undefined)) return "—";
+  if (p.ceil === null) {
+    const few = (p.clouds || []).find((c) => c.base !== null && c.base !== undefined);
+    if (few) return `${few.cover}${String(Math.round(few.base / 100)).padStart(3, "0")}`;
+    return "SKC";
+  }
+  const layer = (p.clouds || []).find((c) => c.base === p.ceil);
+  const cover = layer ? layer.cover : "VV";
+  return `${cover}${String(Math.round(p.ceil / 100)).padStart(3, "0")}`;
+}
+
+function visText(v) {
+  if (v === null) return "—";
+  if (v > 6) return "6+";
+  if (v > 0 && v < 0.25) return "<1/4";
+  if (Number.isInteger(v)) return String(v);
+  // Show fractions the way a TAF writes them: 1/4, 1/2, 3/4, 1 1/2 ...
+  const whole = Math.floor(v);
+  const frac = { 0.25: "1/4", 0.5: "1/2", 0.75: "3/4" }[Math.round((v - whole) * 4) / 4];
+  if (frac) return whole ? `${whole} ${frac}` : frac;
+  return String(Math.round(v * 100) / 100);
+}
+
+function windText(p) {
+  if (!p || p.wspd === null || p.wspd === undefined) return "—";
+  const spd = Number(p.wspd) || 0;
+  if (spd === 0) return "Calm";
+  const dir = p.wdir === "VRB" || p.wdir === null || p.wdir === undefined
+    ? "VRB" : String(p.wdir).padStart(3, "0");
+  return `${dir}@${spd}${p.wgst ? "G" + p.wgst : ""}`;
+}
+
+// "6 PM" if today, else "Mon 6 PM"
+function dayTimeText(epoch) {
+  const d = new Date(epoch * 1000);
+  if (d.toDateString() === new Date().toDateString()) return timeText(epoch);
+  const df = new DateFormatter();
+  df.dateFormat = "EEE";
+  return `${df.string(d)} ${timeText(epoch)}`;
+}
+
+function timeText(epoch) {
+  const d = new Date(epoch * 1000);
+  const df = new DateFormatter();
+  df.dateFormat = d.getMinutes() ? "h:mm a" : "h a";
+  return df.string(d);
+}
+
+// True between sunrise and sunset (sun's center above -0.833°, the standard
+// sunrise/sunset definition). Accurate to a minute or two, plenty for an icon.
+function sunIsUp(date, lat, lon) {
+  const rad = Math.PI / 180;
+  const d = date.getTime() / 86400000 - 10957.5; // days since 2000-01-01 12:00 UTC
+  const g = (357.529 + 0.98560028 * d) * rad;
+  const q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
+  const e = (23.439 - 0.00000036 * d) * rad;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const gmst = (18.697374558 + 24.06570982441908 * d) * 15 * rad;
+  const ha = gmst + lon * rad - ra;
+  const alt = Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(ha));
+  return alt / rad > -0.833;
+}
+
+function headerIcon(cat) {
+  const lat = SITE.lat ?? TDW.lat, lon = SITE.lon ?? TDW.lon;
+  if (!sunIsUp(new Date(), lat, lon) && NIGHT_ICON[cat]) return NIGHT_ICON[cat];
+  return ICON[cat];
+}
+
+// ---------- Widget ----------
+function addLine(w, str, font, color) {
+  const t = w.addText(str);
+  t.font = font;
+  t.textColor = color;
+  t.lineLimit = 1;
+  t.minimumScaleFactor = 0.75;
+  return t;
+}
+
+// One timeline row. On the "Now" row, if the latest METAR's category differs
+// from what the TAF forecast for now, a small "fcst MVFR" shows before it.
+function addTimelineRow(stack, row, withWind) {
+  const r = stack.addStack();
+  r.layoutHorizontally();
+  r.centerAlignContent();
+  r.setPadding(withWind ? 3 : 2, 7, withWind ? 3 : 2, 7);
+  r.cornerRadius = 7;
+  r.backgroundColor = row.now ? ROW_NOW : ROW_LATER;
+  addLine(r, `${DOT[row.cat]} ${row.now ? "Now" : timeText(row.t)}`, Font.semiboldSystemFont(10), WHITE);
+  r.addSpacer();
+  if (row.fcst) {
+    addLine(r, `fcst ${CAT[row.fcst].label}`, Font.systemFont(9), RANK[row.cat] > RANK[row.fcst] ? WARN : FAINT);
+    r.addSpacer(4);
+  }
+  if (withWind) {
+    addLine(r, windText(row.p), Font.semiboldSystemFont(10), windColor(row.p, SOFT));
+    const catBox = r.addStack();
+    catBox.size = new Size(40, 0);
+    catBox.addSpacer();
+    addLine(catBox, CAT[row.cat].label, Font.heavySystemFont(11), WHITE);
+  } else {
+    addLine(r, CAT[row.cat].label, Font.heavySystemFont(11), WHITE);
+  }
+}
+
+// When the TAF's forecast starts: now, or later if it isn't in effect yet.
+const tafStart = (taf, now) => Math.max(now, taf.validTimeFrom || 0);
+
+// Timeline rows from the TAF, with the "Now" row taken from the METAR if there is one.
+// cur = the forecast at tafStart. If the TAF hasn't started yet, its rows begin at
+// its start time (not labeled "Now"), after a "Now" row from the METAR if there is one.
+function rowsFor(taf, now, cur, obs, count, withWind) {
+  const start = tafStart(taf, now);
+  if (start > now) {
+    const later = timeline(taf, start, cur, obs ? count - 1 : count, withWind);
+    later[0] = { ...later[0], now: false };
+    return obs ? [{ t: now, cat: obs.cat, now: true, p: obs, fcst: null }, ...later] : later;
+  }
+  const rows = timeline(taf, now, cur, count, withWind);
+  if (obs) rows[0] = { ...rows[0], cat: obs.cat, p: obs, fcst: obs.cat !== cur.cat ? cur.cat : null };
+  return rows;
+}
+
+function widgetSize() {
+  const fam = config.runsInWidget ? config.widgetFamily : PREVIEW_SIZE;
+  return ["medium", "large", "extraLarge"].includes(fam) ? "medium" : "small";
+}
+
+const windColor = (p, normal) => (gustOf(p) >= GUST_ALERT_KT ? WARN : normal);
+
+function issuedText(taf) {
+  const issued = taf.issueTime ? new Date(taf.issueTime) : null;
+  if (!issued || isNaN(issued)) return "--";
+  const df = new DateFormatter();
+  df.useShortTimeStyle();
+  return df.string(issued);
+}
+
+// Up to `max` warning lines, most serious first. If there are more, the last line
+// says how many more (e.g. "⛈️ TS 3 PM · +2 more"). Returns how many were shown.
+function addWarningLines(stack, warnings, max) {
+  const shown = warnings.slice(0, max);
+  const more = warnings.length - shown.length;
+  shown.forEach((w, i) => {
+    if (i > 0) stack.addSpacer(1);
+    const last = i === shown.length - 1 && more > 0;
+    addLine(stack, last ? `${w.text} · +${more} more` : w.text, Font.semiboldSystemFont(10), WARN);
+  });
+  return shown.length;
+}
+
+// METAR report time, e.g. "METAR 11:31 PM", with the reporting airport when it's
+// a backup ("AMA METAR 11:31 PM"). Orange when over METAR_OLD_MINUTES old at the
+// last refresh, or "⚠️ No recent METAR" when there isn't one.
+function addMetarAge(stack, obs, size = 9) {
+  if (!obs || !obs.time) {
+    addLine(stack, "⚠️ No recent METAR", Font.semiboldSystemFont(size), WARN);
+    return;
+  }
+  const old = (Date.now() - obs.time.getTime()) / 60000 > METAR_OLD_MINUTES;
+  const src = obs.source && obs.source !== STATION ? `${shortId(obs.source)} ` : "";
+  const df = new DateFormatter();
+  df.useShortTimeStyle();
+  addLine(stack, `${old ? "⚠️ " : ""}${src}METAR ${df.string(obs.time)}`, Font.systemFont(size), old ? WARN : FAINT);
+}
+
+// "Issued 5:20 PM · KAMA", or "⚠️ Cached 5:20 PM · KAMA" when offline.
+function addIssuedLine(stack, taf, stale) {
+  addLine(stack, `${stale ? "⚠️ Cached" : "Issued"} ${issuedText(taf)} · ${taf._source || STATION}`,
+    Font.systemFont(9), stale ? WARN : FAINT);
+}
+
+function buildWidget(taf, stale, obs) {
+  const now = Date.now() / 1000;
+  const started = tafStart(taf, now) <= now;   // false: the TAF hasn't started yet
+  const cur = prevailingAt(taf, tafStart(taf, now));
+  if (!cur) obs = null;
+  // What "now" shows: the METAR, else the TAF if it's in effect, else nothing (N/A).
+  const shown = obs || (started ? cur : null);
+  const fromFcst = !obs && !!shown;           // labeled "fcst" so it's never mistaken for an observation
+  const catKey = shown ? shown.cat : "UNK";
+  const style = CAT[catKey];
+  const warnings = cur ? collectWarnings(taf, now, obs) : [];
+
+  const w = new ListWidget();
+  const g = new LinearGradient();
+  g.colors = [new Color(style.top), new Color(style.bottom)];
+  g.locations = [0, 1];
+  g.startPoint = new Point(0, 0);
+  g.endPoint = new Point(1, 1);
+  w.backgroundGradient = g;
+  w.setPadding(12, 13, 12, 13);
+  w.url = `https://aviationweather.gov/data/taf/?ids=${taf._source || STATION}`;
+  w.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60 * 1000);
+
+  const ctx = { taf, stale, now, cur, obs, shown, catKey, style, warnings, started, fromFcst };
+  if (widgetSize() === "medium") buildMedium(w, ctx);
+  else buildSmall(w, ctx);
+  return w;
+}
+
+function buildSmall(w, { taf, stale, now, cur, obs, shown, catKey, style, warnings, started, fromFcst }) {
+  // Header: icon + name, and always the TAF issue time (orange ⚠️ when cached)
+  const backup = taf._source && taf._source !== STATION;
+  const head = w.addStack();
+  head.centerAlignContent();
+  addLine(head, `${headerIcon(catKey)} ${LABEL} TAF`, Font.boldSystemFont(10), SOFT);
+  head.addSpacer();
+  // TAF issue time, or when it starts if it isn't in effect yet
+  const when = started ? issuedText(taf) : `starts ${timeText(taf.validTimeFrom)}`;
+  const tag = `${stale ? "⚠️ " : ""}${backup ? shortId(taf._source) + " " : ""}${when}`;
+  addLine(head, tag, Font.semiboldSystemFont(9), stale || !started ? WARN : SOFT);
+
+  w.addSpacer(2);
+
+  // Category + current ceiling and visibility
+  const top = w.addStack();
+  top.layoutHorizontally();
+  top.centerAlignContent();
+  addLine(top, style.label, Font.heavySystemFont(28), WHITE);
+  if (fromFcst) addLine(top, " fcst", Font.semiboldSystemFont(9), SOFT);
+  top.addSpacer();
+  if (shown) {
+    const cond = top.addStack();
+    cond.layoutVertically();
+    const c1 = cond.addStack(); c1.addSpacer();
+    addLine(c1, `☁️ ${ceilText(shown)}`, Font.semiboldSystemFont(10), WHITE);
+    const c2 = cond.addStack(); c2.addSpacer();
+    addLine(c2, `👁️ ${visText(shown.vis)} SM`, Font.semiboldSystemFont(10), WHITE);
+  }
+
+  if (cur) {
+    w.addSpacer(6);
+    rowsFor(taf, now, cur, obs, 3, false).forEach((row, i) => {
+      if (i > 0) w.addSpacer(3);
+      addTimelineRow(w, row, false);
+    });
+  }
+
+  w.addSpacer();
+  addMetarAge(w, obs);
+  w.addSpacer(1);
+  if (!addWarningLines(w, warnings, 1)) {
+    const until = !started ? `TAF starts ${dayTimeText(taf.validTimeFrom)}`
+      : taf.validTimeTo ? `Valid until ${dayTimeText(taf.validTimeTo)}` : `Issued ${issuedText(taf)}`;
+    addLine(w, until, Font.systemFont(9), FAINT);
+  }
+}
+
+// Medium: current conditions on the left, a longer timeline with wind on the right.
+function buildMedium(w, { taf, stale, now, cur, obs, shown, catKey, style, warnings, started, fromFcst }) {
+  const body = w.addStack();
+  body.layoutHorizontally();
+  body.spacing = 12;
+
+  // Left column
+  const left = body.addStack();
+  left.layoutVertically();
+  left.size = new Size(118, 0);
+  const backup = taf._source && taf._source !== STATION;
+  const head = left.addStack();
+  head.centerAlignContent();
+  addLine(head, `${headerIcon(catKey)} ${LABEL} TAF`, Font.boldSystemFont(10), SOFT);
+  head.addSpacer(4);
+  const tag = [backup ? `via ${shortId(taf._source)}` : "", stale ? "cached" : ""].filter(Boolean).join(" · ");
+  if (tag) addLine(head, tag, Font.semiboldSystemFont(9), stale ? WARN : SOFT);
+  left.addSpacer(2);
+  const big = left.addStack();
+  big.centerAlignContent();
+  addLine(big, style.label, Font.heavySystemFont(30), WHITE);
+  if (fromFcst) addLine(big, " fcst", Font.semiboldSystemFont(9), SOFT);
+  left.addSpacer(3);
+  if (shown) {
+    addLine(left, `☁️ ${ceilText(shown)}`, Font.semiboldSystemFont(10), WHITE);
+    left.addSpacer(1);
+    addLine(left, `👁️ ${visText(shown.vis)} SM`, Font.semiboldSystemFont(10), WHITE);
+    left.addSpacer(1);
+    addLine(left, `🧭 ${windText(shown)}`, Font.semiboldSystemFont(10), windColor(shown, WHITE));
+  }
+  left.addSpacer();
+  if (addWarningLines(left, warnings, 2)) left.addSpacer(1);
+  if (!started) addLine(left, `TAF starts ${dayTimeText(taf.validTimeFrom)}`, Font.semiboldSystemFont(9), WARN);
+  addMetarAge(left, obs);
+
+  // Right column: timeline with wind
+  const right = body.addStack();
+  right.layoutVertically();
+  if (cur) {
+    rowsFor(taf, now, cur, obs, MEDIUM_ROWS, true).forEach((row, i) => {
+      if (i > 0) right.addSpacer(3);
+      addTimelineRow(right, row, true);
+    });
+  }
+  right.addSpacer();
+  addIssuedLine(right, taf, stale);
+}
+
+function errorWidget(msg) {
+  const w = new ListWidget();
+  const g = new LinearGradient();
+  g.colors = [new Color(CAT.UNK.top), new Color(CAT.UNK.bottom)];
+  g.locations = [0, 1];
+  w.backgroundGradient = g;
+  addLine(w, `${ICON.UNK} ${LABEL} TAF`, Font.boldSystemFont(10), SOFT);
+  w.addSpacer(8);
+  addLine(w, "N/A", Font.heavySystemFont(36), WHITE);
+  addLine(w, `⚠️ ${msg}`, Font.systemFont(11), WHITE);
+  w.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
+  return w;
+}
+
+// ---------- Run ----------
+let widget;
+try {
+  await resolveNearest(true);
+  await loadSite(false); // position only: no field elevation needed here
+  await fillBackup(true);
+  const { taf, stale } = await fetchTaf();
+  if (SITE.lat === null && num(taf.lat) !== null) { SITE.lat = num(taf.lat); SITE.lon = num(taf.lon); }
+  const obs = await fetchObs();
+  widget = buildWidget(taf, stale, obs);
+} catch (e) {
+  widget = errorWidget(`No TAF for ${LABEL}${BACKUP_TAF_STATION ? " or " + shortId(BACKUP_TAF_STATION) : ""}`);
+}
+
+if (config.runsInWidget) {
+  Script.setWidget(widget);
+} else if (widgetSize() === "medium") {
+  await widget.presentMedium();
+} else {
+  await widget.presentSmall();
+}
+Script.complete();
