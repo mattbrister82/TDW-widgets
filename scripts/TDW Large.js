@@ -1290,8 +1290,10 @@ function addMetarAge(stack, obs, size = 9) {
 
 // "Issued 5:20 PM · KAMA", or "⚠️ Cached 5:20 PM · KAMA" when offline.
 function addIssuedLine(stack, taf, stale) {
+  // "AMA TAF 5:38 PM" (airport named when it's not this one), "⚠️ Cached AMA TAF 5:38 PM" when offline
+  const src = taf._source && taf._source !== STATION ? `${shortId(taf._source)} ` : "";
   const next = !stale && taf._newFrom ? ` · new TAF ${timeText(taf._newFrom)}` : "";
-  addLine(stack, `${stale ? "⚠️ Cached" : "Issued"} ${issuedText(taf)} · ${taf._source || STATION}${next}`,
+  addLine(stack, `${stale ? "⚠️ Cached " : ""}${src}TAF ${issuedText(taf)}${next}`,
     Font.systemFont(9), stale ? WARN : FAINT);
 }
 

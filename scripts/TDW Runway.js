@@ -837,7 +837,10 @@ function buildWidget(metar, stale) {
   const medium = widgetSize() === "medium";
   const src = metar._source && metar._source !== STATION ? ` · ${metar._source.replace(/^K/, "")}` : "";
   const label = stale ? "⚠️ Cached " : (medium || da === null ? "Updated " : "");
-  const ft = foot.addText(`${label}${df.string(obsDate(metar))}${src}`);
+  // Medium: "AMA METAR 8:53 PM" (airport named when it's a backup); small keeps "8:53 PM · AMA"
+  const srcName = metar._source && metar._source !== STATION ? `${shortId(metar._source)} ` : "";
+  const ft = foot.addText(medium ? `${stale ? "⚠️ Cached " : ""}${srcName}METAR ${df.string(obsDate(metar))}`
+    : `${label}${df.string(obsDate(metar))}${src}`);
   ft.lineLimit = 1;
   ft.minimumScaleFactor = 0.8;
   ft.font = Font.systemFont(9);
