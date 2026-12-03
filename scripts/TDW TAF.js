@@ -1363,13 +1363,14 @@ function buildSmall(w, { taf, stale, now, cur, obs, shown, catKey, style, warnin
   }
 
   w.addSpacer();
-  addMetarAge(w, obs);
-  w.addSpacer(1);
+  // Warning (or valid-until) first, then the METAR time underneath
   if (!addWarningLines(w, warnings, 1)) {
     const until = !started ? `TAF starts ${dayTimeText(taf.validTimeFrom)}`
       : taf.validTimeTo ? `Valid until ${dayTimeText(taf.validTimeTo)}` : `Issued ${issuedText(taf)}`;
     addLine(w, until, Font.systemFont(9), FAINT);
   }
+  w.addSpacer(1);
+  addMetarAge(w, obs);
 }
 
 // Medium: current conditions on the left, a longer timeline with wind on the right.
