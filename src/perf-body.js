@@ -118,8 +118,7 @@ async function loadMetar(id) {
     const data = await req.loadJSON();
     if (!Array.isArray(data) || data.length === 0) return null;
     const m = data[0];
-    const ageMin = (Date.now() - obsDate(m).getTime()) / 60000;  // over 5 min ahead = bad report time
-    if (!isFinite(ageMin) || ageMin < -5 || ageMin > OBS_MAX_AGE_MINUTES) return null;
+    if (!usableAge(m, OBS_MAX_AGE_MINUTES)) return null; // no time, bad time or too old
     if (num(m.temp) === null || !num(m.altim)) return null;
     m._source = id;
     return m;
@@ -138,7 +137,7 @@ async function fetchMetar() {
   }
   const c = readJson(fm, cache);
   if (c) {
-    if ((Date.now() - obsDate(c).getTime()) / 3600000 <= MAX_CACHE_HOURS) return { m: c, stale: true };
+    if (usableAge(c, MAX_CACHE_HOURS * 60)) return { m: c, stale: true };
   }
   return null;
 }

@@ -10,7 +10,7 @@ async function fetchMetarCached() {
   }
   const c = readJson(fm, cache);
   if (c) {
-    if ((Date.now() - obsDate(c).getTime()) / 3600000 <= MAX_CACHE_HOURS) return { m: c, stale: true };
+    if (usableAge(c, MAX_CACHE_HOURS * 60)) return { m: c, stale: true };
   }
   return null;
 }

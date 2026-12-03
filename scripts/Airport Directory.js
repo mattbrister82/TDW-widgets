@@ -20,11 +20,13 @@ const SOURCES = [
 function surfaceKind(s) {
   const u = String(s || "").toUpperCase().trim();
   if (/WATER/.test(u) || u === "W") return "water";
-  if (/DIRT|SOIL|SAND|CLAY|CALICHE|(^|[^A-Z])GRE([^A-Z]|$)|EARTH/.test(u) || u === "D") return "dirt";
-  if (/GVL|GRVL|GRAVEL/.test(u) || u === "G") return "gravel";
+  if (/DIRT|SOIL|SAND|CLAY|CALICHE|EARTH/.test(u) || u === "D") return "dirt";
+  if (/GVL|GRVL|GRAVEL|(^|[^A-Z])GRE([^A-Z]|$)/.test(u) || u === "G") return "gravel"; // GRE = OurAirports gravel
   if (/TURF|TORF|GRS|GRAS|SOD/.test(u) || u === "T") return "grass";
-  // Paved: asphalt, concrete, treated, etc. Blank or unrecognized = "unknown", never assumed paved.
-  if (/ASP|ASH|CON|PEM|BIT|TRTD|TREATED|COP|COM|PER|PAVED|MAC|TARMAC/.test(u) || u === "A" || u === "C") return null;
+  // Paved: asphalt, concrete, treated, etc. Blank or unrecognized = "unknown", never assumed
+  // paved; so are PER (permanent, type unknown), BIT (bitumen) and MAC (macadam).
+  if (/^(PER|BIT|BITUMEN|MAC|MACADAM)$/.test(u)) return "unknown";
+  if (/ASP|ASH|CON|PEM|TRTD|TREATED|COP|COM|PAVED|TARMAC/.test(u) || u === "A" || u === "C") return null;
   return "unknown";
 }
 

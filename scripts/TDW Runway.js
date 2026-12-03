@@ -39,6 +39,15 @@ let STATION = CUSTOM ? PARAM_CODES[0] : TDW.station;
 // Parameter is used for both.
 let BACKUP_STATION = CUSTOM ? PARAM_CODES[1] || null : TDW.backup;     // METAR backup
 let BACKUP_TAF_STATION = BACKUP_STATION;                               // TAF backup
+// Minutes since a weather report was issued, from its own time; NaN if it has none
+// or it can't be read. usableAge: a real time, at most 5 min in the future (clock
+// differences), and no older than maxMin. Used for live and saved reports alike.
+function reportAgeMin(m) {
+  const t = m && m.obsTime ? Number(m.obsTime) * 1000 : (m && m.reportTime ? new Date(m.reportTime).getTime() : NaN);
+  return (Date.now() - t) / 60000;
+}
+const usableAge = (m, maxMin) => { const a = reportAgeMin(m); return isFinite(a) && a >= -5 && a <= maxMin; };
+
 // A saved JSON file, or null if it's missing or damaged (never throws, so one bad
 // file can't take the whole widget down).
 function readJson(fm, path) {
@@ -185,11 +194,13 @@ const AVOID_UNPAVED = true;
 function surfaceKind(s) {
   const u = String(s || "").toUpperCase().trim();
   if (/WATER/.test(u) || u === "W") return "water";
-  if (/DIRT|SOIL|SAND|CLAY|CALICHE|(^|[^A-Z])GRE([^A-Z]|$)|EARTH/.test(u) || u === "D") return "dirt";
-  if (/GVL|GRVL|GRAVEL/.test(u) || u === "G") return "gravel";
+  if (/DIRT|SOIL|SAND|CLAY|CALICHE|EARTH/.test(u) || u === "D") return "dirt";
+  if (/GVL|GRVL|GRAVEL|(^|[^A-Z])GRE([^A-Z]|$)/.test(u) || u === "G") return "gravel"; // GRE = OurAirports gravel
   if (/TURF|TORF|GRS|GRAS|SOD/.test(u) || u === "T") return "grass";
-  // Paved: asphalt, concrete, treated, etc. Blank or unrecognized = "unknown", never assumed paved.
-  if (/ASP|ASH|CON|PEM|BIT|TRTD|TREATED|COP|COM|PER|PAVED|MAC|TARMAC/.test(u) || u === "A" || u === "C") return null;
+  // Paved: asphalt, concrete, treated, etc. Blank or unrecognized = "unknown", never assumed
+  // paved; so are PER (permanent, type unknown), BIT (bitumen) and MAC (macadam).
+  if (/^(PER|BIT|BITUMEN|MAC|MACADAM)$/.test(u)) return "unknown";
+  if (/ASP|ASH|CON|PEM|TRTD|TREATED|COP|COM|PAVED|TARMAC/.test(u) || u === "A" || u === "C") return null;
   return "unknown";
 }
 // Runway name with its surface mark: "26 🌱", "26 dirt", "26 ?" (surface unknown);
@@ -474,11 +485,8 @@ async function loadStation(id) {
     const data = await req.loadJSON();
     if (!Array.isArray(data) || data.length === 0) return null;
     const m = data[0];
-    // Needs a real report time: none, unreadable, or more than 5 min in the future = not usable
-    const t = m.obsTime ? m.obsTime * 1000 : (m.reportTime ? new Date(m.reportTime).getTime() : NaN);
-    const ageMin = (Date.now() - t) / 60000;
-    const hasWind = num(m.wspd) !== null;
-    if (!hasWind || !isFinite(ageMin) || ageMin < -5 || ageMin > MAX_AGE_MINUTES) return null;
+    // Needs wind and a real report time (none, unreadable or in the future = not usable)
+    if (num(m.wspd) === null || !usableAge(m, MAX_AGE_MINUTES)) return null;
     m._source = id;
     return m;
   } catch (e) {
@@ -501,8 +509,7 @@ async function fetchMetar() {
   }
   const cached = readJson(fm, cache);
   if (cached) {
-    const ageHrs = (Date.now() - obsDate(cached).getTime()) / 3600000;
-    if (ageHrs <= MAX_CACHE_HOURS) return { metar: cached, stale: true };
+    if (usableAge(cached, MAX_CACHE_HOURS * 60)) return { metar: cached, stale: true };
   }
   throw new Error("No METAR");
 }
