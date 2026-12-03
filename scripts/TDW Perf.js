@@ -894,7 +894,7 @@ const barColor = (p, capped) => (p > 100 ? COL.red : p >= CAUTION_PCT || capped 
 const ft = (v) => (Number.isFinite(v) ? `${Math.ceil(v - 1e-9).toLocaleString("en-US")}′` : "—");
 const pctText = (p) => (Number.isFinite(p) ? `${Math.ceil(p - 1e-9)}%` : "N/A");
 // Runway left over after the needed distance, or how much is missing
-const leftText = (len, need) => (!Number.isFinite(need) ? "" : len - need >= 0 ? ` · ${ft(len - need)} left` : ` · ${ft(need - len)} short`);
+const leftText = (len, need) => (!Number.isFinite(need) ? "" : len - need >= 0 ? `${ft(len - need)} left` : `${ft(need - len)} short`);
 
 function txt(stack, str, size, weight, color) {
   const t = stack.addText(str);
@@ -958,11 +958,11 @@ function header(w, ctx, size) {
 
 function chips(w, ctx) {
   const row = w.addStack();
-  row.spacing = 6;
+  row.spacing = 5; // five chips: weight, press alt, temp, wind, DA
   const chip = (label, value, color) => {
     const c = row.addStack();
     c.layoutVertically();
-    c.setPadding(5, 7, 5, 7);
+    c.setPadding(5, 6, 5, 6);
     c.cornerRadius = 9;
     c.backgroundColor = COL.card;
     txt(c, label, 10, "", COL.label);
@@ -975,6 +975,10 @@ function chips(w, ctx) {
   const spd = Number(ctx.m.wspd) || 0;
   const wdir = ctx.m.wdir === "VRB" || isNaN(Number(ctx.m.wdir)) ? "VRB" : String(Number(ctx.m.wdir)).padStart(3, "0");
   chip("Wind", spd === 0 ? "Calm" : `${wdir}@${spd}${ctx.m.wgst ? "G" + ctx.m.wgst : ""}${rangeText(ctx.m)}`);
+  // Density altitude ("~" = estimated: backup weather or approximate field elevation); orange at 6,000 ft and up
+  const daApprox = SITE.elevApprox || ctx.m._source !== STATION;
+  const da = ctx.ev.da;
+  chip("DA", Number.isFinite(da) ? `${daApprox ? "~" : ""}${ft(da)}` : "—", Number.isFinite(da) && da >= 6000 ? COL.orangeT : COL.white);
 }
 
 // Why no runway qualifies (shown on every size): tailwind limit, crosswind, grass only, or distance
@@ -1017,7 +1021,7 @@ function bestCard(w, ctx, compact) {
   const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
   const width = compact ? 150 : Math.max(220, Math.min(316, (pad ? 400 : sw) - 84));
   const cap = capOf(e);
-  const line = (icon, name, r, len, detail) => {
+  const line = (icon, name, r, len, detail, left = "") => {
     const l = card.addStack();
     l.centerAlignContent();
     txt(l, `${icon} ${name}`, 11, "semi", COL.white);
@@ -1027,8 +1031,11 @@ function bestCard(w, ctx, compact) {
     if (!compact) {
       bar(card, { ...r, capped: cap }, len, width);
       card.addSpacer(2);
+      // Detail under the bar, with the runway left (or short) at the bar's right end
       const d = card.addStack();
+      d.size = new Size(width, 0);
       txt(d, detail, 10, "", r.pct > 100 ? COL.redT : COL.text);
+      if (left) { d.addSpacer(); txt(d, left, 10, "semi", r.pct > 100 ? COL.redT : COL.text); }
       card.addSpacer(4);
     } else {
       txt(card, detail, 10, "", COL.text);
@@ -1040,10 +1047,10 @@ function bestCard(w, ctx, compact) {
   if (!compact) {
     // Large: takeoff ground roll, takeoff over 50 ft, landing, each with its own bar
     line("🛫", `Takeoff · ground roll${to.basis === "roll" ? "" : ""}`, { roll: to.roll, total: to.roll, need: to.rollNeed, pct: to.rollPct, basis: "roll" }, e.tora,
-      `Roll ${ft(to.roll)} ${sf} = ${ft(to.rollNeed)}${leftText(e.tora, to.rollNeed)}`);
+      `Roll ${ft(to.roll)} ${sf} = ${ft(to.rollNeed)}`, leftText(e.tora, to.rollNeed));
     line("🛫", "Takeoff · over 50′", { roll: to.roll, total: to.total, need: to.obsNeed, pct: to.obsPct, basis: "obs" }, e.tora,
-      `Over 50′ ${ft(to.total)} ${sf} = ${ft(to.obsNeed)}${leftText(e.tora, to.obsNeed)}`);
-    line("🛬", "Landing · over 50′", e.l100, e.lda, `Roll ${ft(e.l100.roll)} · 50′ ${ft(e.l100.total)} ${sf} = ${ft(e.l100.need)}${leftText(e.lda, e.l100.need)}`);
+      `Over 50′ ${ft(to.total)} ${sf} = ${ft(to.obsNeed)}`, leftText(e.tora, to.obsNeed));
+    line("🛬", "Landing · over 50′", e.l100, e.lda, `Roll ${ft(e.l100.roll)} · 50′ ${ft(e.l100.total)} ${sf} = ${ft(e.l100.need)}`, leftText(e.lda, e.l100.need));
     if (rollFitsObsNot) {
       txt(card, "Ground roll fits, but the factored 50′ takeoff distance exceeds the runway.", 10, "semi", COL.redT);
     } else if (e.obsNote) {
@@ -1140,9 +1147,8 @@ function footer(w, ctx) {
   else if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);
   const f = w.addStack();
-  const daApprox = SITE.elevApprox || ctx.m._source !== STATION; // "~" = estimated
-  const daText = isFinite(ctx.ev.da) ? `DA ${daApprox ? "~" : ""}${ft(ctx.ev.da)}` : "DA —";
-  const nt = txt(f, notes.length ? `${daText} · ${notes.join(" · ")}` : daText, 10, "", notes.length ? COL.orangeT : COL.label);
+  // DA is in the chip row at the top
+  const nt = txt(f, notes.length ? notes.join(" · ") : "", 10, "", COL.orangeT);
   nt.lineLimit = 3; // warnings wrap rather than get cut off
   f.addSpacer();
   txt(f, `${ROLL_ONLY ? "TO roll" : "TO over 50′"} · ${AC_ON ? "A/C on" : "A/C off"} · × ${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
