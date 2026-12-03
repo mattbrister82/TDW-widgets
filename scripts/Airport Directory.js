@@ -23,10 +23,12 @@ function surfaceKind(s) {
   if (/DIRT|SOIL|SAND|CLAY|CALICHE|EARTH/.test(u) || u === "D") return "dirt";
   if (/GVL|GRVL|GRAVEL|(^|[^A-Z])GRE([^A-Z]|$)/.test(u) || u === "G") return "gravel"; // GRE = OurAirports gravel
   if (/TURF|TORF|GRS|GRAS|SOD/.test(u) || u === "T") return "grass";
-  // Paved: asphalt, concrete, treated, etc. Blank or unrecognized = "unknown", never assumed
-  // paved; so are PER (permanent, type unknown), BIT (bitumen) and MAC (macadam).
-  if (/^(PER|BIT|BITUMEN|MAC|MACADAM)$/.test(u)) return "unknown";
-  if (/ASP|ASH|CON|PEM|TRTD|TREATED|COP|COM|PAVED|TARMAC/.test(u) || u === "A" || u === "C") return null;
+  // Paved only when one of its parts is a known asphalt or concrete code (whole parts,
+  // e.g. "ASPH-G", "CONC-TRTD", "ASPH/ CONC"). Anything else, including blank, PER
+  // (permanent, type unknown), BIT, MAC, and TRTD/COP/COM on their own, is "unknown":
+  // never assumed paved.
+  const PAVED = ["A", "C", "ASP", "ASPH", "ASPHALT", "ASHPHALT", "CON", "CONC", "CONCRETE", "PEM", "PAVED", "TARMAC"];
+  if (u.split(/[^A-Z]+/).some((part) => PAVED.includes(part))) return null;
   return "unknown";
 }
 

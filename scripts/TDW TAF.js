@@ -41,7 +41,8 @@ let STATION = CUSTOM ? PARAM_CODES[0] : TDW.station;
 // Backups are kept separately for the METAR and the TAF: the nearest airport with
 // a current METAR isn't always the nearest one with a TAF. A second code in
 // Parameter is used for both.
-let BACKUP_STATION = CUSTOM ? PARAM_CODES[1] || null : TDW.backup;     // METAR backup
+// A second code is always used, Tradewind included ("TDW LBB" = LBB as backup).
+let BACKUP_STATION = PARAM_CODES[1] || (CUSTOM ? null : TDW.backup);   // METAR backup
 let BACKUP_TAF_STATION = BACKUP_STATION;                               // TAF backup
 // Minutes since a weather report was issued, from its own time; NaN if it has none
 // or it can't be read. usableAge: a real time, at most 5 min in the future (clock
@@ -201,10 +202,12 @@ function surfaceKind(s) {
   if (/DIRT|SOIL|SAND|CLAY|CALICHE|EARTH/.test(u) || u === "D") return "dirt";
   if (/GVL|GRVL|GRAVEL|(^|[^A-Z])GRE([^A-Z]|$)/.test(u) || u === "G") return "gravel"; // GRE = OurAirports gravel
   if (/TURF|TORF|GRS|GRAS|SOD/.test(u) || u === "T") return "grass";
-  // Paved: asphalt, concrete, treated, etc. Blank or unrecognized = "unknown", never assumed
-  // paved; so are PER (permanent, type unknown), BIT (bitumen) and MAC (macadam).
-  if (/^(PER|BIT|BITUMEN|MAC|MACADAM)$/.test(u)) return "unknown";
-  if (/ASP|ASH|CON|PEM|TRTD|TREATED|COP|COM|PAVED|TARMAC/.test(u) || u === "A" || u === "C") return null;
+  // Paved only when one of its parts is a known asphalt or concrete code (whole parts,
+  // e.g. "ASPH-G", "CONC-TRTD", "ASPH/ CONC"). Anything else, including blank, PER
+  // (permanent, type unknown), BIT, MAC, and TRTD/COP/COM on their own, is "unknown":
+  // never assumed paved.
+  const PAVED = ["A", "C", "ASP", "ASPH", "ASPHALT", "ASHPHALT", "CON", "CONC", "CONCRETE", "PEM", "PAVED", "TARMAC"];
+  if (u.split(/[^A-Z]+/).some((part) => PAVED.includes(part))) return null;
   return "unknown";
 }
 // Runway name with its surface mark: "26 🌱", "26 dirt", "26 ?" (surface unknown);
