@@ -91,7 +91,7 @@ function buildLarge(taf, tafStale, met) {
   info.addSpacer(2);
   if (shown) {
     const windSrc = metar || shown;
-    txt(info, `🧭 ${windText(windSrc)}${metar ? rangeText(metar) : ""}${SITE.magVarUnknown ? " · var?" : ""}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
+    txt(info, `🧭 ${windText(windSrc)}${metar ? rangeText(metar) : ""}${windNote()}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
       windColor(windSrc, C.text));
   }
   if (obs && cur && tafStarted && obs.cat !== cur.cat) {

@@ -34,7 +34,7 @@ const PARAM_TOKENS = String((typeof args !== "undefined" && args.widgetParameter
   .toUpperCase().split(/[\s,]+/).filter(Boolean);
 const NEAREST = PARAM_TOKENS.some((t) => ["NEAREST", "NEAR", "HERE"].includes(t));
 const RESERVED_WORDS = ["NEAREST", "NEAR", "HERE", "OBS"]; // never airport codes
-const PARAM_CODES = NEAREST ? [] : PARAM_TOKENS.filter((c) => !RESERVED_WORDS.includes(c) && /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(c))
+const PARAM_CODES = NEAREST ? [] : PARAM_TOKENS.filter((c) => !RESERVED_WORDS.includes(c) && !/^\d+FT$/.test(c) && /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(c))
   .map((c) => (/^[A-Z]{3}$/.test(c) ? "K" + c : c));
 // These can change at run time when NEAREST is used (see resolveNearest).
 let CUSTOM = PARAM_CODES.length > 0 && PARAM_CODES[0] !== TDW.station;
@@ -109,7 +109,10 @@ function distNm(a, b) {
 async function stationsNear(loc, kind) {
   for (const span of [1.0, 2.5]) {
     try {
-      const box = [loc.lat - span, loc.lon - span * 1.3, loc.lat + span, loc.lon + span * 1.3].map((v) => v.toFixed(3)).join(",");
+      // Longitude span widened by latitude, so the box always holds the whole circle of
+      // that radius (a degree of longitude is shorter the further north you are).
+      const lonSpan = (span * 1.05) / Math.max(0.3, Math.cos((loc.lat * Math.PI) / 180));
+      const box = [loc.lat - span, loc.lon - lonSpan, loc.lat + span, loc.lon + lonSpan].map((v) => v.toFixed(3)).join(",");
       const req = new Request(`https://aviationweather.gov/api/data/${kind}?bbox=${box}&format=json`);
       req.timeoutInterval = 8;
       const data = await req.loadJSON();
@@ -288,8 +291,12 @@ function applyRecord(k) {
     return [{ id: r.ids[0], hdg: r.hdg[0], surf }, { id: r.ids[1], hdg: r.hdg[1], surf }];
   });
   SITE = { lat: k.lat, lon: k.lon, elevFt: k.elevFt, elevRaw: null, magVarEast: k.magVarEast,
-    runways: mergeParallels(pairs), exact: true, known: k };
+    runways: mergeParallels(pairs), exact: true, known: k,
+    hdgApprox: k.runways.some((r) => r.hdgApprox) }; // a heading from the runway number
 }
+// Note after the wind when components are estimates: unknown variation, or runway
+// headings worked out from the runway number (within about 5°).
+const windNote = () => (SITE.magVarUnknown ? " · var?" : SITE.hdgApprox ? " · hdg≈" : "");
 
 // Offline airport data, saved by the "Airport Directory" script (OurAirports database)
 // in the "Airport Data" folder
@@ -373,7 +380,8 @@ async function loadSite(needElev = true) {
     } catch (e) { /* use the saved copy below, if any */ }
     if (!a) a = readJson(fm, cache);
   }
-  SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, runways: [], exact: false };
+  SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, runways: [], exact: false,
+    hdgApprox: true }; // online feed: headings = runway number x 10
   if (!a) {
     SITE.elevWhy = OFFLINE_DATA ? "not in the airport data"
       : "not in the online airport data. Run the Airport Directory script once to add offline data";
