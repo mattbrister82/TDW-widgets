@@ -601,6 +601,7 @@ async function fetchTaf() {
     const prev = taf.validTimeFrom && taf.validTimeFrom > nowS ? readJson(fm, cache) : null;
     if (prev) {
       if (tafUsable(prev) && tafSourceOk(prev) && prev.validTimeFrom <= nowS) {
+        prev._newFrom = taf.validTimeFrom; // a newer TAF is out; it starts then (shown on the widget)
         return { taf: prev, stale: false };
       }
     }
@@ -665,6 +666,10 @@ const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCas
 // reported clear sky. An empty layer list alone means "not stated", never "clear".
 function skyKnown(p) {
   if (!p) return false;
+  // A ceiling layer with no height (e.g. OVC/// from an automated station): the
+  // ceiling could be anywhere, so the sky isn't fully known (a lower known layer
+  // still counts as a restriction).
+  if ((p.clouds || []).some((c) => c && ["BKN", "OVC", "OVX", "VV"].includes(c.cover) && num(c.base) === null)) return false;
   if ((p.clouds || []).some((c) => c && c.cover)) return true;
   if (p.vertVis !== null && p.vertVis !== undefined) return true;
   return p.skyClear === true;
@@ -713,8 +718,8 @@ function ceilingOf(p) {
 // With only one known, a restriction it shows stands, but VFR is never claimed: "UNK"
 // (shows as N/A). Unknown conditions are never shown as VFR.
 function category(ceil, vis, sky = true) {
-  const known = sky || ceil !== null;
-  const byCeil = !known ? null : ceil === null ? "VFR" : ceil < 500 ? "LIFR" : ceil < 1000 ? "IFR" : ceil <= 3000 ? "MVFR" : "VFR";
+  let byCeil = ceil === null ? (sky ? "VFR" : null) : ceil < 500 ? "LIFR" : ceil < 1000 ? "IFR" : ceil <= 3000 ? "MVFR" : "VFR";
+  if (!sky && byCeil === "VFR") byCeil = null; // sky partly unknown: a high ceiling can't rule out a lower one
   const byVis = vis === null ? null : vis < 1 ? "LIFR" : vis < 3 ? "IFR" : vis <= 5 ? "MVFR" : "VFR";
   if (byCeil && byVis) return RANK[byCeil] >= RANK[byVis] ? byCeil : byVis;
   const one = byCeil || byVis;
@@ -747,8 +752,9 @@ function rawClearSky(taf, p) {
 
 function becmgResult(cur, p, taf) {
   const next = { ...cur };
-  if (p.clouds && p.clouds.length) { next.clouds = p.clouds; next.vertVis = p.vertVis; }
-  else if (p.vertVis !== null && p.vertVis !== undefined) next.vertVis = p.vertVis;
+  // New sky conditions replace the old ones completely (clouds, vertical visibility, clear flag)
+  if (p.clouds && p.clouds.length) { next.clouds = p.clouds; next.vertVis = p.vertVis; next.skyClear = false; }
+  else if (p.vertVis !== null && p.vertVis !== undefined) { next.clouds = []; next.vertVis = p.vertVis; next.skyClear = false; }
   else if (rawClearSky(taf, p)) { next.clouds = [{ cover: "SKC", base: null }]; next.vertVis = null; } // BECMG ... SKC
   if (p.visib !== null && p.visib !== undefined) next.visib = p.visib;
   if (p.wspd !== null && p.wspd !== undefined) {
@@ -823,7 +829,7 @@ function prevailingAt(taf, t) {
 // TEMPO_LOOKAHEAD_HRS, if it is worse than the prevailing conditions
 // at the time it starts. Ties go to the one that starts first.
 function temporaryAhead(taf, now) {
-  const end = now + TEMPO_LOOKAHEAD_HRS * 3600;
+  const end = Math.min(now + TEMPO_LOOKAHEAD_HRS * 3600, num(taf.validTimeTo) ?? Infinity); // never past the TAF's end
   let worst = null;
   for (const p of taf.fcsts.filter(isTemp)) {
     if (p.timeTo <= now) continue;                                 // already over
@@ -832,7 +838,7 @@ function temporaryAhead(taf, now) {
     // forecast can improve partway through, which makes the TEMPO the worse one then.
     const from = Math.max(p.timeFrom, now);
     let t = null, cat = null;
-    for (const at of [from, ...changeTimes(taf, from, p.timeTo)]) {
+    for (const at of [from, ...changeTimes(taf, from, Math.min(p.timeTo, end))]) {
       if (at >= end && at > now) break;
       const prevailing = prevailingAt(taf, at);
       if (!prevailing) continue;
@@ -843,7 +849,8 @@ function temporaryAhead(taf, now) {
       const ceil = hasSky ? ceilingOf(p) : prevailing.ceil;
       const vis = parseVis(p.visib) ?? prevailing.vis;
       const c = category(ceil, vis, hasSky || prevailing.sky);
-      if (RANK[c] > RANK[prevailing.cat]) { t = at; cat = c; break; }
+      // Warn from the first time it's worse; report the worst category in the period
+      if (RANK[c] > RANK[prevailing.cat] && (cat === null || RANK[c] > RANK[cat])) { if (t === null) t = at; cat = c; }
     }
     if (t === null) continue;
     if (!worst || RANK[cat] > RANK[worst.cat] || (RANK[cat] === RANK[worst.cat] && t < worst.t)) {
@@ -929,7 +936,7 @@ function timeline(taf, now, cur, count = 3, withWind = false) {
 // First gust at or above GUST_ALERT_KT, now or within GUST_LOOKAHEAD_HRS,
 // in the main forecast or in a TEMPO/PROB group.
 function gustAhead(taf, now) {
-  const end = now + GUST_LOOKAHEAD_HRS * 3600;
+  const end = Math.min(now + GUST_LOOKAHEAD_HRS * 3600, num(taf.validTimeTo) ?? Infinity);
   const hits = [];
   const t0 = tafStart(taf, now);
   for (const t of [t0, ...changeTimes(taf, t0, end)]) {
@@ -1012,7 +1019,7 @@ function rawShearTimes(taf) {
 // Every warning for now and the next TEMPO_LOOKAHEAD_HRS (gusts: GUST_LOOKAHEAD_HRS),
 // most serious first; ties go to the soonest. One per kind.
 function collectWarnings(taf, now, obs) {
-  const end = now + TEMPO_LOOKAHEAD_HRS * 3600;
+  const end = Math.min(now + TEMPO_LOOKAHEAD_HRS * 3600, num(taf.validTimeTo) ?? Infinity);
   const list = [];
   const add = (key, rank, t, text) => list.push({ key, rank, t, text });
 
@@ -1056,7 +1063,8 @@ function collectWarnings(taf, now, obs) {
     add("CAT", { LIFR: 6, IFR: 5, MVFR: 3 }[temp.cat] || 3, temp.t, `⚠️ ${temp.type} ${CAT[temp.cat].label}${when}`);
   }
 
-  // Gusts
+  // Gusts: observed now (outranks a forecast gust at the same time), then forecast
+  if (obs && gustOf(obs) >= GUST_ALERT_KT) add("GUST", 2.5, now, `💨 G${gustOf(obs)} observed`);
   const gust = gustAhead(taf, now);
   if (gust) add("GUST", 2, gust.t, `💨 G${gust.g} ${gust.active ? "now" : "at " + dayTimeText(gust.t)}`);
 
@@ -1239,7 +1247,8 @@ function addMetarAge(stack, obs, size = 9) {
 
 // "Issued 5:20 PM · KAMA", or "⚠️ Cached 5:20 PM · KAMA" when offline.
 function addIssuedLine(stack, taf, stale) {
-  addLine(stack, `${stale ? "⚠️ Cached" : "Issued"} ${issuedText(taf)} · ${taf._source || STATION}`,
+  const next = !stale && taf._newFrom ? ` · new TAF ${timeText(taf._newFrom)}` : "";
+  addLine(stack, `${stale ? "⚠️ Cached" : "Issued"} ${issuedText(taf)} · ${taf._source || STATION}${next}`,
     Font.systemFont(9), stale ? WARN : FAINT);
 }
 
@@ -1546,7 +1555,8 @@ function buildLarge(taf, tafStale, met) {
   th.addSpacer();
   if (taf) {
     const valid = taf.validTimeTo ? ` · valid until ${dayTimeText(taf.validTimeTo)}` : "";
-    txt(th, `${tafStale ? "⚠️ cached " : ""}${taf._source} · issued ${issuedText(taf)}${valid}`, 10, "",
+    const next = !tafStale && taf._newFrom ? ` · new TAF ${timeText(taf._newFrom)}` : "";
+    txt(th, `${tafStale ? "⚠️ cached " : ""}${taf._source} · issued ${issuedText(taf)}${next || valid}`, 10, "",
       tafStale ? WARN : C.label);
   }
   w.addSpacer(5);

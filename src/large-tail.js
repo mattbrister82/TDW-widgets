@@ -154,7 +154,8 @@ function buildLarge(taf, tafStale, met) {
   th.addSpacer();
   if (taf) {
     const valid = taf.validTimeTo ? ` · valid until ${dayTimeText(taf.validTimeTo)}` : "";
-    txt(th, `${tafStale ? "⚠️ cached " : ""}${taf._source} · issued ${issuedText(taf)}${valid}`, 10, "",
+    const next = !tafStale && taf._newFrom ? ` · new TAF ${timeText(taf._newFrom)}` : "";
+    txt(th, `${tafStale ? "⚠️ cached " : ""}${taf._source} · issued ${issuedText(taf)}${next || valid}`, 10, "",
       tafStale ? WARN : C.label);
   }
   w.addSpacer(5);
