@@ -15,17 +15,23 @@ const OBS_MAX_AGE_MINUTES = 90; // older METARs count as "not reporting"
 const MAX_CACHE_HOURS = 3;      // offline: don't use a saved METAR older than this
 const REFRESH_MINUTES = 15;
 const PREVIEW_SIZE = "large";   // size shown when run inside the Scriptable app
-// Takeoff is judged on ground roll, landing on distance from the threshold (50 ft).
-// The 50 ft takeoff figure is used instead when: "OBS" is in Parameter, or the
-// runway end has a known obstacle off its departure end. Otherwise it only appears
-// as a warning line when it wouldn't fit.
-const OBS_ALL = PARAM_TOKENS.includes("OBS");
+// Takeoff is judged on the distance over a 50 ft obstacle (landing: from 50 ft over the
+// threshold). "ROLL" in Parameter judges takeoff on ground roll instead, except at runway
+// ends with a known obstacle off the departure end. Both are always shown on the large widget.
+// The 50 ft figure is the POH's; it doesn't establish clearance of actual obstacles.
+const ROLL_ONLY = PARAM_TOKENS.includes("ROLL");
+const OBS_ALL = !ROLL_ONLY;
 
 // Weight from the Parameter field: a 4-digit number, e.g. "KAPA 3200" or "3200".
+// A number that isn't a weight (e.g. "0000", "900", "36000") is an error, never the default.
+let WEIGHT_BAD = null;
 const WEIGHT_PARAM = (() => {
   const tok = String((typeof args !== "undefined" && args.widgetParameter) || "")
-    .toUpperCase().split(/[\s,]+/).find((t) => /^\d{4}(LB|LBS)?$/.test(t));
-  return tok ? parseInt(tok, 10) : null;
+    .toUpperCase().split(/[\s,]+/).find((t) => /^\d{3,6}(LB|LBS)?$/.test(t));
+  if (!tok) return null;
+  const v = parseInt(tok, 10);
+  if (v < 1500 || v > 5000) { WEIGHT_BAD = tok; return null; }
+  return v;
 })();
 
 // ---------- SR22T POH tables (Section 5, P/N 44767-001, 01 Aug 2023) ----------
@@ -136,7 +142,8 @@ async function loadMetar(id) {
 // Temperature, altimeter and wind all present and sensible (missing wind is never "calm").
 function perfInputsOk(m) {
   const t = num(m.temp), a = num(m.altim), s = num(m.wspd), g = num(m.wgst), d = num(m.wdir);
-  if (t === null || t < -60 || t > 60 || a === null || a <= 0) return false;
+  const inHg = a !== null && a < 100 ? a : a !== null ? a / 33.8639 : null; // feed gives hPa
+  if (t === null || t < -60 || t > 60 || inHg === null || inHg < 27 || inHg > 32) return false;
   if (s === null || s < 0 || (g !== null && g < 0)) return false;
   return s === 0 || m.wdir === "VRB" || (d !== null && d >= 0 && d <= 360);
 }
@@ -184,7 +191,7 @@ function densityAltitude(m, elevFt) {
 
 // ---------- Performance ----------
 function windOn(m, hdg, magVar) {
-  const spd = num(m.wspd) ?? 0, gst = num(m.wgst) ?? 0;
+  const spd = num(m.wspd) ?? 0, gst = Math.max(num(m.wgst) ?? 0, spd); // a gust below the wind counts as the wind
   const dirNum = num(m.wdir);
   if (spd === 0 && gst === 0) return { hw: 0, tw: 0, xw: 0, gxw: 0, gx1: 0, side: "", vrb: false };
   if (m.wdir === "VRB" || dirNum === null) {
@@ -202,9 +209,13 @@ function windOn(m, hdg, magVar) {
   };
   // Variable direction (e.g. 120V240): use the worst case anywhere in the range: least
   // headwind credit, most tailwind, most crosswind (gxw is what the crosswind limit checks).
-  const range = windRange(m);
+  // Unknown magnetic variation (online airport record): treat the wind as anywhere within
+  // ±15° (covers the variation across the US), so the result is the worst case, never a guess.
+  const reported = windRange(m);
+  const range = reported || (SITE.magVarUnknown ? { from: dirNum, to: dirNum } : null);
   if (range) {
-    const rg = { from: range.from - magVar, to: range.to - magVar };
+    const pad = SITE.magVarUnknown ? 15 : 0;
+    const rg = { from: range.from - magVar - pad, to: range.to - magVar + pad };
     const s = rangeWorst(rg, spd, hdg), g = rangeWorst(rg, gst || spd, hdg);
     w.hw = Math.max(0, Math.min(w.hw, s.hw));
     w.tw = Math.max(w.tw, s.tw, g.tw);
@@ -240,10 +251,13 @@ function takeoff(pa, t, weight, end, w) {
   if (AC_ON) { roll += 100; total += 150; }
   const obs = OBS_ALL || end.obsTO;            // judge on the 50 ft figure?
   const basis = obs ? total : roll;
+  const okN = (x) => Number.isFinite(x) && x > 0;     // never zero, negative or non-finite
+  if (!okN(roll) || !okN(total) || !okN(end.tora)) return { roll: NaN, total: NaN, basis: obs ? "obs" : "roll", need: NaN, pct: Infinity, obsNeed: NaN, obsPct: Infinity, rollNeed: NaN, rollPct: Infinity };
   return {
     roll, total, basis: obs ? "obs" : "roll",
     need: basis * SAFETY_FACTOR, pct: (basis * SAFETY_FACTOR / end.tora) * 100,
     obsNeed: total * SAFETY_FACTOR, obsPct: (total * SAFETY_FACTOR / end.tora) * 100,
+    rollNeed: roll * SAFETY_FACTOR, rollPct: (roll * SAFETY_FACTOR / end.tora) * 100,
   };
 }
 
@@ -258,6 +272,7 @@ function landing(pa, t, end, w, table) {
   if (end.slope < 0) extra += roll0 * 0.27 * -end.slope;
   if (!end.paved) extra += roll0 * (WET ? 0.60 : 0.20); // grass: dry +20%, wet +60%
   const roll = roll0 * wind + extra, total = total0 * wind + extra;
+  if (!(Number.isFinite(total) && total > 0 && roll > 0 && end.lda > 0)) return { roll: NaN, total: NaN, need: NaN, pct: Infinity };
   return { roll, total, need: total * SAFETY_FACTOR, pct: (total * SAFETY_FACTOR / end.lda) * 100 };
 }
 
@@ -315,6 +330,8 @@ function evaluate(m, elevFt, magVar, weight) {
     if (w.hdg !== best.hdg && !tie) {
       if (!w.fits) {
         differs = { text: `Most into wind: ${rwyName(w)} — doesn't fit (${Math.round(w.worst)}%)`, warn: true };
+      } else if (!w.twOk) {
+        differs = { text: `Most into wind: ${rwyName(w)} — tailwind over ${TW_LIMIT_KT} kt`, warn: true };
       } else if (!w.xwOk) {
         differs = { text: `Most into wind: ${rwyName(w)} — gust crosswind over ${XW_LIMIT_KT} kt`, warn: true };
       } else {
@@ -336,8 +353,12 @@ const COL = {
   green: new Color("#34C759"), greenT: new Color("#B9F5C9"), orange: new Color("#F59E0B"),
   orangeT: new Color("#FBBF77"), red: new Color("#EF4444"), redT: new Color("#F87171"),
 };
-const pctColor = (p) => (p > 100 ? COL.redT : p >= CAUTION_PCT ? COL.orangeT : COL.greenT);
-const barColor = (p) => (p > 100 ? COL.red : p >= CAUTION_PCT ? COL.orange : COL.green);
+// capped = the numbers carry a reservation (cached weather, wet pavement with dry data, unknown
+// surface): never shown green, at best orange.
+let CAP_ALL = false;
+const capOf = (e) => CAP_ALL || (WET && e && e.paved) || (e && e.surf === "unknown");
+const pctColor = (p, capped) => (p > 100 ? COL.redT : p >= CAUTION_PCT || capped ? COL.orangeT : COL.greenT);
+const barColor = (p, capped) => (p > 100 ? COL.red : p >= CAUTION_PCT || capped ? COL.orange : COL.green);
 // Distances and percentages rounded UP (never shown shorter than calculated)
 const ft = (v) => `${Math.ceil(v - 1e-9).toLocaleString("en-US")}′`;
 const pctText = (p) => `${Math.ceil(p - 1e-9)}%`;
@@ -365,7 +386,7 @@ function bar(stack, r, len, width) {
   b.size = new Size(width, 10);
   b.cornerRadius = 4;
   b.backgroundColor = COL.card;
-  const c = barColor(r.pct);
+  const c = barColor(r.pct, r.capped);
   const seg = (frac, alpha) => {
     const w = Math.max(0, Math.min(width, frac * width));
     if (w < 1) return 0;
@@ -455,61 +476,68 @@ function bestCard(w, ctx, compact) {
   card.addSpacer(6);
 
   const width = compact ? 150 : 316;
-  const line = (icon, name, r, len, isLanding) => {
+  const cap = capOf(e);
+  const line = (icon, name, r, len, detail) => {
     const l = card.addStack();
     l.centerAlignContent();
     txt(l, `${icon} ${name}`, 11, "semi", COL.white);
     l.addSpacer();
-    txt(l, pctText(r.pct), 12, "bold", pctColor(r.pct));
+    txt(l, pctText(r.pct), 12, "bold", pctColor(r.pct, cap));
     card.addSpacer(2);
     if (!compact) {
-      bar(card, r, len, width);
+      bar(card, { ...r, capped: cap }, len, width);
       card.addSpacer(2);
       const d = card.addStack();
-      txt(d, `Roll ${ft(r.roll)}`, 10, "", COL.text);
-      d.addSpacer();
-      if (true) { // takeoff: ground roll and over 50 ft both shown
-        txt(d, `${isLanding ? "From" : "Over"} 50′ ${ft(r.total)}`, 10, "", COL.text);
-        d.addSpacer();
-      }
-      txt(d, `× ${SAFETY_FACTOR} = ${ft(r.need)}`, 10, "", r.pct > 100 ? COL.redT : COL.text);
-      card.addSpacer(isLanding ? 5 : 3);
+      txt(d, detail, 10, "", r.pct > 100 ? COL.redT : COL.text);
+      card.addSpacer(4);
     } else {
-      const d = card.addStack();
-      const shown = isLanding ? `From 50′ ${ft(r.total)}` : r.basis === "obs" ? `Over 50′ ${ft(r.total)}` : `Roll ${ft(r.roll)}`;
-      txt(d, `${shown} · need ${ft(r.need)}`, 10, "", COL.text);
+      txt(card, detail, 10, "", COL.text);
       card.addSpacer(3);
     }
   };
-  const toName = e.to.basis === "obs" ? "Takeoff · over 50′ obstacle" : "Takeoff · ground roll";
-  line("🛫", toName, e.to, e.tora, false);
-  const warnText = obsWarn(e.to)
-    ? `⚠️ 50′ obstacle: ${ft(e.to.obsNeed)} needed · ${pctText(e.to.obsPct)} · doesn't fit` : null;
+  const to = e.to, sf = `× ${SAFETY_FACTOR}`;
+  const rollFitsObsNot = to.rollPct <= 100 && to.obsPct > 100;
   if (!compact) {
-    if (warnText) {
-      const wl = card.addStack();
-      wl.setPadding(3, 6, 3, 6);
-      wl.cornerRadius = 6;
-      wl.backgroundColor = new Color(COL.red.hex, 0.18);
-      txt(wl, warnText, 10, "semi", COL.redT);
-      wl.addSpacer();
-      card.addSpacer(4);
-    } else if (e.obsNote && e.to.basis === "obs") {
+    // Large: takeoff ground roll, takeoff over 50 ft, landing, each with its own bar
+    line("🛫", `Takeoff · ground roll${to.basis === "roll" ? "" : ""}`, { roll: to.roll, total: to.roll, need: to.rollNeed, pct: to.rollPct, basis: "roll" }, e.tora,
+      `Roll ${ft(to.roll)} ${sf} = ${ft(to.rollNeed)}`);
+    line("🛫", "Takeoff · over 50′", { roll: to.roll, total: to.total, need: to.obsNeed, pct: to.obsPct, basis: "obs" }, e.tora,
+      `Roll ${ft(to.roll)} · over 50′ ${ft(to.total)} ${sf} = ${ft(to.obsNeed)}`);
+    line("🛬", "Landing · over 50′", e.l100, e.lda, `Roll ${ft(e.l100.roll)} · from 50′ ${ft(e.l100.total)} ${sf} = ${ft(e.l100.need)}`);
+    if (rollFitsObsNot) {
+      txt(card, "Ground roll fits, but the factored 50′ takeoff distance exceeds the runway.", 10, "semi", COL.redT);
+    } else if (e.obsNote) {
       txt(card, `⚠️ ${e.obsNote}`, 10, "", COL.orangeT);
-      card.addSpacer(4);
     } else {
-      card.addSpacer(2);
+      txt(card, `Flaps 50%: from 50′ ${ft(e.l50.total)} · ${pctText(e.l50.pct)}`, 10, "", COL.label);
     }
+    return;
   }
-  line("🛬", "Landing · from threshold", e.l100, e.lda, true);
-  // Last line: obstacle warning (medium), else why a different runway, else flaps 50%
-  if (compact && warnText) {
-    txt(card, warnText, 10, "semi", COL.redT);
-  } else if (compact && ctx.ev.differs) {
-    txt(card, ctx.ev.differs.text, 10, "", ctx.ev.differs.warn ? COL.orangeT : COL.label);
-  } else {
-    txt(card, `Flaps 50%: from 50′ ${ft(e.l50.total)} · ${pctText(e.l50.pct)}`, 10, "", COL.label);
-  }
+  // Medium: takeoff (on the planning basis) and landing, then the most important note
+  line("🛫", to.basis === "obs" ? "Takeoff · over 50′" : "Takeoff · ground roll", to, e.tora,
+    `${to.basis === "obs" ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} · need ${ft(to.need)}`);
+  line("🛬", "Landing · over 50′", e.l100, e.lda, `From 50′ ${ft(e.l100.total)} · need ${ft(e.l100.need)}`);
+  const notes = keyNotes(ctx);
+  if (to.basis === "roll" && to.obsPct > 100) txt(card, `⚠️ 50′ takeoff ${pctText(to.obsPct)} · doesn't fit`, 10, "semi", COL.redT);
+  else if (notes.length) txt(card, `⚠️ ${notes.join(" · ")}`, 10, "semi", COL.orangeT);
+  else if (ctx.ev.differs) txt(card, ctx.ev.differs.text, 10, "", ctx.ev.differs.warn ? COL.orangeT : COL.label);
+  else txt(card, `Flaps 50%: from 50′ ${ft(e.l50.total)} · ${pctText(e.l50.pct)}`, 10, "", COL.label);
+}
+
+// Short warnings for the small and medium widgets, most important first
+function keyNotes(ctx) {
+  const b = ctx.ev.best, n = [];
+  if (ctx.stale) n.push("cached wx");
+  if (WET && b && b.paved) n.push("WET: dry data only");
+  if (b && b.surf === "unknown") n.push("surface unverified");
+  if (SITE.magVarUnknown) n.push("mag var unknown (±15°)");
+  if (!SITE.known) n.push("rwy data approx");
+  else if (b && !b.slopeKnown) n.push("slope unknown");
+  if (SITE.known && SITE.known.note) n.push(SITE.known.note.replace(" (not modeled)", ""));
+  if (ctx.m._source !== STATION) n.push(`${shortId(ctx.m._source)} wx`);
+  if (ctx.defaultWeight) n.push("wt assumed");
+  if (!AC_ON) n.push("A/C off");
+  return n;
 }
 
 function marginLine(w, ctx) {
@@ -536,7 +564,7 @@ function otherEnds(w, ctx, max) {
   const marks = [];
   if (others.some((e) => e.surf === "grass")) marks.push("🌱 grass");
   if (others.some((e) => e.surf === "unknown")) marks.push("? surface unknown");
-  if (!OBS_ALL && others.some((e) => e.to.basis === "obs")) marks.push("ᵒ over 50′");
+  if (ROLL_ONLY && others.some((e) => e.to.basis === "obs")) marks.push("ᵒ over 50′");
   const legend = marks.length ? `  (${marks.join(", ")})` : "";
   txt(hd, `TO · LDG${legend}`, 10, "", COL.label);
   for (const e of others) {
@@ -546,10 +574,11 @@ function otherEnds(w, ctx, max) {
     txt(r, `${rwyName(e)} · ${ft(e.tora)}${lenNote}`, 11, "", COL.text);
     r.addSpacer();
     txt(r, windText(e) + "   ", 10, "", !e.xwOk ? COL.redT : e.w.tw > 0 ? COL.orangeT : COL.label);
-    txt(r, pctText(e.to.pct) + (obsWarn(e.to) ? "⚠️" : e.to.basis === "obs" && !OBS_ALL ? "ᵒ" : ""), 11, "semi",
-      obsWarn(e.to) ? COL.redT : pctColor(e.to.pct));
+    if (e.noData) { txt(r, "N/A · no POH data", 11, "semi", COL.label); continue; }
+    txt(r, pctText(e.to.pct) + (obsWarn(e.to) ? "⚠️" : e.to.basis === "obs" && ROLL_ONLY ? "ᵒ" : ""), 11, "semi",
+      obsWarn(e.to) ? COL.redT : pctColor(e.to.pct, capOf(e)));
     txt(r, " · ", 11, "", COL.label);
-    txt(r, pctText(e.l100.pct), 11, "semi", pctColor(e.l100.pct));
+    txt(r, pctText(e.l100.pct), 11, "semi", pctColor(e.l100.pct, capOf(e)));
   }
 }
 
@@ -561,20 +590,22 @@ function footer(w, ctx) {
   if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
   if (ctx.weight < 3600) notes.push("LDG at 3,600 lb");
   if (ctx.m._source !== STATION) notes.push(`${shortId(ctx.m._source)} wx: estimate`);
-  if (WET) notes.push(b && b.paved ? "WET: no POH wet-pavement data (dry used)" : "WET grass");
+  if (WET) notes.push(b && b.paved ? "DRY DATA ONLY — WET PERFORMANCE UNKNOWN" : "WET grass");
+  if (ctx.stale) notes.push("cached wx");
+  if (b && b.surf === "unknown") notes.push("surface unverified (grass corrections used)");
   if (SITE.known && SITE.known.note) notes.push(SITE.known.note);
   if (!SITE.known) notes.push("rwy data approx: no slope or displaced thresholds");
   else if (b && !b.slopeKnown) notes.push("slope unknown (level used)");
-  if (SITE.magVarUnknown) notes.push("mag var unknown: wind components approx");
+  if (SITE.magVarUnknown) notes.push("mag var unknown: wind ±15° worst case");
   else if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);
   const f = w.addStack();
   const daApprox = SITE.elevApprox || ctx.m._source !== STATION; // "~" = estimated
   const daText = isFinite(ctx.ev.da) ? `DA ${daApprox ? "~" : ""}${ft(ctx.ev.da)}` : "DA —";
-  txt(f, notes.length ? notes.join(" · ") : daText, 10, "", notes.length ? COL.orangeT : COL.label);
+  const nt = txt(f, notes.length ? notes.join(" · ") : daText, 10, "", notes.length ? COL.orangeT : COL.label);
+  nt.lineLimit = 3; // warnings wrap rather than get cut off
   f.addSpacer();
-  txt(f, `${OBS_ALL ? "TO over 50′" : "TO roll"} · ${AC_ON ? "A/C on" : "A/C off"} · × ${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
-  f.lineLimit = 2;
+  txt(f, `${ROLL_ONLY ? "TO roll" : "TO over 50′"} · ${AC_ON ? "A/C on" : "A/C off"} · × ${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
 }
 
 function build(ctx) {
@@ -618,7 +649,7 @@ function build(ctx) {
       const s = w.addStack();
       txt(s, name, 12, "semi", COL.text);
       s.addSpacer();
-      txt(s, pctText(r.pct), 14, "bold", pctColor(r.pct));
+      txt(s, pctText(r.pct), 14, "bold", pctColor(r.pct, capOf(e)));
     };
     row("🛫 Takeoff", e.to);
     w.addSpacer(2);
@@ -629,12 +660,15 @@ function build(ctx) {
     } else if (obsWarn(e.to)) {
       w.addSpacer(3);
       txt(w, `⚠️ 50′ obstacle ${pctText(e.to.obsPct)}`, 10, "semi", COL.redT);
+    } else if (keyNotes(ctx).length) {
+      w.addSpacer(3);
+      txt(w, `⚠️ ${keyNotes(ctx).slice(0, 2).join(" · ")}`, 10, "semi", COL.orangeT);
     }
     w.addSpacer();
     const df = new DateFormatter();
     df.useShortTimeStyle();
     const wx = `${ctx.m._source !== STATION ? shortId(ctx.m._source) + " " : ""}${df.string(obsDate(ctx.m))} · `;
-    txt(w, `${ctx.stale ? "⚠️ cached · " : ""}${wx}${OBS_ALL ? "OBS · " : ""}${ctx.weight.toLocaleString("en-US")} lb · × ${SAFETY_FACTOR}`, 10, "",
+    txt(w, `${ctx.stale ? "⚠️ cached · " : ""}${wx}${ROLL_ONLY ? "ROLL · " : ""}${ctx.weight.toLocaleString("en-US")} lb · × ${SAFETY_FACTOR}`, 10, "",
       ctx.weight > 3600 || ctx.stale ? COL.orangeT : COL.label);
     return w;
   }
@@ -654,7 +688,7 @@ function build(ctx) {
     w.addSpacer(7);
     marginLine(w, ctx);
     if (ctx.ev.margin) w.addSpacer(7);
-    otherEnds(w, ctx, (ctx.ev.margin ? 3 : 4) - (ctx.ev.differs ? 1 : 0));
+    otherEnds(w, ctx, (ctx.ev.margin ? 2 : 3) - (ctx.ev.differs ? 1 : 0));
     w.addSpacer();
     footer(w, ctx);
   } else {
@@ -693,6 +727,8 @@ try {
     throw new Error(`No field elevation for ${LABEL}${SITE.elevWhy ? ": " + SITE.elevWhy : ""}. Add it to Parameter, e.g. "${shortId(STATION)} 2100FT".`);
   }
   const magVar = SITE.magVarEast ?? 0;
+  if (WEIGHT_BAD) throw new Error(`Weight "${WEIGHT_BAD}" isn't valid. Enter pounds, e.g. "3200".`);
+  CAP_ALL = met.stale; // cached weather: never green
   const raw = WEIGHT_PARAM || DEFAULT_WEIGHT_LB;
   let weightNote = "";
   if (raw < 2900) weightNote = "below 2,900 lb: 2,900 lb table used";
