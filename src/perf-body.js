@@ -135,9 +135,10 @@ async function fetchMetar() {
     fm.writeString(cache, JSON.stringify(m));
     return { m, stale: false };
   }
+  // Saved report: only from this airport or its current backup, and recent
   const c = readJson(fm, cache);
-  if (c) {
-    if (usableAge(c, MAX_CACHE_HOURS * 60)) return { m: c, stale: true };
+  if (c && [STATION, BACKUP_STATION].includes(c._source) && usableAge(c, MAX_CACHE_HOURS * 60)) {
+    return { m: c, stale: true };
   }
   return null;
 }
@@ -171,19 +172,31 @@ function densityAltitude(m, elevFt) {
 function windOn(m, hdg, magVar) {
   const spd = Number(m.wspd) || 0, gst = Number(m.wgst) || 0;
   const dirNum = Number(m.wdir);
-  if (spd === 0) return { hw: 0, tw: 0, xw: 0, gxw: 0, side: "", vrb: false };
+  if (spd === 0) return { hw: 0, tw: 0, xw: 0, gxw: 0, gx1: 0, side: "", vrb: false };
   if (m.wdir === "VRB" || isNaN(dirNum)) {
     // Variable: no headwind credit; crosswind could be the full wind/gust
-    return { hw: 0, tw: 0, xw: Math.max(spd, gst), gxw: Math.max(spd, gst), side: "", vrb: true };
+    return { hw: 0, tw: 0, xw: Math.max(spd, gst), gxw: Math.max(spd, gst), gx1: Math.max(spd, gst), side: "", vrb: true };
   }
   const a = ((((dirNum - magVar - hdg) % 360) + 540) % 360 - 180) * Math.PI / 180;
   const hwS = spd * Math.cos(a), xS = spd * Math.sin(a);
   const hwG = (gst || spd) * Math.cos(a), xG = (gst || spd) * Math.sin(a);
-  return {
+  const w = {
     hw: Math.max(0, hwS),                    // headwind credit: sustained wind only
     tw: Math.max(0, -Math.min(hwS, hwG)),     // tailwind penalty: worst of wind and gust
-    xw: Math.abs(xS), gxw: Math.abs(xG), side: xS >= 0 ? "R" : "L", vrb: false,
+    xw: Math.abs(xS), gxw: Math.abs(xG), gx1: Math.abs(xG), side: xS >= 0 ? "R" : "L", vrb: false, rxw: 0,
   };
+  // Variable direction (e.g. 120V240): use the worst case anywhere in the range: least
+  // headwind credit, most tailwind, most crosswind (gxw is what the crosswind limit checks).
+  const range = windRange(m);
+  if (range) {
+    const rg = { from: range.from - magVar, to: range.to - magVar };
+    const s = rangeWorst(rg, spd, hdg), g = rangeWorst(rg, gst || spd, hdg);
+    w.hw = Math.max(0, Math.min(w.hw, s.hw));
+    w.tw = Math.max(w.tw, s.tw, g.tw);
+    w.rxw = g.xw;
+    w.gxw = Math.max(w.gxw, g.xw);
+  }
+  return w;
 }
 
 // Takeoff weight factor between the 2,900 and 3,600 lb tables (straight line).
@@ -352,8 +365,9 @@ function bar(stack, r, len, width) {
 function windText(e) {
   if (e.w.vrb) return `VRB XW≤${Math.round(e.w.gxw)}`;
   const hw = e.w.tw > 0 ? `TW ${Math.round(e.w.tw)}` : `HW ${Math.round(e.w.hw)}`;
-  const xw = Math.round(e.w.xw), gx = Math.round(e.w.gxw);
-  return `${hw} · XW ${xw}${xw ? e.w.side : ""}${gx > xw ? " G" + gx : ""}`;
+  const xw = Math.round(e.w.xw), gx = Math.round(e.w.gx1), rx = Math.round(e.w.rxw || 0);
+  // "≤22": crosswind up to 22 kt somewhere in a variable wind range
+  return `${hw} · XW ${xw}${xw ? e.w.side : ""}${gx > xw ? " G" + gx : ""}${rx > Math.max(xw, gx) ? " ≤" + rx : ""}`;
 }
 
 function header(w, ctx, size) {
@@ -386,7 +400,7 @@ function chips(w, ctx) {
   chip("Temp", `${Math.round(ctx.ev.t)}°C`);
   const spd = Number(ctx.m.wspd) || 0;
   const wdir = ctx.m.wdir === "VRB" || isNaN(Number(ctx.m.wdir)) ? "VRB" : String(Number(ctx.m.wdir)).padStart(3, "0");
-  chip("Wind", spd === 0 ? "Calm" : `${wdir}@${spd}${ctx.m.wgst ? "G" + ctx.m.wgst : ""}`);
+  chip("Wind", spd === 0 ? "Calm" : `${wdir}@${spd}${ctx.m.wgst ? "G" + ctx.m.wgst : ""}${rangeText(ctx.m)}`);
 }
 
 function bestCard(w, ctx, compact) {
@@ -401,7 +415,11 @@ function bestCard(w, ctx, compact) {
   const top = card.addStack();
   top.centerAlignContent();
   txt(top, `Rwy ${rwyName(e)}`, compact ? 15 : 17, "heavy", COL.white);
-  const note = !ctx.ev.anyUsable ? (ctx.ev.grassFits ? "  no paved runway fits" : "  no runway fits") : e.worst >= CAUTION_PCT ? "  best for wind · tight" : "  best for wind";
+  // No usable runway: say why (distance, or gust crosswind over XW_LIMIT_KT)
+  const xwOnly = !ctx.ev.anyUsable && ctx.ev.ends.some((x) => x.fits && !x.xwOk);
+  const note = !ctx.ev.anyUsable
+    ? (ctx.ev.grassFits ? "  no paved runway fits" : xwOnly ? `  XW over ${XW_LIMIT_KT} kt limit` : "  no runway fits")
+    : e.worst >= CAUTION_PCT ? "  best for wind · tight" : "  best for wind";
   txt(top, note, 10, "", pctColor(ctx.ev.anyUsable ? e.worst : 101));
   top.addSpacer();
   const slope = e.slopeKnown && Math.abs(e.slope) >= 0.2 ? (e.slope > 0 ? " · uphill" : " · downhill") : "";
@@ -515,7 +533,9 @@ function footer(w, ctx) {
   else if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);
   const f = w.addStack();
-  txt(f, notes.length ? notes.join(" · ") : `DA ${ft(ctx.ev.da)}`, 10, "", notes.length ? COL.orangeT : COL.label);
+  const daApprox = SITE.elevApprox || ctx.m._source !== STATION; // "~" = estimated
+  const daText = isFinite(ctx.ev.da) ? `DA ${daApprox ? "~" : ""}${ft(ctx.ev.da)}` : "DA —";
+  txt(f, notes.length ? notes.join(" · ") : daText, 10, "", notes.length ? COL.orangeT : COL.label);
   f.addSpacer();
   txt(f, `${OBS_ALL ? "TO over 50′" : "TO roll"} · × ${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
 }
@@ -630,6 +650,7 @@ try {
   const ev = evaluate(met.m, elevFt, magVar, raw);
   widget = build({ m: met.m, stale: met.stale, ev, weight: raw, weightNote, elevFt });
 } catch (e) {
+  console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
   widget = errorWidget(e.message || "No data");
 }
 

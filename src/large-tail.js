@@ -8,10 +8,10 @@ async function fetchMetarCached() {
     fm.writeString(cache, JSON.stringify(m));
     return { m, stale: false };
   }
+  // Saved report: only from this airport or its current backup, with wind, and recent
   const c = readJson(fm, cache);
-  if (c) {
-    if (usableAge(c, MAX_CACHE_HOURS * 60)) return { m: c, stale: true };
-  }
+  if (c && [STATION, BACKUP_STATION].includes(c._source) && num(c.wspd) !== null &&
+      usableAge(c, MAX_CACHE_HOURS * 60)) return { m: c, stale: true };
   return null;
 }
 
@@ -91,7 +91,7 @@ function buildLarge(taf, tafStale, met) {
   info.addSpacer(2);
   if (shown) {
     const windSrc = metar || shown;
-    txt(info, `🧭 ${windText(windSrc)}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
+    txt(info, `🧭 ${windText(windSrc)}${metar ? rangeText(metar) : ""}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
       windColor(windSrc, C.text));
   }
   if (obs && cur && tafStarted && obs.cat !== cur.cat) {
@@ -114,7 +114,7 @@ function buildLarge(taf, tafStale, met) {
     txt(w, `No runway data for ${LABEL}`, 13, "semi", C.warn);
   } else if (ranked.mode !== "wind") {
     const variable = ranked.mode === "variable";
-    txt(w, variable ? `Variable ${Number(metar.wspd)} kt · any runway · XW up to ${ranked.max}` : "Calm · any runway",
+    txt(w, variable ? `Variable ${Number(metar.wspd)} kt · no wind preference · XW up to ${ranked.max}` : "Calm · no wind preference",
       13, "semi", variable && ranked.max >= 10 ? C.warn : C.text);
   } else {
     addGrid(w, ranked.list, 2);
@@ -126,7 +126,8 @@ function buildLarge(taf, tafStale, met) {
     const perf = w.addStack();
     const da = densityAltitude(metar);
     const parts = [];
-    if (da !== null) parts.push({ s: `DA ${da.toLocaleString("en-US")}′`, c: da >= DA_ALERT_FT ? C.warn : C.text });
+    const approx = SITE.elevApprox || (metar._source && metar._source !== STATION); // "~" = estimated
+    if (da !== null) parts.push({ s: `DA ${approx ? "~" : ""}${da.toLocaleString("en-US")}′`, c: da >= DA_ALERT_FT ? C.warn : C.text });
     const alt = altText(metar);
     if (alt) parts.push({ s: `Alt ${alt}`, c: C.text });
     const t = degText(metar.temp), d = degText(metar.dewp);

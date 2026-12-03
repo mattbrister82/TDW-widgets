@@ -43,6 +43,32 @@ function reportAgeMin(m) {
 }
 const usableAge = (m, maxMin) => { const a = reportAgeMin(m); return isFinite(a) && a >= -5 && a <= maxMin; };
 
+// Variable wind direction from the raw METAR, e.g. "18015G25KT 120V240" -> { from: 120,
+// to: 240 } (true degrees, clockwise from -> to), else null. The decoded feed gives only
+// the prevailing direction, so this is read from the report text.
+function windRange(m) {
+  const g = String((m && m.rawOb) || "").match(/\b(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS)\s+(\d{3})V(\d{3})\b/);
+  return g ? { from: Number(g[1]), to: Number(g[2]) } : null;
+}
+const rangeText = (m) => {
+  const r = windRange(m);
+  return r ? ` ${String(r.from).padStart(3, "0")}V${String(r.to).padStart(3, "0")}` : "";
+};
+// Worst wind anywhere in a direction range (range and hdg in the same reference) for a
+// speed: most crosswind, most tailwind, least headwind. Every degree is checked.
+function rangeWorst(range, speed, hdg) {
+  const span = (((range.to - range.from) % 360) + 360) % 360;
+  let xw = 0, tw = 0, hw = Infinity;
+  for (let d = 0; d <= span; d++) {
+    const a = ((range.from + d - hdg) * Math.PI) / 180;
+    xw = Math.max(xw, Math.abs(speed * Math.sin(a)));
+    const h = speed * Math.cos(a);
+    tw = Math.max(tw, -h);
+    hw = Math.min(hw, h);
+  }
+  return { xw, tw, hw };
+}
+
 // A saved JSON file, or null if it's missing or damaged (never throws, so one bad
 // file can't take the whole widget down).
 function readJson(fm, path) {
@@ -116,7 +142,7 @@ async function resolveNearest(needTaf) {
     const saved = readJson(fm, cache);
     if (saved && saved.t && Date.now() - saved.t < 12 * 3600000) loc = { lat: saved.lat, lon: saved.lon };
   }
-  if (!loc) return; // stays on TDW
+  if (!loc) { LABEL = "TDW (no GPS)"; return; } // no location: Tradewind, and says so
   for (const h of HOME_BASES) {
     if (distNm(loc, h) <= 3) {
       setStation(h.station, h.backup);
@@ -125,7 +151,7 @@ async function resolveNearest(needTaf) {
     }
   }
   const mets = await stationsNear(loc, "metar");
-  if (!mets.length) return;
+  if (!mets.length) { LABEL = "TDW (none near)"; return; } // no reporting airport nearby
   // Backups only within 60 nm of you (same limit as for airports typed in), so a
   // distant airport's weather is never used without you asking for it.
   const backup = mets[1] && mets[1].d <= 60 ? mets[1].id : null;
@@ -274,7 +300,7 @@ async function loadOffline(id) {
         await fm.downloadFileFromiCloud(path);
       }
       const rec = JSON.parse(fm.readString(path))[key];
-      if (!rec) return null;
+      if (!rec) continue; // not in this copy: try the next one
       const [lat, lon, elevFt, rwys] = rec;
       return { lat, lon, elevFt, magVarEast: 0, offline: true, runways: rwys.map((r) => ({
         ids: [r[0], r[1]], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
