@@ -556,14 +556,27 @@ async function loadTaf(id) {
     const data = await req.loadJSON();
     if (!Array.isArray(data) || data.length === 0) return null;
     const taf = data[0];
-    const now = Date.now() / 1000;
-    if (!taf.fcsts || taf.fcsts.length === 0) return null;
-    if (taf.validTimeTo && taf.validTimeTo < now) return null; // expired
+    if (!tafUsable(taf)) return null; // no valid times, expired, or no main forecast
     taf._source = id;
     return taf;
   } catch (e) {
     return null;
   }
+}
+
+// A TAF the widget can use: start and end times (epoch seconds), not expired, and at
+// least one main forecast group with a start time. Used for live and saved TAFs alike.
+function tafUsable(taf) {
+  const ok = (v) => Number.isFinite(num(v));
+  return !!taf && ok(taf.validTimeFrom) && ok(taf.validTimeTo) && num(taf.validTimeTo) > Date.now() / 1000 &&
+    Array.isArray(taf.fcsts) && taf.fcsts.some((p) => isBase(p) && ok(p.timeFrom));
+}
+// A saved TAF must come from this airport, its TAF backup, or (_fallback) one of the
+// nearby TAF airports tried automatically, still within 60 nm of this airport.
+function tafSourceOk(t) {
+  if ([STATION, BACKUP_TAF_STATION].includes(t._source)) return true;
+  if (!t._fallback || SITE.lat === null || SITE.lat === undefined || num(t.lat) === null || num(t.lon) === null) return false;
+  return distNm({ lat: SITE.lat, lon: SITE.lon }, { lat: num(t.lat), lon: num(t.lon) }) <= 60;
 }
 
 async function fetchTaf() {
@@ -578,6 +591,7 @@ async function fetchTaf() {
     const more = (await stationsNear({ lat: SITE.lat, lon: SITE.lon }, "taf"))
       .filter((x) => !tried.includes(x.id) && x.d <= 60).slice(0, 2);
     for (const x of more) if (!taf) taf = await loadTaf(x.id);
+    if (taf) taf._fallback = true;
   }
   if (taf) {
     // A newly issued TAF can start up to an hour from now. Until it does, keep
@@ -586,8 +600,7 @@ async function fetchTaf() {
     const nowS = Date.now() / 1000;
     const prev = taf.validTimeFrom && taf.validTimeFrom > nowS ? readJson(fm, cache) : null;
     if (prev) {
-      const ours = [STATION, BACKUP_TAF_STATION].includes(prev._source);
-      if (ours && prev.validTimeFrom <= nowS && prev.validTimeTo > nowS) {
+      if (tafUsable(prev) && tafSourceOk(prev) && prev.validTimeFrom <= nowS) {
         return { taf: prev, stale: false };
       }
     }
@@ -595,11 +608,7 @@ async function fetchTaf() {
     return { taf, stale: false };
   }
   const cached = readJson(fm, cache);
-  if (cached && cached.fcsts) {
-    if (!cached.validTimeTo || cached.validTimeTo > Date.now() / 1000) {
-      return { taf: cached, stale: true };
-    }
-  }
+  if (tafUsable(cached) && tafSourceOk(cached)) return { taf: cached, stale: true };
   throw new Error("No TAF");
 }
 
@@ -625,6 +634,8 @@ async function fetchObs() {
   if (!m) return null;
   const o = { clouds: m.clouds || [], visib: m.visib, vertVis: m.vertVis,
     wdir: m.wdir, wspd: m.wspd, wgst: m.wgst, wx: m.wxString, source: m._source };
+  o.skyClear = metarClear(m);
+  o.sky = skyKnown(o);
   o.ceil = ceilingOf(o);
   o.vis = parseVis(o.visib);
   o.time = m.obsTime ? new Date(m.obsTime * 1000) : (m.reportTime ? new Date(m.reportTime) : null);
@@ -635,12 +646,28 @@ async function fetchObs() {
 // Flight category of an observation. With a visibility, from ceiling and visibility
 // (no cloud layers = no ceiling). Without one, the worse of the category the report
 // itself gives and what the ceiling alone allows, so a missing value never looks better.
+// Missing sky or visibility: the worse of the report's own category and what the known
+// part shows. null = nothing usable.
 function obsCategory(o, fltCat) {
-  if (o.vis !== null) return category(o.ceil, o.vis);
+  const own = category(o.ceil, o.vis, o.sky);
+  if (o.vis !== null && o.sky) return own;
   const given = RANK[fltCat] > RANK.UNK ? fltCat : null;
-  const fromCeil = o.ceil !== null ? category(o.ceil, null) : null;
-  if (given && fromCeil) return RANK[fromCeil] > RANK[given] ? fromCeil : given;
-  return given || fromCeil;
+  const cat = given && RANK[given] > RANK[own] ? given : own;
+  return cat === "UNK" ? null : cat;
+}
+
+// METAR reported a clear sky. The feed gives no cloud layers then, with the clear code
+// in "cover" (CLR, SKC ...); the raw report is checked too.
+const CLEAR_SKY = /\b(SKC|CLR|NSC|NCD|CAVOK)\b/;
+const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCase()) || CLEAR_SKY.test(String((m && m.rawOb) || ""));
+
+// The sky is known: cloud layers (an SKC/CLR entry counts), vertical visibility, or a
+// reported clear sky. An empty layer list alone means "not stated", never "clear".
+function skyKnown(p) {
+  if (!p) return false;
+  if ((p.clouds || []).some((c) => c && c.cover)) return true;
+  if (p.vertVis !== null && p.vertVis !== undefined) return true;
+  return p.skyClear === true;
 }
 
 // ---------- Parsing ----------
@@ -681,17 +708,17 @@ function ceilingOf(p) {
   return ceil;
 }
 
-// Flight category. Neither a ceiling nor a visibility = "UNK" (shows as N/A):
-// unknown conditions are never shown as VFR. (No cloud layers but a visibility
-// = no ceiling, which is a real report.)
-function category(ceil, vis) {
-  if (vis === null && ceil === null) return "UNK";
-  const c = ceil === null ? Infinity : ceil;
-  const v = vis === null ? Infinity : vis;
-  if (c < 500 || v < 1) return "LIFR";
-  if (c < 1000 || v < 3) return "IFR";
-  if (c <= 3000 || v <= 5) return "MVFR";
-  return "VFR";
+// Flight category from the ceiling (null = none) and visibility (null = unknown); sky =
+// whether the sky is known at all (see skyKnown). With both known, the worse of the two.
+// With only one known, a restriction it shows stands, but VFR is never claimed: "UNK"
+// (shows as N/A). Unknown conditions are never shown as VFR.
+function category(ceil, vis, sky = true) {
+  const known = sky || ceil !== null;
+  const byCeil = !known ? null : ceil === null ? "VFR" : ceil < 500 ? "LIFR" : ceil < 1000 ? "IFR" : ceil <= 3000 ? "MVFR" : "VFR";
+  const byVis = vis === null ? null : vis < 1 ? "LIFR" : vis < 3 ? "IFR" : vis <= 5 ? "MVFR" : "VFR";
+  if (byCeil && byVis) return RANK[byCeil] >= RANK[byVis] ? byCeil : byVis;
+  const one = byCeil || byVis;
+  return one && one !== "VFR" ? one : "UNK";
 }
 
 // A group with a probability (PROB30 / PROB40) is always temporary, even if the
@@ -712,16 +739,17 @@ const fresh = (p) => ({
 // either "clear" or "clouds not mentioned": the raw text says which.
 function rawClearSky(taf, p) {
   if (!taf) return false;
-  const g = rawGroups(taf).find((x) => x.kind !== "BASE" && x.kind !== "FM" && Math.abs(x.s - p.timeFrom) < 60 &&
-    (x.kind === p.fcstChange || (x.kind !== "BECMG") === isTemp(p)));
-  return !!g && /\b(SKC|NSC|CLR|NCD)\b/.test(g.g);
+  const want = isTemp(p) ? null : p.fcstChange === "BECMG" || p.fcstChange === "FM" ? p.fcstChange : "BASE";
+  const g = rawGroups(taf).find((x) => Math.abs(x.s - p.timeFrom) < 60 &&
+    (want ? x.kind === want : x.kind === "TEMPO" || x.kind === "PROB"));
+  return !!g && /\b(SKC|NSC|CLR|NCD|CAVOK)\b/.test(g.g);
 }
 
 function becmgResult(cur, p, taf) {
   const next = { ...cur };
   if (p.clouds && p.clouds.length) { next.clouds = p.clouds; next.vertVis = p.vertVis; }
   else if (p.vertVis !== null && p.vertVis !== undefined) next.vertVis = p.vertVis;
-  else if (rawClearSky(taf, p)) { next.clouds = []; next.vertVis = null; } // BECMG ... SKC
+  else if (rawClearSky(taf, p)) { next.clouds = [{ cover: "SKC", base: null }]; next.vertVis = null; } // BECMG ... SKC
   if (p.visib !== null && p.visib !== undefined) next.visib = p.visib;
   if (p.wspd !== null && p.wspd !== undefined) {
     next.wdir = p.wdir; next.wspd = p.wspd; next.wgst = p.wgst;
@@ -733,19 +761,38 @@ function becmgResult(cur, p, taf) {
 // While a BECMG is in transition, assume the worse of before and after for
 // each item: lower ceiling, lower visibility, stronger wind. So a worsening
 // shows from the start of the transition, an improvement only at its end.
+// Unknown on one side: the known side only if it is restrictive (a ceiling, or
+// visibility of 5 SM or less), else unknown, so missing data never reads as good.
+// Wind: the stronger one; if the direction swings WIND_DIR_CHANGE_DEG or more (or
+// either is VRB), it shows as VRB at the stronger speed, since it can be anywhere between.
 function worseOf(a, b) {
-  const ca = ceilingOf(a) ?? Infinity, cb = ceilingOf(b) ?? Infinity;
-  const sky = cb < ca ? b : a;
-  const va = parseVis(a.visib) ?? Infinity, vb = parseVis(b.visib) ?? Infinity;
+  const ka = skyKnown(a), kb = skyKnown(b);
+  const UNKNOWN_SKY = { clouds: [], vertVis: null };
+  let sky;
+  if (ka && kb) sky = (ceilingOf(b) ?? Infinity) < (ceilingOf(a) ?? Infinity) ? b : a;
+  else { const k = ka ? a : kb ? b : null; sky = k && ceilingOf(k) !== null ? k : UNKNOWN_SKY; }
+  const va = parseVis(a.visib), vb = parseVis(b.visib);
+  let visib;
+  if (va !== null && vb !== null) visib = vb < va ? b.visib : a.visib;
+  else { const v = va !== null ? va : vb; visib = v !== null && v <= 5 ? (va !== null ? a.visib : b.visib) : null; }
   const gust = (x) => Math.max(Number(x.wspd) || 0, Number(x.wgst) || 0);
   const wind = gust(b) > gust(a) ? b : a;
+  let wdir = wind.wdir;
+  const da = Number(a.wdir), db = Number(b.wdir);
+  const vrb = (x) => x.wdir === "VRB";
+  const swing = !isNaN(da) && !isNaN(db) && Math.abs((((db - da) % 360) + 540) % 360 - 180) >= WIND_DIR_CHANGE_DEG;
+  if ((swing || vrb(a) || vrb(b)) && speed(wind) > 0 && speed(a) > 0 && speed(b) > 0) wdir = "VRB";
   return {
-    clouds: sky.clouds, vertVis: sky.vertVis,
-    visib: vb < va ? b.visib : a.visib,
-    wdir: wind.wdir, wspd: wind.wspd, wgst: wind.wgst,
+    clouds: sky.clouds, vertVis: sky.vertVis, skyClear: sky.skyClear,
+    visib,
+    wdir, wspd: Math.max(speed(a), speed(b)), wgst: Math.max(gustOf(a), gustOf(b)) || null,
     wx: [a.wx, b.wx].filter(Boolean).join(" "), // either one's weather may occur
   };
 }
+
+// End of a BECMG transition: timeBec in the feed (its timeTo is when the group's
+// conditions end, at the next change). Older data without timeBec: timeTo.
+const becEnd = (p) => num(p.timeBec) ?? num(p.timeTo);
 
 // Prevailing conditions at time t (epoch seconds): FM resets, BECMG changes
 // what it lists (conservatively while it is in transition).
@@ -756,9 +803,11 @@ function prevailingAt(taf, t) {
     if (p.timeFrom > t) break;
     if (!cur || p.fcstChange !== "BECMG") {
       cur = fresh(p);
+      if (!skyKnown(cur) && rawClearSky(taf, p)) cur.skyClear = true; // SKC/CAVOK only in the raw text
     } else {
       const after = becmgResult(cur, p, taf);
-      const done = !p.timeTo || t >= p.timeTo;
+      const end = becEnd(p);
+      const done = end === null || t >= end;
       cur = done ? after : worseOf(cur, after);
     }
   }
@@ -766,7 +815,8 @@ function prevailingAt(taf, t) {
   if (!cur) return null;
   const ceil = ceilingOf(cur);
   const vis = parseVis(cur.visib);
-  return { ...cur, ceil, vis, cat: category(ceil, vis) };
+  const sky = skyKnown(cur);
+  return { ...cur, ceil, vis, sky, cat: category(ceil, vis, sky) };
 }
 
 // Worst TEMPO/PROB group that is in effect now or starts within
@@ -778,24 +828,31 @@ function temporaryAhead(taf, now) {
   for (const p of taf.fcsts.filter(isTemp)) {
     if (p.timeTo <= now) continue;                                 // already over
     if (p.timeFrom > now && p.timeFrom >= end) continue;           // too far ahead
-    const t = Math.max(p.timeFrom, now);
-    const prevailing = prevailingAt(taf, t);
-    if (!prevailing) continue;
-    // A TEMPO that lists clouds replaces the clouds; only borrow the main
-    // forecast's ceiling when the TEMPO says nothing about clouds.
-    const hasSky = (p.clouds && p.clouds.length) || (p.vertVis !== null && p.vertVis !== undefined) ||
-      rawClearSky(taf, p);
-    const ceil = hasSky ? ceilingOf(p) : prevailing.ceil;
-    const vis = parseVis(p.visib) ?? prevailing.vis;
-    const cat = category(ceil, vis);
-    if (RANK[cat] <= RANK[prevailing.cat]) continue;
+    // Checked at its start and at every main-forecast change while it lasts: the main
+    // forecast can improve partway through, which makes the TEMPO the worse one then.
+    const from = Math.max(p.timeFrom, now);
+    let t = null, cat = null;
+    for (const at of [from, ...changeTimes(taf, from, p.timeTo)]) {
+      if (at >= end && at > now) break;
+      const prevailing = prevailingAt(taf, at);
+      if (!prevailing) continue;
+      // A TEMPO that lists clouds replaces the clouds; only borrow the main
+      // forecast's ceiling when the TEMPO says nothing about clouds.
+      const hasSky = (p.clouds && p.clouds.length) || (p.vertVis !== null && p.vertVis !== undefined) ||
+        rawClearSky(taf, p);
+      const ceil = hasSky ? ceilingOf(p) : prevailing.ceil;
+      const vis = parseVis(p.visib) ?? prevailing.vis;
+      const c = category(ceil, vis, hasSky || prevailing.sky);
+      if (RANK[c] > RANK[prevailing.cat]) { t = at; cat = c; break; }
+    }
+    if (t === null) continue;
     if (!worst || RANK[cat] > RANK[worst.cat] || (RANK[cat] === RANK[worst.cat] && t < worst.t)) {
       const prob = hasProb(p) ? `PROB${p.probability}` : "";
       const tempo = p.fcstChange === "TEMPO" ? "TEMPO" : "";
       worst = {
         cat,
         t,
-        active: p.timeFrom <= now,
+        active: t <= now,
         type: prob || tempo || "PROB", // e.g. "TEMPO", "PROB30"
       };
     }
@@ -809,7 +866,7 @@ function changeTimes(taf, from, to) {
   const times = [];
   for (const p of taf.fcsts.filter(isBase)) {
     times.push(p.timeFrom);
-    if (p.fcstChange === "BECMG" && p.timeTo) times.push(p.timeTo);
+    if (p.fcstChange === "BECMG" && becEnd(p) !== null) times.push(becEnd(p));
   }
   return [...new Set(times)].filter((t) => t > from && t < to).sort((a, b) => a - b);
 }
@@ -824,6 +881,9 @@ function windShift(a, b) {
   const peakA = Math.max(speed(a), gustOf(a)), peakB = Math.max(speed(b), gustOf(b));
   if (Math.abs(peakB - peakA) >= WIND_CHANGE_KT) return true;
   if (gustOf(b) > 0 && gustOf(a) === 0) return true;
+  // To or from a variable wind (e.g. a BECMG wind shift in progress), when it matters
+  if ((a && a.wdir === "VRB") !== (b && b.wdir === "VRB") &&
+      speed(a) >= WIND_DIR_MIN_KT && speed(b) >= WIND_DIR_MIN_KT) return true;
   // Direction swing (e.g. a front: 180 -> 360), when both winds are strong enough to matter
   const da = Number(a && a.wdir), db = Number(b && b.wdir);
   if (!isNaN(da) && !isNaN(db) && a.wdir !== "VRB" && b.wdir !== "VRB" &&
@@ -898,13 +958,15 @@ const HAZARDS = [
   { re: /SQ/,            rank: 5, icon: "💨", code: "SQ" },   // squall
   { re: /FZFG/,          rank: 4, icon: "🧊", code: "FZFG" }, // freezing fog
 ];
-function wxHazard(wx) {
-  if (!wx) return null;
-  return HAZARDS.find((h) => h.re.test(wx)) || null;
+// Every significant weather in the string, most serious first ("+SN" covers "SN").
+function wxHazards(wx) {
+  if (!wx) return [];
+  const list = HAZARDS.filter((h) => h.re.test(wx));
+  return list.some((h) => h.code === "+SN") ? list.filter((h) => h.code !== "SN") : list;
 }
 
 const groupTag = (p) => (hasProb(p) ? `PROB${p.probability} ` : p.fcstChange === "TEMPO" ? "TEMPO " : "");
-const whenText = (t, now) => (t <= now ? "now" : timeText(t));
+const whenText = (t, now) => (t <= now ? "now" : dayTimeText(t)); // "Thu 3 AM" when not today
 
 // The raw TAF text split into its parts, with times in epoch seconds:
 // [{ g: text, kind: "BASE" | "FM" | "BECMG" | "TEMPO" | "PROB", s: start, e: end }].
@@ -921,7 +983,10 @@ function rawGroups(taf) {
     if (t < from - 2 * 86400) t = Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + 1, dd, hh, mm) / 1000;
     return t;
   };
-  const groups = raw.split(/ (?=FM\d{6}|BECMG |TEMPO |PROB\d{2} )/).map((g, i) => {
+  // "PROB30 TEMPO ..." is one group: rejoin a bare "PROB30" with the TEMPO after it
+  const parts = raw.split(/ (?=FM\d{6}|BECMG |TEMPO |PROB\d{2} )/)
+    .reduce((acc, g) => (acc.length && /^PROB\d{2}$/.test(acc[acc.length - 1]) ? (acc[acc.length - 1] += " " + g) : acc.push(g), acc), []);
+  const groups = parts.map((g, i) => {
     let m, s = from, e = null;
     const kind = i === 0 ? "BASE" : (g.match(/^(FM|BECMG|TEMPO|PROB)/) || [, "BASE"])[1];
     if ((m = g.match(/^FM(\d{2})(\d{2})(\d{2})/))) s = at(+m[1], +m[2], +m[3]);
@@ -952,20 +1017,17 @@ function collectWarnings(taf, now, obs) {
   const add = (key, rank, t, text) => list.push({ key, rank, t, text });
 
   // Weather observed right now
-  const oh = obs && wxHazard(obs.wx);
-  if (oh) add(oh.code, oh.rank + 0.5, now, `${oh.icon} ${oh.code} now`);
+  for (const oh of wxHazards(obs && obs.wx)) add(oh.code, oh.rank + 0.5, now, `${oh.icon} ${oh.code} now`);
 
   // Weather in the main forecast, and in TEMPO/PROB groups
   const t0 = tafStart(taf, now);
   for (const t of [t0, ...changeTimes(taf, t0, end)]) {
-    const h = wxHazard((prevailingAt(taf, t) || {}).wx);
-    if (h) add(h.code, h.rank, t, `${h.icon} ${h.code} ${whenText(t, now)}`);
+    for (const h of wxHazards((prevailingAt(taf, t) || {}).wx)) add(h.code, h.rank, t, `${h.icon} ${h.code} ${whenText(t, now)}`);
   }
   for (const p of taf.fcsts.filter(isTemp)) {
     if (p.timeTo <= now || p.timeFrom >= end) continue;
-    const h = wxHazard(p.wxString);
     const t = Math.max(p.timeFrom, now);
-    if (h) add(h.code, h.rank, t, `${h.icon} ${groupTag(p)}${h.code} ${whenText(t, now)}`);
+    for (const h of wxHazards(p.wxString)) add(h.code, h.rank, t, `${h.icon} ${groupTag(p)}${h.code} ${whenText(t, now)}`);
   }
 
   // Low-level wind shear (WS group), only when it's in effect within the window.
@@ -990,13 +1052,13 @@ function collectWarnings(taf, now, obs) {
   // TEMPO/PROB worse category
   const temp = temporaryAhead(taf, now);
   if (temp) {
-    const when = temp.active ? "" : ` ${timeText(temp.t)}`;
+    const when = temp.active ? "" : ` ${dayTimeText(temp.t)}`;
     add("CAT", { LIFR: 6, IFR: 5, MVFR: 3 }[temp.cat] || 3, temp.t, `⚠️ ${temp.type} ${CAT[temp.cat].label}${when}`);
   }
 
   // Gusts
   const gust = gustAhead(taf, now);
-  if (gust) add("GUST", 2, gust.t, `💨 G${gust.g} ${gust.active ? "now" : "at " + timeText(gust.t)}`);
+  if (gust) add("GUST", 2, gust.t, `💨 G${gust.g} ${gust.active ? "now" : "at " + dayTimeText(gust.t)}`);
 
   // Soonest of each kind, then most serious first
   const best = {};
@@ -1006,8 +1068,8 @@ function collectWarnings(taf, now, obs) {
 
 // ---------- Text ----------
 function ceilText(p) {
-  // No cloud layers AND no visibility: the sky isn't known, so don't claim SKC
-  if (p.ceil === null && !(p.clouds || []).length && (p.vis === null || p.vis === undefined)) return "—";
+  // Sky not reported: don't claim SKC
+  if (p.ceil === null && !skyKnown(p)) return "—";
   if (p.ceil === null) {
     const few = (p.clouds || []).find((c) => c.base !== null && c.base !== undefined);
     if (few) return `${few.cover}${String(Math.round(few.base / 100)).padStart(3, "0")}`;
@@ -1097,7 +1159,7 @@ function addTimelineRow(stack, row, withWind) {
   r.setPadding(withWind ? 3 : 2, 7, withWind ? 3 : 2, 7);
   r.cornerRadius = 7;
   r.backgroundColor = row.now ? ROW_NOW : ROW_LATER;
-  addLine(r, `${DOT[row.cat]} ${row.now ? "Now" : timeText(row.t)}`, Font.semiboldSystemFont(10), WHITE);
+  addLine(r, `${DOT[row.cat]} ${row.now ? "Now" : dayTimeText(row.t)}`, Font.semiboldSystemFont(10), WHITE);
   r.addSpacer();
   if (row.fcst) {
     addLine(r, `fcst ${CAT[row.fcst].label}`, Font.systemFont(9), RANK[row.cat] > RANK[row.fcst] ? WARN : FAINT);
@@ -1349,6 +1411,8 @@ async function fetchMetarCached() {
 function obsFrom(m) {
   const o = { clouds: m.clouds || [], visib: m.visib, vertVis: m.vertVis,
     wdir: m.wdir, wspd: m.wspd, wgst: m.wgst, wx: m.wxString, source: m._source };
+  o.skyClear = metarClear(m);
+  o.sky = skyKnown(o);
   o.ceil = ceilingOf(o);
   o.vis = parseVis(o.visib);
   o.time = obsDate(m);

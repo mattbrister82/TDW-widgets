@@ -19,6 +19,8 @@ async function fetchMetarCached() {
 function obsFrom(m) {
   const o = { clouds: m.clouds || [], visib: m.visib, vertVis: m.vertVis,
     wdir: m.wdir, wspd: m.wspd, wgst: m.wgst, wx: m.wxString, source: m._source };
+  o.skyClear = metarClear(m);
+  o.sky = skyKnown(o);
   o.ceil = ceilingOf(o);
   o.vis = parseVis(o.visib);
   o.time = obsDate(m);
