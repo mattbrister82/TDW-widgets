@@ -941,10 +941,11 @@ function header(w, ctx, size) {
   const wt = size === "medium" ? ` · ${ctx.weight.toLocaleString("en-US")} lb` : "";
   txt(h, `✈️ SR22T · ${LABEL}${wt}`, size === "small" ? 12 : 14, "bold", ctx.weight > 3600 && wt ? COL.redT : COL.white);
   h.addSpacer();
-  const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} wx ` : "";
+  // "AMA METAR 10:12 PM" (airport named when it's not this one), "⚠️ Cached AMA METAR …" offline
+  const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} ` : "";
   const df = new DateFormatter();
   df.useShortTimeStyle();
-  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ cached " : ""}${src}${df.string(obsDate(ctx.m))}`, 10, "", ctx.stale ? COL.orangeT : COL.label);
+  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${df.string(obsDate(ctx.m))}`, 10, "", ctx.stale ? COL.orangeT : COL.label);
 }
 
 function chips(w, ctx) {
