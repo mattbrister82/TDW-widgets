@@ -5,7 +5,7 @@ async function fetchMetarCached() {
     CUSTOM ? `large-${STATION}-metar-cache.json` : "tdw-large-metar-cache.json");
   const m = (await loadMetar(STATION)) || (await loadMetar(BACKUP_STATION));
   if (m) {
-    fm.writeString(cache, JSON.stringify(m));
+    writeJson(fm, cache, m);
     return { m, stale: false };
   }
   // Saved report: only from this airport or its current backup, with wind, and recent
@@ -85,15 +85,18 @@ function buildLarge(taf, tafStale, met) {
   top.addSpacer(10);
   const info = top.addStack();
   info.layoutVertically();
-  const src = metar ? metar._source : taf ? taf._source : STATION;
-  const srcNote = src && src !== STATION ? ` · ${shortId(src)} wx` : "";
+  // Where the conditions shown come from: the METAR (named if a backup airport), or the TAF
+  const srcNote = obs ? (obs.source && obs.source !== STATION ? ` · ${shortId(obs.source)} METAR` : "")
+    : shown && taf ? ` · ${shortId(taf._source || STATION)} TAF` : "";
   const l1 = info.addStack();
   txt(l1, `${headerIcon(catKey)} ${LABEL}`, 13, "bold", WHITE);
   txt(l1, srcNote, 12, "", C.label);
   info.addSpacer(2);
   if (shown) {
-    const windSrc = metar || shown;
-    txt(info, `🧭 ${windText(windSrc)}${metar ? rangeText(metar) : ""}${windNote()}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
+    // Wind from the same report as the ceiling and visibility (never a cached METAR's
+    // wind with the TAF's sky); the runway grid below says when it uses a cached METAR.
+    const windSrc = obs ? metar : shown;
+    txt(info, `🧭 ${windText(windSrc)}${obs ? rangeText(metar) : ""}${windNote()}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
       windColor(windSrc, C.text));
   }
   if (obs && cur && tafStarted && obs.cat !== cur.cat) {
@@ -110,8 +113,16 @@ function buildLarge(taf, tafStale, met) {
 
   // ── Runways
   const ranked = metar ? rankRunways(metar) : null;
+  if (metar && met.stale && ranked && ranked.mode !== "norwy") {
+    const df = new DateFormatter();
+    df.useShortTimeStyle();
+    txt(w, `⚠️ Runway winds from cached ${shortId(metar._source)} METAR ${df.string(obsDate(metar))}`, 10, "semi", C.warn);
+    w.addSpacer(4);
+  }
   if (!ranked) {
     txt(w, "No current wind report", 13, "semi", C.warn);
+  } else if (ranked.mode === "nowind") {
+    txt(w, `Wind not reported in the ${shortId(metar._source)} METAR`, 13, "semi", C.warn);
   } else if (ranked.mode === "norwy") {
     txt(w, `No runway data for ${LABEL}`, 13, "semi", C.warn);
   } else if (ranked.mode !== "wind") {
@@ -135,7 +146,7 @@ function buildLarge(taf, tafStale, met) {
     const t = degText(metar.temp), d = degText(metar.dewp);
     if (t && d) {
       const spread = Number(metar.temp) - Number(metar.dewp);
-      parts.push({ s: `${t} / ${d}`, c: spread <= FOG_SPREAD_C ? C.warn : C.text });
+      parts.push({ s: `${t} / ${d}C`, c: spread <= FOG_SPREAD_C ? C.warn : C.text });
     }
     parts.forEach((p, i) => {
       if (i > 0) perf.addSpacer();
@@ -160,7 +171,7 @@ function buildLarge(taf, tafStale, met) {
   }
   w.addSpacer(5);
 
-  let warnings = [];
+  let warnings = observedWarnings(obs); // no TAF: observed weather and gusts still warn
   if (taf && cur) {
     rowsFor(taf, now, cur, obs, LARGE_ROWS, true).forEach((row, i) => {
       if (i > 0) w.addSpacer(3);
@@ -170,8 +181,10 @@ function buildLarge(taf, tafStale, met) {
     // Pair a gust warning with the runway that wind would favor.
     for (const wn of warnings) {
       if (wn.key !== "GUST") continue;
-      const p = prevailingAt(taf, wn.t);
-      const r = p && !isNaN(Number(p.wdir)) ? rankRunways(p) : null;
+      // The wind that produced this warning (main forecast or the TEMPO/PROB group's own);
+      // an observed gust is already in the runway grid above.
+      const p = wn.wind;
+      const r = p && p !== obs && num(p.wdir) !== null && num(p.wspd) !== null ? rankRunways(p) : null;
       if (r && r.mode === "wind") {
         const b = r.list[0];
         wn.text += ` · rwy ${rwyLabel(b)} XW ${b.xw}${b.xw ? b.side : ""}${b.gxw ? " G" + b.gxw : ""}`;
@@ -189,7 +202,7 @@ function buildLarge(taf, tafStale, met) {
   const wl = foot.addStack();
   wl.layoutVertically();
   if (!addWarningLines(wl, warnings, 2)) {
-    txt(wl, taf ? `No warnings in the next ${TEMPO_LOOKAHEAD_HRS} h` : "", 10, "", C.label);
+    txt(wl, taf ? `No selected hazards flagged (${TEMPO_LOOKAHEAD_HRS} h)` : obs ? "No observed hazards flagged" : "", 10, "", C.label);
   }
   foot.addSpacer();
   if (metar && met.stale) {
@@ -215,21 +228,27 @@ function errorWidget(msg) {
 
 // ---------- Run ----------
 let widget;
-let taf = null, tafStale = false;
+let taf = null, tafStale = false, met = null;
 try {
   await resolveNearest(true);
   await loadSite();
   await fillBackup(true);
-} catch (e) { /* carry on with what we have */ }
-try {
-  const r = await fetchTaf();
-  taf = r.taf;
-  tafStale = r.stale;
-} catch (e) { /* the runway half can still show */ }
-const met = await fetchMetarCached();
+} catch (e) { console.log(`Airport setup: ${e && e.stack || e}`); } // carry on with what we have
+// TAF and METAR at the same time
+const [tafR, metR] = await Promise.all([
+  fetchTaf().catch((e) => { console.log(`TAF: ${e}`); return null; }), // the runway half can still show
+  fetchMetarCached().catch((e) => { console.log(`METAR: ${e}`); return null; }),
+]);
+if (tafR) { taf = tafR.taf; tafStale = tafR.stale; }
+met = metR;
 if (met) useMetarElevation(met.m);
 if (taf && SITE.lat === null && num(taf.lat) !== null) { SITE.lat = num(taf.lat); SITE.lon = num(taf.lon); }
-widget = taf || met ? buildLarge(taf, tafStale, met) : errorWidget("No weather data");
+try {
+  widget = taf || met ? buildLarge(taf, tafStale, met) : errorWidget("No weather data");
+} catch (e) {
+  console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
+  widget = errorWidget("Couldn't build the widget");
+}
 
 if (config.runsInWidget) {
   Script.setWidget(widget);

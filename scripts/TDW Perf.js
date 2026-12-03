@@ -151,7 +151,7 @@ async function resolveNearest(needTaf) {
     Location.setAccuracyToThreeKilometers();
     const l = await Location.current();
     loc = { lat: l.latitude, lon: l.longitude };
-    fm.writeString(cache, JSON.stringify({ ...loc, t: Date.now() }));
+    writeJson(fm, cache, { ...loc, t: Date.now() });
   } catch (e) {
     // No location right now: use the last one, if it's from the last 12 hours.
     const saved = readJson(fm, cache);
@@ -345,13 +345,26 @@ async function groundElevFt(lat, lon) {
     return null;
   }
 }
-const num = (v) => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
+// A finite number, or null (null, blank or whitespace text, booleans, NaN and Infinity are not numbers)
+const num = (v) => {
+  if (v === null || v === undefined || typeof v === "boolean") return null;
+  if (typeof v === "string" && !v.trim()) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+// Save JSON; a failed save (storage full, iCloud busy) never loses weather already downloaded.
+function writeJson(fm, path, obj) {
+  try { fm.writeString(path, JSON.stringify(obj)); } catch (e) { console.log(`Couldn't save ${path}: ${e}`); }
+}
 
 // needElev = false (TDW TAF): the field elevation isn't needed, so the ground
 // elevation lookup is skipped.
 async function loadSite(needElev = true) {
   if (applyKnown()) return; // TDW, Centennial, F21 ...: exact data, no lookup needed
   if (!CUSTOM) return;
+  // Another airport: start from "unknown", so nothing below can leave Tradewind's
+  // runways or elevation in place if a lookup fails partway
+  SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, magVarUnknown: true, runways: [], exact: false, hdgApprox: true };
   const off = await loadOffline(STATION); // the Airport Directory data
   if (off) {
     applyRecord(off);
@@ -375,7 +388,7 @@ async function loadSite(needElev = true) {
       const data = await req.loadJSON();
       if (Array.isArray(data) && data.length) {
         a = data[0];
-        fm.writeString(cache, JSON.stringify(a));
+        writeJson(fm, cache, a);
       }
     } catch (e) { /* use the saved copy below, if any */ }
     if (!a) a = readJson(fm, cache);
@@ -406,14 +419,14 @@ async function loadSite(needElev = true) {
         g = num(d && d.elevation && d.elevation[0]);
         if (g !== null) {
           a._groundElevM = g;
-          fm.writeString(cache, JSON.stringify(a));
+          writeJson(fm, cache, a);
         }
       } catch (err) { SITE.elevWhy = "ground elevation lookup failed"; }
     }
     if (g !== null) {
-      SITE.elevRaw = g;
-      SITE.elevFt = Math.round(g * 3.28084);
+      SITE.elevFt = Math.round(g * 3.28084); // Open-Meteo gives meters: no unit guessing (elevRaw stays null)
       SITE.elevApprox = true;               // ground elevation, not the surveyed field elevation
+      SITE.elevGround = true;
     }
   }
   if (SITE.elevFt === null && !SITE.elevWhy) {
@@ -473,7 +486,7 @@ async function nearestWith(kind) {
   const list = await stationsNear({ lat: SITE.lat, lon: SITE.lon }, kind);
   const pick = list.find((x) => x.id !== STATION && x.d <= 60);
   if (!pick) return null;
-  fm.writeString(cache, JSON.stringify({ id: pick.id, nm: Math.round(pick.d) }));
+  writeJson(fm, cache, { id: pick.id, nm: Math.round(pick.d) });
   return pick.id;
 }
 
@@ -492,7 +505,7 @@ function useMetarElevation(m) {
     const asM = raw * 3.28084, asFt = raw;
     const pick = sensorFt !== null && Math.abs(asFt - sensorFt) < Math.abs(asM - sensorFt) ? asFt : asM;
     SITE.elevFt = Math.round(pick);
-  } else if (sensorFt !== null) {
+  } else if (sensorFt !== null && !SITE.elevGround) {
     SITE.elevFt = Math.round(sensorFt);
     SITE.elevApprox = true;               // the weather sensor's elevation, not the field's
   }
@@ -635,7 +648,7 @@ async function fetchMetar() {
   const cache = fm.joinPath(fm.documentsDirectory(), `perf-${STATION}-metar.json`);
   const m = (await loadMetar(STATION)) || (await loadMetar(BACKUP_STATION));
   if (m) {
-    fm.writeString(cache, JSON.stringify(m));
+    writeJson(fm, cache, m);
     return { m, stale: false };
   }
   // Saved report: only from this airport or its current backup, and recent

@@ -146,7 +146,7 @@ async function resolveNearest(needTaf) {
     Location.setAccuracyToThreeKilometers();
     const l = await Location.current();
     loc = { lat: l.latitude, lon: l.longitude };
-    fm.writeString(cache, JSON.stringify({ ...loc, t: Date.now() }));
+    writeJson(fm, cache, { ...loc, t: Date.now() });
   } catch (e) {
     // No location right now: use the last one, if it's from the last 12 hours.
     const saved = readJson(fm, cache);
@@ -340,13 +340,26 @@ async function groundElevFt(lat, lon) {
     return null;
   }
 }
-const num = (v) => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
+// A finite number, or null (null, blank or whitespace text, booleans, NaN and Infinity are not numbers)
+const num = (v) => {
+  if (v === null || v === undefined || typeof v === "boolean") return null;
+  if (typeof v === "string" && !v.trim()) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+// Save JSON; a failed save (storage full, iCloud busy) never loses weather already downloaded.
+function writeJson(fm, path, obj) {
+  try { fm.writeString(path, JSON.stringify(obj)); } catch (e) { console.log(`Couldn't save ${path}: ${e}`); }
+}
 
 // needElev = false (TDW TAF): the field elevation isn't needed, so the ground
 // elevation lookup is skipped.
 async function loadSite(needElev = true) {
   if (applyKnown()) return; // TDW, Centennial, F21 ...: exact data, no lookup needed
   if (!CUSTOM) return;
+  // Another airport: start from "unknown", so nothing below can leave Tradewind's
+  // runways or elevation in place if a lookup fails partway
+  SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, magVarUnknown: true, runways: [], exact: false, hdgApprox: true };
   const off = await loadOffline(STATION); // the Airport Directory data
   if (off) {
     applyRecord(off);
@@ -370,7 +383,7 @@ async function loadSite(needElev = true) {
       const data = await req.loadJSON();
       if (Array.isArray(data) && data.length) {
         a = data[0];
-        fm.writeString(cache, JSON.stringify(a));
+        writeJson(fm, cache, a);
       }
     } catch (e) { /* use the saved copy below, if any */ }
     if (!a) a = readJson(fm, cache);
@@ -401,14 +414,14 @@ async function loadSite(needElev = true) {
         g = num(d && d.elevation && d.elevation[0]);
         if (g !== null) {
           a._groundElevM = g;
-          fm.writeString(cache, JSON.stringify(a));
+          writeJson(fm, cache, a);
         }
       } catch (err) { SITE.elevWhy = "ground elevation lookup failed"; }
     }
     if (g !== null) {
-      SITE.elevRaw = g;
-      SITE.elevFt = Math.round(g * 3.28084);
+      SITE.elevFt = Math.round(g * 3.28084); // Open-Meteo gives meters: no unit guessing (elevRaw stays null)
       SITE.elevApprox = true;               // ground elevation, not the surveyed field elevation
+      SITE.elevGround = true;
     }
   }
   if (SITE.elevFt === null && !SITE.elevWhy) {
@@ -468,7 +481,7 @@ async function nearestWith(kind) {
   const list = await stationsNear({ lat: SITE.lat, lon: SITE.lon }, kind);
   const pick = list.find((x) => x.id !== STATION && x.d <= 60);
   if (!pick) return null;
-  fm.writeString(cache, JSON.stringify({ id: pick.id, nm: Math.round(pick.d) }));
+  writeJson(fm, cache, { id: pick.id, nm: Math.round(pick.d) });
   return pick.id;
 }
 
@@ -487,7 +500,7 @@ function useMetarElevation(m) {
     const asM = raw * 3.28084, asFt = raw;
     const pick = sensorFt !== null && Math.abs(asFt - sensorFt) < Math.abs(asM - sensorFt) ? asFt : asM;
     SITE.elevFt = Math.round(pick);
-  } else if (sensorFt !== null) {
+  } else if (sensorFt !== null && !SITE.elevGround) {
     SITE.elevFt = Math.round(sensorFt);
     SITE.elevApprox = true;               // the weather sensor's elevation, not the field's
   }
@@ -552,7 +565,7 @@ async function fetchMetar() {
   if (!metar) metar = await loadStation(BACKUP_STATION);
 
   if (metar) {
-    fm.writeString(cache, JSON.stringify(metar));
+    writeJson(fm, cache, metar);
     return { metar, stale: false };
   }
   // Saved report: only from this airport or its current backup, with wind, and recent
@@ -574,6 +587,7 @@ function components(windMag, speed, rwyHdg) {
   const hw = speed * Math.cos(rad);
   const xw = speed * Math.sin(rad);
   return {                                   // rounded the same way left and right
+    hwRaw: hw,                               // unrounded, for ranking
     hw: Math.sign(hw) * Math.round(Math.abs(hw)),
     xw: Math.round(Math.abs(xw)),
     side: xw >= 0 ? "R" : "L",
@@ -584,9 +598,10 @@ function components(windMag, speed, rwyHdg) {
 // crosswind and tailwind (gxw, gtw), since those are what to check against limits.
 function rankRunways(metar) {
   const dir = metar.wdir;
-  const spd = Number(metar.wspd) || 0;
-  const gst = Number(metar.wgst) || 0;
-  if (spd === 0) return { mode: "calm", list: [] };
+  const spd = num(metar.wspd);
+  const gst = num(metar.wgst) ?? 0;
+  if (spd === null || spd < 0) return { mode: "nowind", list: [] }; // not reported: never shown as calm
+  if (spd === 0 && gst === 0) return { mode: "calm", list: [] };
   if (dir === "VRB" || dir === null || dir === undefined || isNaN(Number(dir))) {
     return { mode: "variable", list: [], max: Math.max(spd, gst) };
   }
@@ -611,16 +626,17 @@ function rankRunways(metar) {
       if (vt > 0 && vt > Math.max(c.hw < 0 ? -c.hw : 0, c.gtw || 0)) c.vtw = vt;
     }
     return { ...r, ...c };
-  }).sort((a, b) => pavedFirst(a, b) || b.hw - a.hw || a.xw - b.xw);
+  }).sort((a, b) => pavedFirst(a, b) || b.hwRaw - a.hwRaw || a.xw - b.xw); // unrounded headwind
   return { mode: "wind", list }; // every runway end, best first (paved before grass)
 }
 
 function windText(m) {
-  const spd = Number(m.wspd) || 0;
+  const spd = num(m.wspd);
+  if (spd === null) return "Wind —";            // not reported
   if (spd === 0) return "Calm";
-  const num = Number(m.wdir);
-  const dir = m.wdir === "VRB" || m.wdir === null || m.wdir === undefined || isNaN(num)
-    ? "VRB" : String(num).padStart(3, "0");
+  const d = Number(m.wdir);
+  const dir = m.wdir === "VRB" || m.wdir === null || m.wdir === undefined || isNaN(d)
+    ? "VRB" : String(d).padStart(3, "0");
   const gust = m.wgst ? `G${m.wgst}` : "";
   return `${dir}@${spd}${gust}`;
 }
@@ -762,7 +778,11 @@ function buildWidget(metar, stale) {
 
   const ranked = rankRunways(metar);
   const list = ranked.list;
-  if (ranked.mode === "norwy") {
+  if (ranked.mode === "nowind") {
+    const t = w.addText("Wind not reported");
+    t.font = Font.semiboldSystemFont(12);
+    t.textColor = C.warn;
+  } else if (ranked.mode === "norwy") {
     const t = w.addText(`No runway data for ${LABEL}`);
     t.font = Font.semiboldSystemFont(12);
     t.textColor = C.warn;

@@ -132,7 +132,7 @@ async function fetchMetar() {
   const cache = fm.joinPath(fm.documentsDirectory(), `perf-${STATION}-metar.json`);
   const m = (await loadMetar(STATION)) || (await loadMetar(BACKUP_STATION));
   if (m) {
-    fm.writeString(cache, JSON.stringify(m));
+    writeJson(fm, cache, m);
     return { m, stale: false };
   }
   // Saved report: only from this airport or its current backup, and recent

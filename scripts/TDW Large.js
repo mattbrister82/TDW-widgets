@@ -146,7 +146,7 @@ async function resolveNearest(needTaf) {
     Location.setAccuracyToThreeKilometers();
     const l = await Location.current();
     loc = { lat: l.latitude, lon: l.longitude };
-    fm.writeString(cache, JSON.stringify({ ...loc, t: Date.now() }));
+    writeJson(fm, cache, { ...loc, t: Date.now() });
   } catch (e) {
     // No location right now: use the last one, if it's from the last 12 hours.
     const saved = readJson(fm, cache);
@@ -340,13 +340,26 @@ async function groundElevFt(lat, lon) {
     return null;
   }
 }
-const num = (v) => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
+// A finite number, or null (null, blank or whitespace text, booleans, NaN and Infinity are not numbers)
+const num = (v) => {
+  if (v === null || v === undefined || typeof v === "boolean") return null;
+  if (typeof v === "string" && !v.trim()) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+// Save JSON; a failed save (storage full, iCloud busy) never loses weather already downloaded.
+function writeJson(fm, path, obj) {
+  try { fm.writeString(path, JSON.stringify(obj)); } catch (e) { console.log(`Couldn't save ${path}: ${e}`); }
+}
 
 // needElev = false (TDW TAF): the field elevation isn't needed, so the ground
 // elevation lookup is skipped.
 async function loadSite(needElev = true) {
   if (applyKnown()) return; // TDW, Centennial, F21 ...: exact data, no lookup needed
   if (!CUSTOM) return;
+  // Another airport: start from "unknown", so nothing below can leave Tradewind's
+  // runways or elevation in place if a lookup fails partway
+  SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, magVarUnknown: true, runways: [], exact: false, hdgApprox: true };
   const off = await loadOffline(STATION); // the Airport Directory data
   if (off) {
     applyRecord(off);
@@ -370,7 +383,7 @@ async function loadSite(needElev = true) {
       const data = await req.loadJSON();
       if (Array.isArray(data) && data.length) {
         a = data[0];
-        fm.writeString(cache, JSON.stringify(a));
+        writeJson(fm, cache, a);
       }
     } catch (e) { /* use the saved copy below, if any */ }
     if (!a) a = readJson(fm, cache);
@@ -401,14 +414,14 @@ async function loadSite(needElev = true) {
         g = num(d && d.elevation && d.elevation[0]);
         if (g !== null) {
           a._groundElevM = g;
-          fm.writeString(cache, JSON.stringify(a));
+          writeJson(fm, cache, a);
         }
       } catch (err) { SITE.elevWhy = "ground elevation lookup failed"; }
     }
     if (g !== null) {
-      SITE.elevRaw = g;
-      SITE.elevFt = Math.round(g * 3.28084);
+      SITE.elevFt = Math.round(g * 3.28084); // Open-Meteo gives meters: no unit guessing (elevRaw stays null)
       SITE.elevApprox = true;               // ground elevation, not the surveyed field elevation
+      SITE.elevGround = true;
     }
   }
   if (SITE.elevFt === null && !SITE.elevWhy) {
@@ -468,7 +481,7 @@ async function nearestWith(kind) {
   const list = await stationsNear({ lat: SITE.lat, lon: SITE.lon }, kind);
   const pick = list.find((x) => x.id !== STATION && x.d <= 60);
   if (!pick) return null;
-  fm.writeString(cache, JSON.stringify({ id: pick.id, nm: Math.round(pick.d) }));
+  writeJson(fm, cache, { id: pick.id, nm: Math.round(pick.d) });
   return pick.id;
 }
 
@@ -487,7 +500,7 @@ function useMetarElevation(m) {
     const asM = raw * 3.28084, asFt = raw;
     const pick = sensorFt !== null && Math.abs(asFt - sensorFt) < Math.abs(asM - sensorFt) ? asFt : asM;
     SITE.elevFt = Math.round(pick);
-  } else if (sensorFt !== null) {
+  } else if (sensorFt !== null && !SITE.elevGround) {
     SITE.elevFt = Math.round(sensorFt);
     SITE.elevApprox = true;               // the weather sensor's elevation, not the field's
   }
@@ -568,7 +581,8 @@ async function loadTaf(id) {
 // least one main forecast group with a start time. Used for live and saved TAFs alike.
 function tafUsable(taf) {
   const ok = (v) => Number.isFinite(num(v));
-  return !!taf && ok(taf.validTimeFrom) && ok(taf.validTimeTo) && num(taf.validTimeTo) > Date.now() / 1000 &&
+  return !!taf && ok(taf.validTimeFrom) && ok(taf.validTimeTo) && num(taf.validTimeFrom) < num(taf.validTimeTo) &&
+    num(taf.validTimeTo) > Date.now() / 1000 &&
     Array.isArray(taf.fcsts) && taf.fcsts.some((p) => isBase(p) && ok(p.timeFrom));
 }
 // A saved TAF must come from this airport, its TAF backup, or (_fallback) one of the
@@ -605,7 +619,7 @@ async function fetchTaf() {
         return { taf: prev, stale: false };
       }
     }
-    fm.writeString(cache, JSON.stringify(taf));
+    writeJson(fm, cache, taf);
     return { taf, stale: false };
   }
   const cached = readJson(fm, cache);
@@ -784,9 +798,9 @@ function worseOf(a, b) {
   const gust = (x) => Math.max(Number(x.wspd) || 0, Number(x.wgst) || 0);
   const wind = gust(b) > gust(a) ? b : a;
   let wdir = wind.wdir;
-  const da = Number(a.wdir), db = Number(b.wdir);
+  const da = num(a.wdir), db = num(b.wdir);
   const vrb = (x) => x.wdir === "VRB";
-  const swing = !isNaN(da) && !isNaN(db) && Math.abs((((db - da) % 360) + 540) % 360 - 180) >= WIND_DIR_CHANGE_DEG;
+  const swing = da !== null && db !== null && Math.abs((((db - da) % 360) + 540) % 360 - 180) >= WIND_DIR_CHANGE_DEG;
   if ((swing || vrb(a) || vrb(b)) && speed(wind) > 0 && speed(a) > 0 && speed(b) > 0) wdir = "VRB";
   return {
     clouds: sky.clouds, vertVis: sky.vertVis, skyClear: sky.skyClear,
@@ -798,7 +812,12 @@ function worseOf(a, b) {
 
 // End of a BECMG transition: timeBec in the feed (its timeTo is when the group's
 // conditions end, at the next change). Older data without timeBec: timeTo.
-const becEnd = (p) => num(p.timeBec) ?? num(p.timeTo);
+const becEnd = (p, taf) => {
+  const bec = num(p.timeBec);
+  if (bec !== null) return bec;
+  const g = taf && rawGroups(taf).find((x) => x.kind === "BECMG" && Math.abs(x.s - p.timeFrom) < 60 && x.be);
+  return g ? g.be : num(p.timeTo);    // raw "BECMG 0222/0224" end, else timeTo
+};
 
 // Prevailing conditions at time t (epoch seconds): FM resets, BECMG changes
 // what it lists (conservatively while it is in transition).
@@ -812,7 +831,7 @@ function prevailingAt(taf, t) {
       if (!skyKnown(cur) && rawClearSky(taf, p)) cur.skyClear = true; // SKC/CAVOK only in the raw text
     } else {
       const after = becmgResult(cur, p, taf);
-      const end = becEnd(p);
+      const end = becEnd(p, taf);
       const done = end === null || t >= end;
       cur = done ? after : worseOf(cur, after);
     }
@@ -848,7 +867,8 @@ function temporaryAhead(taf, now) {
         rawClearSky(taf, p);
       const ceil = hasSky ? ceilingOf(p) : prevailing.ceil;
       const vis = parseVis(p.visib) ?? prevailing.vis;
-      const c = category(ceil, vis, hasSky || prevailing.sky);
+      // Sky the TEMPO gives must itself be known (an OVC with no height isn't "no ceiling")
+      const c = category(ceil, vis, hasSky ? skyKnown(p) || rawClearSky(taf, p) : prevailing.sky);
       // Warn from the first time it's worse; report the worst category in the period
       if (RANK[c] > RANK[prevailing.cat] && (cat === null || RANK[c] > RANK[cat])) { if (t === null) t = at; cat = c; }
     }
@@ -873,7 +893,7 @@ function changeTimes(taf, from, to) {
   const times = [];
   for (const p of taf.fcsts.filter(isBase)) {
     times.push(p.timeFrom);
-    if (p.fcstChange === "BECMG" && becEnd(p) !== null) times.push(becEnd(p));
+    if (p.fcstChange === "BECMG" && becEnd(p, taf) !== null) times.push(becEnd(p, taf));
   }
   return [...new Set(times)].filter((t) => t > from && t < to).sort((a, b) => a - b);
 }
@@ -892,8 +912,8 @@ function windShift(a, b) {
   if ((a && a.wdir === "VRB") !== (b && b.wdir === "VRB") &&
       speed(a) >= WIND_DIR_MIN_KT && speed(b) >= WIND_DIR_MIN_KT) return true;
   // Direction swing (e.g. a front: 180 -> 360), when both winds are strong enough to matter
-  const da = Number(a && a.wdir), db = Number(b && b.wdir);
-  if (!isNaN(da) && !isNaN(db) && a.wdir !== "VRB" && b.wdir !== "VRB" &&
+  const da = num(a && a.wdir), db = num(b && b.wdir); // missing direction is never 000
+  if (da !== null && db !== null &&
       speed(a) >= WIND_DIR_MIN_KT && speed(b) >= WIND_DIR_MIN_KT) {
     const diff = Math.abs((((db - da) % 360) + 540) % 360 - 180);
     if (diff >= WIND_DIR_CHANGE_DEG) return true;
@@ -940,12 +960,14 @@ function gustAhead(taf, now) {
   const hits = [];
   const t0 = tafStart(taf, now);
   for (const t of [t0, ...changeTimes(taf, t0, end)]) {
-    const g = gustOf(prevailingAt(taf, t));
-    if (g >= GUST_ALERT_KT) hits.push({ t, g });
+    const pw = prevailingAt(taf, t);
+    const g = gustOf(pw);
+    if (g >= GUST_ALERT_KT) hits.push({ t, g, wind: pw, tag: "" });
   }
   for (const p of taf.fcsts.filter(isTemp)) {
     if (p.timeTo <= now || p.timeFrom >= end) continue;
-    if (gustOf(p) >= GUST_ALERT_KT) hits.push({ t: Math.max(p.timeFrom, now), g: gustOf(p) });
+    // The TEMPO/PROB group's own wind (its direction may differ from the main forecast's)
+    if (gustOf(p) >= GUST_ALERT_KT) hits.push({ t: Math.max(p.timeFrom, now), g: gustOf(p), wind: p, tag: groupTag(p) });
   }
   if (!hits.length) return null;
   hits.sort((a, b) => a.t - b.t || b.g - a.g);
@@ -994,14 +1016,15 @@ function rawGroups(taf) {
   const parts = raw.split(/ (?=FM\d{6}|BECMG |TEMPO |PROB\d{2} )/)
     .reduce((acc, g) => (acc.length && /^PROB\d{2}$/.test(acc[acc.length - 1]) ? (acc[acc.length - 1] += " " + g) : acc.push(g), acc), []);
   const groups = parts.map((g, i) => {
-    let m, s = from, e = null;
+    let m, s = from, e = null, be = null;
     const kind = i === 0 ? "BASE" : (g.match(/^(FM|BECMG|TEMPO|PROB)/) || [, "BASE"])[1];
     if ((m = g.match(/^FM(\d{2})(\d{2})(\d{2})/))) s = at(+m[1], +m[2], +m[3]);
     else if (i > 0 && (m = g.match(/\b(\d{2})(\d{2})\/(\d{2})(\d{2})\b/))) {
       s = at(+m[1], +m[2]);
       if (kind !== "BECMG") e = at(+m[3], +m[4]);
+      else be = at(+m[3], +m[4]);       // BECMG: when the transition ends
     }
-    return { g, kind, s, e };
+    return { g, kind, s, e, be };
   });
   for (let i = 0; i < groups.length; i++) {
     if (groups[i].e !== null) continue;
@@ -1021,7 +1044,7 @@ function rawShearTimes(taf) {
 function collectWarnings(taf, now, obs) {
   const end = Math.min(now + TEMPO_LOOKAHEAD_HRS * 3600, num(taf.validTimeTo) ?? Infinity);
   const list = [];
-  const add = (key, rank, t, text) => list.push({ key, rank, t, text });
+  const add = (key, rank, t, text, wind = null) => list.push({ key, rank, t, text, wind });
 
   // Weather observed right now
   for (const oh of wxHazards(obs && obs.wx)) add(oh.code, oh.rank + 0.5, now, `${oh.icon} ${oh.code} now`);
@@ -1048,7 +1071,7 @@ function collectWarnings(taf, now, obs) {
     const t = Math.max(p.timeFrom, now);
     add("LLWS", 7, t, `🌀 LLWS ${whenText(t, now)}`);
   }
-  if (!decoded) {
+  {                                    // raw text too (the feed may decode only some); one LLWS kept below
     for (const g of rawShearTimes(taf)) {
       if (g.e <= now || g.s >= end) continue;
       const t = Math.max(g.s, now);
@@ -1064,14 +1087,22 @@ function collectWarnings(taf, now, obs) {
   }
 
   // Gusts: observed now (outranks a forecast gust at the same time), then forecast
-  if (obs && gustOf(obs) >= GUST_ALERT_KT) add("GUST", 2.5, now, `💨 G${gustOf(obs)} observed`);
+  if (obs && gustOf(obs) >= GUST_ALERT_KT) add("GUST", 2.5, now, `💨 G${gustOf(obs)} observed`, obs);
   const gust = gustAhead(taf, now);
-  if (gust) add("GUST", 2, gust.t, `💨 G${gust.g} ${gust.active ? "now" : "at " + dayTimeText(gust.t)}`);
+  if (gust) add("GUST", 2, gust.t, `💨 ${gust.tag}G${gust.g} ${gust.active ? "now" : "at " + dayTimeText(gust.t)}`, gust.wind);
 
   // Soonest of each kind, then most serious first
   const best = {};
   for (const w of list.sort((a, b) => a.t - b.t || b.rank - a.rank)) if (!best[w.key]) best[w.key] = w;
   return Object.values(best).sort((a, b) => b.rank - a.rank || a.t - b.t);
+}
+
+// Warnings from the METAR alone (used when there's no TAF): observed weather and gusts.
+function observedWarnings(obs) {
+  if (!obs) return [];
+  const list = wxHazards(obs.wx).map((h) => ({ key: h.code, rank: h.rank + 0.5, t: 0, text: `${h.icon} ${h.code} now`, wind: null }));
+  if (gustOf(obs) >= GUST_ALERT_KT) list.push({ key: "GUST", rank: 2.5, t: 0, text: `💨 G${gustOf(obs)} observed`, wind: obs });
+  return list.sort((a, b) => b.rank - a.rank);
 }
 
 // ---------- Text ----------
@@ -1202,10 +1233,6 @@ function rowsFor(taf, now, cur, obs, count, withWind) {
   return rows;
 }
 
-function widgetSize() {
-  const fam = config.runsInWidget ? config.widgetFamily : PREVIEW_SIZE;
-  return ["medium", "large", "extraLarge"].includes(fam) ? "medium" : "small";
-}
 
 const windColor = (p, normal) => (gustOf(p) >= GUST_ALERT_KT ? WARN : normal);
 
@@ -1265,6 +1292,7 @@ function components(windMag, speed, rwyHdg) {
   const hw = speed * Math.cos(rad);
   const xw = speed * Math.sin(rad);
   return {                                   // rounded the same way left and right
+    hwRaw: hw,                               // unrounded, for ranking
     hw: Math.sign(hw) * Math.round(Math.abs(hw)),
     xw: Math.round(Math.abs(xw)),
     side: xw >= 0 ? "R" : "L",
@@ -1275,9 +1303,10 @@ function components(windMag, speed, rwyHdg) {
 // crosswind and tailwind (gxw, gtw), since those are what to check against limits.
 function rankRunways(metar) {
   const dir = metar.wdir;
-  const spd = Number(metar.wspd) || 0;
-  const gst = Number(metar.wgst) || 0;
-  if (spd === 0) return { mode: "calm", list: [] };
+  const spd = num(metar.wspd);
+  const gst = num(metar.wgst) ?? 0;
+  if (spd === null || spd < 0) return { mode: "nowind", list: [] }; // not reported: never shown as calm
+  if (spd === 0 && gst === 0) return { mode: "calm", list: [] };
   if (dir === "VRB" || dir === null || dir === undefined || isNaN(Number(dir))) {
     return { mode: "variable", list: [], max: Math.max(spd, gst) };
   }
@@ -1302,7 +1331,7 @@ function rankRunways(metar) {
       if (vt > 0 && vt > Math.max(c.hw < 0 ? -c.hw : 0, c.gtw || 0)) c.vtw = vt;
     }
     return { ...r, ...c };
-  }).sort((a, b) => pavedFirst(a, b) || b.hw - a.hw || a.xw - b.xw);
+  }).sort((a, b) => pavedFirst(a, b) || b.hwRaw - a.hwRaw || a.xw - b.xw); // unrounded headwind
   return { mode: "wind", list }; // every runway end, best first (paved before grass)
 }
 
@@ -1406,7 +1435,7 @@ async function fetchMetarCached() {
     CUSTOM ? `large-${STATION}-metar-cache.json` : "tdw-large-metar-cache.json");
   const m = (await loadMetar(STATION)) || (await loadMetar(BACKUP_STATION));
   if (m) {
-    fm.writeString(cache, JSON.stringify(m));
+    writeJson(fm, cache, m);
     return { m, stale: false };
   }
   // Saved report: only from this airport or its current backup, with wind, and recent
@@ -1486,15 +1515,18 @@ function buildLarge(taf, tafStale, met) {
   top.addSpacer(10);
   const info = top.addStack();
   info.layoutVertically();
-  const src = metar ? metar._source : taf ? taf._source : STATION;
-  const srcNote = src && src !== STATION ? ` · ${shortId(src)} wx` : "";
+  // Where the conditions shown come from: the METAR (named if a backup airport), or the TAF
+  const srcNote = obs ? (obs.source && obs.source !== STATION ? ` · ${shortId(obs.source)} METAR` : "")
+    : shown && taf ? ` · ${shortId(taf._source || STATION)} TAF` : "";
   const l1 = info.addStack();
   txt(l1, `${headerIcon(catKey)} ${LABEL}`, 13, "bold", WHITE);
   txt(l1, srcNote, 12, "", C.label);
   info.addSpacer(2);
   if (shown) {
-    const windSrc = metar || shown;
-    txt(info, `🧭 ${windText(windSrc)}${metar ? rangeText(metar) : ""}${windNote()}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
+    // Wind from the same report as the ceiling and visibility (never a cached METAR's
+    // wind with the TAF's sky); the runway grid below says when it uses a cached METAR.
+    const windSrc = obs ? metar : shown;
+    txt(info, `🧭 ${windText(windSrc)}${obs ? rangeText(metar) : ""}${windNote()}   ☁️ ${ceilText(shown)}   👁️ ${visText(shown.vis)} SM`, 12, "semi",
       windColor(windSrc, C.text));
   }
   if (obs && cur && tafStarted && obs.cat !== cur.cat) {
@@ -1511,8 +1543,16 @@ function buildLarge(taf, tafStale, met) {
 
   // ── Runways
   const ranked = metar ? rankRunways(metar) : null;
+  if (metar && met.stale && ranked && ranked.mode !== "norwy") {
+    const df = new DateFormatter();
+    df.useShortTimeStyle();
+    txt(w, `⚠️ Runway winds from cached ${shortId(metar._source)} METAR ${df.string(obsDate(metar))}`, 10, "semi", C.warn);
+    w.addSpacer(4);
+  }
   if (!ranked) {
     txt(w, "No current wind report", 13, "semi", C.warn);
+  } else if (ranked.mode === "nowind") {
+    txt(w, `Wind not reported in the ${shortId(metar._source)} METAR`, 13, "semi", C.warn);
   } else if (ranked.mode === "norwy") {
     txt(w, `No runway data for ${LABEL}`, 13, "semi", C.warn);
   } else if (ranked.mode !== "wind") {
@@ -1536,7 +1576,7 @@ function buildLarge(taf, tafStale, met) {
     const t = degText(metar.temp), d = degText(metar.dewp);
     if (t && d) {
       const spread = Number(metar.temp) - Number(metar.dewp);
-      parts.push({ s: `${t} / ${d}`, c: spread <= FOG_SPREAD_C ? C.warn : C.text });
+      parts.push({ s: `${t} / ${d}C`, c: spread <= FOG_SPREAD_C ? C.warn : C.text });
     }
     parts.forEach((p, i) => {
       if (i > 0) perf.addSpacer();
@@ -1561,7 +1601,7 @@ function buildLarge(taf, tafStale, met) {
   }
   w.addSpacer(5);
 
-  let warnings = [];
+  let warnings = observedWarnings(obs); // no TAF: observed weather and gusts still warn
   if (taf && cur) {
     rowsFor(taf, now, cur, obs, LARGE_ROWS, true).forEach((row, i) => {
       if (i > 0) w.addSpacer(3);
@@ -1571,8 +1611,10 @@ function buildLarge(taf, tafStale, met) {
     // Pair a gust warning with the runway that wind would favor.
     for (const wn of warnings) {
       if (wn.key !== "GUST") continue;
-      const p = prevailingAt(taf, wn.t);
-      const r = p && !isNaN(Number(p.wdir)) ? rankRunways(p) : null;
+      // The wind that produced this warning (main forecast or the TEMPO/PROB group's own);
+      // an observed gust is already in the runway grid above.
+      const p = wn.wind;
+      const r = p && p !== obs && num(p.wdir) !== null && num(p.wspd) !== null ? rankRunways(p) : null;
       if (r && r.mode === "wind") {
         const b = r.list[0];
         wn.text += ` · rwy ${rwyLabel(b)} XW ${b.xw}${b.xw ? b.side : ""}${b.gxw ? " G" + b.gxw : ""}`;
@@ -1590,7 +1632,7 @@ function buildLarge(taf, tafStale, met) {
   const wl = foot.addStack();
   wl.layoutVertically();
   if (!addWarningLines(wl, warnings, 2)) {
-    txt(wl, taf ? `No warnings in the next ${TEMPO_LOOKAHEAD_HRS} h` : "", 10, "", C.label);
+    txt(wl, taf ? `No selected hazards flagged (${TEMPO_LOOKAHEAD_HRS} h)` : obs ? "No observed hazards flagged" : "", 10, "", C.label);
   }
   foot.addSpacer();
   if (metar && met.stale) {
@@ -1616,21 +1658,27 @@ function errorWidget(msg) {
 
 // ---------- Run ----------
 let widget;
-let taf = null, tafStale = false;
+let taf = null, tafStale = false, met = null;
 try {
   await resolveNearest(true);
   await loadSite();
   await fillBackup(true);
-} catch (e) { /* carry on with what we have */ }
-try {
-  const r = await fetchTaf();
-  taf = r.taf;
-  tafStale = r.stale;
-} catch (e) { /* the runway half can still show */ }
-const met = await fetchMetarCached();
+} catch (e) { console.log(`Airport setup: ${e && e.stack || e}`); } // carry on with what we have
+// TAF and METAR at the same time
+const [tafR, metR] = await Promise.all([
+  fetchTaf().catch((e) => { console.log(`TAF: ${e}`); return null; }), // the runway half can still show
+  fetchMetarCached().catch((e) => { console.log(`METAR: ${e}`); return null; }),
+]);
+if (tafR) { taf = tafR.taf; tafStale = tafR.stale; }
+met = metR;
 if (met) useMetarElevation(met.m);
 if (taf && SITE.lat === null && num(taf.lat) !== null) { SITE.lat = num(taf.lat); SITE.lon = num(taf.lon); }
-widget = taf || met ? buildLarge(taf, tafStale, met) : errorWidget("No weather data");
+try {
+  widget = taf || met ? buildLarge(taf, tafStale, met) : errorWidget("No weather data");
+} catch (e) {
+  console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
+  widget = errorWidget("Couldn't build the widget");
+}
 
 if (config.runsInWidget) {
   Script.setWidget(widget);
