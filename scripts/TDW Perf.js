@@ -551,13 +551,19 @@ const OBS_ALL = !ROLL_ONLY;
 
 // Weight from the Parameter field: a 4-digit number, e.g. "KAPA 3200" or "3200".
 // A number that isn't a weight (e.g. "0000", "900", "36000") is an error, never the default.
+// Every Parameter word must be understood: an airport code, a field elevation (2100FT),
+// one weight, or an option (WET, NOAC, ROLL, NIGHT, NEAREST). Anything else ("3200.5",
+// "-3200", two weights) stops the widget with an error, never a silent default weight.
 let WEIGHT_BAD = null;
+const PARAM_OK = (t) => RESERVED_WORDS.includes(t) || t === "NIGHT" || /^\d{2,5}FT$/.test(t) ||
+  /^\d{3,6}(LB|LBS)?$/.test(t) || /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(t);
+const PARAM_BAD = PARAM_TOKENS.find((t) => !PARAM_OK(t)) || null;
 const WEIGHT_PARAM = (() => {
-  const tok = String((typeof args !== "undefined" && args.widgetParameter) || "")
-    .toUpperCase().split(/[\s,]+/).find((t) => /^\d{3,6}(LB|LBS)?$/.test(t));
-  if (!tok) return null;
-  const v = parseInt(tok, 10);
-  if (v < 1500 || v > 5000) { WEIGHT_BAD = tok; return null; }
+  const toks = PARAM_TOKENS.filter((t) => /^\d{3,6}(LB|LBS)?$/.test(t));
+  if (!toks.length) return null;
+  if (toks.length > 1) { WEIGHT_BAD = toks.join(" + "); return null; }
+  const v = parseInt(toks[0], 10);
+  if (v < 1500 || v > 5000) { WEIGHT_BAD = toks[0]; return null; }
   return v;
 })();
 
@@ -647,7 +653,7 @@ function rwyName(e) {
   return e.paved ? e.id : rwyLabel({ id: e.id, surf: e.surf || "grass" });
 }
 // Unknown surface: the grass correction is applied (the cautious choice) and it says so.
-const surfNote = (e) => (e.paved ? "" : e.noData || e.surf === "dirt" || e.surf === "gravel" ? ` · ${e.surf}: no POH data`
+const surfNote = (e) => (e.paved ? "" : e.noData ? ` · ${e.surf === "unknown" ? "surface unknown" : e.surf}: no POH data`
   : e.surf === "unknown" ? ` · surface? (${WET ? "wet " : ""}grass used)` : WET ? " · wet" : ` · ${e.surf}`);
 
 // ---------- Weather ----------
@@ -738,10 +744,9 @@ function windOn(m, hdg, magVar, hdgApprox = false) {
   };
   // Variable direction (e.g. 120V240): use the worst case anywhere in the range: least
   // headwind credit, most tailwind, most crosswind (gxw is what the crosswind limit checks).
-  // Uncertain direction reference: unknown variation (up to about 20° in the US, Alaska
-  // included) and/or a heading taken from the runway number (±5°). The wind is treated as
-  // anywhere in that band, so the result is the worst case, labeled as such.
-  const pad = (SITE.magVarUnknown ? 20 : 0) + (hdgApprox ? 5 : 0);
+  // Heading taken from the runway number (±5°): the wind is treated as anywhere in
+  // that band, so the result is the worst case, labeled as such.
+  const pad = hdgApprox ? 5 : 0; // unknown variation is blocked before this (see Run)
   const reported = windRange(m);
   const range = reported || (pad ? { from: dirNum, to: dirNum } : null);
   if (range) {
@@ -812,7 +817,7 @@ function evaluate(m, elevFt, magVar, weight) {
   const flags = [];
   if (t < 0) flags.push("below 0°C: 0°C column used (conservative)");
   // Above the tables (PA over 10,000 ft or over 50°C): no numbers at all, never clamped
-  const outside = t > 50 || pa > 10000;
+  const outside = !Number.isFinite(pa) || !Number.isFinite(t) || t > 50 || pa > 10000;
   const ends = runwayEnds().map((e) => {
     const w = windOn(m, e.hdg, magVar, e.hdgApprox || !SITE.known);
     const to = takeoff(pa, t, weight, e, w);
@@ -820,7 +825,7 @@ function evaluate(m, elevFt, magVar, weight) {
     const l50 = landing(pa, t, e, w, POH.ldg50);
     const xwOk = w.gxw <= XW_LIMIT_KT;
     const twOk = w.tw <= TW_LIMIT_KT;                 // POH limitation (gusts and variable winds included)
-    const noData = e.surf === "dirt" || e.surf === "gravel"; // POH has grass corrections only
+    const noData = e.surf === "dirt" || e.surf === "gravel" || e.surf === "unknown"; // POH: grass corrections only; unknown could be anything
     const fits = !noData && to.pct <= 100 && l100.pct <= 100;
     return { ...e, w, to, l100, l50, xwOk, twOk, noData, fits, worst: Math.max(to.pct, l100.pct) };
   });
@@ -887,14 +892,18 @@ const COL = {
 // capped = the numbers carry a reservation (cached weather, wet pavement with dry data, unknown
 // surface): never shown green, at best orange.
 let CAP_ALL = false;
-const capOf = (e) => CAP_ALL || (WET && e && e.paved) || (e && e.surf === "unknown") || !SITE.known || !!SITE.elevApprox;
+let WX_NM = null; // distance to the weather station when it's another airport
+const capOf = (e) => CAP_ALL || (WET && e && e.paved) || !SITE.known || !!SITE.elevApprox ||
+  (e && (e.hdgApprox || !e.slopeKnown));   // runway geometry incomplete
 const pctColor = (p, capped) => (p > 100 ? COL.redT : p >= CAUTION_PCT || capped ? COL.orangeT : COL.greenT);
 const barColor = (p, capped) => (p > 100 ? COL.red : p >= CAUTION_PCT || capped ? COL.orange : COL.green);
 // Distances and percentages rounded UP (never shown shorter than calculated)
 const ft = (v) => (Number.isFinite(v) ? `${Math.ceil(v - 1e-9).toLocaleString("en-US")}′` : "—");
 const pctText = (p) => (Number.isFinite(p) ? `${Math.ceil(p - 1e-9)}%` : "N/A");
 // Runway left over after the needed distance, or how much is missing
-const leftText = (len, need) => (!Number.isFinite(need) ? "" : len - need >= 0 ? `${ft(len - need)} left` : `${ft(need - len)} short`);
+const ftDown = (v) => `${Math.floor(v + 1e-9).toLocaleString("en-US")}′`;
+// Runway left (rounded down) or short (rounded up): never shown better than calculated
+const leftText = (len, need) => (!Number.isFinite(need) ? "" : len - need >= 0 ? `${ftDown(len - need)} left` : `${ft(need - len)} short`);
 
 function txt(stack, str, size, weight, color) {
   const t = stack.addText(str);
@@ -937,8 +946,10 @@ function bar(stack, r, len, width) {
 
 function windText(e) {
   if (e.w.vrb) return `VRB TW/XW≤${Math.ceil(e.w.gxw - 1e-9)}`; // full wind possible from any side
-  const hw = e.w.tw > 0 ? `TW ${Math.round(e.w.tw)}` : `HW ${Math.round(e.w.hw)}`;
-  const xw = Math.round(e.w.xw), gx = Math.round(e.w.gx1), rx = Math.ceil((e.w.rxw || 0) - 1e-9); // "≤": rounded up
+  // Never shown better than the value checked: tailwind and crosswind rounded up, headwind down
+  const up = (v) => Math.ceil((v || 0) - 1e-9);
+  const hw = e.w.tw > 0 ? `TW ${up(e.w.tw)}` : `HW ${Math.floor(e.w.hw + 1e-9)}`;
+  const xw = up(e.w.xw), gx = up(e.w.gx1), rx = up(e.w.rxw);
   // "≤22": crosswind up to 22 kt somewhere in a variable wind range
   return `${hw} · XW ${xw}${xw ? e.w.side : ""}${gx > xw ? " G" + gx : ""}${rx > Math.max(xw, gx) ? " ≤" + rx : ""}`;
 }
@@ -1024,7 +1035,7 @@ function bestCard(w, ctx, compact) {
   const sw = (typeof Device !== "undefined" && Device.screenSize) ? Device.screenSize().width : 430;
   const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
   const width = compact ? 150 : Math.max(220, Math.min(316, (pad ? 400 : sw) - 84));
-  const cap = capOf(e);
+  const cap = capOf(e) || !ctx.ev.anyUsable; // a non-qualifying runway's numbers are never green
   const line = (icon, name, r, len, detail, left = "") => {
     const l = card.addStack();
     l.centerAlignContent();
@@ -1140,7 +1151,7 @@ function footer(w, ctx) {
   const b = ctx.ev.best;
   if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
   if (ctx.weight < 3600) notes.push("LDG at 3,600 lb");
-  if (ctx.m._source !== STATION) notes.push(`WX from ${shortId(ctx.m._source)}`);
+  if (ctx.m._source !== STATION) notes.push(`WX from ${shortId(ctx.m._source)}${WX_NM !== null ? ` (${Math.round(WX_NM)} nm)` : ""}`);
   if (WET) notes.push(b && b.paved ? "DRY DATA ONLY — WET PERFORMANCE UNKNOWN" : "WET grass");
   if (ctx.stale) notes.push("cached wx");
   if (b && b.surf === "unknown") notes.push("surface unverified (grass corrections used)");
@@ -1184,7 +1195,7 @@ function build(ctx) {
     header(w, ctx, size);
     w.addSpacer(8);
     const nd = ctx.ev.ends.length && ctx.ev.ends.every((e) => e.noData);
-    txt(w, nd ? `NO POH DATA · ${LABEL} runways are dirt/gravel` : `No runway data for ${LABEL}`, 13, "semi", COL.orangeT);
+    txt(w, nd ? `NO POH DATA · ${LABEL} runways are dirt, gravel or unknown surface` : `No runway data for ${LABEL}`, 13, "semi", COL.orangeT);
     w.addSpacer();
     return w;
   }
@@ -1200,7 +1211,7 @@ function build(ctx) {
       const s = w.addStack();
       txt(s, name, 12, "semi", COL.text);
       s.addSpacer();
-      txt(s, pctText(r.pct), 14, "bold", pctColor(r.pct, capOf(e)));
+      txt(s, pctText(r.pct), 14, "bold", pctColor(r.pct, capOf(e) || !ctx.ev.anyUsable));
     };
     row("🛫 Takeoff", e.to);
     w.addSpacer(2);
@@ -1278,8 +1289,14 @@ try {
     throw new Error(`No field elevation for ${LABEL}${SITE.elevWhy ? ": " + SITE.elevWhy : ""}. Add it to Parameter, e.g. "${shortId(STATION)} 2100FT".`);
   }
   const magVar = SITE.magVarEast ?? 0;
-  if (WEIGHT_BAD) throw new Error(`Weight "${WEIGHT_BAD}" isn't valid. Enter pounds, e.g. "3200".`);
-  CAP_ALL = met.stale; // cached weather: never green
+  if (PARAM_BAD) throw new Error(`Parameter "${PARAM_BAD}" isn't understood. Use e.g. "KAPA 3200 WET".`);
+  if (WEIGHT_BAD) throw new Error(`Weight "${WEIGHT_BAD}" isn't valid. Enter one weight in pounds, e.g. "3200".`);
+  // Never green: cached weather, or weather from a station more than 10 nm away (or at an
+  // unknown distance). TDW's AMA weather (about 7 nm) stays as it is.
+  const src = met.m._source !== STATION;
+  const ml = num(met.m.lat), mo = num(met.m.lon);
+  WX_NM = src && ml !== null && mo !== null && num(SITE.lat) !== null ? distNm({ lat: SITE.lat, lon: SITE.lon }, { lat: ml, lon: mo }) : null;
+  CAP_ALL = met.stale || (src && (WX_NM === null || WX_NM > 10));
   const raw = WEIGHT_PARAM || DEFAULT_WEIGHT_LB;
   let weightNote = "";
   if (raw < 2900) weightNote = "below 2,900 lb: 2,900 lb table used";
@@ -1287,7 +1304,11 @@ try {
   const ev = evaluate(met.m, elevFt, magVar, raw);
   let block = null, blockWhy = "";
   if (raw > 3600) { block = "OVER MAX GROSS"; blockWhy = `${raw.toLocaleString("en-US")} lb · max 3,600 lb · no performance data`; }
-  else if (ev.outside) { block = "OUTSIDE POH DATA"; blockWhy = `Press alt ${ft(ev.pa)} · ${Math.round(ev.t)}°C · tables end at 10,000 ft / 50°C`; }
+  else if (SITE.magVarUnknown && !((num(met.m.wspd) ?? 1) === 0 && !(num(met.m.wgst) > 0))) {
+    // Runway headings are magnetic, the wind true, and the difference here is unknown:
+    // no headwind, tailwind or crosswind can be trusted (calm wind is the exception)
+    block = "RUNWAY WIND UNKNOWN"; blockWhy = `Magnetic variation unknown for ${LABEL} · run Airport Directory for exact runway data`;
+  } else if (ev.outside) { block = "OUTSIDE POH DATA"; blockWhy = `Press alt ${ft(ev.pa)} · ${Math.round(ev.t)}°C · tables end at 10,000 ft / 50°C`; }
   widget = build({ m: met.m, stale: met.stale, ev, weight: raw, weightNote, elevFt, block, blockWhy, defaultWeight: !WEIGHT_PARAM });
 } catch (e) {
   console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
