@@ -15,15 +15,17 @@ const SOURCES = [
   "https://davidmegginson.github.io/ourairports-data/",
 ];
 
-// Surface -> null (paved) or "grass" / "dirt" / "gravel" / "water". A runway that
-// is partly unpaved (e.g. "ASPH-TURF") counts as unpaved. Blank = unknown, kept as paved.
+// Surface -> null (paved) or "grass" / "dirt" / "gravel" / "water" / "unknown"
+// (blank or unrecognized: never assumed paved). Partly unpaved (e.g. "ASPH-TURF") = unpaved.
 function surfaceKind(s) {
   const u = String(s || "").toUpperCase().trim();
-  if (/WATER/.test(u)) return "water";
-  if (/DIRT|SOIL|SAND|CLAY|(^|[^A-Z])GRE([^A-Z]|$)|EARTH/.test(u) || u === "D") return "dirt";
+  if (/WATER/.test(u) || u === "W") return "water";
+  if (/DIRT|SOIL|SAND|CLAY|CALICHE|(^|[^A-Z])GRE([^A-Z]|$)|EARTH/.test(u) || u === "D") return "dirt";
   if (/GVL|GRVL|GRAVEL/.test(u) || u === "G") return "gravel";
-  if (/TURF|GRS|GRAS|SOD/.test(u) || u === "T") return "grass";
-  return null;
+  if (/TURF|TORF|GRS|GRAS|SOD/.test(u) || u === "T") return "grass";
+  // Paved: asphalt, concrete, treated, etc. Blank or unrecognized = "unknown", never assumed paved.
+  if (/ASP|ASH|CON|PEM|BIT|TRTD|TREATED|COP|COM|PER|PAVED|MAC|TARMAC/.test(u) || u === "A" || u === "C") return null;
+  return "unknown";
 }
 
 // Reads a CSV text, calling onRow(fields) for each row (handles quotes and

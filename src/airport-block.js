@@ -71,7 +71,9 @@ async function stationsNear(loc, kind) {
         .sort((a, b) => a.d - b.d);
       const seen = new Set();
       const unique = list.filter((x) => (seen.has(x.id) ? false : seen.add(x.id)));
-      if (unique.length) return unique;
+      // Nearest one more than 60 nm away: look in the wider box too, since a closer
+      // airport can sit just outside the small box (its corners reach further than its sides).
+      if (unique.length && (unique[0].d <= 60 || span === 2.5)) return unique;
     } catch (e) { /* try a wider box, then give up */ }
   }
   return [];
@@ -168,22 +170,27 @@ const KNOWN_AIRPORTS = {
   ] },
 };
 
-// Grass, dirt and gravel runways are marked (🌱 = grass) and never picked as the
-// best runway while a paved one exists. false = treat them like any other runway.
+// Grass, dirt, gravel and unknown-surface runways are marked (🌱 = grass, ? = unknown)
+// and never picked as the best runway while a paved one exists. false = treat them
+// like any other runway.
 const AVOID_UNPAVED = true;
 
-// Surface from the airport feed: null = paved, else "grass", "dirt" or "gravel".
+// Surface: null = paved, else "grass", "dirt", "gravel", "water" or "unknown".
 function surfaceKind(s) {
   const u = String(s || "").toUpperCase().trim();
-  if (/DIRT|SOIL|SAND/.test(u) || u === "D") return "dirt";
+  if (/WATER/.test(u) || u === "W") return "water";
+  if (/DIRT|SOIL|SAND|CLAY|CALICHE|(^|[^A-Z])GRE([^A-Z]|$)|EARTH/.test(u) || u === "D") return "dirt";
   if (/GVL|GRVL|GRAVEL/.test(u) || u === "G") return "gravel";
-  if (/TURF|GRS|GRAS/.test(u) || u === "T") return "grass";
-  return null;
+  if (/TURF|TORF|GRS|GRAS|SOD/.test(u) || u === "T") return "grass";
+  // Paved: asphalt, concrete, treated, etc. Blank or unrecognized = "unknown", never assumed paved.
+  if (/ASP|ASH|CON|PEM|BIT|TRTD|TREATED|COP|COM|PER|PAVED|MAC|TARMAC/.test(u) || u === "A" || u === "C") return null;
+  return "unknown";
 }
-// Runway name with its surface mark: "26 🌱", "26 dirt"; paved = just "26".
+// Runway name with its surface mark: "26 🌱", "26 dirt", "26 ?" (surface unknown);
+// paved = just "26".
 function rwyLabel(r) {
   if (!r || !r.surf) return r ? r.id : "";
-  return r.surf === "grass" ? `${r.id} 🌱` : `${r.id} ${r.surf}`;
+  return r.surf === "grass" ? `${r.id} 🌱` : r.surf === "unknown" ? `${r.id} ?` : `${r.id} ${r.surf}`;
 }
 // Paved first (when AVOID_UNPAVED), then the given order.
 const pavedFirst = (a, b) => (AVOID_UNPAVED ? (a.surf ? 1 : 0) - (b.surf ? 1 : 0) : 0);
@@ -355,6 +362,8 @@ async function loadSite(needElev = true) {
 function runwaysFrom(list) {
   const pairs = {};
   for (const r of list || []) {
+    if (r.closed === true || r.closed === 1 || /^(1|Y|YES|TRUE)$/i.test(String(r.closed || "")) ||
+        /CLOSED/i.test(String(r.id || ""))) continue;        // closed runways never count
     const parts = String(r.id || "").split("/");
     if (parts.length !== 2) continue;
     const ends = parts.map((p) => p.trim().match(/^(\d{1,2})([LRC]?)$/));

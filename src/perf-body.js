@@ -90,6 +90,8 @@ function runwayEnds() {
     const m = parts.map((p) => p.match(/^(\d{1,2})[LRC]?$/));
     const len = num((String(r.dimension || "").match(/(\d{3,5})\s*x/i) || [])[1]);
     if (parts.length !== 2 || !m[0] || !m[1] || !len) continue;
+    if (r.closed === true || r.closed === 1 || /^(1|Y|YES|TRUE)$/i.test(String(r.closed || "")) ||
+        /CLOSED/i.test(String(r.id || ""))) continue;        // closed runways never count
     const surf = String(r.surface || "").toUpperCase().trim();
     if (/WATER/.test(surf) || surf === "W") continue;
     const kind = surfaceKind(surf), paved = !kind;
@@ -102,10 +104,10 @@ function runwayEnds() {
 // Runway name with a surface mark: "26 🌱" for grass, "26 dirt" / "26 gravel".
 // Paved runways get no mark.
 function rwyName(e) {
-  if (e.paved) return e.id;
-  return e.surf === "grass" ? `${e.id} 🌱` : `${e.id} ${e.surf}`;
+  return e.paved ? e.id : rwyLabel({ id: e.id, surf: e.surf || "grass" });
 }
-const surfNote = (e) => (e.paved ? "" : ` · ${e.surf}`);
+// Unknown surface: the grass correction is applied (the cautious choice) and it says so.
+const surfNote = (e) => (e.paved ? "" : e.surf === "unknown" ? " · surface? (grass used)" : ` · ${e.surf}`);
 
 // ---------- Weather ----------
 async function loadMetar(id) {
@@ -116,7 +118,8 @@ async function loadMetar(id) {
     const data = await req.loadJSON();
     if (!Array.isArray(data) || data.length === 0) return null;
     const m = data[0];
-    if ((Date.now() - obsDate(m).getTime()) / 60000 > OBS_MAX_AGE_MINUTES) return null;
+    const ageMin = (Date.now() - obsDate(m).getTime()) / 60000;  // over 5 min ahead = bad report time
+    if (!isFinite(ageMin) || ageMin < -5 || ageMin > OBS_MAX_AGE_MINUTES) return null;
     if (num(m.temp) === null || !num(m.altim)) return null;
     m._source = id;
     return m;
@@ -487,6 +490,7 @@ function otherEnds(w, ctx, max) {
   hd.addSpacer();
   const marks = [];
   if (others.some((e) => e.surf === "grass")) marks.push("🌱 grass");
+  if (others.some((e) => e.surf === "unknown")) marks.push("? surface unknown");
   if (!OBS_ALL && others.some((e) => e.to.basis === "obs")) marks.push("ᵒ over 50′");
   const legend = marks.length ? `  (${marks.join(", ")})` : "";
   txt(hd, `TO · LDG${legend}`, 10, "", COL.label);
