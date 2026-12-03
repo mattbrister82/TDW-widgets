@@ -1140,7 +1140,7 @@ function footer(w, ctx) {
   const b = ctx.ev.best;
   if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
   if (ctx.weight < 3600) notes.push("LDG at 3,600 lb");
-  if (ctx.m._source !== STATION) notes.push(`${shortId(ctx.m._source)} wx: estimate`);
+  if (ctx.m._source !== STATION) notes.push(`WX from ${shortId(ctx.m._source)}`);
   if (WET) notes.push(b && b.paved ? "DRY DATA ONLY — WET PERFORMANCE UNKNOWN" : "WET grass");
   if (ctx.stale) notes.push("cached wx");
   if (b && b.surf === "unknown") notes.push("surface unverified (grass corrections used)");
