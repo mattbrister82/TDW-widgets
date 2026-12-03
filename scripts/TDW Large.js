@@ -1522,7 +1522,7 @@ function buildLarge(taf, tafStale, met) {
   const badge = top.addStack();
   badge.layoutVertically();
   badge.centerAlignContent();
-  badge.setPadding(6, 10, 6, 10);
+  badge.setPadding(6, 5, 6, 5); // narrow sides
   badge.cornerRadius = 10;
   badge.backgroundColor = new Color(CAT[catKey].top);
   const b1 = badge.addStack(); b1.addSpacer(); txt(b1, CAT[catKey].label, 22, "heavy", WHITE); b1.addSpacer();
