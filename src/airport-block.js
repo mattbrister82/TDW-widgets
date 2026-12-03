@@ -55,12 +55,15 @@ const rangeText = (m) => {
   return r ? ` ${String(r.from).padStart(3, "0")}V${String(r.to).padStart(3, "0")}` : "";
 };
 // Worst wind anywhere in a direction range (range and hdg in the same reference) for a
-// speed: most crosswind, most tailwind, least headwind. Every degree is checked.
+// speed: most crosswind, most tailwind, least headwind. Exact: the extremes can only be
+// at the range's ends or at directions square to / along the runway inside the range.
 function rangeWorst(range, speed, hdg) {
   const span = (((range.to - range.from) % 360) + 360) % 360;
+  const inRange = (dir) => ((((dir - range.from) % 360) + 360) % 360) <= span;
+  const dirs = [range.from, range.from + span, ...[0, 90, 180, 270].map((k) => hdg + k).filter(inRange)];
   let xw = 0, tw = 0, hw = Infinity;
-  for (let d = 0; d <= span; d++) {
-    const a = ((range.from + d - hdg) * Math.PI) / 180;
+  for (const dir of dirs) {
+    const a = ((dir - hdg) * Math.PI) / 180;
     xw = Math.max(xw, Math.abs(speed * Math.sin(a)));
     const h = speed * Math.cos(a);
     tw = Math.max(tw, -h);
@@ -144,8 +147,10 @@ async function resolveNearest(needTaf) {
   } catch (e) {
     // No location right now: use the last one, if it's from the last 12 hours.
     const saved = readJson(fm, cache);
-    if (saved && saved.t && Date.now() - saved.t < 12 * 3600000 && isFinite(saved.lat) && isFinite(saved.lon)) {
-      loc = { lat: saved.lat, lon: saved.lon };
+    const age = saved ? Date.now() - num(saved.t) : NaN;      // not from the future, at most 12 h old
+    const la = saved ? num(saved.lat) : null, lo = saved ? num(saved.lon) : null;
+    if (age >= -300000 && age < 12 * 3600000 && la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180) {
+      loc = { lat: la, lon: lo };
       LOCATION_OLD = true;
     }
   }
@@ -421,8 +426,12 @@ async function loadSite(needElev = true) {
   if (SITE.elevFt === null && !SITE.elevWhy) {
     SITE.elevWhy = SITE.lat === null ? "no position in the airport data" : "no elevation in the airport data or ground lookup";
   }
-  const md = String(a.magdec || "").trim().match(/^(-?\d+(?:\.\d+)?)\s*([EW])?/i);
-  if (md) SITE.magVarEast = Number(md[1]) * (md[2] && md[2].toUpperCase() === "W" ? -1 : 1);
+  // "6E", "10W", "-4", "+3", 0. A letter sets the side; otherwise the sign (east +). Anything else: unknown.
+  const md = String(a.magdec ?? "").trim().match(/^([+-]?\d+(?:\.\d+)?)\s*([EW])?$/i);
+  if (md) {
+    const v = Number(md[1]), side = (md[2] || "").toUpperCase();
+    SITE.magVarEast = side === "W" ? -Math.abs(v) : side === "E" ? Math.abs(v) : v;
+  }
   else SITE.magVarUnknown = true; // headings can be off by the local variation: shown as "var?"
   SITE.runways = runwaysFrom(a.runways);
 }
@@ -438,7 +447,7 @@ function runwaysFrom(list) {
     const parts = String(r.id || "").split("/");
     if (parts.length !== 2) continue;
     const ends = parts.map((p) => p.trim().match(/^(\d{1,2})([LRC]?)$/));
-    if (!ends[0] || !ends[1]) continue;
+    if (!ends[0] || !ends[1] || ends.some((e) => +e[1] < 1 || +e[1] > 36)) continue; // runway numbers 01-36 only
     if (/WATER/i.test(String(r.surface || "")) || String(r.surface || "").trim().toUpperCase() === "W") continue;
     const surf = surfaceKind(r.surface);
     const [a, b] = Number(ends[0][1]) <= Number(ends[1][1]) ? ends : [ends[1], ends[0]];
@@ -485,7 +494,7 @@ async function nearestWith(kind) {
 // whichever reading (meters or feet) is closer to the sensor's wins.
 function useMetarElevation(m) {
   if (!CUSTOM || SITE.exact) {
-    if (ELEV_OVERRIDE_FT !== null) SITE.elevFt = ELEV_OVERRIDE_FT;
+    if (ELEV_OVERRIDE_FT !== null) { SITE.elevFt = ELEV_OVERRIDE_FT; SITE.elevApprox = false; SITE.elevGround = false; }
     return;
   }
   const sensorFt = m && m._source === STATION && num(m.elev) !== null ? num(m.elev) * 3.28084 : null;

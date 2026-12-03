@@ -89,7 +89,7 @@ function runwayEnds() {
     const parts = String(r.id || "").split("/").map((p) => p.trim());
     const m = parts.map((p) => p.match(/^(\d{1,2})[LRC]?$/));
     const len = num((String(r.dimension || "").match(/(\d{3,5})\s*x/i) || [])[1]);
-    if (parts.length !== 2 || !m[0] || !m[1] || !len) continue;
+    if (parts.length !== 2 || !m[0] || !m[1] || !len || m.some((x) => +x[1] < 1 || +x[1] > 36)) continue;
     if (r.closed === true || r.closed === 1 || /^(1|Y|YES|TRUE)$/i.test(String(r.closed || "")) ||
         /CLOSED/i.test(String(r.id || ""))) continue;        // closed runways never count
     const surf = String(r.surface || "").toUpperCase().trim();

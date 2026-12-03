@@ -10,7 +10,7 @@ async function fetchMetarCached() {
   }
   // Saved report: only from this airport or its current backup, with wind, and recent
   const c = readJson(fm, cache);
-  if (c && [STATION, BACKUP_STATION].includes(c._source) && num(c.wspd) !== null &&
+  if (c && [STATION, BACKUP_STATION].includes(c._source) &&   // wind may be missing: shown as not reported
       usableAge(c, MAX_CACHE_HOURS * 60)) return { m: c, stale: true };
   return null;
 }
@@ -37,13 +37,12 @@ function txt(stack, str, size, weight, color) {
 }
 
 const altText = (m) => {
-  let a = Number(m.altim);
-  if (!a) return null;
-  if (a > 100) a = a / 33.8639;
+  let a = num(m.altim);
+  if (!a || a <= 0) return null;
+  if (a > 100) a = a / 33.8639;                    // hPa -> inHg
   return a.toFixed(2);
 };
-const degText = (v) => (v === null || v === undefined || isNaN(Number(v)) ? null
-  : `${Math.round(Number(v))}°`.replace("-", "−"));
+const degText = (v) => (num(v) === null ? null : `${Math.round(num(v))}°`.replace("-", "−"));
 
 function divider(w) {
   const d = w.addStack();
@@ -113,6 +112,16 @@ function buildLarge(taf, tafStale, met) {
 
   // ── Runways
   const ranked = metar ? rankRunways(metar) : null;
+  // Runway winds from another airport, or with approximate headings/variation: say so here
+  const fromBackup = metar && !met.stale && metar._source && metar._source !== STATION;
+  const estNote = SITE.magVarUnknown ? "mag var unknown" : SITE.hdgApprox ? "headings ≈" : "";
+  if (ranked && ranked.mode === "wind" && (fromBackup || estNote)) {
+    const ml = num(metar.lat), mo = num(metar.lon);
+    const nm = fromBackup && ml !== null && SITE.lat !== null && SITE.lat !== undefined ? Math.round(distNm({ lat: SITE.lat, lon: SITE.lon }, { lat: ml, lon: mo })) : null;
+    const parts = [fromBackup ? `${shortId(metar._source)} METAR${nm !== null ? ` (${nm} nm)` : ""}` : "", estNote].filter(Boolean);
+    txt(w, `⚠️ Estimated runway winds · ${parts.join(" · ")}`, 10, "semi", C.warn);
+    w.addSpacer(4);
+  }
   if (metar && met.stale && ranked && ranked.mode !== "norwy") {
     const df = new DateFormatter();
     df.useShortTimeStyle();
@@ -202,7 +211,7 @@ function buildLarge(taf, tafStale, met) {
   const wl = foot.addStack();
   wl.layoutVertically();
   if (!addWarningLines(wl, warnings, 2)) {
-    txt(wl, taf ? `No selected hazards flagged (${TEMPO_LOOKAHEAD_HRS} h)` : obs ? "No observed hazards flagged" : "", 10, "", C.label);
+    txt(wl, taf ? `No selected hazards flagged (${TEMPO_LOOKAHEAD_HRS} h · gusts ${GUST_LOOKAHEAD_HRS} h)` : obs ? "No observed hazards flagged" : "", 10, "", C.label);
   }
   foot.addSpacer();
   if (metar && met.stale) {

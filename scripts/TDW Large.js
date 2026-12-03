@@ -61,12 +61,15 @@ const rangeText = (m) => {
   return r ? ` ${String(r.from).padStart(3, "0")}V${String(r.to).padStart(3, "0")}` : "";
 };
 // Worst wind anywhere in a direction range (range and hdg in the same reference) for a
-// speed: most crosswind, most tailwind, least headwind. Every degree is checked.
+// speed: most crosswind, most tailwind, least headwind. Exact: the extremes can only be
+// at the range's ends or at directions square to / along the runway inside the range.
 function rangeWorst(range, speed, hdg) {
   const span = (((range.to - range.from) % 360) + 360) % 360;
+  const inRange = (dir) => ((((dir - range.from) % 360) + 360) % 360) <= span;
+  const dirs = [range.from, range.from + span, ...[0, 90, 180, 270].map((k) => hdg + k).filter(inRange)];
   let xw = 0, tw = 0, hw = Infinity;
-  for (let d = 0; d <= span; d++) {
-    const a = ((range.from + d - hdg) * Math.PI) / 180;
+  for (const dir of dirs) {
+    const a = ((dir - hdg) * Math.PI) / 180;
     xw = Math.max(xw, Math.abs(speed * Math.sin(a)));
     const h = speed * Math.cos(a);
     tw = Math.max(tw, -h);
@@ -150,8 +153,10 @@ async function resolveNearest(needTaf) {
   } catch (e) {
     // No location right now: use the last one, if it's from the last 12 hours.
     const saved = readJson(fm, cache);
-    if (saved && saved.t && Date.now() - saved.t < 12 * 3600000 && isFinite(saved.lat) && isFinite(saved.lon)) {
-      loc = { lat: saved.lat, lon: saved.lon };
+    const age = saved ? Date.now() - num(saved.t) : NaN;      // not from the future, at most 12 h old
+    const la = saved ? num(saved.lat) : null, lo = saved ? num(saved.lon) : null;
+    if (age >= -300000 && age < 12 * 3600000 && la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180) {
+      loc = { lat: la, lon: lo };
       LOCATION_OLD = true;
     }
   }
@@ -427,8 +432,12 @@ async function loadSite(needElev = true) {
   if (SITE.elevFt === null && !SITE.elevWhy) {
     SITE.elevWhy = SITE.lat === null ? "no position in the airport data" : "no elevation in the airport data or ground lookup";
   }
-  const md = String(a.magdec || "").trim().match(/^(-?\d+(?:\.\d+)?)\s*([EW])?/i);
-  if (md) SITE.magVarEast = Number(md[1]) * (md[2] && md[2].toUpperCase() === "W" ? -1 : 1);
+  // "6E", "10W", "-4", "+3", 0. A letter sets the side; otherwise the sign (east +). Anything else: unknown.
+  const md = String(a.magdec ?? "").trim().match(/^([+-]?\d+(?:\.\d+)?)\s*([EW])?$/i);
+  if (md) {
+    const v = Number(md[1]), side = (md[2] || "").toUpperCase();
+    SITE.magVarEast = side === "W" ? -Math.abs(v) : side === "E" ? Math.abs(v) : v;
+  }
   else SITE.magVarUnknown = true; // headings can be off by the local variation: shown as "var?"
   SITE.runways = runwaysFrom(a.runways);
 }
@@ -444,7 +453,7 @@ function runwaysFrom(list) {
     const parts = String(r.id || "").split("/");
     if (parts.length !== 2) continue;
     const ends = parts.map((p) => p.trim().match(/^(\d{1,2})([LRC]?)$/));
-    if (!ends[0] || !ends[1]) continue;
+    if (!ends[0] || !ends[1] || ends.some((e) => +e[1] < 1 || +e[1] > 36)) continue; // runway numbers 01-36 only
     if (/WATER/i.test(String(r.surface || "")) || String(r.surface || "").trim().toUpperCase() === "W") continue;
     const surf = surfaceKind(r.surface);
     const [a, b] = Number(ends[0][1]) <= Number(ends[1][1]) ? ends : [ends[1], ends[0]];
@@ -491,7 +500,7 @@ async function nearestWith(kind) {
 // whichever reading (meters or feet) is closer to the sensor's wins.
 function useMetarElevation(m) {
   if (!CUSTOM || SITE.exact) {
-    if (ELEV_OVERRIDE_FT !== null) SITE.elevFt = ELEV_OVERRIDE_FT;
+    if (ELEV_OVERRIDE_FT !== null) { SITE.elevFt = ELEV_OVERRIDE_FT; SITE.elevApprox = false; SITE.elevGround = false; }
     return;
   }
   const sensorFt = m && m._source === STATION && num(m.elev) !== null ? num(m.elev) * 3.28084 : null;
@@ -685,7 +694,7 @@ function skyKnown(p) {
   // still counts as a restriction).
   if ((p.clouds || []).some((c) => c && ["BKN", "OVC", "OVX", "VV"].includes(c.cover) && num(c.base) === null)) return false;
   if ((p.clouds || []).some((c) => c && c.cover)) return true;
-  if (p.vertVis !== null && p.vertVis !== undefined) return true;
+  if (num(p.vertVis) !== null) return true;
   return p.skyClear === true;
 }
 
@@ -717,13 +726,13 @@ function parseVis(v) {
 function ceilingOf(p) {
   let ceil = null;
   for (const c of p.clouds || []) {
-    if (["BKN", "OVC", "OVX", "VV"].includes(c.cover) && c.base !== null && c.base !== undefined) {
-      if (ceil === null || c.base < ceil) ceil = c.base;
+    const h = c ? num(c.base) : null;              // blank or malformed height: not a known ceiling
+    if (c && ["BKN", "OVC", "OVX", "VV"].includes(c.cover) && h !== null && h >= 0) {
+      if (ceil === null || h < ceil) ceil = h;
     }
   }
-  if (p.vertVis !== null && p.vertVis !== undefined) {
-    if (ceil === null || p.vertVis < ceil) ceil = p.vertVis;
-  }
+  const vv = num(p.vertVis);
+  if (vv !== null && vv >= 0 && (ceil === null || vv < ceil)) ceil = vv;
   return ceil;
 }
 
@@ -787,10 +796,15 @@ function becmgResult(cur, p, taf) {
 // either is VRB), it shows as VRB at the stronger speed, since it can be anywhere between.
 function worseOf(a, b) {
   const ka = skyKnown(a), kb = skyKnown(b);
-  const UNKNOWN_SKY = { clouds: [], vertVis: null };
   let sky;
   if (ka && kb) sky = (ceilingOf(b) ?? Infinity) < (ceilingOf(a) ?? Infinity) ? b : a;
-  else { const k = ka ? a : kb ? b : null; sky = k && ceilingOf(k) !== null ? k : UNKNOWN_SKY; }
+  else {
+    // Either side partly unknown: keep the lowest known ceiling as a restriction, plus a
+    // layer of unknown height so the result is never read as fully known (or clear)
+    const lows = [ceilingOf(a), ceilingOf(b)].filter((h) => h !== null);
+    const low = lows.length ? Math.min(...lows) : null;
+    sky = { clouds: [...(low !== null ? [{ cover: "BKN", base: low }] : []), { cover: "OVC", base: null }], vertVis: null };
+  }
   const va = parseVis(a.visib), vb = parseVis(b.visib);
   let visib;
   if (va !== null && vb !== null) visib = vb < va ? b.visib : a.visib;
@@ -898,8 +912,8 @@ function changeTimes(taf, from, to) {
   return [...new Set(times)].filter((t) => t > from && t < to).sort((a, b) => a - b);
 }
 
-const speed = (p) => Number(p && p.wspd) || 0;
-const gustOf = (p) => Number(p && p.wgst) || 0;
+const speed = (p) => num(p && p.wspd) ?? 0;
+const gustOf = (p) => num(p && p.wgst) ?? 0;
 
 // A wind change worth its own timeline row: speed or peak wind changes by
 // WIND_CHANGE_KT or more, or gusts begin.
@@ -959,7 +973,7 @@ function gustAhead(taf, now) {
   const end = Math.min(now + GUST_LOOKAHEAD_HRS * 3600, num(taf.validTimeTo) ?? Infinity);
   const hits = [];
   const t0 = tafStart(taf, now);
-  for (const t of [t0, ...changeTimes(taf, t0, end)]) {
+  for (const t of t0 < end ? [t0, ...changeTimes(taf, t0, end)] : []) {
     const pw = prevailingAt(taf, t);
     const g = gustOf(pw);
     if (g >= GUST_ALERT_KT) hits.push({ t, g, wind: pw, tag: "" });
@@ -1036,7 +1050,8 @@ function rawGroups(taf) {
 
 // Times of the raw-TAF parts that contain wind shear (WSxxx/xxxxxKT): [{ s, e }].
 function rawShearTimes(taf) {
-  return rawGroups(taf).filter((x) => /\bWS\d{3}\/\d{5,6}KT/.test(x.g)).map(({ s, e }) => ({ s, e }));
+  return rawGroups(taf).filter((x) => /\bWS\d{3}\/\d{5,6}KT/.test(x.g)).map(({ g, s, e }) => ({ s, e,
+    tag: (g.match(/^PROB\d{2}/) || [""])[0] ? `${g.match(/^PROB\d{2}/)[0]} ` : /^TEMPO/.test(g) ? "TEMPO " : "" }));
 }
 
 // Every warning for now and the next TEMPO_LOOKAHEAD_HRS (gusts: GUST_LOOKAHEAD_HRS),
@@ -1051,7 +1066,7 @@ function collectWarnings(taf, now, obs) {
 
   // Weather in the main forecast, and in TEMPO/PROB groups
   const t0 = tafStart(taf, now);
-  for (const t of [t0, ...changeTimes(taf, t0, end)]) {
+  for (const t of t0 < end ? [t0, ...changeTimes(taf, t0, end)] : []) {
     for (const h of wxHazards((prevailingAt(taf, t) || {}).wx)) add(h.code, h.rank, t, `${h.icon} ${h.code} ${whenText(t, now)}`);
   }
   for (const p of taf.fcsts.filter(isTemp)) {
@@ -1069,13 +1084,13 @@ function collectWarnings(taf, now, obs) {
     decoded = true;
     if ((p.timeTo && p.timeTo <= now) || p.timeFrom >= end) continue;
     const t = Math.max(p.timeFrom, now);
-    add("LLWS", 7, t, `🌀 LLWS ${whenText(t, now)}`);
+    add("LLWS", 7, t, `🌀 ${groupTag(p)}LLWS ${whenText(t, now)}`);
   }
   {                                    // raw text too (the feed may decode only some); one LLWS kept below
     for (const g of rawShearTimes(taf)) {
       if (g.e <= now || g.s >= end) continue;
       const t = Math.max(g.s, now);
-      add("LLWS", 7, t, `🌀 LLWS ${whenText(t, now)}`);
+      add("LLWS", 7, t, `🌀 ${g.tag}LLWS ${whenText(t, now)}`);
     }
   }
 
@@ -1132,12 +1147,13 @@ function visText(v) {
 }
 
 function windText(p) {
-  if (!p || p.wspd === null || p.wspd === undefined) return "—";
-  const spd = Number(p.wspd) || 0;
-  if (spd === 0) return "Calm";
-  const dir = p.wdir === "VRB" || p.wdir === null || p.wdir === undefined
-    ? "VRB" : String(p.wdir).padStart(3, "0");
-  return `${dir}@${spd}${p.wgst ? "G" + p.wgst : ""}`;
+  const spd = num(p && p.wspd);
+  if (spd === null || spd < 0) return "—";          // not reported: never "Calm"
+  const gst = num(p.wgst) ?? 0;
+  if (spd === 0 && gst === 0) return "Calm";
+  const d = num(p.wdir);
+  const dir = p.wdir === "VRB" ? "VRB" : d === null || d < 0 || d > 360 ? "---" : String(d).padStart(3, "0"); // VRB only when reported
+  return `${dir}@${spd}${gst > 0 ? "G" + gst : ""}`;
 }
 
 // "6 PM" if today, else "Mon 6 PM"
@@ -1440,7 +1456,7 @@ async function fetchMetarCached() {
   }
   // Saved report: only from this airport or its current backup, with wind, and recent
   const c = readJson(fm, cache);
-  if (c && [STATION, BACKUP_STATION].includes(c._source) && num(c.wspd) !== null &&
+  if (c && [STATION, BACKUP_STATION].includes(c._source) &&   // wind may be missing: shown as not reported
       usableAge(c, MAX_CACHE_HOURS * 60)) return { m: c, stale: true };
   return null;
 }
@@ -1467,13 +1483,12 @@ function txt(stack, str, size, weight, color) {
 }
 
 const altText = (m) => {
-  let a = Number(m.altim);
-  if (!a) return null;
-  if (a > 100) a = a / 33.8639;
+  let a = num(m.altim);
+  if (!a || a <= 0) return null;
+  if (a > 100) a = a / 33.8639;                    // hPa -> inHg
   return a.toFixed(2);
 };
-const degText = (v) => (v === null || v === undefined || isNaN(Number(v)) ? null
-  : `${Math.round(Number(v))}°`.replace("-", "−"));
+const degText = (v) => (num(v) === null ? null : `${Math.round(num(v))}°`.replace("-", "−"));
 
 function divider(w) {
   const d = w.addStack();
@@ -1543,6 +1558,16 @@ function buildLarge(taf, tafStale, met) {
 
   // ── Runways
   const ranked = metar ? rankRunways(metar) : null;
+  // Runway winds from another airport, or with approximate headings/variation: say so here
+  const fromBackup = metar && !met.stale && metar._source && metar._source !== STATION;
+  const estNote = SITE.magVarUnknown ? "mag var unknown" : SITE.hdgApprox ? "headings ≈" : "";
+  if (ranked && ranked.mode === "wind" && (fromBackup || estNote)) {
+    const ml = num(metar.lat), mo = num(metar.lon);
+    const nm = fromBackup && ml !== null && SITE.lat !== null && SITE.lat !== undefined ? Math.round(distNm({ lat: SITE.lat, lon: SITE.lon }, { lat: ml, lon: mo })) : null;
+    const parts = [fromBackup ? `${shortId(metar._source)} METAR${nm !== null ? ` (${nm} nm)` : ""}` : "", estNote].filter(Boolean);
+    txt(w, `⚠️ Estimated runway winds · ${parts.join(" · ")}`, 10, "semi", C.warn);
+    w.addSpacer(4);
+  }
   if (metar && met.stale && ranked && ranked.mode !== "norwy") {
     const df = new DateFormatter();
     df.useShortTimeStyle();
@@ -1632,7 +1657,7 @@ function buildLarge(taf, tafStale, met) {
   const wl = foot.addStack();
   wl.layoutVertically();
   if (!addWarningLines(wl, warnings, 2)) {
-    txt(wl, taf ? `No selected hazards flagged (${TEMPO_LOOKAHEAD_HRS} h)` : obs ? "No observed hazards flagged" : "", 10, "", C.label);
+    txt(wl, taf ? `No selected hazards flagged (${TEMPO_LOOKAHEAD_HRS} h · gusts ${GUST_LOOKAHEAD_HRS} h)` : obs ? "No observed hazards flagged" : "", 10, "", C.label);
   }
   foot.addSpacer();
   if (metar && met.stale) {
