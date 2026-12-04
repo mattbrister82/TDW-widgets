@@ -773,7 +773,8 @@ function buildLarge(w, ctx) {
       // Green only when the whole check is complete; otherwise neutral gray (own source fine) or amber
       const ok = cat === "tfr" ? tfrCovered(ctx) : srcOk(src);
       const allGood = allOk(ctx);
-      const qual = cat === "tfr" && srcOk(src) ? `${what}; ${tfrNotes(ctx).replace(/: check briefing$/, "")}`
+      // TFR box: the plain result only; the unplaced-notice count is in the footer (no repeat, no cut-off)
+      const qual = cat === "tfr" && srcOk(src) ? what
         : src.state === "unavailable" ? (cat === "tfr" ? "TFR check unavailable" : "NOTAMs unavailable")
         : src.state === "cached" || (src.cached && src.state === "current") ? `${what} (cached)` : `${what} (partial data)`;
       txt(box, ok ? what : qual, 12, "semi", ok ? (allGood ? COL.green : COL.text) : COL.orange);
