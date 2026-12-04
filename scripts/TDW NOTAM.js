@@ -64,6 +64,9 @@ let NET_TIMEOUT = () => 8;
 // SITE_LOCKED: set when a widget stops waiting for the airport lookup; a lookup that
 // finishes later then changes nothing (SITE, the backups)
 let SITE_LOCKED = false;
+// BACKUP_LOCKED: the same for the automatic backup lookup (its own lock, so letting a backup
+// lookup run never reopens the airport lookup)
+let BACKUP_LOCKED = false;
 
 // A saved JSON file, or null if it's missing or damaged (never throws, so one bad
 // file can't take the whole widget down).
@@ -178,9 +181,13 @@ let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.mag
 // reciprocal (180° apart, ±10°), and not a water lane.
 function rwyRecordOk(r) {
   if (!r || !Array.isArray(r.ids) || r.ids.length !== 2 || !Array.isArray(r.hdg) || r.hdg.length !== 2) return false;
-  const ok = r.ids.every((i) => typeof i === "string" && /^(0?[1-9]|[12]\d|3[0-6])[LRC]?$/.test(i.trim()));
+  const m = r.ids.map((i) => typeof i === "string" ? i.trim().match(/^(0?[1-9]|[12]\d|3[0-6])([LRC]?)$/) : null);
+  if (!m[0] || !m[1]) return false;
+  // Reciprocal ends: numbers 18 apart (17/35), sides matching (L-R, R-L, C-C, none-none)
+  const opp = { L: "R", R: "L", C: "C", "": "" };
+  if (Math.abs(+m[0][1] - +m[1][1]) !== 18 || opp[m[0][2]] !== m[1][2]) return false;
   const h = r.hdg.map(num);
-  if (!ok || h.some((v) => v === null || v < 0 || v > 360)) return false;
+  if (h.some((v) => v === null || v < 0 || v > 360)) return false;
   const diff = Math.abs((((h[1] - h[0]) % 360) + 360) % 360 - 180);
   const s = String(r.surf || "").trim().toUpperCase();
   return diff <= 10 && !/WATER/.test(s) && s !== "W";
@@ -230,7 +237,10 @@ async function loadOffline(id) {
       // Runways kept only when well formed (see rwyRecordOk); water lanes never.
       const all = rwys.filter((r) => Array.isArray(r)).map((r) => ({
         ids: [r[0], r[1]], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
-        paved: !r[9], surf: !r[9] ? null : ["grass", "dirt", "gravel", "unknown", "water"].includes(r[9]) ? r[9] : surfaceKind(r[9]) || "unknown",
+        // Paved only for the directory's explicit null (a recognized paved code); a missing or
+        // damaged field (undefined, "", anything else) is "unknown"
+        paved: r.length >= 10 && r[9] === null,
+        surf: r.length >= 10 && r[9] === null ? null : ["grass", "dirt", "gravel", "unknown", "water"].includes(r[9]) ? r[9] : (typeof r[9] === "string" && surfaceKind(r[9])) || "unknown",
         hdgApprox: !!r[10], hdgMag: !!r[10] }));
       const list = all.filter(rwyRecordOk);
       if (rwys.length && !list.length) continue;        // every runway malformed: try another source

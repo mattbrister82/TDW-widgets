@@ -103,7 +103,7 @@ function runwayEnds() {
     }
   };
   if (SITE.known) {
-    SITE.known.runways.forEach(add);
+    SITE.known.runways.filter((r) => !r.hdgMag).forEach(add);   // magnetic-only headings: not evaluated (noted)
     return ends;
   }
   for (const r of (SITE.raw && SITE.raw.runways) || []) {
@@ -225,7 +225,8 @@ function windOn(m, hdg, magVar, hdgApprox = false) {
   const reported = windRange(m);
   const range = reported || (pad ? { from: dirNum, to: dirNum } : null);
   if (range) {
-    const rg = { from: range.from - magVar - pad, to: range.to - magVar + pad };
+    const width = reported ? (((reported.to - reported.from) % 360) + 360) % 360 : 0;
+    const rg = { from: range.from - magVar - pad, to: range.to - magVar + pad, span: width + 2 * pad };   // 360°+ = full circle
     const s = rangeWorst(rg, spd, hdg), g = rangeWorst(rg, gst || spd, hdg);
     w.hw = Math.max(0, Math.min(w.hw, s.hw));
     w.tw = Math.max(w.tw, s.tw, g.tw);
@@ -633,6 +634,7 @@ function footer(w, ctx) {
   if (SITE.known && SITE.known.note) notes.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits applied" : SITE.known.note);
   if (!SITE.known) notes.push("rwy data approx: no slope or displaced thresholds");
   else if (b && !b.slopeKnown) notes.push("slope unknown (level used)");
+  if (SITE.notCompared && SITE.notCompared.length) notes.push(`rwy ${SITE.notCompared.join(", ")} not evaluated (magnetic heading only)`);
   if (SITE.magVarUnknown) notes.push("mag var unknown: wind ±20° worst case");
   else if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);
@@ -782,7 +784,7 @@ try {
   else if (SITE.magVarUnknown && !((num(met.m.wspd) ?? 1) === 0 && !(num(met.m.wgst) > 0))) {
     // Runway headings are magnetic, the wind true, and the difference here is unknown:
     // no headwind, tailwind or crosswind can be trusted (calm wind is the exception)
-    block = "RUNWAY WIND UNKNOWN"; blockWhy = `Magnetic variation unknown for ${LABEL} · run Airport Directory for exact runway data`;
+    block = "RUNWAY WIND UNKNOWN"; blockWhy = `Magnetic variation unknown for ${LABEL}: its runway headings can't be compared with the wind`;
   } else if (ev.outside) { block = "OUTSIDE POH DATA"; blockWhy = `Press alt ${ft(ev.pa)} · ${Math.round(ev.t)}°C · tables end at 10,000 ft / 50°C`; }
   widget = build({ m: met.m, stale: met.stale, ev, weight: raw, weightNote, elevFt, block, blockWhy, defaultWeight: !WEIGHT_PARAM });
 } catch (e) {
