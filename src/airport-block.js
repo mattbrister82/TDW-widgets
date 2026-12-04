@@ -603,13 +603,14 @@ async function fillBackup(needTaf) {
   if (!CUSTOM || NEAREST) return;
   if (SITE.lat === null || SITE.lat === undefined || SITE.lon === null || SITE.lon === undefined) return;
   if (!BACKUP_STATION) { const b = await nearestWith("metar"); if (!BACKUP_LOCKED) { BACKUP_STATION = b; BACKUP_AUTO = !!b; } }
-  if (needTaf && !BACKUP_TAF_STATION) { const b = await nearestWith("taf"); if (!BACKUP_LOCKED) BACKUP_TAF_STATION = b; }
+  if (needTaf && !BACKUP_TAF_STATION) { const b = await nearestWith("taf"); if (!BACKUP_LOCKED) { BACKUP_TAF_STATION = b; BACKUP_TAF_AUTO = !!b; } }
 }
 
 // AUTO_BACKUP: the saved file behind each automatic backup, so a widget can drop it when that
 // backup stops reporting (the next run looks again instead of waiting 30 days)
 const AUTO_BACKUP = {};
 let BACKUP_AUTO = false;   // the METAR backup was picked automatically (not typed in)
+let BACKUP_TAF_AUTO = false;   // ...and the TAF backup
 async function nearestWith(kind) {
   const fm = FileManager.local();
   const cache = fm.joinPath(fm.documentsDirectory(), `wx-near-${STATION}-${kind}.json`);

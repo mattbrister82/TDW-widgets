@@ -286,6 +286,7 @@ let RWY_DROPPED = 0;   // runway records in the online feed that couldn't be rea
 // backup stops reporting (the next run looks again instead of waiting 30 days)
 const AUTO_BACKUP = {};
 let BACKUP_AUTO = false;   // the METAR backup was picked automatically (not typed in)
+let BACKUP_TAF_AUTO = false;   // ...and the TAF backup
 
 // ---------- Settings ----------
 const REFRESH_MINUTES = 30;

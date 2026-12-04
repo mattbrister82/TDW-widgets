@@ -609,13 +609,14 @@ async function fillBackup(needTaf) {
   if (!CUSTOM || NEAREST) return;
   if (SITE.lat === null || SITE.lat === undefined || SITE.lon === null || SITE.lon === undefined) return;
   if (!BACKUP_STATION) { const b = await nearestWith("metar"); if (!BACKUP_LOCKED) { BACKUP_STATION = b; BACKUP_AUTO = !!b; } }
-  if (needTaf && !BACKUP_TAF_STATION) { const b = await nearestWith("taf"); if (!BACKUP_LOCKED) BACKUP_TAF_STATION = b; }
+  if (needTaf && !BACKUP_TAF_STATION) { const b = await nearestWith("taf"); if (!BACKUP_LOCKED) { BACKUP_TAF_STATION = b; BACKUP_TAF_AUTO = !!b; } }
 }
 
 // AUTO_BACKUP: the saved file behind each automatic backup, so a widget can drop it when that
 // backup stops reporting (the next run looks again instead of waiting 30 days)
 const AUTO_BACKUP = {};
 let BACKUP_AUTO = false;   // the METAR backup was picked automatically (not typed in)
+let BACKUP_TAF_AUTO = false;   // ...and the TAF backup
 async function nearestWith(kind) {
   const fm = FileManager.local();
   const cache = fm.joinPath(fm.documentsDirectory(), `wx-near-${STATION}-${kind}.json`);
@@ -718,20 +719,48 @@ const C = {
 };
 
 // ---------- Data ----------
+// ANSWERED["taf:KAMA"] / ["metar:KAMA"]: the weather service replied for that station this run, so
+// "nothing usable" is real (not a timeout, no connection or no time left to ask)
+const ANSWERED = {};
+// Only TAFs that name the station asked for count; of those, the newest usable one. Requests
+// follow the run's time budget (NET_OK / NET_TIMEOUT, set by the widget).
 async function loadTaf(id) {
-  if (!id) return null;
+  if (!id || !NET_OK()) return null;
   try {
     const req = new Request(`https://aviationweather.gov/api/data/taf?ids=${id}&format=json`);
-    req.timeoutInterval = 8;
+    req.timeoutInterval = NET_TIMEOUT();
     const data = await req.loadJSON();
-    if (!Array.isArray(data) || data.length === 0) return null;
-    const taf = data[0];
-    if (!tafUsable(taf)) return null; // no valid times, expired, or no main forecast
-    taf._source = id;
-    return taf;
+    if (!Array.isArray(data)) return null;
+    ANSWERED[`taf:${id}`] = true;
+    const mine = data.filter((t) => t && typeof t === "object" && String(t.icaoId || "").toUpperCase() === id)
+      .map(cleanGroups).filter(tafUsable)
+      .sort((a, b) => (Date.parse(b.issueTime) || 0) - (Date.parse(a.issueTime) || 0));
+    if (!mine.length) return null;
+    mine[0]._source = id;
+    return mine[0];
   } catch (e) {
     return null;
   }
+}
+
+// Forecast groups checked: a start time; an end after the start (when given); both within the
+// TAF's validity (1 h leeway). Malformed groups are dropped and counted (taf._badGroups), never
+// guessed at.
+function cleanGroups(taf) {
+  if (!taf || !Array.isArray(taf.fcsts)) return taf;
+  const vf = num(taf.validTimeFrom), vt = num(taf.validTimeTo);
+  const ok = (p) => {
+    if (!p || typeof p !== "object") return false;
+    const f = num(p.timeFrom), to = p.timeTo === null || p.timeTo === undefined ? null : num(p.timeTo);
+    if (f === null || (p.timeTo !== null && p.timeTo !== undefined && to === null)) return false;
+    if (to !== null && to <= f) return false;
+    if (vf !== null && vt !== null && (f < vf - 3600 || f > vt + 3600 || (to !== null && to > vt + 3600))) return false;
+    return true;
+  };
+  const good = taf.fcsts.filter(ok);
+  taf._badGroups = taf.fcsts.length - good.length + (num(taf._badGroups) || 0);
+  taf.fcsts = good;
+  return taf;
 }
 
 // A TAF the widget can use: start and end times (epoch seconds), not expired, and at
@@ -745,6 +774,7 @@ function tafUsable(taf) {
 // A saved TAF must come from this airport, its TAF backup, or (_fallback) one of the
 // nearby TAF airports tried automatically, still within 60 nm of this airport.
 function tafSourceOk(t) {
+  if (!t || String(t.icaoId || "").toUpperCase() !== t._source) return false;   // the saved TAF must be that station's
   if ([STATION, BACKUP_TAF_STATION].includes(t._source)) return true;
   if (!t._fallback || SITE.lat === null || SITE.lat === undefined || num(t.lat) === null || num(t.lon) === null) return false;
   return distNm({ lat: SITE.lat, lon: SITE.lon }, { lat: num(t.lat), lon: num(t.lon) }) <= 60;
@@ -755,7 +785,13 @@ async function fetchTaf() {
   const cache = fm.joinPath(fm.documentsDirectory(),
     CUSTOM ? `taf-${STATION}-cache.json` : "tdw-forecast-cache.json");
   let taf = await loadTaf(STATION);
-  if (!taf) taf = await loadTaf(BACKUP_TAF_STATION);
+  if (!taf && BACKUP_TAF_STATION) {
+    taf = await loadTaf(BACKUP_TAF_STATION);
+    // An automatic TAF backup that answered with no usable TAF: forgotten, so the next run looks again
+    if (!taf && ANSWERED[`taf:${BACKUP_TAF_STATION}`] && BACKUP_TAF_AUTO && AUTO_BACKUP.taf) {
+      try { if (fm.fileExists(AUTO_BACKUP.taf)) fm.remove(AUTO_BACKUP.taf); } catch (e) { /* next time */ }
+    }
+  }
   // Neither has a usable TAF: try the next two nearest TAF airports within 60 nm.
   if (!taf && SITE.lat !== null && SITE.lat !== undefined) {
     const tried = [STATION, BACKUP_TAF_STATION];
@@ -771,31 +807,39 @@ async function fetchTaf() {
     const nowS = Date.now() / 1000;
     const prev = taf.validTimeFrom && taf.validTimeFrom > nowS ? readJson(fm, cache) : null;
     if (prev) {
+      cleanGroups(prev);
       if (tafUsable(prev) && tafSourceOk(prev) && prev.validTimeFrom <= nowS) {
-        prev._newFrom = taf.validTimeFrom; // a newer TAF is out; it starts then (shown on the widget)
+        // The saved TAF still in effect is shown until the new one starts, marked as saved
+        // (_held); the new one (_next) takes over the timeline and warnings from its start
+        prev._newFrom = taf.validTimeFrom;
+        prev._next = taf;
+        prev._held = true;
         return { taf: prev, stale: false };
       }
     }
     writeJson(fm, cache, taf);
     return { taf, stale: false };
   }
-  const cached = readJson(fm, cache);
+  const cached = cleanGroups(readJson(fm, cache));
   if (tafUsable(cached) && tafSourceOk(cached)) return { taf: cached, stale: true };
   throw new Error("No TAF");
 }
 
 // Latest METAR (the airport, else its backup), or null if neither has a recent report.
 async function loadMetar(id) {
-  if (!id) return null;
+  if (!id || !NET_OK()) return null;
   try {
     const req = new Request(`https://aviationweather.gov/api/data/metar?ids=${id}&format=json`);
-    req.timeoutInterval = 8;
+    req.timeoutInterval = NET_TIMEOUT();
     const data = await req.loadJSON();
-    if (!Array.isArray(data) || data.length === 0) return null;
-    const m = data[0];
-    if (!usableAge(m, OBS_MAX_AGE_MINUTES)) return null; // no time, bad time or too old
-    m._source = id;
-    return m;
+    if (!Array.isArray(data)) return null;
+    ANSWERED[`metar:${id}`] = true;
+    // This station's reports only (no time, bad time or too old: not used); the newest
+    const mine = data.filter((m) => m && typeof m === "object" && String(m.icaoId || "").toUpperCase() === id && usableAge(m, OBS_MAX_AGE_MINUTES))
+      .sort((a, b) => reportAgeMin(a) - reportAgeMin(b));
+    if (!mine.length) return null;
+    mine[0]._source = id;
+    return mine[0];
   } catch (e) {
     return null;
   }
@@ -811,8 +855,15 @@ async function fetchObs() {
   o.ceil = ceilingOf(o);
   o.vis = parseVis(o.visib);
   o.time = m.obsTime ? new Date(m.obsTime * 1000) : (m.reportTime ? new Date(m.reportTime) : null);
-  o.cat = obsCategory(o, m.fltCat);
-  return o.cat ? o : null;
+  o.visQ = visQual(o.visib);
+  o.lat = num(m.lat); o.lon = num(m.lon);
+  o.cat = obsCategory(o, m.fltCat) || "UNK";
+  // Category from the report's own flight category (ceiling or visibility missing), not worked out
+  o.catGiven = !(o.vis !== null && o.sky) && o.cat !== "UNK" && o.cat === m.fltCat;
+  // Kept even when the category can't be worked out, if it has wind or weather (e.g. TS): the
+  // warnings still come from it
+  const useful = o.cat !== "UNK" || num(o.wspd) !== null || !!o.wx;
+  return useful ? o : null;
 }
 
 // Flight category of an observation. With a visibility, from ceiling and visibility
@@ -835,8 +886,14 @@ const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCas
 
 // The sky is known: cloud layers (an SKC/CLR entry counts), vertical visibility, or a
 // reported clear sky. An empty layer list alone means "not stated", never "clear".
+// Cloud cover codes the widget recognizes; anything else makes the sky unknown
+const COVERS = ["SKC", "CLR", "NSC", "NCD", "CAVOK", "FEW", "SCT", "BKN", "OVC", "OVX", "VV"];
 function skyKnown(p) {
   if (!p) return false;
+  // An unrecognized cover code, or a layer height that isn't a number of 0 ft or more: unknown
+  if ((p.clouds || []).some((c) => !c || !COVERS.includes(String(c.cover || "").toUpperCase()) ||
+      (c.base !== null && c.base !== undefined && (num(c.base) === null || num(c.base) < 0)))) return false;
+  if (p.vertVis !== null && p.vertVis !== undefined && (num(p.vertVis) === null || num(p.vertVis) < 0)) return false;
   // A ceiling layer with no height (e.g. OVC/// from an automated station): the
   // ceiling could be anywhere, so the sky isn't fully known (a lower known layer
   // still counts as a restriction).
@@ -869,6 +926,9 @@ function parseVis(v) {
   }
   return plus ? val + 0.01 : minus ? Math.max(0, val - 0.01) : val;
 }
+
+// ">" (more than: P6SM, 6+) or "<" (less than: M1/4) from the visibility as reported, else ""
+const visQual = (v) => { const s = String(v ?? "").trim().toUpperCase(); return /^P|\+$/.test(s) ? ">" : /^M/.test(s) ? "<" : ""; };
 
 // Lowest BKN/OVC/OVX layer (or vertical visibility), in feet AGL. null = no ceiling.
 function ceilingOf(p) {
@@ -963,11 +1023,14 @@ function worseOf(a, b) {
   const da = num(a.wdir), db = num(b.wdir);
   const vrb = (x) => x.wdir === "VRB";
   const swing = da !== null && db !== null && Math.abs((((db - da) % 360) + 540) % 360 - 180) >= WIND_DIR_CHANGE_DEG;
-  if ((swing || vrb(a) || vrb(b)) && speed(wind) > 0 && speed(a) > 0 && speed(b) > 0) wdir = "VRB";
+  let wdirEst = false;
+  if ((swing || vrb(a) || vrb(b)) && speed(wind) > 0 && speed(a) > 0 && speed(b) > 0) { wdir = "VRB"; wdirEst = !(vrb(a) && vrb(b)); }
+  // Wind unknown on either side: unknown during the change (never read as calm)
+  const sa = num(a.wspd), sb = num(b.wspd);
   return {
     clouds: sky.clouds, vertVis: sky.vertVis, skyClear: sky.skyClear,
-    visib,
-    wdir, wspd: Math.max(speed(a), speed(b)), wgst: Math.max(gustOf(a), gustOf(b)) || null,
+    visib, wdirEst,                  // wdirEst: "VRB" worked out for the change, not reported
+    wdir, wspd: sa === null || sb === null ? null : Math.max(sa, sb), wgst: Math.max(gustOf(a), gustOf(b)) || null,
     wx: [a.wx, b.wx].filter(Boolean).join(" "), // either one's weather may occur
   };
 }
@@ -983,27 +1046,34 @@ const becEnd = (p, taf) => {
 
 // Prevailing conditions at time t (epoch seconds): FM resets, BECMG changes
 // what it lists (conservatively while it is in transition).
+// Before the first group, or in a gap no group covers: null (no forecast), never the next
+// group's conditions. A BECMG with no known end stays in transition (worse of before and
+// after) and is flagged (becUncertain).
 function prevailingAt(taf, t) {
-  let cur = null;
+  let cur = null, coveredTo = -Infinity, becUncertain = false;
   const bases = taf.fcsts.filter(isBase).sort((a, b) => a.timeFrom - b.timeFrom);
   for (const p of bases) {
     if (p.timeFrom > t) break;
+    const to = num(p.timeTo);
     if (!cur || p.fcstChange !== "BECMG") {
       cur = fresh(p);
       if (!skyKnown(cur) && rawClearSky(taf, p)) cur.skyClear = true; // SKC/CAVOK only in the raw text
+      coveredTo = to ?? Infinity;
     } else {
       const after = becmgResult(cur, p, taf);
       const end = becEnd(p, taf);
-      const done = end === null || t >= end;
-      cur = done ? after : worseOf(cur, after);
+      if (end === null) { cur = worseOf(cur, after); becUncertain = true; }
+      else cur = t >= end ? after : worseOf(cur, after);
+      coveredTo = Math.max(coveredTo, to ?? Infinity);
     }
   }
-  if (!cur && bases.length) cur = fresh(bases[0]);
   if (!cur) return null;
+  if (t >= coveredTo) return null;        // a gap the forecast doesn't explain
+  cur.becUncertain = becUncertain;
   const ceil = ceilingOf(cur);
   const vis = parseVis(cur.visib);
   const sky = skyKnown(cur);
-  return { ...cur, ceil, vis, sky, cat: category(ceil, vis, sky) };
+  return { ...cur, ceil, vis, sky, visQ: visQual(cur.visib), cat: category(ceil, vis, sky) };
 }
 
 // Worst TEMPO/PROB group that is in effect now or starts within
@@ -1066,6 +1136,9 @@ const gustOf = (p) => num(p && p.wgst) ?? 0;
 // A wind change worth its own timeline row: speed or peak wind changes by
 // WIND_CHANGE_KT or more, or gusts begin.
 function windShift(a, b) {
+  const sa = num(a && a.wspd), sb = num(b && b.wspd);
+  if ((sa === null) !== (sb === null)) return true;   // wind known on one side only: its own row
+  if (sa === null) return false;                       // both unknown: no change can be read
   if (Math.abs(speed(b) - speed(a)) >= WIND_CHANGE_KT) return true;
   const peakA = Math.max(speed(a), gustOf(a)), peakB = Math.max(speed(b), gustOf(b));
   if (Math.abs(peakB - peakA) >= WIND_CHANGE_KT) return true;
@@ -1108,7 +1181,8 @@ function timeline(taf, now, cur, count = 3, withWind = false) {
       const t = Math.floor(last.t / 3600) * 3600 + 3 * 3600;
       if (t >= end) break;
       const p = prevailingAt(taf, t);
-      last = { t, cat: p ? p.cat : last.cat, now: false, p: p || last.p };
+      // No forecast for that time (gap): shown as N/A, not the previous conditions carried on
+      last = { t, cat: p ? p.cat : "UNK", now: false, p: p || { wspd: null } };
     }
     rows.push(last);
   }
@@ -1260,6 +1334,17 @@ function collectWarnings(taf, now, obs) {
   return Object.values(best).sort((a, b) => b.rank - a.rank || a.t - b.t);
 }
 
+// Warnings with a held TAF: the saved TAF's before the new one starts, the new TAF's after;
+// one per kind (the soonest), most serious first
+function warningsFor(taf, now, obs) {
+  if (!taf._next || !(taf._newFrom > now)) return collectWarnings(taf, now, obs);
+  const nf = taf._newFrom;
+  const all = [...collectWarnings(taf, now, obs).filter((w) => w.t < nf), ...collectWarnings(taf._next, now, obs)];
+  const best = {};
+  for (const w of all.sort((a, b) => a.t - b.t || b.rank - a.rank)) if (!best[w.key]) best[w.key] = w;
+  return Object.values(best).sort((a, b) => b.rank - a.rank || a.t - b.t);
+}
+
 // Warnings from the METAR alone (used when there's no TAF): observed weather and gusts.
 function observedWarnings(obs) {
   if (!obs) return [];
@@ -1282,8 +1367,11 @@ function ceilText(p) {
   return `${cover}${String(Math.round(p.ceil / 100)).padStart(3, "0")}`;
 }
 
-function visText(v) {
+// q: ">" or "<" as reported (see visQual): kept, e.g. "<1/2", ">6"
+function visText(v, q = "") {
   if (v === null) return "—";
+  if (q === "<") return `<${visText(v + 0.01)}`;
+  if (q === ">" && v - 0.01 < 6) return `>${visText(v - 0.01)}`;
   if (v > 6) return "6+";
   if (v > 0 && v < 0.25) return "<1/4";
   if (Number.isInteger(v)) return String(v);
@@ -1300,7 +1388,8 @@ function windText(p) {
   const gst = num(p.wgst) ?? 0;
   if (spd === 0 && gst === 0) return "Calm";
   const d = num(p.wdir);
-  const dir = p.wdir === "VRB" ? "VRB" : d === null || d < 0 || d > 360 ? "---" : String(d).padStart(3, "0"); // VRB only when reported
+  // VRB only when reported; "VRB~" = worked out for a change in progress
+  const dir = p.wdir === "VRB" ? (p.wdirEst ? "VRB~" : "VRB") : d === null || d < 0 || d > 360 ? "---" : String(d).padStart(3, "0");
   return `${dir}@${spd}${gst > 0 ? "G" + gst : ""}`;
 }
 
@@ -1386,6 +1475,16 @@ const tafStart = (taf, now) => Math.max(now, taf.validTimeFrom || 0);
 // cur = the forecast at tafStart. If the TAF hasn't started yet, its rows begin at
 // its start time (not labeled "Now"), after a "Now" row from the METAR if there is one.
 function rowsFor(taf, now, cur, obs, count, withWind) {
+  // A saved TAF held until a newer one starts: its rows up to then, the new TAF's after
+  if (taf._next && taf._newFrom > now) {
+    const nf = taf._newFrom, next = taf._next;
+    const { _next, ...held } = taf;
+    const before = rowsFor(held, now, cur, obs, count, withWind).filter((r) => r.t < nf);
+    const nc = prevailingAt(next, nf);
+    if (!nc || before.length >= count) return before.slice(0, count);
+    const after = timeline(next, nf, nc, count - before.length, withWind).map((r) => ({ ...r, now: false, fromNext: true }));
+    return [...before, ...after];
+  }
   const start = tafStart(taf, now);
   if (start > now) {
     const later = timeline(taf, start, cur, obs ? count - 1 : count, withWind);
@@ -1429,22 +1528,36 @@ function addMetarAge(stack, obs, size = 9) {
     addLine(stack, "⚠️ No recent METAR", Font.semiboldSystemFont(size), WARN);
     return;
   }
-  const old = (Date.now() - obs.time.getTime()) / 60000 > METAR_OLD_MINUTES;
-  const src = obs.source && obs.source !== STATION ? `${shortId(obs.source)} ` : "";
+  const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
+  const old = ageM > METAR_OLD_MINUTES;
+  const other = obs.source && obs.source !== STATION;
+  const src = other ? `${shortId(obs.source)} ` : "";
+  // Another airport's report: its distance from this one, when both positions are known
+  const nm = other && num(obs.lat) !== null && num(obs.lon) !== null && num(SITE.lat) !== null && num(SITE.lon) !== null
+    ? Math.round(distNm({ lat: SITE.lat, lon: SITE.lon }, { lat: obs.lat, lon: obs.lon })) : null;
   const df = new DateFormatter();
   df.useShortTimeStyle();
-  addLine(stack, `${old ? "⚠️ " : ""}${src}METAR ${df.string(obs.time)}`, Font.systemFont(size), old ? WARN : FAINT);
+  const age = ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`;
+  addLine(stack, `${old || other ? "⚠️ " : ""}${src}METAR ${df.string(obs.time)} (${age}${nm !== null ? `, ${nm} nm` : ""})`,
+    Font.systemFont(size), old || other ? WARN : FAINT);
 }
 
 // "Issued 5:20 PM · KAMA", or "⚠️ Cached 5:20 PM · KAMA" when offline.
 function addIssuedLine(stack, taf, stale) {
   // "AMA TAF 5:38 PM" (airport named when it's not this one), "⚠️ Cached AMA TAF 5:38 PM" when offline
   const src = taf._source && taf._source !== STATION ? `${shortId(taf._source)} ` : "";
-  const next = !stale && taf._newFrom ? ` · new TAF ${timeText(taf._newFrom)}` : "";
-  addLine(stack, `${stale ? "⚠️ Cached " : ""}${src}TAF ${issuedText(taf)}${next}`,
+  const next = !stale && taf._newFrom ? ` · new ${timeText(taf._newFrom)}` : "";
+  const until = !next && num(taf.validTimeTo) ? ` · to ${dayTimeText(taf.validTimeTo)}` : "";
+  addLine(stack, `${stale ? "⚠️ Cached " : taf._held ? "Saved " : ""}${src}TAF ${issuedText(taf)}${next}${until} ${zoneText()}`,
     Font.systemFont(9), stale ? WARN : FAINT);
 }
 
+// Time zone the widget's times are in (the phone's), e.g. "CST"
+function zoneText() { const df = new DateFormatter(); df.dateFormat = "zzz"; return df.string(new Date()); }
+// "180T@15kt": the TAF/METAR wind is TRUE, in knots (the compact timeline rows leave these off)
+const windLabel = (p) => { const t = windText(p); return /^\d{3}@/.test(t) ? t.replace(/^(\d{3})@/, "$1T@") + "kt" : /@/.test(t) ? `${t}kt` : t; };
+
+// Works with a TAF and a METAR, a TAF only (no current METAR), or a METAR only (no TAF).
 // ---------- Runways ----------
 function normalize(deg) {
   // -> range -180..180
