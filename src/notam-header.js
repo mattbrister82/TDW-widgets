@@ -8,6 +8,7 @@
 // NOTAM Search has no official app interface; if the FAA changes it, this widget shows the
 // last complete saved NOTAMs (marked "cached") or says NOTAMs are unavailable. It never
 // shows an all-clear unless both NOTAMs and TFRs were read completely just now.
-// Times are the phone's local time.
+// Times are the phone's local time. "NEAREST" picks the nearest airport in your Airport
+// Directory data. Checks the airport area only; not a route briefing.
 // ADVISORY ONLY. Always get a full briefing before flight.
 
