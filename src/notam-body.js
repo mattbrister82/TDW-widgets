@@ -790,7 +790,8 @@ function buildLarge(w, ctx) {
   const sig = other.filter((o) => o.sev !== "info");
   w.addSpacer();
   if (sig.length) txt(w, `${sig[0].id ? `${sig[0].id} ` : ""}${sig[0].head ? sig[0].head.toLowerCase().replace(/^./, (c) => c.toUpperCase()) + ": " : ""}${sig[0].text}${sig.length > 1 ? ` (+${sig.length - 1} more)` : ""}`, 10, "semi", COL.orange, 2);
-  if (other.length > sig.length) txt(w, `+${other.length - sig.length} other NOTAMs (reference)`, 10, "", COL.label);
+  const ref = other.length - sig.length;
+  if (ref > 0) txt(w, `+${ref} other NOTAM${ref > 1 ? "s" : ""} (reference)`, 10, "", COL.label);
   else if (!sig.length && srcOk(ctx.notam)) txt(w, "No other NOTAMs found", 10, "", COL.label);
   footer(w, ctx, 9);
 }
