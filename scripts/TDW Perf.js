@@ -142,7 +142,9 @@ async function stationsNear(loc, kind) {
         .filter((x) => x && /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null &&
           Math.abs(num(x.lat)) <= 90 && Math.abs(num(x.lon)) <= 180 &&
           // METAR search: only stations with a current report (90 min) that includes a wind speed
-          (kind !== "metar" || (usableAge(x, 90) && num(x.wspd) !== null && num(x.wspd) >= 0)))
+          (kind !== "metar" || (usableAge(x, 90) && num(x.wspd) !== null && num(x.wspd) >= 0)) &&
+          // TAF search: only TAFs still valid (validTimeTo, as in the TAF data, when given)
+          (kind !== "taf" || x.validTimeTo === undefined || (num(x.validTimeTo) ?? 0) > Date.now() / 1000))
         .map((x) => ({ id: x.icaoId, lat: num(x.lat), lon: num(x.lon), d: distNm(loc, { lat: num(x.lat), lon: num(x.lon) }) }))
         .sort((a, b) => a.d - b.d);
       const seen = new Set();
@@ -493,7 +495,10 @@ async function loadSite(needElev = true) {
   const saved = readJson(fm, cache);
   const age = saved ? Date.now() - (num(saved._fetchedAt) ?? NaN) : NaN;   // no date / a future date: not current
   const current = age >= 0 && age < 30 * 86400000;
-  if (current && isThis(saved)) a = saved;
+  // A record is usable: the right airport, a real position, a runway list (saved copies too)
+  const usableRec = (r) => isThis(r) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
+    Math.abs(num(r.lon)) <= 180 && !(num(r.lat) === 0 && num(r.lon) === 0) && Array.isArray(r.runways);
+  if (current && usableRec(saved)) a = saved;
   if (!a) {
     try {
       if (!NET_OK()) throw new Error("no time");
@@ -501,15 +506,12 @@ async function loadSite(needElev = true) {
       req.timeoutInterval = NET_TIMEOUT();
       const data = await req.loadJSON();
       if (Array.isArray(data)) {
-        // Saved only when usable (right airport, real position, a runway list); a damaged answer
-        // never replaces a good saved copy
-        const usableRec = (r) => isThis(r) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
-          Math.abs(num(r.lon)) <= 180 && !(num(r.lat) === 0 && num(r.lon) === 0) && Array.isArray(r.runways);
+        // Saved only when usable; a damaged answer never replaces a good saved copy
         a = data.find(usableRec) || null;
         if (a) { a._fetchedAt = Date.now(); writeJson(fm, cache, a); }
       }
     } catch (e) { /* use the saved copy below, if any */ }
-    if (!a && isThis(saved)) { a = saved; old = !current; }
+    if (!a && usableRec(saved)) { a = saved; old = !current; }
   }
   if (SITE_LOCKED) return;
   SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, runways: [], exact: false,

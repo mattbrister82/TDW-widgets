@@ -137,7 +137,9 @@ async function stationsNear(loc, kind) {
         .filter((x) => x && /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null &&
           Math.abs(num(x.lat)) <= 90 && Math.abs(num(x.lon)) <= 180 &&
           // METAR search: only stations with a current report (90 min) that includes a wind speed
-          (kind !== "metar" || (usableAge(x, 90) && num(x.wspd) !== null && num(x.wspd) >= 0)))
+          (kind !== "metar" || (usableAge(x, 90) && num(x.wspd) !== null && num(x.wspd) >= 0)) &&
+          // TAF search: only TAFs still valid (validTimeTo, as in the TAF data, when given)
+          (kind !== "taf" || x.validTimeTo === undefined || (num(x.validTimeTo) ?? 0) > Date.now() / 1000))
         .map((x) => ({ id: x.icaoId, lat: num(x.lat), lon: num(x.lon), d: distNm(loc, { lat: num(x.lat), lon: num(x.lon) }) }))
         .sort((a, b) => a.d - b.d);
       const seen = new Set();
@@ -488,7 +490,10 @@ async function loadSite(needElev = true) {
   const saved = readJson(fm, cache);
   const age = saved ? Date.now() - (num(saved._fetchedAt) ?? NaN) : NaN;   // no date / a future date: not current
   const current = age >= 0 && age < 30 * 86400000;
-  if (current && isThis(saved)) a = saved;
+  // A record is usable: the right airport, a real position, a runway list (saved copies too)
+  const usableRec = (r) => isThis(r) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
+    Math.abs(num(r.lon)) <= 180 && !(num(r.lat) === 0 && num(r.lon) === 0) && Array.isArray(r.runways);
+  if (current && usableRec(saved)) a = saved;
   if (!a) {
     try {
       if (!NET_OK()) throw new Error("no time");
@@ -496,15 +501,12 @@ async function loadSite(needElev = true) {
       req.timeoutInterval = NET_TIMEOUT();
       const data = await req.loadJSON();
       if (Array.isArray(data)) {
-        // Saved only when usable (right airport, real position, a runway list); a damaged answer
-        // never replaces a good saved copy
-        const usableRec = (r) => isThis(r) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
-          Math.abs(num(r.lon)) <= 180 && !(num(r.lat) === 0 && num(r.lon) === 0) && Array.isArray(r.runways);
+        // Saved only when usable; a damaged answer never replaces a good saved copy
         a = data.find(usableRec) || null;
         if (a) { a._fetchedAt = Date.now(); writeJson(fm, cache, a); }
       }
     } catch (e) { /* use the saved copy below, if any */ }
-    if (!a && isThis(saved)) { a = saved; old = !current; }
+    if (!a && usableRec(saved)) { a = saved; old = !current; }
   }
   if (SITE_LOCKED) return;
   SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, runways: [], exact: false,
@@ -754,12 +756,16 @@ function cleanGroups(taf) {
     const f = num(p.timeFrom), to = p.timeTo === null || p.timeTo === undefined ? null : num(p.timeTo);
     if (f === null || (p.timeTo !== null && p.timeTo !== undefined && to === null)) return false;
     if (to !== null && to <= f) return false;
+    if (p.fcstChange !== null && p.fcstChange !== undefined && p.fcstChange !== "" && !/^(FM|BECMG|TEMPO|PROB\d{2})$/.test(String(p.fcstChange))) return false;
+    if (p.probability !== null && p.probability !== undefined && p.probability !== 0 && ![30, 40].includes(num(p.probability))) return false;
     if (vf !== null && vt !== null && (f < vf - 3600 || f > vt + 3600 || (to !== null && to > vt + 3600))) return false;
     return true;
   };
   const good = taf.fcsts.filter(ok);
   taf._badGroups = taf.fcsts.length - good.length + (num(taf._badGroups) || 0);
   taf.fcsts = good;
+  delete taf._groups;                    // raw-text groups are always worked out again from rawTAF
+  if (taf.issueTime !== undefined && !Number.isFinite(Date.parse(taf.issueTime))) taf._badIssue = true;
   return taf;
 }
 
@@ -780,11 +786,12 @@ function tafSourceOk(t) {
   return distNm({ lat: SITE.lat, lon: SITE.lon }, { lat: num(t.lat), lon: num(t.lon) }) <= 60;
 }
 
-async function fetchTaf() {
+// pre (optional): { taf } already downloaded for this airport this run (so it isn't asked twice)
+async function fetchTaf(pre) {
   const fm = FileManager.local();
   const cache = fm.joinPath(fm.documentsDirectory(),
     CUSTOM ? `taf-${STATION}-cache.json` : "tdw-forecast-cache.json");
-  let taf = await loadTaf(STATION);
+  let taf = pre && "taf" in pre ? pre.taf : await loadTaf(STATION);
   if (!taf && BACKUP_TAF_STATION) {
     taf = await loadTaf(BACKUP_TAF_STATION);
     // An automatic TAF backup that answered with no usable TAF: forgotten, so the next run looks again
@@ -845,8 +852,9 @@ async function loadMetar(id) {
   }
 }
 
-async function fetchObs() {
-  const m = (await loadMetar(STATION)) || (await loadMetar(BACKUP_STATION));
+// pre (optional): { m } this airport's METAR, already downloaded this run
+async function fetchObs(pre) {
+  const m = (pre && "m" in pre ? pre.m : await loadMetar(STATION)) || (await loadMetar(BACKUP_STATION));
   if (!m) return null;
   const o = { clouds: m.clouds || [], visib: m.visib, vertVis: m.vertVis,
     wdir: m.wdir, wspd: m.wspd, wgst: m.wgst, wx: m.wxString, source: m._source };
@@ -910,7 +918,7 @@ function skyKnown(p) {
 // Anything unreadable is null (unknown), never a guess.
 function parseVis(v) {
   if (v === null || v === undefined || v === "") return null;
-  if (typeof v === "number") return isFinite(v) ? v : null;
+  if (typeof v === "number") return isFinite(v) && v >= 0 ? v : null;
   let s = String(v).toUpperCase().replace(/\s+/g, " ").trim().replace(/\s*SM$/, "").trim();
   const plus = s.startsWith("P") || s.endsWith("+");
   const minus = s.startsWith("M");
@@ -964,9 +972,20 @@ const isTemp = (p) => p.fcstChange === "TEMPO" || (p.fcstChange || "").startsWit
 const RANK = { UNK: -1, VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 }; // UNK never counts as worse
 const isBase = (p) => !isTemp(p) && (!p.fcstChange || p.fcstChange === "FM" || p.fcstChange === "BECMG");
 
+// A forecast group's wind, checked: speed and gust whole knots of 0 or more, gust above the
+// speed, no gust with a calm wind, direction 0-360 or VRB. Anything else: wind unknown (null),
+// never calm. Clouds: an array, or (anything else) a layer of unknown cover, so the sky is unknown.
+function groupWind(p) {
+  const s = num(p.wspd), g = p.wgst === null || p.wgst === undefined ? null : num(p.wgst), d = num(p.wdir);
+  const bad = (p.wspd !== null && p.wspd !== undefined && (s === null || s < 0)) ||
+    (p.wgst !== null && p.wgst !== undefined && (g === null || g < 0 || (s !== null && g <= s))) ||
+    (s === 0 && g > 0) || (p.wdir !== null && p.wdir !== undefined && p.wdir !== "VRB" && (d === null || d < 0 || d > 360));
+  return bad ? { wdir: null, wspd: null, wgst: null } : { wdir: p.wdir, wspd: p.wspd, wgst: p.wgst };
+}
+const cloudsOf = (p) => Array.isArray(p.clouds) ? p.clouds : p.clouds === null || p.clouds === undefined ? [] : [{ cover: "?", base: null }];
 const fresh = (p) => ({
-  clouds: p.clouds || [], visib: p.visib, vertVis: p.vertVis,
-  wdir: p.wdir, wspd: p.wspd, wgst: p.wgst, wx: p.wxString,
+  clouds: cloudsOf(p), visib: p.visib, vertVis: p.vertVis,
+  ...groupWind(p), wx: p.wxString,
 });
 
 // Conditions after a BECMG has finished: it changes only what it lists.
@@ -1037,11 +1056,16 @@ function worseOf(a, b) {
 
 // End of a BECMG transition: timeBec in the feed (its timeTo is when the group's
 // conditions end, at the next change). Older data without timeBec: timeTo.
+// Checked: after the group's start, no later than its end (timeTo) and the TAF's validity; anything
+// else counts as unknown (null), which keeps the transition open and flags it
 const becEnd = (p, taf) => {
+  const okEnd = (e) => e !== null && e > p.timeFrom && (num(p.timeTo) === null || e <= num(p.timeTo) + 60) &&
+    (num(taf && taf.validTimeTo) === null || e <= num(taf.validTimeTo));
   const bec = num(p.timeBec);
-  if (bec !== null) return bec;
+  if (bec !== null) return okEnd(bec) ? bec : null;
   const g = taf && rawGroups(taf).find((x) => x.kind === "BECMG" && Math.abs(x.s - p.timeFrom) < 60 && x.be);
-  return g ? g.be : num(p.timeTo);    // raw "BECMG 0222/0224" end, else timeTo
+  const e = g ? g.be : num(p.timeTo);    // raw "BECMG 0222/0224" end, else timeTo
+  return okEnd(e) ? e : null;
 };
 
 // Prevailing conditions at time t (epoch seconds): FM resets, BECMG changes
@@ -1050,6 +1074,9 @@ const becEnd = (p, taf) => {
 // group's conditions. A BECMG with no known end stays in transition (worse of before and
 // after) and is flagged (becUncertain).
 function prevailingAt(taf, t) {
+  // Outside the TAF's validity: no forecast
+  if (num(taf.validTimeFrom) !== null && t < num(taf.validTimeFrom)) return null;
+  if (num(taf.validTimeTo) !== null && t >= num(taf.validTimeTo)) return null;
   let cur = null, coveredTo = -Infinity, becUncertain = false;
   const bases = taf.fcsts.filter(isBase).sort((a, b) => a.timeFrom - b.timeFrom);
   for (const p of bases) {
@@ -1102,7 +1129,8 @@ function temporaryAhead(taf, now) {
       // Sky the TEMPO gives must itself be known (an OVC with no height isn't "no ceiling")
       const c = category(ceil, vis, hasSky ? skyKnown(p) || rawClearSky(taf, p) : prevailing.sky);
       // Warn from the first time it's worse; report the worst category in the period
-      if (RANK[c] > RANK[prevailing.cat] && (cat === null || RANK[c] > RANK[cat])) { if (t === null) t = at; cat = c; }
+      // The time shown is when the worst category (the one shown) first applies
+      if (RANK[c] > RANK[prevailing.cat] && (cat === null || RANK[c] > RANK[cat])) { t = at; cat = c; }
     }
     if (t === null) continue;
     if (!worst || RANK[cat] > RANK[worst.cat] || (RANK[cat] === RANK[worst.cat] && t < worst.t)) {
@@ -1125,6 +1153,7 @@ function changeTimes(taf, from, to) {
   const times = [];
   for (const p of taf.fcsts.filter(isBase)) {
     times.push(p.timeFrom);
+    if (num(p.timeTo) !== null) times.push(num(p.timeTo));            // a group ending with no next one: a gap starts
     if (p.fcstChange === "BECMG" && becEnd(p, taf) !== null) times.push(becEnd(p, taf));
   }
   return [...new Set(times)].filter((t) => t > from && t < to).sort((a, b) => a - b);
@@ -1161,6 +1190,7 @@ function nextChange(taf, from, lastP, withWind) {
   const end = taf.validTimeTo || from + 30 * 3600;
   for (const t of changeTimes(taf, from, end)) {
     const p = prevailingAt(taf, t);
+    if (!p && lastP.cat !== "UNK" && t < (taf.validTimeTo || Infinity)) return { t, cat: "UNK", p: { wspd: null, gap: true } };   // gap: N/A
     if (p && (p.cat !== lastP.cat || (withWind && windShift(lastP, p)))) return { t, cat: p.cat, p };
   }
   return null;
@@ -1203,7 +1233,7 @@ function gustAhead(taf, now) {
   for (const p of taf.fcsts.filter(isTemp)) {
     if (p.timeTo <= now || p.timeFrom >= end) continue;
     // The TEMPO/PROB group's own wind (its direction may differ from the main forecast's)
-    if (gustOf(p) >= GUST_ALERT_KT) hits.push({ t: Math.max(p.timeFrom, now), g: gustOf(p), wind: p, tag: groupTag(p) });
+    if (gustOf(p) >= GUST_ALERT_KT) hits.push({ t: Math.max(p.timeFrom, now, num(taf.validTimeFrom) || 0), g: gustOf(p), wind: p, tag: groupTag(p) });
   }
   if (!hits.length) return null;
   hits.sort((a, b) => a.t - b.t || b.g - a.g);
@@ -1244,6 +1274,7 @@ function rawGroups(taf) {
   if (!from || !raw) return (taf._groups = []);
   const base = new Date(from * 1000);
   const at = (dd, hh, mm = 0) => {   // day/hour in the TAF's month (or the next, at month end)
+    if (dd < 1 || dd > 31 || hh > 24 || mm > 59) return NaN;       // impossible: the group is ignored
     let t = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), dd, hh, mm) / 1000;
     if (t < from - 2 * 86400) t = Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + 1, dd, hh, mm) / 1000;
     return t;
@@ -1264,10 +1295,11 @@ function rawGroups(taf) {
   });
   for (let i = 0; i < groups.length; i++) {
     if (groups[i].e !== null) continue;
-    const next = groups.slice(i + 1).find((x) => (x.kind === "FM") && x.s > groups[i].s);
+    // The opening part and FM groups (and wind shear in them) last until the next FM or BECMG
+    const next = groups.slice(i + 1).find((x) => (x.kind === "FM" || x.kind === "BECMG") && x.s > groups[i].s);
     groups[i].e = next ? next.s : to;
   }
-  return (taf._groups = groups);
+  return (taf._groups = groups.filter((x) => Number.isFinite(x.s) && Number.isFinite(x.e) && x.e > x.s));
 }
 
 // Times of the raw-TAF parts that contain wind shear (WSxxx/xxxxxKT): [{ s, e }].
@@ -1293,7 +1325,7 @@ function collectWarnings(taf, now, obs) {
   }
   for (const p of taf.fcsts.filter(isTemp)) {
     if (p.timeTo <= now || p.timeFrom >= end) continue;
-    const t = Math.max(p.timeFrom, now);
+    const t = Math.max(p.timeFrom, now, num(taf.validTimeFrom) || 0);   // never "now" before the TAF starts
     for (const h of wxHazards(p.wxString)) add(h.code, h.rank, t, `${h.icon} ${groupTag(p)}${h.code} ${whenText(t, now)}`);
   }
 
@@ -1305,7 +1337,7 @@ function collectWarnings(taf, now, obs) {
     if (!has) continue;
     decoded = true;
     if ((p.timeTo && p.timeTo <= now) || p.timeFrom >= end) continue;
-    const t = Math.max(p.timeFrom, now);
+    const t = Math.max(p.timeFrom, now, num(taf.validTimeFrom) || 0);
     add("LLWS", 7, t, `🌀 ${groupTag(p)}LLWS ${whenText(t, now)}`);
   }
   {                                    // raw text too (the feed may decode only some); one LLWS kept below
@@ -1358,12 +1390,13 @@ function ceilText(p) {
   // Sky not reported: don't claim SKC
   if (p.ceil === null && !skyKnown(p)) return "—";
   if (p.ceil === null) {
-    const few = (p.clouds || []).find((c) => c.base !== null && c.base !== undefined);
-    if (few) return `${few.cover}${String(Math.round(few.base / 100)).padStart(3, "0")}`;
+    const few = (p.clouds || []).find((c) => c && num(c.base) !== null);
+    if (few) return `${few.cover}${String(Math.round(num(few.base) / 100)).padStart(3, "0")}`;
     return "SKC";
   }
-  const layer = (p.clouds || []).find((c) => c.base === p.ceil);
-  const cover = layer ? layer.cover : "VV";
+  // The ceiling layer itself (heights compared as numbers); VV only when the ceiling is the vertical visibility
+  const layer = (p.clouds || []).find((c) => c && ["BKN", "OVC", "OVX", "VV"].includes(c.cover) && num(c.base) === p.ceil);
+  const cover = layer ? layer.cover : num(p.vertVis) === p.ceil ? "VV" : "BKN";
   return `${cover}${String(Math.round(p.ceil / 100)).padStart(3, "0")}`;
 }
 
@@ -1427,7 +1460,9 @@ function sunIsUp(date, lat, lon) {
 }
 
 function headerIcon(cat) {
-  const lat = SITE.lat ?? TDW.lat, lon = SITE.lon ?? TDW.lon;
+  // Sun position: this airport's, else (icon only) the TAF station's, else TDW's
+  const alt = typeof ICON_POS !== "undefined" && ICON_POS ? ICON_POS : TDW;
+  const lat = SITE.lat ?? alt.lat, lon = SITE.lon ?? alt.lon;
   if (!sunIsUp(new Date(), lat, lon) && NIGHT_ICON[cat]) return NIGHT_ICON[cat];
   return ICON[cat];
 }
@@ -1451,7 +1486,7 @@ function addTimelineRow(stack, row, withWind) {
   r.setPadding(withWind ? 3 : 2, 7, withWind ? 3 : 2, 7);
   r.cornerRadius = 7;
   r.backgroundColor = row.now ? ROW_NOW : ROW_LATER;
-  addLine(r, `${DOT[row.cat]} ${row.now ? "Now" : dayTimeText(row.t)}`, Font.semiboldSystemFont(10), WHITE);
+  addLine(r, `${DOT[row.cat]} ${row.now ? "Now" : dayTimeText(row.t)}${row.fromNext ? " new" : ""}`, Font.semiboldSystemFont(10), WHITE);
   r.addSpacer();
   if (row.fcst) {
     addLine(r, `fcst ${CAT[row.fcst].label}`, Font.systemFont(9), RANK[row.cat] > RANK[row.fcst] ? WARN : FAINT);
@@ -1546,7 +1581,8 @@ function addMetarAge(stack, obs, size = 9) {
 function addIssuedLine(stack, taf, stale) {
   // "AMA TAF 5:38 PM" (airport named when it's not this one), "⚠️ Cached AMA TAF 5:38 PM" when offline
   const src = taf._source && taf._source !== STATION ? `${shortId(taf._source)} ` : "";
-  const next = !stale && taf._newFrom ? ` · new ${timeText(taf._newFrom)}` : "";
+  const nx = taf._next && taf._next._source && taf._next._source !== taf._source ? `${shortId(taf._next._source)} ` : "";
+  const next = !stale && taf._newFrom ? ` · new ${nx}${timeText(taf._newFrom)}` : "";
   const until = !next && num(taf.validTimeTo) ? ` · to ${dayTimeText(taf.validTimeTo)}` : "";
   addLine(stack, `${stale ? "⚠️ Cached " : taf._held ? "Saved " : ""}${src}TAF ${issuedText(taf)}${next}${until} ${zoneText()}`,
     Font.systemFont(9), stale ? WARN : FAINT);
