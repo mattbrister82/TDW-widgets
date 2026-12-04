@@ -6,6 +6,8 @@
 //
 // NOTAMs come from the FAA NOTAM Search site (notams.aim.faa.gov), TFRs from tfr.faa.gov.
 // NOTAM Search has no official app interface; if the FAA changes it, this widget shows the
-// last saved NOTAMs (marked "Cached") until it's updated.
+// last complete saved NOTAMs (marked "cached") or says NOTAMs are unavailable. It never
+// shows an all-clear unless both NOTAMs and TFRs were read completely just now.
+// Times are the phone's local time.
 // ADVISORY ONLY. Always get a full briefing before flight.
 
