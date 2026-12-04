@@ -7,7 +7,7 @@
 // Sources: NOTAMs from the FAA NOTAM Search site (notams.aim.faa.gov; no official app interface,
 // so if the FAA changes it this widget says NOTAMs are unavailable, or shows the last complete
 // saved copy marked CACHED). TFRs from tfr.faa.gov: the list is downloaded every run; each TFR's
-// area details are saved for 1 hour. TFRs with no mapped area (nationwide notices, unmapped
+// area details are saved and re-downloaded whenever the list shows the TFR changed (max 6 h). TFRs with no mapped area (nationwide notices, unmapped
 // ones) can't be placed and are listed on every size.
 // Green only when NOTAMs were read completely just now AND every TFR was read and placed. Green
 // means no matching restrictions were found, not that the airport or airspace is clear.
