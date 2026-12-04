@@ -151,68 +151,13 @@ const KNOWN_AIRPORTS = {
   ] },
 };
 
-// Grass, dirt, gravel and unknown-surface runways are marked (🌱 = grass, ? = unknown)
-// and never picked as the best runway while a paved one exists. false = treat them
-// like any other runway.
-const AVOID_UNPAVED = true;
 
-// Surface: null = paved, else "grass", "dirt", "gravel", "water" or "unknown".
-function surfaceKind(s) {
-  const u = String(s || "").toUpperCase().trim();
-  if (/WATER/.test(u) || u === "W") return "water";
-  if (/DIRT|SOIL|SAND|CLAY|CALICHE|EARTH/.test(u) || u === "D") return "dirt";
-  if (/GVL|GRVL|GRAVEL|(^|[^A-Z])GRE([^A-Z]|$)/.test(u) || u === "G") return "gravel"; // GRE = OurAirports gravel
-  if (/TURF|TORF|GRS|GRAS|SOD/.test(u) || u === "T") return "grass";
-  // Paved only when one of its parts is a known asphalt or concrete code (whole parts,
-  // e.g. "ASPH-G", "CONC-TRTD", "ASPH/ CONC"). Anything else, including blank, PER
-  // (permanent, type unknown), BIT, MAC, and TRTD/COP/COM on their own, is "unknown":
-  // never assumed paved.
-  const PAVED = ["A", "C", "ASP", "ASPH", "ASPHALT", "ASHPHALT", "CON", "CONC", "CONCRETE", "PEM", "PAVED", "TARMAC"];
-  if (u.split(/[^A-Z]+/).some((part) => PAVED.includes(part))) return null;
-  return "unknown";
-}
 
 let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
   runways: TDW.runways, exact: true };
 
-// Parallel runways have the same wind: 17L + 17R -> "17L/R" (for the wind widgets).
-function mergeParallels(pairs) {
-  const groups = {};
-  for (const [a, b] of pairs) {
-    const key = `${a.hdg}/${b.hdg}/${a.surf || ""}`; // grass next to paved stays separate
-    (groups[key] = groups[key] || { a: [], b: [], ha: a.hdg, hb: b.hdg, surf: a.surf || null }).a.push(a.id);
-    groups[key].b.push(b.id);
-  }
-  const order = { L: 0, C: 1, R: 2 };
-  const name = (ids) => {
-    const n = ids[0].replace(/[LRC]$/, "");
-    const sides = ids.map((i) => (i.match(/[LRC]$/) || [""])[0]).filter(Boolean)
-      .sort((x, y) => order[x] - order[y]);
-    return n + [...new Set(sides)].join("/");
-  };
-  const out = [];
-  for (const g of Object.values(groups)) out.push({ id: name(g.a), hdg: g.ha, surf: g.surf }, { id: name(g.b), hdg: g.hb, surf: g.surf });
-  return out;
-}
 
-// Use the exact data when we have it. Returns true if the airport is known.
-function applyKnown() {
-  const k = KNOWN_AIRPORTS[STATION];
-  if (!k) return false;
-  applyRecord(k);
-  return true;
-}
 
-// SITE from a full airport record (KNOWN_AIRPORTS, or the offline airport data).
-function applyRecord(k) {
-  const pairs = k.runways.map((r) => {
-    const surf = r.paved ? null : r.surf || "grass";
-    return [{ id: r.ids[0], hdg: r.hdg[0], surf }, { id: r.ids[1], hdg: r.hdg[1], surf }];
-  });
-  SITE = { lat: k.lat, lon: k.lon, elevFt: k.elevFt, elevRaw: null, magVarEast: k.magVarEast,
-    runways: mergeParallels(pairs), exact: true, known: k,
-    hdgApprox: k.runways.some((r) => r.hdgApprox) }; // a heading from the runway number
-}
 
 // Offline airport data, saved by the "Airport Directory" script (OurAirports database)
 // in the "Airport Data" folder
@@ -248,19 +193,6 @@ async function loadOffline(id) {
   return null;
 }
 
-// Ground elevation (ft) at a point from Open-Meteo, or null.
-async function groundElevFt(lat, lon) {
-  try {
-    const req = new Request(`https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lon}`);
-    req.timeoutInterval = 8;
-    const d = await req.loadJSON();
-    const g = num(d && d.elevation && d.elevation[0]);
-    return g === null ? null : Math.round(g * 3.28084);
-  } catch (e) {
-    SITE.elevWhy = "ground elevation lookup failed";
-    return null;
-  }
-}
 // A finite number, or null (null, blank or whitespace text, booleans, NaN and Infinity are not numbers)
 const num = (v) => {
   if (v === null || v === undefined || typeof v === "boolean") return null;
@@ -273,120 +205,7 @@ function writeJson(fm, path, obj) {
   try { fm.writeString(path, JSON.stringify(obj)); } catch (e) { console.log(`Couldn't save ${path}: ${e}`); }
 }
 
-// needElev = false (TDW TAF): the field elevation isn't needed, so the ground
-// elevation lookup is skipped.
-async function loadSite(needElev = true) {
-  if (applyKnown()) return; // TDW, Centennial, F21 ...: exact data, no lookup needed
-  if (!CUSTOM) return;
-  // Another airport: start from "unknown", so nothing below can leave Tradewind's
-  // runways or elevation in place if a lookup fails partway
-  SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, magVarUnknown: true, runways: [], exact: false, hdgApprox: true };
-  const off = await loadOffline(STATION); // the Airport Directory data
-  if (off) {
-    applyRecord(off);
-    if (off.elevFt === null && needElev) {   // rare: no elevation in the data
-      SITE.elevFt = await groundElevFt(off.lat, off.lon);
-      SITE.elevApprox = SITE.elevFt !== null;
-      if (SITE.elevFt === null && !SITE.elevWhy) SITE.elevWhy = "no elevation in the airport data";
-    }
-    return;
-  }
-  const fm = FileManager.local();
-  const cache = fm.joinPath(fm.documentsDirectory(), `airport-${STATION}.json`);
-  let a = null;
-  const recent = fm.fileExists(cache) &&
-    Date.now() - fm.modificationDate(cache).getTime() < 30 * 86400000;
-  if (recent) a = readJson(fm, cache);
-  if (!a) {
-    try {
-      const req = new Request(`https://aviationweather.gov/api/data/airport?ids=${STATION}&format=json`);
-      req.timeoutInterval = 8;
-      const data = await req.loadJSON();
-      if (Array.isArray(data) && data.length) {
-        a = data[0];
-        writeJson(fm, cache, a);
-      }
-    } catch (e) { /* use the saved copy below, if any */ }
-    if (!a) a = readJson(fm, cache);
-  }
-  SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, runways: [], exact: false,
-    hdgApprox: true }; // online feed: headings = runway number x 10
-  if (!a) {
-    SITE.elevWhy = OFFLINE_DATA ? "not in the airport data"
-      : "not in the online airport data. Run the Airport Directory script once to add offline data";
-    return;
-  }
-  SITE.raw = a; // full airport record (runway lengths, surfaces) for scripts that need it
-  SITE.lat = num(a.lat);
-  SITE.lon = num(a.lon);
-  const e = num(a.elev) ?? num(a.elevation);
-  if (e !== null) {
-    SITE.elevRaw = e;                       // field elevation; see useMetarElevation
-    SITE.elevFt = Math.round(e * 3.28084); // the feed gives meters
-  } else if (needElev && SITE.lat !== null && SITE.lon !== null) {
-    // No elevation in the airport record: use the ground elevation at the
-    // airport's coordinates (Open-Meteo, meters), saved with the record.
-    let g = num(a._groundElevM);
-    if (g === null) {
-      try {
-        const req = new Request(`https://api.open-meteo.com/v1/elevation?latitude=${SITE.lat}&longitude=${SITE.lon}`);
-        req.timeoutInterval = 8;
-        const d = await req.loadJSON();
-        g = num(d && d.elevation && d.elevation[0]);
-        if (g !== null) {
-          a._groundElevM = g;
-          writeJson(fm, cache, a);
-        }
-      } catch (err) { SITE.elevWhy = "ground elevation lookup failed"; }
-    }
-    if (g !== null) {
-      SITE.elevFt = Math.round(g * 3.28084); // Open-Meteo gives meters: no unit guessing (elevRaw stays null)
-      SITE.elevApprox = true;               // ground elevation, not the surveyed field elevation
-      SITE.elevGround = true;
-    }
-  }
-  if (SITE.elevFt === null && !SITE.elevWhy) {
-    SITE.elevWhy = SITE.lat === null ? "no position in the airport data" : "no elevation in the airport data or ground lookup";
-  }
-  // "6E", "10W", "-4", "+3", 0. A letter sets the side; otherwise the sign (east +). Anything else: unknown.
-  const md = String(a.magdec ?? "").trim().match(/^([+-]?\d+(?:\.\d+)?)\s*([EW])?$/i);
-  if (md) {
-    const v = Number(md[1]), side = (md[2] || "").toUpperCase();
-    SITE.magVarEast = side === "W" ? -Math.abs(v) : side === "E" ? Math.abs(v) : v;
-  }
-  else SITE.magVarUnknown = true; // headings can be off by the local variation: shown as "var?"
-  SITE.runways = runwaysFrom(a.runways);
-}
 
-// "17R/35L" -> two ends, heading = runway number x 10. Helipads and
-// water lanes without numbers are skipped. Parallel runways have the same
-// wind, so they're merged: 17L/35R + 17R/35L -> "17L/R" and "35L/R".
-function runwaysFrom(list) {
-  const pairs = {};
-  for (const r of list || []) {
-    if (r.closed === true || r.closed === 1 || /^(1|Y|YES|TRUE)$/i.test(String(r.closed || "")) ||
-        /CLOSED/i.test(String(r.id || ""))) continue;        // closed runways never count
-    const parts = String(r.id || "").split("/");
-    if (parts.length !== 2) continue;
-    const ends = parts.map((p) => p.trim().match(/^(\d{1,2})([LRC]?)$/));
-    if (!ends[0] || !ends[1] || ends.some((e) => +e[1] < 1 || +e[1] > 36)) continue; // runway numbers 01-36 only
-    if (/WATER/i.test(String(r.surface || "")) || String(r.surface || "").trim().toUpperCase() === "W") continue;
-    const surf = surfaceKind(r.surface);
-    const [a, b] = Number(ends[0][1]) <= Number(ends[1][1]) ? ends : [ends[1], ends[0]];
-    const key = `${a[1]}/${b[1]}/${surf || ""}`; // grass next to paved stays separate
-    pairs[key] = pairs[key] || { a: { num: a[1], sides: [] }, b: { num: b[1], sides: [] }, surf };
-    if (a[2]) pairs[key].a.sides.push(a[2]);
-    if (b[2]) pairs[key].b.sides.push(b[2]);
-  }
-  const order = { L: 0, C: 1, R: 2 };
-  const name = (e) => e.num + [...new Set(e.sides)].sort((x, y) => order[x] - order[y]).join("/");
-  const out = [];
-  for (const k of Object.keys(pairs)) {
-    const { a, b, surf } = pairs[k];
-    out.push({ id: name(a), hdg: Number(a.num) * 10, surf }, { id: name(b), hdg: Number(b.num) * 10, surf });
-  }
-  return out;
-}
 
 
 
@@ -511,7 +330,7 @@ async function fetchNotams(ap) {
     // MAX_CACHE_HOURS old) that the partial download didn't reach are added, marked "cached".
     const c = saved();
     const have = new Set(r.list.map(notamKey));
-    const extra = c ? c.list.filter((n) => n && !have.has(notamKey(n))).map((n) => ({ ...n, _cached: true })) : [];
+    const extra = c ? c.list.filter((n) => n && !have.has(notamKey(n))).map((n) => ({ ...n, _cached: c.t })) : [];
     return { state: "incomplete", list: [...r.list, ...extra], t, got: r.list.length, total: r.total, why: r.why, cachedT: c ? c.t : null };
   } catch (e) {
     console.log(`NOTAMs: ${e}`);
@@ -564,6 +383,7 @@ function classify(n) {
   // Only "RWY 17 EDGE LGT CLSD"-type wording (the lights closed, not the runway) is left to lighting.
   const rwyClosed = /\bRWY [0-9]{1,2}[LRC]?(\/[0-9]{1,2}[LRC]?)? (CLSD|CLOSED)\b/.test(t) ||
     (isRwy && CLOSED.test(t) && !/\b(LGT|LGTS|LIGHTS?|REIL|PAPI|VASI|ALS|MALSR?)\b[^.]*\b(CLSD|CLOSED)\b/.test(t));
+  if (/\bBA NIL\b|\bBRAKING (ACTION )?NIL\b|\bNIL BRAKING\b/.test(t)) return { cat: "rwy", sev: "red", head: "BRAKING ACTION NIL" };
   if (rwyClosed)
     return { cat: "rwy", sev: "red", head: cond ? "RUNWAY CLOSED (COND.)" : "RUNWAY CLOSED" };
   // Airport prior permission required
@@ -579,6 +399,8 @@ function classify(n) {
     // Obstacle light out: worth seeing within 5 nm ("(1.8NM W F21)"); farther ones are reference
     const od = num((t.match(/\((\d+(?:\.\d+)?)\s*NM\b/) || [])[1]);
     if (kw === "OBST" && LIGHTS.test(t) && OUT.test(t) && (od === null || od <= 5)) return { cat: "other", sev: "orange", head: "OBSTACLE UNLIT" };
+    // Any obstacle (crane, tower ...) within 5 nm, or at an unknown distance, is worth seeing
+    if (kw === "OBST" && (od === null || od <= 5)) return { cat: "other", sev: "orange", head: "OBSTACLE" };
     return { cat: "other", sev: "info" };
   }
   // 4. Outages and limits
@@ -642,7 +464,7 @@ function notamItems(list, now) {
       /\d{4}\s*-\s*\d{4}|\bSR\b|\bSS\b|INTMT|INTERMITTENT|WKDAYS|WEEKDAYS|WKEND|WEEKENDS|NIGHTS?/.test(body)) || /\bINTMT\b|\bINTERMITTENT\b/.test(body);
     items.push({ ...c, sev: badDates && c.sev === "info" ? "orange" : c.sev, text: plain(n) || `Unreadable NOTAM ${n.notamNumber || ""}: see briefing`.trim(), start: badDates ? now : start,
       end: badDates ? NaN : end, endEst, estPassed: !badDates && endEst && end <= now, badDates, daily,
-      active: badDates || start <= now, id: n.notamNumber, cached: !!n._cached });
+      active: badDates || start <= now, id: n.notamNumber, cached: n._cached ? num(n._cached) || true : false });
   }
   return items;
 }
@@ -702,7 +524,7 @@ const dirOf = (b) => DIRS[Math.round(b / 45) % 8];
 function altText(v, uom, ref, low) {
   const n = num(v), u = String(uom || "").toUpperCase(), r = String(ref || "").toUpperCase();
   if (n === null || n < 0) return "alt ?";
-  if (low && n === 0) return "SFC";
+  if (low && n === 0 && (r === "HEI" || !r)) return "SFC";         // 0 AGL = surface; "0′ MSL" stays as written
   if (u === "FL") return n > 0 && n < 1000 ? `FL${String(n).padStart(3, "0")}` : "alt ?";
   if (u !== "FT") return `${n} ${u || "?"}`;
   // No "unlimited" shown: no real file used one, and no documented threshold was found
@@ -733,7 +555,8 @@ async function loadTfrDetail(fm, id, mod, modRaw) {
     const meta = readJson(fm, metaP), s = fm.fileExists(path) ? fm.readString(path) : null;
     if (s && tfrXmlOk(s) && tfrIdOk(s, id)) {
       old = { x: s, t: meta && num(meta.t) };
-      if (meta && meta.mod === modRaw && modRaw && Date.now() - num(meta.t) < TFR_DETAIL_HOURS * 3600000) return { x: s, saved: true, t: num(meta.t) };
+      const age = meta ? Date.now() - (num(meta.t) ?? NaN) : NaN;   // a download time in the future is not trusted
+      if (meta && modRaw && meta.mod === modRaw && Number.isFinite(mod) && age >= 0 && age < TFR_DETAIL_HOURS * 3600000) return { x: s, saved: true, t: num(meta.t) };
     }
   } catch (e) { /* re-download */ }
   try {
@@ -818,42 +641,41 @@ async function fetchTfrs(now, ap) {
     } catch (e) { failed++; return; }
     const uas = /^UAS/i.test(String(t.type || ""));
     // Every area is accounted for: mapped (checked), no outline (unmapped) or unreadable (partial)
-    let bestA = null, bestU = null, areas = 0, mapped = 0, broken = 0, noOutline = 0;
-    const alts = new Set();
-    const groups = x.split("<TFRAreaGroup>").slice(1);
+    let areas = 0, mapped = 0, broken = 0, noOutline = 0;
+    const alts = new Set(), keep = [];
+    const groups = x.split(/<(?:\w+:)?TFRAreaGroup(?:\s[^>]*)?>/).slice(1);
     for (const g of groups) {
-      const hasArea = g.includes("<abdMergedArea>");
-      const area = (g.split("<abdMergedArea>")[1] || "").split("</abdMergedArea>")[0];
-      const lats = tag(area, "geoLat"), lons = tag(area, "geoLong");
-      const avx = (area.match(/<(?:\w+:)?Avx[\s>]/g) || []).length;
-      if (!hasArea && !lats.length) { noOutline++; continue; }
-      if (avx && avx !== lats.length) { broken++; continue; }          // a point without readable coordinates
-      const poly = lats.map((la, i) => ({ lat: coord(la, "lat"), lon: coord(lons[i], "lon") }));
-      // Checked: matching point counts, valid coordinates, at least 3 distinct points enclosing an area
-      const distinct = new Set(poly.map((v) => `${v.lat},${v.lon}`)).size;
-      if (lats.length !== lons.length || poly.length < 3 || distinct < 3 || poly.some((v) => !Number.isFinite(v.lat) || !Number.isFinite(v.lon)) ||
-          polyArea(poly) < 0.01) { broken++; continue; }
-      mapped++;
-      const effS = tag(g, "dateEffective")[0], expS = tag(g, "dateExpire")[0];
-      // Real files: "2026-11-01T07:00:00" (UTC, no zone letter). A time that already ends in Z or
-      // an offset is read as written. Missing, unreadable or reversed times: "dates unclear", kept.
-      const utc = (s) => { const v = String(s || "").trim(); if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/.test(v)) return NaN;
-        const [y, mo, d, h, mi] = v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/).slice(1).map(Number);
-        if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate() || h > 23 || mi > 59) return NaN;   // impossible dates
-        return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(v) ? v : `${v}Z`); };
-      const eff = utc(effS), exp = utc(expS);
-      const timesBad = !Number.isFinite(eff) || !Number.isFinite(exp) || exp <= eff;
-      if (!timesBad && exp <= now) continue;
-      if (!timesBad && eff > now + UPCOMING_HRS * 3600000) continue;
-      const r = polyDist(here, poly);
-      if (r.d > TFR_RADIUS_NM + EDGE_NM) continue;                     // margin: distance is an estimate
-      areas++;
-      const altHere = `${altText(tag(g, "valDistVerLower")[0], tag(g, "uomDistVerLower")[0], tag(g, "codeDistVerLower")[0], true)}–` +
-        `${altText(tag(g, "valDistVerUpper")[0], tag(g, "uomDistVerUpper")[0], tag(g, "codeDistVerUpper")[0], false)}`;
-      alts.add(altHere);
-      const a = { ...r, eff, exp, active: timesBad || eff <= now, timesBad, sched: /TRUE/i.test(tag(g, "isScheduledTfrArea")[0] || ""), alt: altHere };
-      // Nearest active area and nearest upcoming area, each kept
-      if (a.active) { if (!bestA || a.d < bestA.d) bestA = a; } else if (!bestU || a.d < bestU.d) bestU = a;
+      // Every merged outline in the group (normally one), each checked on its own
+      const outs = g.split(/<(?:\w+:)?abdMergedArea(?:\s[^>]*)?>/).slice(1).map((s) => s.split(/<\/(?:\w+:)?abdMergedArea>/)[0]);
+      if (!outs.length) { if (tag(g, "geoLat").length) broken++; else noOutline++; continue; }
+      for (const area of outs) {
+        const lats = tag(area, "geoLat"), lons = tag(area, "geoLong");
+        const avx = (area.match(/<(?:\w+:)?Avx[\s>]/g) || []).length;
+        if (avx && avx !== lats.length) { broken++; continue; }          // a point without readable coordinates
+        const poly = lats.map((la, i) => ({ lat: coord(la, "lat"), lon: coord(lons[i], "lon") }));
+        const distinct = new Set(poly.map((v) => `${v.lat},${v.lon}`)).size;
+        if (lats.length !== lons.length || poly.length < 3 || distinct < 3 || poly.some((v) => !Number.isFinite(v.lat) || !Number.isFinite(v.lon)) ||
+            polyArea(poly) < 0.01) { broken++; continue; }
+        mapped++;
+        const effS = tag(g, "dateEffective")[0], expS = tag(g, "dateExpire")[0];
+        // Real files: "2026-11-01T07:00:00" (UTC, no zone letter). A time that already ends in Z or
+        // an offset is read as written. Missing, impossible or reversed times: "dates unclear", kept.
+        const utc = (s) => { const v = String(s || "").trim(); if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/.test(v)) return NaN;
+          const [y, mo, d, h, mi] = v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/).slice(1).map(Number);
+          if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate() || h > 23 || mi > 59) return NaN;
+          return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(v) ? v : `${v}Z`); };
+        const eff = utc(effS), exp = utc(expS);
+        const timesBad = !Number.isFinite(eff) || !Number.isFinite(exp) || exp <= eff;
+        if (!timesBad && exp <= now) continue;
+        if (!timesBad && eff > now + UPCOMING_HRS * 3600000) continue;
+        const r = polyDist(here, poly);
+        if (r.d > TFR_RADIUS_NM + EDGE_NM) continue;                     // margin: distance is an estimate
+        areas++;
+        const altHere = `${altText(tag(g, "valDistVerLower")[0], tag(g, "uomDistVerLower")[0], tag(g, "codeDistVerLower")[0], true)}–` +
+          `${altText(tag(g, "valDistVerUpper")[0], tag(g, "uomDistVerUpper")[0], tag(g, "codeDistVerUpper")[0], false)}`;
+        alts.add(altHere);
+        keep.push({ ...r, eff, exp, active: timesBad || eff <= now, timesBad, sched: /TRUE/i.test(tag(g, "isScheduledTfrArea")[0] || ""), alt: altHere });
+      }
     }
     if (!groups.length) { badArea++; return; }                         // no area structure: unreadable
     if (broken) badArea++;                                             // an outline that couldn't be read
@@ -863,21 +685,25 @@ async function fetchTfrs(now, ap) {
       if (String(t.state || "").toUpperCase() === "USA" && !mapped) national++;
       else {
         // Listed in a state whose center is more than FAR_STATE_NM away (e.g. Washington DC rules
-        // seen from Texas): listed only, doesn't hold back green. Otherwise: unmapped, no green.
+        // seen from Texas): listed only, doesn't hold back green (your choice). Otherwise: unmapped.
         const st = String(t.state || "").toUpperCase(), c = STATE_CENTERS[st];
         const label = `${t.notam_id}${st ? " " + st : ""}${mapped ? " (part)" : ""}`;
         if (c && !mapped && distNm(here, { lat: c[0], lon: c[1] }) > FAR_STATE_NM) farIds.push(label);
         else unmappedIds.push(label);
       }
     }
-    // An upcoming area is shown on its own when it's nearer than the active one (or there's no active one)
-    const show = [bestA, bestU && (!bestA || bestU.d < bestA.d) ? bestU : null].filter(Boolean);
-    for (const a of show) {
+    // Every qualifying area is its own item (own distance, altitudes and times); sorting and space
+    // decide what shows. Identical areas (same distance, altitudes and times) are merged.
+    const seenA = new Set();
+    for (const a of keep.sort((p, q) => (q.active - p.active) || p.d - q.d)) {
+      const key = `${Math.round(a.d * 10)}|${a.alt}|${a.eff}|${a.exp}`;
+      if (seenA.has(key)) continue;
+      seenA.add(key);
       const where = a.d < 0.5 ? "over the airport" : `${Math.round(a.d)} nm ${dirOf(a.brg)}`;
       items.push({ cat: "tfr", sev: a.d <= TFR_NEAR_NM + EDGE_NM ? "red" : "orange", head: uas ? "UAS TFR" : "TFR",
         text: `${outdated ? "OUTDATED COPY: " : ""}${uas ? "UAS TFR (verify if it applies to you)" : `${titleCase(t.type)} TFR`} ${where}`,
-        sub: `${areas > 1 ? `${a.active ? "nearest active" : "upcoming"} area ` : ""}${a.alt}${areas > 1 ? ` · ${areas} areas${alts.size > 1 ? ", others differ" : ""}` : ""}${a.sched ? " · scheduled: verify times" : ""}`,
-        d: a.d, start: a.timesBad ? now : a.eff, end: a.timesBad ? NaN : a.exp, badDates: a.timesBad,
+        sub: `${a.alt}${areas > 1 ? ` · ${areas} areas${alts.size > 1 ? ", altitudes differ" : ""}` : ""}`,
+        d: a.d, start: a.timesBad ? now : a.eff, end: a.timesBad ? NaN : a.exp, badDates: a.timesBad, daily: a.sched,
         active: a.active, id: t.notam_id });
     }
   };
@@ -927,6 +753,7 @@ function timeText(it) {
 // Very short tag for the small widget's "+" line: "TWY K", "AWOS", "TFR 24 nm"
 function shortTag(it) {
   if (it.cat === "tfr") return `${it.head === "UAS TFR" ? "UAS TFR" : "TFR"} ${it.d < 0.5 ? "here" : `${Math.round(it.d)} nm`}`;
+  if (it.cat === "other" && it.head) return titleCase(it.head.replace(/ \(COND\.\)$/, ""));   // "Obstacle", "Parachute Jumps"
   const m = it.text.match(/^(RWY|TWY) ([A-Z0-9/]+)/);
   if (m) return `${m[1]} ${m[2]}`;
   const k = it.text.match(/\b(AWOS\/ASOS|AWOS|ASOS|ATIS|CTAF|UNICOM|TWR|APCH|RCO|VOR|ILS|LOC|GS|DME|NDB|GPS)\b/);
@@ -1056,6 +883,30 @@ async function resolveNearestAirport() {
   } else if (!SEARCH_DONE) { LABEL = "TDW"; NEAREST_NOTE = "No airport found nearby: showing TDW"; }
 }
 
+// ---------- Airport position (NOTAM widget) ----------
+// Only the airport's position is needed (to measure TFR distances). From, in order: the exact
+// records in KNOWN_AIRPORTS, your Airport Directory data, or the FAA airport feed, whose record
+// must name this airport. Anything unproven: no position (TFRs then show as unavailable).
+const posOk = (la, lo) => la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
+async function loadPosition(id) {
+  const k = KNOWN_AIRPORTS[id];
+  if (k && posOk(num(k.lat), num(k.lon))) return { lat: num(k.lat), lon: num(k.lon), src: "known" };
+  const off = await loadOffline(id);
+  if (off && posOk(num(off.lat), num(off.lon))) return { lat: num(off.lat), lon: num(off.lon), src: "Airport Directory" };
+  if (remainingS() < 6) return null;
+  try {
+    const req = new Request(`https://aviationweather.gov/api/data/airport?ids=${encodeURIComponent(id)}&format=json`);
+    req.timeoutInterval = timeoutS();
+    const data = await req.loadJSON();
+    const a = Array.isArray(data) && data.length === 1 ? data[0] : null;
+    const rid = a && String(a.icaoId || a.id || a.faaId || "").toUpperCase();
+    // The record must name the airport asked for; no name, no position
+    if (!a || !rid || ![id, shortId(id), id.replace(/^K/, "")].includes(rid)) return null;
+    const la = num(a.lat), lo = num(a.lon);
+    return posOk(la, lo) ? { lat: la, lon: lo, src: "FAA airport feed" } : null;
+  } catch (e) { return null; }
+}
+
 // ---------- Source status ----------
 // Times on the widget are the phone's local time; the zone is shown with the update time.
 function clock(ms, zone = false) {
@@ -1108,6 +959,15 @@ function header(w, ctx, right) {
 // Source status first (never cut: up to 3 lines), then TFR notices that can't be mapped, then the advisory
 // Status lines first: NOTAMs, TFRs (each on its own line), unplaced TFR notices, airport fallback,
 // then the advisory. These are never dropped; the item lists above make room for them.
+// Small widget: the same information, compacted to fit: one status line for both sources, any
+// warnings, then a short advisory
+function footerSmall(w, ctx) {
+  const st = (n, s) => `${n} ${s.state === "current" && !s.cached ? "✓" : s.state === "unavailable" ? "✗" : s.state === "incomplete" ? "partial" : "cached"}`;
+  txt(w, `${allOk(ctx) ? "" : "⚠️ "}${st("NOTAMs", ctx.notam)} · ${st("TFRs", ctx.tfr)} · ${clock(Date.now(), true)}`, 9, "", allOk(ctx) ? COL.label : COL.orange, 2);
+  if (ctx.tfr.unmapped) txt(w, `⚠️ ${ctx.tfr.unmapped} unmapped TFR${ctx.tfr.unmapped > 1 ? "s" : ""}`, 9, "", COL.orange);
+  if (ctx.note) txt(w, `📍 ${ctx.note}`, 9, "", COL.orange, 2);
+  txt(w, "Advisory only · full briefing required", 9, "", COL.label);
+}
 function footer(w, ctx, size = 10) {
   txt(w, `${srcOk(ctx.notam) ? "" : "⚠️ "}${sourcesLine(ctx)}`, size, "", srcOk(ctx.notam) ? COL.label : COL.orange, 2);
   txt(w, `${srcOk(ctx.tfr) ? "" : "⚠️ "}${srcText("TFRs", ctx.tfr)}`, size, "", srcOk(ctx.tfr) ? COL.label : COL.orange, 2);
@@ -1145,7 +1005,7 @@ function buildSmall(w, ctx) {
     txt(w, it.head || CATS[it.cat].big, 11, "bold", sevColor(it.sev));
     txt(w, fit(it.text, 70), 14, "heavy", COL.white, 3);        // up to 3 lines: closure conditions kept
     if (it.sub) txt(w, fit(it.sub, 60), 11, "semi", COL.text, 2); // TFR altitudes
-    txt(w, `${it.cached ? "cached · " : ""}${timeText(it)}`, 11, "", COL.label);
+    txt(w, `${it.id ? `${it.id} · ` : ""}${it.cached ? `cached ${typeof it.cached === "number" ? ageText(it.cached) : ""} · ` : ""}${timeText(it)}`, 11, "", COL.label);
     if (top.length > 1) {
       w.addSpacer(3);
       const n = footerLines(ctx) > 3 ? 1 : 3;                 // fewer tags when warnings need the room
@@ -1153,7 +1013,7 @@ function buildSmall(w, ctx) {
     }
   }
   w.addSpacer();
-  footer(w, ctx, 9);
+  footerSmall(w, ctx);
 }
 
 // Medium: the three most important items, each with when it ends
@@ -1182,7 +1042,7 @@ function buildMedium(w, ctx) {
     const body = row.addStack();
     body.layoutVertically();
     txt(body, fit(it.text, 90), 12, "semi", it.sev === "info" ? COL.text : COL.white, 2);
-    txt(body, `${it.cached ? "Cached · " : ""}${it.active ? "" : "Upcoming · "}${it.id ? `${it.id} · ` : ""}${CATS[it.cat].label}${it.sub ? ` · ${it.sub}` : ""} · ${timeText(it)}`, 10, "", COL.label);
+    txt(body, `${it.cached ? `Cached ${typeof it.cached === "number" ? ageText(it.cached) : ""} · ` : ""}${it.active ? "" : "Upcoming · "}${it.id ? `${it.id} · ` : ""}${CATS[it.cat].label}${it.sub ? ` · ${it.sub}` : ""} · ${timeText(it)}`, 10, "", COL.label);
     row.addSpacer();
   });
   w.addSpacer();
@@ -1222,7 +1082,7 @@ function buildLarge(w, ctx) {
       txt(box, ok ? what : qual, 12, "semi", ok ? (allGood ? COL.green : COL.text) : COL.orange);
     } else {
       const it = list[0];
-      txt(box, `${[it.cached ? "Cached" : "", it.active ? "" : "upcoming"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())}${it.cached || !it.active ? ": " : ""}${fit(it.text, 100)}${it.id ? ` (${it.id})` : ""}${it.sub ? ` · ${it.sub}` : ""} · ${timeText(it)}`, 12, "semi", sevColor(it.sev), 2);
+      txt(box, `${[it.cached ? `Cached${typeof it.cached === "number" ? ` ${ageText(it.cached)}` : ""}` : "", it.active ? "" : "upcoming"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())}${it.cached || !it.active ? ": " : ""}${fit(it.text, 100)}${it.id ? ` (${it.id})` : ""}${it.sub ? ` · ${it.sub}` : ""} · ${timeText(it)}`, 12, "semi", sevColor(it.sev), 2);
     }
     if (cat === "tfr" && ctx.tfr.unmappedIds && ctx.tfr.unmappedIds.length) txt(box, `Unmapped: ${ctx.tfr.unmappedIds.slice(0, 4).join(", ")}${ctx.tfr.unmappedIds.length > 4 ? " …" : ""}`, 9, "", COL.orange);
     if (cat === "tfr" && ctx.tfr.farIds && ctx.tfr.farIds.length) txt(box, `Far by state center (not mapped, not verified): ${ctx.tfr.farIds.slice(0, 4).join(", ")}${ctx.tfr.farIds.length > 4 ? " …" : ""}`, 9, "", COL.label);
@@ -1279,12 +1139,9 @@ try {
   });
   SEARCH_DONE = true;                 // a lookup that finishes after this changes nothing
   const ap0 = STATION;
-  await withTimeout(loadSite(false), Math.max(1, remainingS() - 12)).catch((e) => console.log(`Airport: ${e}`));
-  // One fixed airport for the rest of the run: code, label and position (null if unknown)
-  // Position only from a record for this airport (an online record must name it)
-  const rawId = SITE.raw && String(SITE.raw.icaoId || SITE.raw.id || SITE.raw.faaId || "").toUpperCase();
-  const recOk = !SITE.raw || !rawId || [ap0, shortId(ap0), ap0.replace(/^K/, "")].includes(rawId);
-  const pos = STATION === ap0 && recOk ? { lat: num(SITE.lat), lon: num(SITE.lon) } : { lat: null, lon: null };
+  // One fixed airport for the rest of the run: code, label and position (null if unproven)
+  const found = await withTimeout(loadPosition(ap0), Math.max(1, remainingS() - 12)).catch((e) => { console.log(`Airport: ${e}`); return null; });
+  const pos = found ? { lat: found.lat, lon: found.lon } : { lat: null, lon: null };
   const AP = Object.freeze({ id: ap0, label: LABEL, ...pos, fallback: !!NEAREST_NOTE });
   const now = Date.now();
   // NOTAMs and TFRs at the same time; each keeps its own state, so one failing never hides the other

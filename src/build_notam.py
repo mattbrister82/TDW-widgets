@@ -1,7 +1,8 @@
 # TDW NOTAM = notam-header.js + airport-block.js (minus what this widget never uses) + notam-body.js
 import re
 STRIP = ["reportAgeMin", "usableAge", "windRange", "rangeText", "rangeWorst", "rwyLabel", "pavedFirst", "windNote",
-         "fillBackup", "nearestWith", "useMetarElevation", "ELEV_OVERRIDE_FT", "resolveNearest"]
+         "fillBackup", "nearestWith", "useMetarElevation", "ELEV_OVERRIDE_FT", "resolveNearest",
+         "loadSite", "applyKnown", "applyRecord", "mergeParallels", "runwaysFrom", "surfaceKind", "groundElevFt", "AVOID_UNPAVED"]
 def strip(src, name):
     lines = src.split("\n")
     for i, l in enumerate(lines):
