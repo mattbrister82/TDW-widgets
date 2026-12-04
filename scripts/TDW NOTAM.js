@@ -8,7 +8,8 @@
 // so if the FAA changes it this widget says NOTAMs are unavailable, or shows the last complete
 // saved copy marked CACHED). TFRs from tfr.faa.gov: the list is downloaded every run; each TFR's
 // area details are saved and re-downloaded whenever the list shows the TFR changed (max 6 h). TFRs with no mapped area (nationwide notices, unmapped
-// ones) can't be placed and are listed on every size.
+// ones) can't be placed and are listed on every size; unmapped ones listed in a state more than
+// 600 nm away (e.g. Washington DC rules seen from Texas) are listed only and don't block green.
 // Green only when NOTAMs were read completely just now AND every TFR was read and placed. Green
 // means no matching restrictions were found, not that the airport or airspace is clear.
 // Airport: Parameter code, or "NEAREST" = the nearest airport in your Airport Directory data
@@ -900,6 +901,16 @@ async function tfrList(fm) {
   }
 }
 
+// TFRs with no map area that are listed in a far-away state: shown, but listed only (your choice).
+// State centers are approximate; FAR_STATE_NM is generous so a state next door never counts as far.
+const FAR_STATE_NM = 600;
+const STATE_CENTERS = { AL:[32.8,-86.8],AK:[64,-150],AZ:[34.3,-111.7],AR:[34.9,-92.4],CA:[37.2,-119.5],CO:[39,-105.5],CT:[41.6,-72.7],DE:[39,-75.5],
+  DC:[38.9,-77],FL:[28.6,-82.4],GA:[32.7,-83.4],HI:[20.8,-156.3],ID:[44.4,-114.6],IL:[40,-89.2],IN:[39.9,-86.3],IA:[42.1,-93.5],KS:[38.5,-98.4],
+  KY:[37.5,-85.3],LA:[31.1,-92],ME:[45.4,-69.2],MD:[39,-76.8],MA:[42.3,-71.8],MI:[44.3,-85.4],MN:[46.3,-94.3],MS:[32.7,-89.7],MO:[38.4,-92.5],
+  MT:[47,-109.6],NE:[41.5,-99.8],NV:[39.3,-116.6],NH:[43.7,-71.6],NJ:[40.2,-74.7],NM:[34.4,-106.1],NY:[42.9,-75.5],NC:[35.6,-79.4],ND:[47.5,-100.5],
+  OH:[40.3,-82.8],OK:[35.6,-97.5],OR:[43.9,-120.6],PA:[40.9,-77.8],RI:[41.7,-71.5],SC:[33.9,-80.9],SD:[44.4,-100.2],TN:[35.9,-86.4],
+  TX:[31.5,-99.3],UT:[39.3,-111.7],VT:[44.1,-72.7],VA:[37.5,-78.9],WA:[47.4,-120.5],WV:[38.6,-80.6],WI:[44.6,-89.9],WY:[43,-107.6],PR:[18.2,-66.5] };
+
 function tfrCached(fm, id) {
   try {
     const path = fm.joinPath(fm.joinPath(fm.documentsDirectory(), "notam-tfr"), `${id.replace("/", "_")}.xml`);
@@ -918,7 +929,7 @@ async function fetchTfrs(now, ap) {
   const items = [];
   let failed = 0, skipped = 0, national = 0, unmapped = 0, badArea = 0, savedUsed = 0, oldest = Infinity;
   // Saved details first (no download), then the rest
-  const unmappedIds = [];
+  const unmappedIds = [], farIds = [];
   const queue = [...L.list].sort((a, b) => tfrCached(fm, b.notam_id) - tfrCached(fm, a.notam_id));
   const one = async (t) => {
     let x;
@@ -968,7 +979,14 @@ async function fetchTfrs(now, ap) {
       // Areas without an outline: "USA" = nationwide notice; otherwise it can't be placed (unmapped),
       // even when the same TFR has other, mapped areas
       if (String(t.state || "").toUpperCase() === "USA" && !mapped) national++;
-      else unmappedIds.push(`${t.notam_id}${t.state ? " " + t.state : ""}${mapped ? " (part)" : ""}`);
+      else {
+        // Listed in a state whose center is more than FAR_STATE_NM away (e.g. Washington DC rules
+        // seen from Texas): listed only, doesn't hold back green. Otherwise: unmapped, no green.
+        const st = String(t.state || "").toUpperCase(), c = STATE_CENTERS[st];
+        const label = `${t.notam_id}${st ? " " + st : ""}${mapped ? " (part)" : ""}`;
+        if (c && !mapped && distNm(here, { lat: c[0], lon: c[1] }) > FAR_STATE_NM) farIds.push(label);
+        else unmappedIds.push(label);
+      }
     }
     // An upcoming area is shown on its own when it's nearer than the active one (or there's no active one)
     const show = [bestA, bestU && (!bestA || bestU.d < bestA.d) ? bestU : null].filter(Boolean);
@@ -992,7 +1010,7 @@ async function fetchTfrs(now, ap) {
   const missing = failed + skipped;
   // Unmapped TFRs don't make the check partial (they can never be placed); they're shown on every size
   return { state: missing || badArea ? "incomplete" : "current", cached: L.cached, items, t: L.t,
-    missing, badArea, unmapped: unmappedIds.length, unmappedIds, national, savedUsed, oldest: Number.isFinite(oldest) ? oldest : null };
+    missing, badArea, unmapped: unmappedIds.length, unmappedIds, far: farIds.length, farIds, national, savedUsed, oldest: Number.isFinite(oldest) ? oldest : null };
 }
 
 // ---------- Ordering and text ----------
@@ -1175,7 +1193,8 @@ function tfrNotes(ctx) {
   const s = ctx.tfr, b = [];
   if (s.national) b.push(`${s.national} nationwide`);
   if (s.unmapped) b.push(`${s.unmapped} unmapped`);
-  const total = (s.national || 0) + (s.unmapped || 0);
+  if (s.far) b.push(`${s.far} far away`);
+  const total = (s.national || 0) + (s.unmapped || 0) + (s.far || 0);
   return b.length ? `${b.join(" · ")} TFR notice${total > 1 ? "s" : ""} without a map area: check briefing` : "";
 }
 const srcOk = (s) => s.state === "current" && !s.cached;
@@ -1205,7 +1224,8 @@ function footer(w, ctx, size = 10) {
   txt(w, `${srcOk(ctx.notam) ? "" : "⚠️ "}${sourcesLine(ctx)}`, size, "", srcOk(ctx.notam) ? COL.label : COL.orange, 2);
   txt(w, `${srcOk(ctx.tfr) ? "" : "⚠️ "}${srcText("TFRs", ctx.tfr)}`, size, "", srcOk(ctx.tfr) ? COL.label : COL.orange, 2);
   const n = tfrNotes(ctx);
-  if (n) txt(w, `⚠️ ${n}`, size, "", COL.orange, 2);
+  const warnN = ctx.tfr.national || ctx.tfr.unmapped;              // far-away-only: plain, listed
+  if (n) txt(w, `${warnN ? "⚠️ " : ""}${n}`, size, "", warnN ? COL.orange : COL.label, 2);
   if (ctx.note) txt(w, `📍 ${ctx.note}`, size, "", COL.orange, 2);
   txt(w, ADVISORY, size, "", COL.label, 2);
 }
@@ -1315,6 +1335,7 @@ function buildLarge(w, ctx) {
       txt(box, `${[it.cached ? "Cached" : "", it.active ? "" : "upcoming"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())}${it.cached || !it.active ? ": " : ""}${fit(it.text, 100)}${it.id ? ` (${it.id})` : ""}${it.sub ? ` · ${it.sub}` : ""} · ${timeText(it)}`, 12, "semi", sevColor(it.sev), 2);
     }
     if (cat === "tfr" && ctx.tfr.unmappedIds && ctx.tfr.unmappedIds.length) txt(box, `Unmapped: ${ctx.tfr.unmappedIds.slice(0, 4).join(", ")}${ctx.tfr.unmappedIds.length > 4 ? " …" : ""}`, 9, "", COL.orange);
+    if (cat === "tfr" && ctx.tfr.farIds && ctx.tfr.farIds.length) txt(box, `Far away, listed only: ${ctx.tfr.farIds.slice(0, 4).join(", ")}${ctx.tfr.farIds.length > 4 ? " …" : ""}`, 9, "", COL.label);
     w.addSpacer(4);
   }
   // Other NOTAMs: significant ones (procedures, airspace, parachute jumps ...) are listed by name
