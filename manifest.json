@@ -1,4 +1,12 @@
 {
-  "version": "2026-12-02 #31",
-  "scripts": ["TDW Runway", "TDW TAF", "TDW Large", "TDW Perf", "Airport Directory", "Update TDW Widgets"]
+  "version": "2026-12-03 #32",
+  "scripts": [
+    "TDW Runway",
+    "TDW TAF",
+    "TDW Large",
+    "TDW Perf",
+    "TDW NOTAM",
+    "Airport Directory",
+    "Update TDW Widgets"
+  ]
 }
