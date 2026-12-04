@@ -118,7 +118,10 @@ async function stationsNear(loc, kind) {
       req.timeoutInterval = NET_TIMEOUT();
       const data = await req.loadJSON();
       const list = (Array.isArray(data) ? data : [])
-        .filter((x) => /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null)
+        .filter((x) => x && /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null &&
+          Math.abs(num(x.lat)) <= 90 && Math.abs(num(x.lon)) <= 180 &&
+          // METAR search: only stations with a current report (90 min) that includes a wind speed
+          (kind !== "metar" || (usableAge(x, 90) && num(x.wspd) !== null && num(x.wspd) >= 0)))
         .map((x) => ({ id: x.icaoId, lat: num(x.lat), lon: num(x.lon), d: distNm(loc, { lat: num(x.lat), lon: num(x.lon) }) }))
         .sort((a, b) => a.d - b.d);
       const seen = new Set();
@@ -166,7 +169,7 @@ async function resolveNearest(needTaf) {
     const la = saved ? num(saved.lat) : null, lo = saved ? num(saved.lon) : null;
     if (age >= -300000 && age < 12 * 3600000 && la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180) {
       loc = { lat: la, lon: lo };
-      LOCATION_OLD = true;
+      if (!STATION_LOCKED) LOCATION_OLD = true;
     }
   }
   if (STATION_LOCKED) return;
@@ -309,6 +312,8 @@ function rwyRecordOk(r) {
   return diff <= 10 && !/WATER/.test(s) && s !== "W";
 }
 // SITE from a full airport record (KNOWN_AIRPORTS, or the offline airport data).
+// Offline Airport Directory data older than this (or of unknown age) is marked old
+const AIRPORT_DATA_MAX_DAYS = 365;
 // Runways checked first: two end names, headings 0-360, no water lanes. A non-paved runway
 // with no surface given is "unknown" (never assumed grass).
 function applyRecord(k) {
@@ -319,7 +324,12 @@ function applyRecord(k) {
   });
   SITE = { lat: k.lat, lon: k.lon, elevFt: k.elevFt, elevRaw: null, magVarEast: k.magVarEast,
     runways: mergeParallels(pairs), exact: true, known: k,
-    hdgApprox: k.runways.some((r) => r.hdgApprox) }; // a heading from the runway number
+    hdgApprox: k.runways.some((r) => r.hdgApprox),  // a heading from the runway number
+    // Offline runways with only a runway-number (magnetic) heading: true headings elsewhere, no
+    // variation in the data, so the wind can't be related to them (treated as variation unknown)
+    magVarUnknown: k.runways.some((r) => r.hdgMag),
+    rwyPartial: (k.dropped || 0) > 0 || pairs.length < (k.runways || []).length,   // some runway records unusable
+    dataOld: k.offline ? !(Date.now() - k.updated >= 0 && Date.now() - k.updated < AIRPORT_DATA_MAX_DAYS * 86400000) : false };
 }
 // Note after the wind when components are estimates: unknown variation, or runway
 // headings worked out from the runway number (within about 5°).
@@ -351,17 +361,28 @@ async function loadOffline(id) {
       }
       const rec = JSON.parse(fm.readString(path))[key];
       if (!rec) continue; // not in this copy: try the next one
+      // Data age from the directory's own info.json ("updated", written when it downloaded the data)
+      let updated = NaN;
+      try { const info = JSON.parse(fm.readString(fm.joinPath(fm.joinPath(fm.documentsDirectory(), folder), "info.json"))); updated = Date.parse(info.updated); } catch (e) { /* age unknown */ }
       const [lat, lon, elevFt, rwys] = rec;
       if (num(lat) === null || num(lon) === null || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Array.isArray(rwys)) continue; // damaged record
-      // Runways kept only when well formed (see rwyRecordOk); water lanes never
-      const list = rwys.filter((r) => Array.isArray(r)).map((r) => ({
+      // Schema, as the Airport Directory script writes it (OurAirports runways.csv):
+      // [end id, end id, heading, heading, length, landing dist, landing dist, elev, elev, surface, approx]
+      // Headings are TRUE (le/he_heading_degT, or worked out from the end coordinates). When neither
+      // exists it uses runway number x 10, which is MAGNETIC, and sets approx = 1: those runways
+      // need the local variation, which this data doesn't have (hdgMag). Surface: null = a known
+      // paved code (asphalt/concrete); otherwise "grass", "dirt", "gravel" or "unknown" (blank or
+      // unrecognized codes are "unknown", never paved). Water lanes and closed runways aren't saved.
+      // Runways kept only when well formed (see rwyRecordOk); water lanes never.
+      const all = rwys.filter((r) => Array.isArray(r)).map((r) => ({
         ids: [r[0], r[1]], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
-        // Surface as the Airport Directory saves it ("grass", "dirt" ...); a raw code is converted
         paved: !r[9], surf: !r[9] ? null : ["grass", "dirt", "gravel", "unknown", "water"].includes(r[9]) ? r[9] : surfaceKind(r[9]) || "unknown",
-        hdgApprox: !!r[10] })).filter(rwyRecordOk);
+        hdgApprox: !!r[10], hdgMag: !!r[10] }));
+      const list = all.filter(rwyRecordOk);
       if (rwys.length && !list.length) continue;        // every runway malformed: try another source
       const ef = num(elevFt);
-      return { lat: num(lat), lon: num(lon), elevFt: ef !== null && ef >= -1500 && ef <= 15000 ? ef : null, magVarEast: 0, offline: true, runways: list };
+      return { lat: num(lat), lon: num(lon), elevFt: ef !== null && ef >= -1500 && ef <= 15000 ? ef : null, magVarEast: 0, offline: true,
+        runways: list, dropped: rwys.length - list.length, updated };
     } catch (e) { /* try the next place */ }
   }
   return null;
@@ -496,21 +517,26 @@ async function loadSite(needElev = true) {
   }
   else SITE.magVarUnknown = true; // headings can be off by the local variation: shown as "var?"
   SITE.runways = runwaysFrom(a.runways);
+  SITE.rwyPartial = RWY_DROPPED > 0 || !Array.isArray(a.runways);
 }
 
 // "17R/35L" -> two ends, heading = runway number x 10. Helipads and
 // water lanes without numbers are skipped. Parallel runways have the same
 // wind, so they're merged: 17L/35R + 17R/35L -> "17L/R" and "35L/R".
+let RWY_DROPPED = 0;   // runway records in the online feed that couldn't be read
 function runwaysFrom(list) {
   const pairs = {};
-  for (const r of list || []) {
+  RWY_DROPPED = 0;
+  for (const r of Array.isArray(list) ? list : []) {
+    if (!r || typeof r !== "object") { RWY_DROPPED++; continue; }
     if (r.closed === true || r.closed === 1 || /^(1|Y|YES|TRUE)$/i.test(String(r.closed || "")) ||
         /CLOSED/i.test(String(r.id || ""))) continue;        // closed runways never count
+    if (/^H\d*$|^H[A-Z0-9]*$/i.test(String(r.id || "").trim())) continue;   // helipad ("H1")
     const parts = String(r.id || "").split("/");
-    if (parts.length !== 2) continue;
+    if (parts.length !== 2) { RWY_DROPPED++; continue; }
     const ends = parts.map((p) => p.trim().match(/^(\d{1,2})([LRC]?)$/));
-    if (!ends[0] || !ends[1] || ends.some((e) => +e[1] < 1 || +e[1] > 36)) continue; // runway numbers 01-36 only
-    if (Math.abs(+ends[0][1] - +ends[1][1]) !== 18) continue;            // ends must be reciprocal (17/35)
+    if (!ends[0] || !ends[1] || ends.some((e) => +e[1] < 1 || +e[1] > 36)) { RWY_DROPPED++; continue; } // runway numbers 01-36 only
+    if (Math.abs(+ends[0][1] - +ends[1][1]) !== 18) { RWY_DROPPED++; continue; }   // ends must be reciprocal (17/35)
     if (/WATER/i.test(String(r.surface || "")) || String(r.surface || "").trim().toUpperCase() === "W") continue;
     const surf = surfaceKind(r.surface);
     const [a, b] = Number(ends[0][1]) <= Number(ends[1][1]) ? ends : [ends[1], ends[0]];
