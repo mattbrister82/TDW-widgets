@@ -134,13 +134,14 @@ function buildLarge(taf, tafStale, met) {
     txt(w, "No current wind report", 13, "semi", C.warn);
   } else if (ranked.mode === "nowind") {
     txt(w, `Wind not reported in the ${shortId(metar._source)} METAR`, 13, "semi", C.warn);
-  } else if (ranked.mode === "norwy") {
-    txt(w, `No runway data for ${LABEL}`, 13, "semi", C.warn);
+  } else if (ranked.mode === "norwy" || ranked.mode === "badwind") {
+    txt(w, ranked.msg, 13, "semi", C.warn);
   } else if (ranked.mode !== "wind") {
-    const variable = ranked.mode === "variable";
-    txt(w, variable ? `Variable ${Number(metar.wspd)} kt · no wind preference · XW/TW up to ${ranked.max}` : "Calm · no wind preference",
-      13, "semi", variable && ranked.max >= 10 ? C.warn : C.text);
+    // Calm, variable, direction missing or variation unknown: no runway ranked
+    const plain = ranked.mode === "calm" || (ranked.mode === "variable" && ranked.max < 10);
+    txt(w, `${ranked.msg} · no wind preference${ranked.max ? ` · XW/TW up to ${ranked.max}` : ""}`, 13, "semi", plain ? C.text : C.warn, 2);
   } else {
+    BEST_CAUTION = !!(fromBackup || met.stale);     // best runway amber, not green, with backup or cached weather
     addGrid(w, ranked.list, 2);
   }
 

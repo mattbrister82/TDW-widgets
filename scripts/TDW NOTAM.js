@@ -91,7 +91,7 @@ async function stationsNear(loc, kind) {
       const data = await req.loadJSON();
       const list = (Array.isArray(data) ? data : [])
         .filter((x) => /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null)
-        .map((x) => ({ id: x.icaoId, d: distNm(loc, { lat: num(x.lat), lon: num(x.lon) }) }))
+        .map((x) => ({ id: x.icaoId, lat: num(x.lat), lon: num(x.lon), d: distNm(loc, { lat: num(x.lat), lon: num(x.lon) }) }))
         .sort((a, b) => a.d - b.d);
       const seen = new Set();
       const unique = list.filter((x) => (seen.has(x.id) ? false : seen.add(x.id)));
@@ -103,7 +103,11 @@ async function stationsNear(loc, kind) {
   return [];
 }
 
+// STATION_LOCKED: set when a widget stops waiting for the NEAREST search; a search that
+// finishes later can't change the airport mid-run
+let STATION_LOCKED = false;
 function setStation(id, backup, tafBackup = backup) {
+  if (STATION_LOCKED) return;
   STATION = id;
   BACKUP_STATION = backup && backup !== id ? backup : null;
   BACKUP_TAF_STATION = tafBackup && tafBackup !== id ? tafBackup : null;
@@ -135,14 +139,14 @@ const KNOWN_AIRPORTS = {
   ] },
   F21: { lat: 34.7396, lon: -100.5297, elevFt: 2102, magVarEast: 8, runways: [
     { ids: ["17", "35"], hdg: [173, 353], len: 4670, lda: [4670, 4670], elev: [2102.0, 2070.0], paved: true },
-    { ids: ["08", "26"], hdg: [82, 262], len: 2750, lda: [2750, 2750], elev: [null, null], paved: false },
+    { ids: ["08", "26"], hdg: [82, 262], len: 2750, lda: [2750, 2750], elev: [null, null], paved: false, surf: "grass" },
   ] },
   // River Falls, Amarillo. FAA: 17/35 runs true N-S (180/360), var 5°E. Rwy 17's
   // displaced threshold is listed as 151 ft and as 415 ft; 415 is used (landing 17: 5,600 ft).
   // At night 17/35 is limited to 5,000 ft (not modeled).
   H81: { lat: 35.0814, lon: -101.7558, elevFt: 3585, magVarEast: 5, note: "17/35: 5,000 ft at night (use NIGHT)", runways: [
     { ids: ["17", "35"], hdg: [175, 355], len: 6015, lda: [5600, 6015], elev: [3585.0, 3570.0], paved: true, nightLen: 5000 },
-    { ids: ["04", "22"], hdg: [39, 219], len: 3200, lda: [3200, 3200], elev: [3575.0, 3580.0], paved: false },
+    { ids: ["04", "22"], hdg: [39, 219], len: 3200, lda: [3200, 3200], elev: [3575.0, 3580.0], paved: false, surf: "grass" },
   ] },
   KAPA: { lat: 39.57, lon: -104.85, elevFt: 5885, magVarEast: 8, runways: [
     { ids: ["17L", "35R"], hdg: [170, 350], len: 10001, lda: [10001, 10001], elev: [5793.0, 5884.9], paved: true },
@@ -185,6 +189,7 @@ async function loadOffline(id) {
       const rec = JSON.parse(fm.readString(path))[key];
       if (!rec) continue; // not in this copy: try the next one
       const [lat, lon, elevFt, rwys] = rec;
+      if (num(lat) === null || num(lon) === null || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Array.isArray(rwys)) continue; // damaged record
       return { lat, lon, elevFt, magVarEast: 0, offline: true, runways: rwys.map((r) => ({
         ids: [r[0], r[1]], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
         paved: !r[9], surf: r[9] || null, hdgApprox: !!r[10] })) };
@@ -208,6 +213,9 @@ function writeJson(fm, path, obj) {
 
 
 
+// AUTO_BACKUP: the saved file behind each automatic backup, so a widget can drop it when that
+// backup stops reporting (the next run looks again instead of waiting 30 days)
+const AUTO_BACKUP = {};
 
 // ---------- Settings ----------
 const REFRESH_MINUTES = 30;

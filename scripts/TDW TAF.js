@@ -120,7 +120,7 @@ async function stationsNear(loc, kind) {
       const data = await req.loadJSON();
       const list = (Array.isArray(data) ? data : [])
         .filter((x) => /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null)
-        .map((x) => ({ id: x.icaoId, d: distNm(loc, { lat: num(x.lat), lon: num(x.lon) }) }))
+        .map((x) => ({ id: x.icaoId, lat: num(x.lat), lon: num(x.lon), d: distNm(loc, { lat: num(x.lat), lon: num(x.lon) }) }))
         .sort((a, b) => a.d - b.d);
       const seen = new Set();
       const unique = list.filter((x) => (seen.has(x.id) ? false : seen.add(x.id)));
@@ -132,7 +132,11 @@ async function stationsNear(loc, kind) {
   return [];
 }
 
+// STATION_LOCKED: set when a widget stops waiting for the NEAREST search; a search that
+// finishes later can't change the airport mid-run
+let STATION_LOCKED = false;
 function setStation(id, backup, tafBackup = backup) {
+  if (STATION_LOCKED) return;
   STATION = id;
   BACKUP_STATION = backup && backup !== id ? backup : null;
   BACKUP_TAF_STATION = tafBackup && tafBackup !== id ? tafBackup : null;
@@ -152,7 +156,9 @@ async function resolveNearest(needTaf) {
   try {
     Location.setAccuracyToThreeKilometers();
     const l = await Location.current();
-    loc = { lat: l.latitude, lon: l.longitude };
+    const la = num(l && l.latitude), lo = num(l && l.longitude);
+    if (la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || (la === 0 && lo === 0)) throw new Error("bad fix");
+    loc = { lat: la, lon: lo };
     writeJson(fm, cache, { ...loc, t: Date.now() });
   } catch (e) {
     // No location right now: use the last one, if it's from the last 12 hours.
@@ -164,6 +170,7 @@ async function resolveNearest(needTaf) {
       LOCATION_OLD = true;
     }
   }
+  if (STATION_LOCKED) return;
   if (!loc) { LABEL = "TDW (no GPS)"; return; } // no location: Tradewind, and says so
   for (const h of HOME_BASES) {
     if (distNm(loc, h) <= 3) {
@@ -173,14 +180,17 @@ async function resolveNearest(needTaf) {
     }
   }
   const mets = await stationsNear(loc, "metar");
+  if (STATION_LOCKED) return;
   if (!mets.length) { LABEL = "TDW (none near)"; return; } // no reporting airport nearby
-  // Backups only within 60 nm of you (same limit as for airports typed in), so a
-  // distant airport's weather is never used without you asking for it.
-  const backup = mets[1] && mets[1].d <= 60 ? mets[1].id : null;
+  // Backup: the reporting airport nearest the CHOSEN airport (not you), within 60 nm of it
+  // (same limit as for airports typed in)
+  const near0 = (x) => distNm({ lat: mets[0].lat, lon: mets[0].lon }, { lat: x.lat, lon: x.lon });
+  const bk = mets.slice(1).map((x) => ({ id: x.id, d: near0(x) })).filter((x) => x.d <= 60).sort((a, b) => a.d - b.d)[0];
+  const backup = bk ? bk.id : null;
   let tafBackup = null;
   if (needTaf) {
     const tafs = await stationsNear(loc, "taf");
-    const other = tafs.find((t) => t.id !== mets[0].id && t.d <= 60);
+    const other = tafs.filter((t) => t.id !== mets[0].id).map((t) => ({ id: t.id, d: near0(t) })).filter((t) => t.d <= 60).sort((a, b) => a.d - b.d)[0];
     tafBackup = other ? other.id : null;
   }
   setStation(mets[0].id, backup, tafBackup);
@@ -212,14 +222,14 @@ const KNOWN_AIRPORTS = {
   ] },
   F21: { lat: 34.7396, lon: -100.5297, elevFt: 2102, magVarEast: 8, runways: [
     { ids: ["17", "35"], hdg: [173, 353], len: 4670, lda: [4670, 4670], elev: [2102.0, 2070.0], paved: true },
-    { ids: ["08", "26"], hdg: [82, 262], len: 2750, lda: [2750, 2750], elev: [null, null], paved: false },
+    { ids: ["08", "26"], hdg: [82, 262], len: 2750, lda: [2750, 2750], elev: [null, null], paved: false, surf: "grass" },
   ] },
   // River Falls, Amarillo. FAA: 17/35 runs true N-S (180/360), var 5°E. Rwy 17's
   // displaced threshold is listed as 151 ft and as 415 ft; 415 is used (landing 17: 5,600 ft).
   // At night 17/35 is limited to 5,000 ft (not modeled).
   H81: { lat: 35.0814, lon: -101.7558, elevFt: 3585, magVarEast: 5, note: "17/35: 5,000 ft at night (use NIGHT)", runways: [
     { ids: ["17", "35"], hdg: [175, 355], len: 6015, lda: [5600, 6015], elev: [3585.0, 3570.0], paved: true, nightLen: 5000 },
-    { ids: ["04", "22"], hdg: [39, 219], len: 3200, lda: [3200, 3200], elev: [3575.0, 3580.0], paved: false },
+    { ids: ["04", "22"], hdg: [39, 219], len: 3200, lda: [3200, 3200], elev: [3575.0, 3580.0], paved: false, surf: "grass" },
   ] },
   KAPA: { lat: 39.57, lon: -104.85, elevFt: 5885, magVarEast: 8, runways: [
     { ids: ["17L", "35R"], hdg: [170, 350], len: 10001, lda: [10001, 10001], elev: [5793.0, 5884.9], paved: true },
@@ -289,9 +299,14 @@ function applyKnown() {
 }
 
 // SITE from a full airport record (KNOWN_AIRPORTS, or the offline airport data).
+// Runways checked first: two end names, headings 0-360, no water lanes. A non-paved runway
+// with no surface given is "unknown" (never assumed grass).
 function applyRecord(k) {
-  const pairs = k.runways.map((r) => {
-    const surf = r.paved ? null : r.surf || "grass";
+  const hOk = (h) => num(h) !== null && h >= 0 && h <= 360;
+  const pairs = (Array.isArray(k.runways) ? k.runways : []).filter((r) => r && Array.isArray(r.ids) && r.ids.length === 2 &&
+    r.ids.every((i) => typeof i === "string" && /^\d{1,2}[LRC]?$/.test(i.trim())) && Array.isArray(r.hdg) && r.hdg.every(hOk) &&
+    !/WATER/i.test(String(r.surf || ""))).map((r) => {
+    const surf = r.paved ? null : r.surf || "unknown";
     return [{ id: r.ids[0], hdg: r.hdg[0], surf }, { id: r.ids[1], hdg: r.hdg[1], surf }];
   });
   SITE = { lat: k.lat, lon: k.lon, elevFt: k.elevFt, elevRaw: null, magVarEast: k.magVarEast,
@@ -300,7 +315,7 @@ function applyRecord(k) {
 }
 // Note after the wind when components are estimates: unknown variation, or runway
 // headings worked out from the runway number (within about 5°).
-const windNote = () => (SITE.magVarUnknown ? " · var?" : SITE.hdgApprox ? " · hdg≈" : "");
+const windNote = () => (SITE.magVarUnknown ? " · var?" : SITE.hdgApprox ? " · hdg≈" : "") + (SITE.recordOld ? " · old rwy data" : "");
 
 // Offline airport data, saved by the "Airport Directory" script (OurAirports database)
 // in the "Airport Data" folder
@@ -328,6 +343,7 @@ async function loadOffline(id) {
       const rec = JSON.parse(fm.readString(path))[key];
       if (!rec) continue; // not in this copy: try the next one
       const [lat, lon, elevFt, rwys] = rec;
+      if (num(lat) === null || num(lon) === null || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Array.isArray(rwys)) continue; // damaged record
       return { lat, lon, elevFt, magVarEast: 0, offline: true, runways: rwys.map((r) => ({
         ids: [r[0], r[1]], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
         paved: !r[9], surf: r[9] || null, hdgApprox: !!r[10] })) };
@@ -381,21 +397,24 @@ async function loadSite(needElev = true) {
   }
   const fm = FileManager.local();
   const cache = fm.joinPath(fm.documentsDirectory(), `airport-${STATION}.json`);
-  let a = null;
-  const recent = fm.fileExists(cache) &&
-    Date.now() - fm.modificationDate(cache).getTime() < 30 * 86400000;
-  if (recent) a = readJson(fm, cache);
+  // The record must name this airport (ICAO, FAA or plain code); anything else is ignored
+  const ids = [STATION, shortId(STATION), STATION.replace(/^K/, "")];
+  const isThis = (r) => !!r && typeof r === "object" && [r.icaoId, r.faaId, r.id].some((x) => ids.includes(String(x || "").toUpperCase()));
+  let a = null, old = false;
+  let age = NaN;
+  try { if (fm.fileExists(cache)) age = Date.now() - fm.modificationDate(cache).getTime(); } catch (e) { /* no saved copy */ }
+  if (age >= 0 && age < 30 * 86400000) { a = readJson(fm, cache); if (!isThis(a)) a = null; }   // a future date isn't trusted
   if (!a) {
     try {
       const req = new Request(`https://aviationweather.gov/api/data/airport?ids=${STATION}&format=json`);
       req.timeoutInterval = 8;
       const data = await req.loadJSON();
-      if (Array.isArray(data) && data.length) {
-        a = data[0];
-        writeJson(fm, cache, a);
+      if (Array.isArray(data)) {
+        a = data.find(isThis) || null;
+        if (a) writeJson(fm, cache, a);
       }
     } catch (e) { /* use the saved copy below, if any */ }
-    if (!a) a = readJson(fm, cache);
+    if (!a) { const c = readJson(fm, cache); if (isThis(c)) { a = c; old = !(age >= 0 && age < 30 * 86400000); } }
   }
   SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, runways: [], exact: false,
     hdgApprox: true }; // online feed: headings = runway number x 10
@@ -405,12 +424,14 @@ async function loadSite(needElev = true) {
     return;
   }
   SITE.raw = a; // full airport record (runway lengths, surfaces) for scripts that need it
+  SITE.recordOld = old; // saved copy past 30 days, used because the download failed
   SITE.lat = num(a.lat);
   SITE.lon = num(a.lon);
   const e = num(a.elev) ?? num(a.elevation);
   if (e !== null) {
-    SITE.elevRaw = e;                       // field elevation; see useMetarElevation
-    SITE.elevFt = Math.round(e * 3.28084); // the feed gives meters
+    SITE.elevRaw = e;                       // field elevation, meters
+    // The feed gives meters (checked Dec 2026: KAMA 1099, TDW 1112, APA 1794 = 3,606 / 3,648 / 5,886 ft)
+    SITE.elevFt = Math.round(e * 3.28084);
   } else if (needElev && SITE.lat !== null && SITE.lon !== null) {
     // No elevation in the airport record: use the ground elevation at the
     // airport's coordinates (Open-Meteo, meters), saved with the record.
@@ -486,11 +507,17 @@ async function fillBackup(needTaf) {
   if (needTaf && !BACKUP_TAF_STATION) BACKUP_TAF_STATION = await nearestWith("taf");
 }
 
+// AUTO_BACKUP: the saved file behind each automatic backup, so a widget can drop it when that
+// backup stops reporting (the next run looks again instead of waiting 30 days)
+const AUTO_BACKUP = {};
 async function nearestWith(kind) {
   const fm = FileManager.local();
   const cache = fm.joinPath(fm.documentsDirectory(), `wx-near-${STATION}-${kind}.json`);
+  AUTO_BACKUP[kind] = cache;
   const saved = readJson(fm, cache);
-  if (saved && Date.now() - fm.modificationDate(cache).getTime() < 30 * 86400000) return saved.id || null;
+  let age = NaN;
+  try { if (saved) age = Date.now() - fm.modificationDate(cache).getTime(); } catch (e) { /* look again */ }
+  if (saved && age >= 0 && age < 30 * 86400000 && /^[A-Z][A-Z0-9]{3}$/.test(String(saved.id || ""))) return saved.id;
   const list = await stationsNear({ lat: SITE.lat, lon: SITE.lon }, kind);
   const pick = list.find((x) => x.id !== STATION && x.d <= 60);
   if (!pick) return null;
@@ -498,21 +525,18 @@ async function nearestWith(kind) {
   return pick.id;
 }
 
-// Density altitude needs the airport's FIELD elevation. The METAR's elevation
+// Density altitude needs the airport's FIELD elevation. The METAR's elevation (meters)
 // is the weather sensor's, which can be ~100 ft different (KBIL: 3,572 vs 3,662),
-// so it's only a fallback. It's also used to confirm the airport feed's units:
-// whichever reading (meters or feet) is closer to the sensor's wins.
+// so it's only a fallback when the airport record has none. No unit guessing: the airport
+// feed and METAR both give meters. Your "FT" value always wins (SITE.elevSet).
 function useMetarElevation(m) {
   if (!CUSTOM || SITE.exact) {
-    if (ELEV_OVERRIDE_FT !== null) { SITE.elevFt = ELEV_OVERRIDE_FT; SITE.elevApprox = false; SITE.elevGround = false; }
+    if (ELEV_OVERRIDE_FT !== null) { SITE.elevFt = ELEV_OVERRIDE_FT; SITE.elevApprox = false; SITE.elevGround = false; SITE.elevSet = true; }
     return;
   }
   const sensorFt = m && m._source === STATION && num(m.elev) !== null ? num(m.elev) * 3.28084 : null;
-  const raw = SITE.elevRaw;
-  if (raw !== null && raw !== undefined) {
-    const asM = raw * 3.28084, asFt = raw;
-    const pick = sensorFt !== null && Math.abs(asFt - sensorFt) < Math.abs(asM - sensorFt) ? asFt : asM;
-    SITE.elevFt = Math.round(pick);
+  if (SITE.elevRaw !== null && SITE.elevRaw !== undefined) {
+    // already set from the record (meters)
   } else if (sensorFt !== null && !SITE.elevGround) {
     SITE.elevFt = Math.round(sensorFt);
     SITE.elevApprox = true;               // the weather sensor's elevation, not the field's
@@ -520,6 +544,7 @@ function useMetarElevation(m) {
   if (ELEV_OVERRIDE_FT !== null) {
     SITE.elevFt = ELEV_OVERRIDE_FT;
     SITE.elevApprox = false;
+    SITE.elevSet = true;
   }
 }
 
