@@ -15,7 +15,7 @@ const CATS = {
   twy:   { label: "Taxiway",    big: "TAXIWAY",    order: 1 },
   lgt:   { label: "Lighting",   big: "LIGHTING",   order: 2 },
   fuel:  { label: "Fuel",       big: "FUEL",       order: 3 },
-  nav:   { label: "Navigation", big: "NAVAID",     order: 4 },
+  nav:   { label: "Nav, weather and radio", big: "NAV/WX/COM", order: 4 },
   tfr:   { label: "TFR",        big: "TFR",        order: 5 },
   other: { label: "Other",      big: "NOTAM",      order: 6 },
 };
@@ -80,6 +80,8 @@ function notamTime(s) {
 const OUT = /\b(U\/S|OTS|OUT OF SERVICE|UNUSBL|UNUSABLE|UNMNT|UNMONITORED|INOP|NOT AVBL|UNAVBL|DECOMMISSIONED|CMSND? NOT)\b/;
 const LIGHTS = /\b(LGT|LGTS|LIGHT|LIGHTS|LIRL|MIRL|HIRL|REIL|PAPI|VASI|VGSI|ALS|ALSF|MALS|MALSR|MALSF|ODALS|SSALR|RAIL|RCLS|TDZL|CL|PCL|BCN|BEACON|ABN|WIND CONE|WDI)\b/;
 const NAVAIDS = /\b(ILS|LOC|GS|GP|VOR|VORTAC|DME|NDB|TACAN|OM|MM|IM|LDA|SDF|GPS|WAAS|RNAV|LPV)\b/;
+// Weather stations and radio frequencies (AWOS/ASOS/ATIS, CTAF, tower, approach, RCO ...)
+const WXCOM = /\b(AWOS|ASOS|AWSS|ATIS|AUTOMATED WX|WX BCST|WEATHER|FREQ|FREQUENCY|CTAF|UNICOM|TWR|GND|APCH|DEP|CLNC|RCO|GCO|FSS|COM|ARTCC)\b/;
 const FUEL = /\b(FUEL|FU|100LL|JET ?A|JETA|AVGAS|MOGAS|SELF[- ]SERVE)\b/;
 const OTHERKW = ["OBST", "IAP", "ODP", "SID", "STAR", "CHART", "DATA", "ROUTE", "SPECIAL", "SECURITY", "VFP", "DVA"];
 
@@ -91,6 +93,7 @@ function classify(n) {
   if (OTHERKW.includes(kw) || /^(OBST|IAP|ODP|CHART)\b/.test(t)) return { cat: "other", sev: "info" };
   if (LIGHTS.test(t) && OUT.test(t)) return { cat: "lgt", sev: "orange" };
   if ((kw === "NAV" || NAVAIDS.test(t)) && OUT.test(t)) return { cat: "nav", sev: "orange" };
+  if ((kw === "COM" || WXCOM.test(t)) && OUT.test(t)) return { cat: "nav", sev: "orange" };
   if (FUEL.test(t)) return { cat: "fuel", sev: /\b(NOT AVBL|UNAVBL|U\/S|OTS|LTD|LIMITED|OUT OF SERVICE|NO)\b/.test(t) ? "orange" : "info" };
   if (kw === "RWY" || /^RWY\b/.test(t)) return /\bCLSD\b/.test(t) ? { cat: "rwy", sev: "red", head: "RUNWAY CLOSED" } : { cat: "rwy", sev: "orange" };
   if (kw === "TWY" || /^TWY\b/.test(t)) return /\bCLSD\b/.test(t) ? { cat: "twy", sev: "orange", head: "TAXIWAY CLOSED" } : { cat: "twy", sev: "info" };
@@ -263,6 +266,8 @@ function shortTag(it) {
   if (it.cat === "tfr") return it.d < 0.5 ? "TFR here" : `TFR ${Math.round(it.d)} nm`;
   const m = it.text.match(/^(RWY|TWY) ([A-Z0-9/]+)/);
   if (m) return `${m[1]} ${m[2]}`;
+  const k = it.text.match(/\b(AWOS\/ASOS|AWOS|ASOS|ATIS|CTAF|UNICOM|TWR|APCH|RCO|VOR|ILS|LOC|GS|DME|NDB|GPS)\b/);
+  if (k) return k[1];
   return it.text.split(/[ ,.]/).slice(0, 2).join(" ");
 }
 
@@ -367,7 +372,8 @@ function buildLarge(w, ctx) {
     top.addSpacer();
     if (list.length > 1) txt(top, `+${list.length - 1} more`, 10, "", COL.label);
     if (!list.length) {
-      const none = cat === "tfr" ? (ctx.tfrOk ? "No TFRs nearby" : "TFR list unavailable") : `No ${CATS[cat].label.toLowerCase()} NOTAMs`;
+      const none = cat === "tfr" ? (ctx.tfrOk ? "No TFRs nearby" : "TFR list unavailable")
+        : cat === "nav" ? "No navaid, weather or radio outages" : `No ${CATS[cat].label.toLowerCase()} NOTAMs`;
       txt(box, none, 12, "semi", cat === "tfr" && !ctx.tfrOk ? COL.orange : COL.green);
     } else {
       const it = list[0];
