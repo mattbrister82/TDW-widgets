@@ -1,14 +1,17 @@
 // TDW NOTAM — airport NOTAM widget for Scriptable (small, medium or large)
-// Shows the NOTAMs that matter most, in this order: runway closures, taxiway closures,
-// lighting outages, fuel, navaid, weather-station and radio outages, and TFRs within 50 nm. NOTAMs active now or
-// starting within 24 hours are shown.
-// Small: the most important one. Medium: the top three. Large: one box per category.
+// Shows the NOTAMs that matter most: airport and runway closures, taxiway closures, lighting,
+// fuel, navaid, weather-station and radio outages, procedure limits, and TFRs within 50 nm of the
+// airport. NOTAMs and TFR areas active now or starting within 24 hours are shown.
+// Small: the most important one. Medium: the top two or three. Large: one box per category.
 //
-// NOTAMs come from the FAA NOTAM Search site (notams.aim.faa.gov), TFRs from tfr.faa.gov.
-// NOTAM Search has no official app interface; if the FAA changes it, this widget shows the
-// last complete saved NOTAMs (marked "cached") or says NOTAMs are unavailable. It never
-// shows an all-clear unless both NOTAMs and TFRs were read completely just now.
-// Times are the phone's local time. "NEAREST" picks the nearest airport in your Airport
-// Directory data. Checks the airport area only; not a route briefing.
+// Sources: NOTAMs from the FAA NOTAM Search site (notams.aim.faa.gov; no official app interface,
+// so if the FAA changes it this widget says NOTAMs are unavailable, or shows the last complete
+// saved copy marked CACHED). TFRs from tfr.faa.gov: the list is downloaded every run; each TFR's
+// area details are saved for 1 hour. TFRs with no mapped area (nationwide notices, unmapped
+// ones) can't be placed and are listed on every size.
+// Green only when NOTAMs were read completely just now AND every TFR was read and placed. Green
+// means no matching restrictions were found, not that the airport or airspace is clear.
+// Airport: Parameter code, or "NEAREST" = the nearest airport in your Airport Directory data
+// (TDW within 3 nm; labeled fallbacks: last saved location, nearest weather-reporting airport, TDW).
+// Times are the phone's local time. Checks the airport area only; not a route briefing.
 // ADVISORY ONLY. Always get a full briefing before flight.
-
