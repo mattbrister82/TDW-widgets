@@ -81,7 +81,8 @@ let LABEL = shortId(STATION);
 // rather than whichever nearby airport happens to publish its own METAR.
 const HOME_BASES = [{ station: "KTDW", backup: "KAMA", lat: 35.17, lon: -101.83 }];
 let NEAREST_NM = null;
-let LOCATION_OLD = false; // NEAREST used the last saved location (no fix right now)
+let LOCATION_OLD = false;
+let LOCATION_ROUGH = null;   // the fix's accuracy in meters, when worse than 1,500 m (or null) // NEAREST used the last saved location (no fix right now)
 
 function distNm(a, b) {
   const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
@@ -145,7 +146,11 @@ function setStation(id, backup, tafBackup = backup) {
 // Other airports come from the aviationweather.gov airport feed (headings =
 // runway number x 10, no slope, no displaced thresholds).
 const KNOWN_AIRPORTS = {
-  KTDW: { lat: 35.17, lon: -101.83, elevFt: 3649, magVarEast: 6, runways: [
+  // checked: date this record was compared with an independent source, and what was found.
+  // Records with no check (or one over KNOWN_CHECK_MAX_DAYS old) are marked "rwy data unverified".
+  KTDW: { lat: 35.17, lon: -101.83, elevFt: 3649, magVarEast: 6,
+    checked: "2026-12-03", checkNote: "aviationweather.gov airport feed: elevation 1112 m (3,648 ft) and 05/23 true 56° match; 17/35 listed 180° true vs 178° here",
+    runways: [
     // FAA: displaced thresholds 290 ft (17) and 289 ft (35): landing 4,808 / 4,809 ft
     { ids: ["17", "35"], hdg: [172, 352], len: 5098, lda: [4808, 4809], elev: [3648.5, 3639.2], paved: true },
     { ids: ["05", "23"], hdg: [50, 230], len: 3000, lda: [3000, 3000], elev: [3642.6, 3626.9], paved: true,
@@ -163,7 +168,9 @@ const KNOWN_AIRPORTS = {
     { ids: ["17", "35"], hdg: [175, 355], len: 6015, lda: [5600, 6015], elev: [3585.0, 3570.0], paved: true, nightLen: 5000 },
     { ids: ["04", "22"], hdg: [39, 219], len: 3200, lda: [3200, 3200], elev: [3575.0, 3580.0], paved: false, surf: "grass" },
   ] },
-  KAPA: { lat: 39.57, lon: -104.85, elevFt: 5885, magVarEast: 8, runways: [
+  KAPA: { lat: 39.57, lon: -104.85, elevFt: 5885, magVarEast: 8,
+    checked: "2026-12-03", checkNote: "aviationweather.gov airport feed: elevation 1794 m (5,886 ft), 17L/R true 178°, 10 true 111° match",
+    runways: [
     { ids: ["17L", "35R"], hdg: [170, 350], len: 10001, lda: [10001, 10001], elev: [5793.0, 5884.9], paved: true },
     { ids: ["17R", "35L"], hdg: [170, 350], len: 7001, lda: [7001, 7001], elev: [5803.7, 5868.7], paved: true },
     { ids: ["10", "28"], hdg: [103, 283], len: 4800, lda: [4400, 4800], elev: [5824.1, 5793.8], paved: true },
@@ -195,6 +202,8 @@ function rwyRecordOk(r) {
 // SITE from a full airport record (KNOWN_AIRPORTS, or the offline airport data).
 // Offline Airport Directory data older than this (or of unknown age) is marked old
 const AIRPORT_DATA_MAX_DAYS = 365;
+// Built-in airport records (KNOWN_AIRPORTS) checked longer ago than this, or never: marked
+const KNOWN_CHECK_MAX_DAYS = 730;
 
 // Offline airport data, saved by the "Airport Directory" script (OurAirports database)
 // in the "Airport Data" folder
@@ -235,8 +244,9 @@ async function loadOffline(id) {
       // paved code (asphalt/concrete); otherwise "grass", "dirt", "gravel" or "unknown" (blank or
       // unrecognized codes are "unknown", never paved). Water lanes and closed runways aren't saved.
       // Runways kept only when well formed (see rwyRecordOk); water lanes never.
+      const pad = (i) => typeof i === "string" ? i.trim().toUpperCase().replace(/^(\d)(?![\d])/, "0$1") : i;   // "7" -> "07"
       const all = rwys.filter((r) => Array.isArray(r)).map((r) => ({
-        ids: [r[0], r[1]], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
+        ids: [pad(r[0]), pad(r[1])], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
         // Paved only for the directory's explicit null (a recognized paved code); a missing or
         // damaged field (undefined, "", anything else) is "unknown"
         paved: r.length >= 10 && r[9] === null,
