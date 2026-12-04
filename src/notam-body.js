@@ -3,6 +3,8 @@ const REFRESH_MINUTES = 30;
 const UPCOMING_HRS = 24;        // NOTAMs and TFRs starting within this many hours are shown (marked with their start)
 const TFR_RADIUS_NM = 50;       // TFRs whose edge is within this distance
 const TFR_NEAR_NM = 5;          // ...within this (or over the airport): red
+const EDGE_NM = 1;              // margin on both limits: distances use a flat-map estimate (good to well
+                                // under 1 nm within 50 nm), so a TFR edge near a limit counts as inside
 const MAX_CACHE_HOURS = 12;     // offline: use saved NOTAMs up to this old (marked "Cached")
 const TFR_CACHE_HOURS = 6;      // offline: use the saved TFR list up to this old (marked "Cached")
 const MAX_NOTAM_PAGES = 30;     // NOTAM Search returns 30 per page: 900 NOTAMs; more = marked incomplete
@@ -163,11 +165,17 @@ function classify(n) {
   const kw = String(n.keyword || "").toUpperCase();
   const t = String(n.traditionalMessageFrom4thWord || n.traditionalMessage || "").toUpperCase();
   const isRwy = kw === "RWY" || /^RWY\b/.test(t), isTwy = kw === "TWY" || /^TWY\b/.test(t);
-  const cond = /\b(EXC|EXCEPT|TO [A-Z]|FOR [A-Z]|PPR|BTN|WHEN|IF)\b/.test(t);
+  const cond = /\b(EXC|EXCEPT|TO [A-Z]|FOR [A-Z]|PPR|BTN|WHEN|IF|HEL|HELI|HELICOPTER|ONLY)\b/.test(t);
   // 1. Closures first: they win over lighting, fuel, navaid or any other words in the same NOTAM
-  if (/\b(AD|AP) (AP )?(CLSD|CLOSED)\b/.test(t) || /\bAIRPORT CLOSED\b/.test(t)) return { cat: "rwy", sev: "red", head: cond ? "AIRPORT CLOSED (COND.)" : "AIRPORT CLOSED" };
-  if (isRwy && CLOSED.test(t) && !(LIGHTS.test(t) && /\bLGT\w*\b.*\b(CLSD|CLOSED)\b/.test(t) && !/^RWY [0-9LRC/ ]+ (CLSD|CLOSED)/.test(t)))
+  if (/\b(AD|AP) (AP )?(CLSD|CLOSED)\b/.test(t) || /\b(AIRPORT|AERODROME|ARPT) (CLSD|CLOSED)\b/.test(t)) return { cat: "rwy", sev: "red", head: cond ? "AIRPORT CLOSED (COND.)" : "AIRPORT CLOSED" };
+  // Runway closed: "RWY 17/35 CLSD ..." anywhere in the text; lighting words elsewhere don't change that.
+  // Only "RWY 17 EDGE LGT CLSD"-type wording (the lights closed, not the runway) is left to lighting.
+  const rwyClosed = /\bRWY [0-9]{1,2}[LRC]?(\/[0-9]{1,2}[LRC]?)? (CLSD|CLOSED)\b/.test(t) ||
+    (isRwy && CLOSED.test(t) && !/\b(LGT|LGTS|LIGHTS?|REIL|PAPI|VASI|ALS|MALSR?)\b[^.]*\b(CLSD|CLOSED)\b/.test(t));
+  if (rwyClosed)
     return { cat: "rwy", sev: "red", head: cond ? "RUNWAY CLOSED (COND.)" : "RUNWAY CLOSED" };
+  // Airport prior permission required
+  if (/\b(AD|AP) (AP )?PPR\b|\bPPR (RQRD|REQUIRED)\b/.test(t)) return { cat: "rwy", sev: "orange", head: "AIRPORT PPR" };
   if (isTwy && CLOSED.test(t)) return { cat: "twy", sev: "orange", head: "TAXIWAY CLOSED" };
   // 2. Things that affect the whole area
   if (GPS_INT.test(t)) return { cat: "nav", sev: "orange", head: "GPS UNRELIABLE" };
@@ -175,17 +183,17 @@ function classify(n) {
   if (AIRSPACE_KW.includes(kw) || /^AIRSPACE\b/.test(t)) return { cat: "other", sev: "orange", head: "AIRSPACE" };
   // 3. Procedures and obstacles
   if (OTHERKW.includes(kw) || /^(OBST|IAP|ODP|SID|STAR|CHART)\b/.test(t)) {
-    if (["IAP", "ODP", "SID", "STAR", "VFP", "DVA"].includes(kw) && (PROC_OUT.test(t) || OUT.test(t) || CLOSED.test(t))) return { cat: "other", sev: "orange", head: "PROCEDURE LIMITED" };
+    if (["IAP", "ODP", "SID", "STAR", "VFP", "DVA"].includes(kw) && (PROC_OUT.test(t) || OUT.test(t) || CLOSED.test(t) || /\bPROHIBITED\b/.test(t))) return { cat: "other", sev: "orange", head: "PROCEDURE LIMITED" };
     // Obstacle light out: worth seeing within 5 nm ("(1.8NM W F21)"); farther ones are reference
     const od = num((t.match(/\((\d+(?:\.\d+)?)\s*NM\b/) || [])[1]);
     if (kw === "OBST" && LIGHTS.test(t) && OUT.test(t) && (od === null || od <= 5)) return { cat: "other", sev: "orange", head: "OBSTACLE UNLIT" };
     return { cat: "other", sev: "info" };
   }
   // 4. Outages and limits
-  if (LIGHTS.test(t) && OUT.test(t)) return { cat: "lgt", sev: "orange" };
+  if (LIGHTS.test(t) && (OUT.test(t) || CLOSED.test(t))) return { cat: "lgt", sev: "orange" };   // incl. "EDGE LGT CLSD"
   if ((kw === "NAV" || NAVAIDS.test(t)) && OUT.test(t)) return { cat: "nav", sev: "orange" };
   if ((kw === "COM" || WXCOM.test(t)) && OUT.test(t)) return { cat: "nav", sev: "orange" };
-  if (FUEL.test(t)) return { cat: "fuel", sev: OUT.test(t) || /\b(LTD|LIMITED|NO|OUT|EMPTY|CONTAMINATED|DELAYS?)\b/.test(t) ? "orange" : "info" };
+  if (FUEL.test(t)) return { cat: "fuel", sev: OUT.test(t) || /\b(LTD|LIMITED|NO|OUT|EMPTY|CONTAMINATED|DELAYS?|SUSPENDED|SUSP|PPR)\b/.test(t) ? "orange" : "info" };
   if (isRwy) return { cat: "rwy", sev: "orange", head: RWY_LIMIT.test(t) || /\bLDA\b|\bOUT\b/.test(t) || OUT.test(t) ? "RUNWAY LIMITED" : "RUNWAY" };
   if (RWY_LIMIT_ANY.test(t)) return { cat: "rwy", sev: "orange", head: "RUNWAY LIMITED" };
   if (isTwy) return /\b(WIP|CONST|LTD|LIMITED|RSTD|RESTRICTED|WINGSPAN|WEIGHT|NOT AVBL|UNAVBL)\b/.test(t) || OUT.test(t) ? { cat: "twy", sev: "orange", head: "TAXIWAY LIMITED" } : { cat: "twy", sev: "info" };
@@ -322,25 +330,33 @@ const tfrXmlOk = (x) => typeof x === "string" && /<XNOTAM-Update[\s>]/.test(x) &
 const modTime = (s) => { const m = String(s || "").match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})(?::(\d{2}))?$/);
   if (!m) return NaN; const v = Date.UTC(+m[3], +m[1] - 1, +m[2], +m[4], +m[5], +(m[6] || 0));
   return new Date(v).getUTCDate() === +m[2] && +m[4] < 24 && +m[5] < 60 ? v : NaN; };
-async function loadTfrDetail(fm, id, mod) {
+async function loadTfrDetail(fm, id, mod, modRaw) {
   const dir = fm.joinPath(fm.documentsDirectory(), "notam-tfr");
   try { if (!fm.fileExists(dir)) fm.createDirectory(dir, true); } catch (e) { /* cache optional */ }
-  const path = fm.joinPath(dir, `${id.replace("/", "_")}.xml`);
+  const path = fm.joinPath(dir, `${id.replace("/", "_")}.xml`), metaP = `${path}.json`;
+  let old = null;
   try {
-    const ft = fm.fileExists(path) ? fm.modificationDate(path).getTime() : 0;
-    // Saved file used only when the list says the TFR hasn't changed since it was saved
-    if (ft && Date.now() - ft < TFR_DETAIL_HOURS * 3600000 && Number.isFinite(mod) && mod <= ft) {
-      const s = fm.readString(path);
-      if (tfrXmlOk(s) && tfrIdOk(s, id)) return { x: s, saved: true, t: fm.modificationDate(path).getTime() };
+    // Saved with the FAA's mod_date it was downloaded under: reused only when the list shows the
+    // same mod_date now, and within TFR_DETAIL_HOURS of the download
+    const meta = readJson(fm, metaP), s = fm.fileExists(path) ? fm.readString(path) : null;
+    if (s && tfrXmlOk(s) && tfrIdOk(s, id)) {
+      old = { x: s, t: meta && num(meta.t) };
+      if (meta && meta.mod === modRaw && modRaw && Date.now() - num(meta.t) < TFR_DETAIL_HOURS * 3600000) return { x: s, saved: true, t: num(meta.t) };
     }
   } catch (e) { /* re-download */ }
-  if (remainingS() < 3) throw new Error("time");      // no new request without time to finish it
-  const req = new Request(TFR_DETAIL_URL(id));
-  req.timeoutInterval = timeoutS();
-  const x = await req.loadString();
-  if (!tfrXmlOk(x) || !tfrIdOk(x, id)) throw new Error("bad TFR detail");
-  try { fm.writeString(path, x); } catch (e) { /* cache optional */ }
-  return { x, saved: false };
+  try {
+    if (remainingS() < 3) throw new Error("time");      // no new request without time to finish it
+    const req = new Request(TFR_DETAIL_URL(id));
+    req.timeoutInterval = timeoutS();
+    const x = await req.loadString();
+    if (!tfrXmlOk(x) || !tfrIdOk(x, id)) throw new Error("bad TFR detail");
+    try { fm.writeString(path, x); writeJson(fm, metaP, { mod: modRaw || null, t: Date.now() }); } catch (e) { /* cache optional */ }
+    return { x, saved: false };
+  } catch (e) {
+    // Refresh failed: an older copy is still shown, marked outdated; the TFR check stays partial
+    if (old) return { x: old.x, saved: true, outdated: true, t: old.t };
+    throw e;
+  }
 }
 
 // TFR state: "current", "incomplete" (some details couldn't be read), "cached" (saved list,
@@ -363,7 +379,8 @@ async function tfrList(fm) {
     console.log(`TFR list: ${e}`);
     const c = readJson(fm, cache);
     const age = c ? Date.now() - num(c.t) : NaN;
-    if (c && Array.isArray(c.list) && age >= 0 && age <= TFR_CACHE_HOURS * 3600000) return { list: c.list, t: c.t, cached: true };
+    if (c && Array.isArray(c.list) && c.list.every((x) => x && typeof x.notam_id === "string" && /^\d\/\d+$/.test(x.notam_id)) &&
+        age >= 0 && age <= TFR_CACHE_HOURS * 3600000) return { list: c.list, t: c.t, cached: true };
     return null;
   }
 }
@@ -381,7 +398,7 @@ const STATE_CENTERS = { AL:[32.8,-86.8],AK:[64,-150],AZ:[34.3,-111.7],AR:[34.9,-
 function tfrCached(fm, id) {
   try {
     const path = fm.joinPath(fm.joinPath(fm.documentsDirectory(), "notam-tfr"), `${id.replace("/", "_")}.xml`);
-    return fm.fileExists(path) && Date.now() - fm.modificationDate(path).getTime() < TFR_DETAIL_HOURS * 3600000;   // queue order only
+    return fm.fileExists(`${path}.json`);   // queue order only: saved ones first
   } catch (e) { return false; }
 }
 
@@ -400,7 +417,13 @@ async function fetchTfrs(now, ap) {
   const queue = [...L.list].sort((a, b) => tfrCached(fm, b.notam_id) - tfrCached(fm, a.notam_id));
   const one = async (t) => {
     let x;
-    try { const d = await loadTfrDetail(fm, t.notam_id, modTime(t.mod_date)); x = d.x; if (d.saved) { savedUsed++; oldest = Math.min(oldest, d.t); } } catch (e) { failed++; return; }
+    let outdated = false;
+    try {
+      const d = await loadTfrDetail(fm, t.notam_id, modTime(t.mod_date), t.mod_date);
+      x = d.x;
+      if (d.saved && Number.isFinite(d.t)) { savedUsed++; oldest = Math.min(oldest, d.t); }
+      if (d.outdated) { outdated = true; failed++; }
+    } catch (e) { failed++; return; }
     const uas = /^UAS/i.test(String(t.type || ""));
     // Every area is accounted for: mapped (checked), no outline (unmapped) or unreadable (partial)
     let bestA = null, bestU = null, areas = 0, mapped = 0, broken = 0, noOutline = 0;
@@ -431,7 +454,7 @@ async function fetchTfrs(now, ap) {
       if (!timesBad && exp <= now) continue;
       if (!timesBad && eff > now + UPCOMING_HRS * 3600000) continue;
       const r = polyDist(here, poly);
-      if (r.d > TFR_RADIUS_NM) continue;
+      if (r.d > TFR_RADIUS_NM + EDGE_NM) continue;                     // margin: distance is an estimate
       areas++;
       const altHere = `${altText(tag(g, "valDistVerLower")[0], tag(g, "uomDistVerLower")[0], tag(g, "codeDistVerLower")[0], true)}–` +
         `${altText(tag(g, "valDistVerUpper")[0], tag(g, "uomDistVerUpper")[0], tag(g, "codeDistVerUpper")[0], false)}`;
@@ -459,8 +482,8 @@ async function fetchTfrs(now, ap) {
     const show = [bestA, bestU && (!bestA || bestU.d < bestA.d) ? bestU : null].filter(Boolean);
     for (const a of show) {
       const where = a.d < 0.5 ? "over the airport" : `${Math.round(a.d)} nm ${dirOf(a.brg)}`;
-      items.push({ cat: "tfr", sev: a.d <= TFR_NEAR_NM ? "red" : "orange", head: uas ? "UAS TFR" : "TFR",
-        text: `${uas ? "UAS TFR (verify if it applies to you)" : `${titleCase(t.type)} TFR`} ${where}`,
+      items.push({ cat: "tfr", sev: a.d <= TFR_NEAR_NM + EDGE_NM ? "red" : "orange", head: uas ? "UAS TFR" : "TFR",
+        text: `${outdated ? "OUTDATED COPY: " : ""}${uas ? "UAS TFR (verify if it applies to you)" : `${titleCase(t.type)} TFR`} ${where}`,
         sub: `${areas > 1 ? `${a.active ? "nearest active" : "upcoming"} area ` : ""}${a.alt}${areas > 1 ? ` · ${areas} areas${alts.size > 1 ? ", others differ" : ""}` : ""}${a.sched ? " · scheduled: verify times" : ""}`,
         d: a.d, start: a.timesBad ? now : a.eff, end: a.timesBad ? NaN : a.exp, badDates: a.timesBad,
         active: a.active, id: t.notam_id });
@@ -583,6 +606,9 @@ async function airportIndex() {
         }
       }
       const a = [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
+      // Complete only if it covers about all the airports the directory says it saved
+      const want = num(info.airports);
+      if (want && a.length < want * 0.95) { console.log(`Airport index: ${a.length} of ${want}`); return null; }
       writeJson(lf, idxP, { updated: info.updated, a });
       return a;
     } catch (e) { console.log(`Airport index: ${e}`); }
@@ -612,7 +638,10 @@ async function resolveNearestAirport() {
   if (SEARCH_DONE) return;
   if (!loc) { LABEL = "TDW (no GPS)"; NEAREST_NOTE = "No location: showing TDW"; return; }
   for (const h of HOME_BASES) {
-    if (distNm(loc, h) <= 3) { if (pick(h.station, null)) NEAREST_NM = distNm(loc, h); return; }
+    if (distNm(loc, h) <= 3) {
+      if (pick(h.station, null)) { NEAREST_NM = distNm(loc, h); if (LOCATION_OLD) NEAREST_NOTE = "Using last saved location (no GPS fix)"; }
+      return;
+    }
   }
   const idx = await airportIndex();
   if (idx && idx.length) {
@@ -658,11 +687,10 @@ function srcText(name, s) {
 // TFRs that can't be placed on a map: "12 nationwide · 2 unmapped TFRs: check briefing"
 function tfrNotes(ctx) {
   const s = ctx.tfr, b = [];
-  if (s.national) b.push(`${s.national} nationwide`);
   if (s.unmapped) b.push(`${s.unmapped} unmapped`);
-  if (s.far) b.push(`${s.far} far away`);
-  const total = (s.national || 0) + (s.unmapped || 0) + (s.far || 0);
-  return b.length ? `${b.join(" · ")} TFR notice${total > 1 ? "s" : ""} without a map area: check briefing` : "";
+  if (s.national) b.push(`${s.national} nationwide`);
+  if (s.far) b.push(`${s.far} far by state center`);
+  return b.length ? `TFRs without a map area: ${b.join(" · ")} (check briefing)` : "";
 }
 const srcOk = (s) => s.state === "current" && !s.cached;
 function sourcesLine(ctx) {
@@ -712,7 +740,8 @@ function allClear(ctx) {
 function buildSmall(w, ctx) {
   const top = ctx.items.filter((i) => i.sev !== "info");
   const act = ctx.items.filter((i) => i.active).length;
-  header(w, ctx, `${act}`);
+  const up = ctx.items.length - act;
+  header(w, ctx, `${act} active${up ? ` · ${up} up` : ""}`);
   w.addSpacer(8);
   if (!top.length) {
     const c = allClear(ctx);
@@ -723,7 +752,7 @@ function buildSmall(w, ctx) {
     const it = top[0];
     txt(w, it.head || CATS[it.cat].big, 11, "bold", sevColor(it.sev));
     txt(w, fit(it.text, 70), 14, "heavy", COL.white, 3);        // up to 3 lines: closure conditions kept
-    if (it.sub) txt(w, it.sub, 11, "semi", COL.text, 2);         // TFR altitudes
+    if (it.sub) txt(w, fit(it.sub, 60), 11, "semi", COL.text, 2); // TFR altitudes
     txt(w, `${it.cached ? "cached · " : ""}${timeText(it)}`, 11, "", COL.label);
     if (top.length > 1) {
       w.addSpacer(3);
@@ -741,7 +770,8 @@ function buildMedium(w, ctx) {
   const shown = ctx.items.slice(0, room);
   const more = ctx.items.length - shown.length;
   const morePri = ctx.items.slice(room).filter((i) => i.sev !== "info").length;
-  header(w, ctx, more > 0 ? `+${more} more${morePri ? ` (${morePri} priority)` : ""}` : "");
+  const act = ctx.items.filter((i) => i.active).length, up = ctx.items.length - act;
+  header(w, ctx, `${act} active${up ? ` · ${up} upcoming` : ""}${more > 0 ? ` · +${more} not shown${morePri ? ` (${morePri} priority)` : ""}` : ""}`);
   w.addSpacer(7);
   if (!shown.length) {
     const c = allClear(ctx);
@@ -803,7 +833,7 @@ function buildLarge(w, ctx) {
       txt(box, `${[it.cached ? "Cached" : "", it.active ? "" : "upcoming"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())}${it.cached || !it.active ? ": " : ""}${fit(it.text, 100)}${it.id ? ` (${it.id})` : ""}${it.sub ? ` · ${it.sub}` : ""} · ${timeText(it)}`, 12, "semi", sevColor(it.sev), 2);
     }
     if (cat === "tfr" && ctx.tfr.unmappedIds && ctx.tfr.unmappedIds.length) txt(box, `Unmapped: ${ctx.tfr.unmappedIds.slice(0, 4).join(", ")}${ctx.tfr.unmappedIds.length > 4 ? " …" : ""}`, 9, "", COL.orange);
-    if (cat === "tfr" && ctx.tfr.farIds && ctx.tfr.farIds.length) txt(box, `Far away, listed only: ${ctx.tfr.farIds.slice(0, 4).join(", ")}${ctx.tfr.farIds.length > 4 ? " …" : ""}`, 9, "", COL.label);
+    if (cat === "tfr" && ctx.tfr.farIds && ctx.tfr.farIds.length) txt(box, `Far by state center (not mapped, not verified): ${ctx.tfr.farIds.slice(0, 4).join(", ")}${ctx.tfr.farIds.length > 4 ? " …" : ""}`, 9, "", COL.label);
     w.addSpacer(4);
   }
   // Other NOTAMs: significant ones (procedures, airspace, parachute jumps ...) are listed by name
@@ -859,7 +889,10 @@ try {
   const ap0 = STATION;
   await withTimeout(loadSite(false), Math.max(1, remainingS() - 12)).catch((e) => console.log(`Airport: ${e}`));
   // One fixed airport for the rest of the run: code, label and position (null if unknown)
-  const pos = STATION === ap0 ? { lat: num(SITE.lat), lon: num(SITE.lon) } : { lat: null, lon: null };
+  // Position only from a record for this airport (an online record must name it)
+  const rawId = SITE.raw && String(SITE.raw.icaoId || SITE.raw.id || SITE.raw.faaId || "").toUpperCase();
+  const recOk = !SITE.raw || !rawId || [ap0, shortId(ap0), ap0.replace(/^K/, "")].includes(rawId);
+  const pos = STATION === ap0 && recOk ? { lat: num(SITE.lat), lon: num(SITE.lon) } : { lat: null, lon: null };
   const AP = Object.freeze({ id: ap0, label: LABEL, ...pos, fallback: !!NEAREST_NOTE });
   const now = Date.now();
   // NOTAMs and TFRs at the same time; each keeps its own state, so one failing never hides the other
