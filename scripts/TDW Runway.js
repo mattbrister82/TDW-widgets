@@ -1085,11 +1085,15 @@ function buildWidget(metar, stale) {
   const foot = w.addStack();
   foot.centerAlignContent();
   const da = densityAltitude(metar);
+  let daNotes = [];
   if (da !== null) {
-    // DA is always an estimate ("≈", from the METAR and field elevation). Extra tags: "bkup wx",
+    // DA is always an estimate ("≈", from the METAR and field elevation). Extra tags:
     // "elev≈" (approximate field elevation), "no dewpt" (no humidity correction), "(set)" = your FT
-    const tags = [usingBk ? "bkup wx" : "", SITE.elevApprox ? "elev≈" : "", num(metar.dewp) === null ? "no dewpt" : "", SITE.elevSet ? "set elev" : ""].filter(Boolean);
-    const daT = foot.addText(`DA≈${da.toLocaleString("en-US")}′${tags.length ? ` ${tags.join(",")}` : ""}`);
+    // Backup weather isn't tagged here: the header and the amber line already name it.
+    // Small widget: the tags move to the amber line, so this row never gets cut off.
+    const tags = [SITE.elevApprox ? "elev≈" : "", num(metar.dewp) === null ? "no dewpt" : "", SITE.elevSet ? "set elev" : ""].filter(Boolean);
+    if (widgetSize() !== "medium") daNotes = tags.map((t) => `DA ${t}`);
+    const daT = foot.addText(`DA≈${da.toLocaleString("en-US")}′${tags.length && widgetSize() === "medium" ? ` ${tags.join(",")}` : ""}`);
     daT.minimumScaleFactor = 0.7;
     daT.font = Font.semiboldSystemFont(10);
     daT.textColor = da >= DA_ALERT_FT ? C.warn : C.text;
@@ -1104,21 +1108,21 @@ function buildWidget(metar, stale) {
   const df = new DateFormatter();
   df.useShortTimeStyle();
   const medium = widgetSize() === "medium";
-  const src = metar._source && metar._source !== STATION ? ` · ${metar._source.replace(/^K/, "")}` : "";
   const label = stale ? "⚠️ Cached " : (medium || da === null ? "Updated " : "");
   // Medium: "AMA METAR 8:53 PM" (airport named when it's a backup); small keeps "8:53 PM · AMA"
   const srcName = metar._source && metar._source !== STATION ? `${shortId(metar._source)} ` : "";
   // Report age next to its time: "8:53 PM (12m)"; orange past an hour
   const ageM = Math.max(0, Math.round(reportAgeMin(metar)));
   const age = isFinite(ageM) ? ` (${ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`})` : "";
+  // Small: no station name here (it's in the header and the amber line)
   const ft = foot.addText(medium ? `${stale ? "⚠️ Cached " : ""}${srcName}METAR ${df.string(obsDate(metar))}${age}`
-    : `${label}${df.string(obsDate(metar))}${age}${src}`);
+    : `${label}${df.string(obsDate(metar))}${age}`);
   ft.lineLimit = 1;
   ft.minimumScaleFactor = 0.7;
   ft.font = Font.systemFont(9);
   ft.textColor = stale || usingBk || ageM > 60 ? C.warn : C.label;
 
-  addAdvisory(w, reasons, ranked.unpavedBetter);
+  addAdvisory(w, [...reasons, ...daNotes], ranked.unpavedBetter);
   return w;
 }
 
