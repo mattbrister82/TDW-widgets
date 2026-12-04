@@ -78,6 +78,14 @@ function rangeWorst(range, speed, hdg) {
   return { xw, tw, hw };
 }
 
+// Network limits for the code below. Each widget can set these to its own run budget:
+// NET_OK() false = start no new request (or iCloud download); NET_TIMEOUT() = seconds for one.
+let NET_OK = () => true;
+let NET_TIMEOUT = () => 8;
+// SITE_LOCKED: set when a widget stops waiting for the airport lookup; a lookup that
+// finishes later then changes nothing (SITE, the backups)
+let SITE_LOCKED = false;
+
 // A saved JSON file, or null if it's missing or damaged (never throws, so one bad
 // file can't take the whole widget down).
 function readJson(fm, path) {
@@ -111,8 +119,9 @@ async function stationsNear(loc, kind) {
       // that radius (a degree of longitude is shorter the further north you are).
       const lonSpan = (span * 1.05) / Math.max(0.3, Math.cos((loc.lat * Math.PI) / 180));
       const box = [loc.lat - span, loc.lon - lonSpan, loc.lat + span, loc.lon + lonSpan].map((v) => v.toFixed(3)).join(",");
+      if (!NET_OK()) return [];
       const req = new Request(`https://aviationweather.gov/api/data/${kind}?bbox=${box}&format=json`);
-      req.timeoutInterval = 8;
+      req.timeoutInterval = NET_TIMEOUT();
       const data = await req.loadJSON();
       const list = (Array.isArray(data) ? data : [])
         .filter((x) => /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null)
@@ -294,14 +303,23 @@ function applyKnown() {
   return true;
 }
 
+// A runway record is usable: two end names numbered 01-36 (L/R/C), headings 0-360 that are
+// reciprocal (180° apart, ±10°), and not a water lane.
+function rwyRecordOk(r) {
+  if (!r || !Array.isArray(r.ids) || r.ids.length !== 2 || !Array.isArray(r.hdg) || r.hdg.length !== 2) return false;
+  const ok = r.ids.every((i) => typeof i === "string" && /^(0?[1-9]|[12]\d|3[0-6])[LRC]?$/.test(i.trim()));
+  const h = r.hdg.map(num);
+  if (!ok || h.some((v) => v === null || v < 0 || v > 360)) return false;
+  const diff = Math.abs((((h[1] - h[0]) % 360) + 360) % 360 - 180);
+  const s = String(r.surf || "").trim().toUpperCase();
+  return diff <= 10 && !/WATER/.test(s) && s !== "W";
+}
 // SITE from a full airport record (KNOWN_AIRPORTS, or the offline airport data).
 // Runways checked first: two end names, headings 0-360, no water lanes. A non-paved runway
 // with no surface given is "unknown" (never assumed grass).
 function applyRecord(k) {
   const hOk = (h) => num(h) !== null && h >= 0 && h <= 360;
-  const pairs = (Array.isArray(k.runways) ? k.runways : []).filter((r) => r && Array.isArray(r.ids) && r.ids.length === 2 &&
-    r.ids.every((i) => typeof i === "string" && /^\d{1,2}[LRC]?$/.test(i.trim())) && Array.isArray(r.hdg) && r.hdg.every(hOk) &&
-    !/WATER/i.test(String(r.surf || ""))).map((r) => {
+  const pairs = (Array.isArray(k.runways) ? k.runways : []).filter((r) => rwyRecordOk(r) && r.hdg.every(hOk)).map((r) => {
     const surf = r.paved ? null : r.surf || "unknown";
     return [{ id: r.ids[0], hdg: r.hdg[0], surf }, { id: r.ids[1], hdg: r.hdg[1], surf }];
   });
@@ -334,15 +352,22 @@ async function loadOffline(id) {
       if (!fm.fileExists(path)) continue;
       OFFLINE_DATA = true;
       if (fm.isFileStoredIniCloud && fm.isFileStoredIniCloud(path) && !fm.isFileDownloaded(path)) {
+        if (!NET_OK()) continue;                        // no time to download it now
         await fm.downloadFileFromiCloud(path);
       }
       const rec = JSON.parse(fm.readString(path))[key];
       if (!rec) continue; // not in this copy: try the next one
       const [lat, lon, elevFt, rwys] = rec;
       if (num(lat) === null || num(lon) === null || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Array.isArray(rwys)) continue; // damaged record
-      return { lat, lon, elevFt, magVarEast: 0, offline: true, runways: rwys.map((r) => ({
+      // Runways kept only when well formed (see rwyRecordOk); water lanes never
+      const list = rwys.filter((r) => Array.isArray(r)).map((r) => ({
         ids: [r[0], r[1]], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
-        paved: !r[9], surf: r[9] || null, hdgApprox: !!r[10] })) };
+        // Surface as the Airport Directory saves it ("grass", "dirt" ...); a raw code is converted
+        paved: !r[9], surf: !r[9] ? null : ["grass", "dirt", "gravel", "unknown", "water"].includes(r[9]) ? r[9] : surfaceKind(r[9]) || "unknown",
+        hdgApprox: !!r[10] })).filter(rwyRecordOk);
+      if (rwys.length && !list.length) continue;        // every runway malformed: try another source
+      const ef = num(elevFt);
+      return { lat: num(lat), lon: num(lon), elevFt: ef !== null && ef >= -1500 && ef <= 15000 ? ef : null, magVarEast: 0, offline: true, runways: list };
     } catch (e) { /* try the next place */ }
   }
   return null;
@@ -351,8 +376,9 @@ async function loadOffline(id) {
 // Ground elevation (ft) at a point from Open-Meteo, or null.
 async function groundElevFt(lat, lon) {
   try {
+    if (!NET_OK()) return null;
     const req = new Request(`https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lon}`);
-    req.timeoutInterval = 8;
+    req.timeoutInterval = NET_TIMEOUT();
     const d = await req.loadJSON();
     const g = num(d && d.elevation && d.elevation[0]);
     return g === null ? null : Math.round(g * 3.28084);
@@ -361,10 +387,11 @@ async function groundElevFt(lat, lon) {
     return null;
   }
 }
-// A finite number, or null (null, blank or whitespace text, booleans, NaN and Infinity are not numbers)
+// A finite number, or null. Only real numbers and plain decimal text ("12", "-3.5", " 7 ")
+// count; arrays ([5]), objects, booleans, blanks, hex, exponents and other text don't.
 const num = (v) => {
-  if (v === null || v === undefined || typeof v === "boolean") return null;
-  if (typeof v === "string" && !v.trim()) return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string" || !/^\s*[+-]?(\d+(\.\d*)?|\.\d+)\s*$/.test(v)) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
@@ -382,10 +409,13 @@ async function loadSite(needElev = true) {
   // runways or elevation in place if a lookup fails partway
   SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, magVarUnknown: true, runways: [], exact: false, hdgApprox: true };
   const off = await loadOffline(STATION); // the Airport Directory data
-  if (off) {
+  if (SITE_LOCKED) return;                // the widget moved on: change nothing
+  if (off && off.runways.length) {        // a record with no usable runway: try the online feed
     applyRecord(off);
     if (off.elevFt === null && needElev) {   // rare: no elevation in the data
-      SITE.elevFt = await groundElevFt(off.lat, off.lon);
+      const g = await groundElevFt(off.lat, off.lon);
+      if (SITE_LOCKED) return;
+      SITE.elevFt = g;
       SITE.elevApprox = SITE.elevFt !== null;
       if (SITE.elevFt === null && !SITE.elevWhy) SITE.elevWhy = "no elevation in the airport data";
     }
@@ -396,22 +426,27 @@ async function loadSite(needElev = true) {
   // The record must name this airport (ICAO, FAA or plain code); anything else is ignored
   const ids = [STATION, shortId(STATION), STATION.replace(/^K/, "")];
   const isThis = (r) => !!r && typeof r === "object" && [r.icaoId, r.faaId, r.id].some((x) => ids.includes(String(x || "").toUpperCase()));
+  // Saved record's age comes from when it was downloaded (_fetchedAt), not the file date: adding a
+  // ground elevation later rewrites the file but mustn't make an old record look current
   let a = null, old = false;
-  let age = NaN;
-  try { if (fm.fileExists(cache)) age = Date.now() - fm.modificationDate(cache).getTime(); } catch (e) { /* no saved copy */ }
-  if (age >= 0 && age < 30 * 86400000) { a = readJson(fm, cache); if (!isThis(a)) a = null; }   // a future date isn't trusted
+  const saved = readJson(fm, cache);
+  const age = saved ? Date.now() - (num(saved._fetchedAt) ?? NaN) : NaN;   // no date / a future date: not current
+  const current = age >= 0 && age < 30 * 86400000;
+  if (current && isThis(saved)) a = saved;
   if (!a) {
     try {
+      if (!NET_OK()) throw new Error("no time");
       const req = new Request(`https://aviationweather.gov/api/data/airport?ids=${STATION}&format=json`);
-      req.timeoutInterval = 8;
+      req.timeoutInterval = NET_TIMEOUT();
       const data = await req.loadJSON();
       if (Array.isArray(data)) {
         a = data.find(isThis) || null;
-        if (a) writeJson(fm, cache, a);
+        if (a) { a._fetchedAt = Date.now(); writeJson(fm, cache, a); }
       }
     } catch (e) { /* use the saved copy below, if any */ }
-    if (!a) { const c = readJson(fm, cache); if (isThis(c)) { a = c; old = !(age >= 0 && age < 30 * 86400000); } }
+    if (!a && isThis(saved)) { a = saved; old = !current; }
   }
+  if (SITE_LOCKED) return;
   SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, runways: [], exact: false,
     hdgApprox: true }; // online feed: headings = runway number x 10
   if (!a) {
@@ -421,9 +456,13 @@ async function loadSite(needElev = true) {
   }
   SITE.raw = a; // full airport record (runway lengths, surfaces) for scripts that need it
   SITE.recordOld = old; // saved copy past 30 days, used because the download failed
-  SITE.lat = num(a.lat);
-  SITE.lon = num(a.lon);
-  const e = num(a.elev) ?? num(a.elevation);
+  // Position, elevation and variation checked: anything out of range counts as missing
+  const la = num(a.lat), lo = num(a.lon);
+  const posOk = la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
+  SITE.lat = posOk ? la : null;
+  SITE.lon = posOk ? lo : null;
+  const e0 = num(a.elev) ?? num(a.elevation);
+  const e = e0 !== null && e0 >= -460 && e0 <= 4600 ? e0 : null;        // meters (-1,500 to 15,000 ft)
   if (e !== null) {
     SITE.elevRaw = e;                       // field elevation, meters
     // The feed gives meters (checked Dec 2026: KAMA 1099, TDW 1112, APA 1794 = 3,606 / 3,648 / 5,886 ft)
@@ -434,15 +473,17 @@ async function loadSite(needElev = true) {
     let g = num(a._groundElevM);
     if (g === null) {
       try {
+        if (!NET_OK()) throw new Error("no time");
         const req = new Request(`https://api.open-meteo.com/v1/elevation?latitude=${SITE.lat}&longitude=${SITE.lon}`);
-        req.timeoutInterval = 8;
+        req.timeoutInterval = NET_TIMEOUT();
         const d = await req.loadJSON();
         g = num(d && d.elevation && d.elevation[0]);
         if (g !== null) {
           a._groundElevM = g;
-          writeJson(fm, cache, a);
+          writeJson(fm, cache, a);     // _fetchedAt kept as it was: the record isn't any newer
         }
       } catch (err) { SITE.elevWhy = "ground elevation lookup failed"; }
+      if (SITE_LOCKED) return;
     }
     if (g !== null) {
       SITE.elevFt = Math.round(g * 3.28084); // Open-Meteo gives meters: no unit guessing (elevRaw stays null)
@@ -455,7 +496,7 @@ async function loadSite(needElev = true) {
   }
   // "6E", "10W", "-4", "+3", 0. A letter sets the side; otherwise the sign (east +). Anything else: unknown.
   const md = String(a.magdec ?? "").trim().match(/^([+-]?\d+(?:\.\d+)?)\s*([EW])?$/i);
-  if (md) {
+  if (md && Math.abs(Number(md[1])) <= 30) {                            // larger values: not believable here
     const v = Number(md[1]), side = (md[2] || "").toUpperCase();
     SITE.magVarEast = side === "W" ? -Math.abs(v) : side === "E" ? Math.abs(v) : v;
   }
@@ -475,6 +516,7 @@ function runwaysFrom(list) {
     if (parts.length !== 2) continue;
     const ends = parts.map((p) => p.trim().match(/^(\d{1,2})([LRC]?)$/));
     if (!ends[0] || !ends[1] || ends.some((e) => +e[1] < 1 || +e[1] > 36)) continue; // runway numbers 01-36 only
+    if (Math.abs(+ends[0][1] - +ends[1][1]) !== 18) continue;            // ends must be reciprocal (17/35)
     if (/WATER/i.test(String(r.surface || "")) || String(r.surface || "").trim().toUpperCase() === "W") continue;
     const surf = surfaceKind(r.surface);
     const [a, b] = Number(ends[0][1]) <= Number(ends[1][1]) ? ends : [ends[1], ends[0]];
@@ -499,13 +541,14 @@ function runwaysFrom(list) {
 async function fillBackup(needTaf) {
   if (!CUSTOM || NEAREST) return;
   if (SITE.lat === null || SITE.lat === undefined || SITE.lon === null || SITE.lon === undefined) return;
-  if (!BACKUP_STATION) BACKUP_STATION = await nearestWith("metar");
-  if (needTaf && !BACKUP_TAF_STATION) BACKUP_TAF_STATION = await nearestWith("taf");
+  if (!BACKUP_STATION) { const b = await nearestWith("metar"); if (!SITE_LOCKED) { BACKUP_STATION = b; BACKUP_AUTO = !!b; } }
+  if (needTaf && !BACKUP_TAF_STATION) { const b = await nearestWith("taf"); if (!SITE_LOCKED) BACKUP_TAF_STATION = b; }
 }
 
 // AUTO_BACKUP: the saved file behind each automatic backup, so a widget can drop it when that
 // backup stops reporting (the next run looks again instead of waiting 30 days)
 const AUTO_BACKUP = {};
+let BACKUP_AUTO = false;   // the METAR backup was picked automatically (not typed in)
 async function nearestWith(kind) {
   const fm = FileManager.local();
   const cache = fm.joinPath(fm.documentsDirectory(), `wx-near-${STATION}-${kind}.json`);
@@ -513,11 +556,13 @@ async function nearestWith(kind) {
   const saved = readJson(fm, cache);
   let age = NaN;
   try { if (saved) age = Date.now() - fm.modificationDate(cache).getTime(); } catch (e) { /* look again */ }
-  if (saved && age >= 0 && age < 30 * 86400000 && /^[A-Z][A-Z0-9]{3}$/.test(String(saved.id || ""))) return saved.id;
+  const nm = saved ? num(saved.nm) : null;
+  if (saved && age >= 0 && age < 30 * 86400000 && /^[A-Z][A-Z0-9]{3}$/.test(String(saved.id || "")) &&
+      saved.id !== STATION && saved.for === STATION && nm !== null && nm >= 0 && nm <= 60) return saved.id;
   const list = await stationsNear({ lat: SITE.lat, lon: SITE.lon }, kind);
   const pick = list.find((x) => x.id !== STATION && x.d <= 60);
   if (!pick) return null;
-  writeJson(fm, cache, { id: pick.id, nm: Math.round(pick.d) });
+  writeJson(fm, cache, { id: pick.id, nm: Math.round(pick.d), for: STATION });
   return pick.id;
 }
 
@@ -526,6 +571,13 @@ async function nearestWith(kind) {
 // so it's only a fallback when the airport record has none. No unit guessing: the airport
 // feed and METAR both give meters. Your "FT" value always wins (SITE.elevSet).
 function useMetarElevation(m) {
+  // Offline record with no usable field elevation (and no ground lookup): the primary
+  // station's sensor elevation, marked approximate
+  const sensor0 = m && m._source === STATION && num(m.elev) !== null ? num(m.elev) * 3.28084 : null;
+  if (CUSTOM && SITE.exact && (SITE.elevFt === null || SITE.elevFt === undefined) && sensor0 !== null && ELEV_OVERRIDE_FT === null) {
+    SITE.elevFt = Math.round(sensor0);
+    SITE.elevApprox = true;
+  }
   if (!CUSTOM || SITE.exact) {
     if (ELEV_OVERRIDE_FT !== null) { SITE.elevFt = ELEV_OVERRIDE_FT; SITE.elevApprox = false; SITE.elevGround = false; SITE.elevSet = true; }
     return;
@@ -1387,7 +1439,7 @@ function rankRunways(metar) {
   const max = Math.max(spd, gst);
   if (dir === "VRB") return { mode: "variable", list: [], max, msg: `Variable ${spd} kt` };
   if (dir === null) return { mode: "nodir", list: [], max, msg: "Wind direction not reported" };
-  if (!SITE.runways.length) return { mode: "norwy", list: [], msg: `No runway data for ${LABEL}` };
+  if (!SITE.runways.length) return { mode: "norwy", list: [], msg: typeof SITE_TIMED_OUT !== "undefined" && SITE_TIMED_OUT ? `Airport data for ${LABEL} not loaded in time` : `No runway data for ${LABEL}` };
   // Runway headings from the runway number are MAGNETIC; METAR wind is TRUE. Without the local
   // variation the components could be 20° off, so no runway is ranked.
   if (SITE.magVarUnknown) return { mode: "novar", list: [], max, msg: "Runway winds unknown: no magnetic variation" };
@@ -1397,7 +1449,12 @@ function rankRunways(metar) {
   // (which is always counted). A malformed range is ignored and flagged (rangeBad).
   const range = rangeChecked(metar);
   const rangeOk = range && !range.bad ? range : null;
-  const rangeMag = rangeOk && { from: rangeOk.from - SITE.magVarEast, to: rangeOk.to - SITE.magVarEast };
+  // Headings worked out from the runway number are within ±5° (a runway number is its
+  // magnetic heading rounded to 10°): the wind is treated as anywhere in that band, so the
+  // "≤" bounds are the worst case. No other uncertainty is assumed.
+  const pad = SITE.hdgApprox ? 5 : 0;
+  const base = rangeOk || (pad ? { from: dir, to: dir } : null);
+  const rangeMag = base && { from: base.from - SITE.magVarEast - pad, to: base.to - SITE.magVarEast + pad };
   const list = SITE.runways.map((r, i) => {
     const c = components(windMag, spd, r.hdg);
     c._i = i;                                    // own slot: same-named runways never overwrite each other
@@ -1415,7 +1472,9 @@ function rankRunways(metar) {
     }
     return { ...r, ...c };
   }).sort((a, b) => pavedFirst(a, b) || b.hwRaw - a.hwRaw || a.xw - b.xw); // unrounded headwind
-  return { mode: "wind", list, rangeBad: !!(range && range.bad) }; // every runway end, best first (paved before grass)
+  // Paved preferred, but say so when an unpaved end has at least 5 kt more headwind
+  const ub = !list[0].surf ? list.find((r) => r.surf && r.hwRaw >= list[0].hwRaw + 5) : null;
+  return { mode: "wind", list, rangeBad: !!(range && range.bad), unpavedBetter: ub || null }; // every runway end, best first
 }
 
 // "180T@15G25": METAR wind direction is TRUE. Missing direction: "dir?"; invalid wind: "Wind ?"
@@ -1480,7 +1539,7 @@ function addRow(w, rwy, best) {
   // Best wind alignment (not a runway approval): green ⭐ only when the inputs are reliable;
   // amber ⚠️ with backup/cached weather, approximate headings or a possible tailwind
   const tailRisk = rwy.hw < 0 || rwy.gtw > 0 || rwy.vtw > 0;
-  const caution = best && (BEST_CAUTION || tailRisk || !!SITE.hdgApprox || !!SITE.recordOld);
+  const caution = best && (BEST_CAUTION || tailRisk || !!SITE.hdgApprox || !!SITE.recordOld || rwy.surf === "unknown");
   row.backgroundColor = best ? (caution ? C.cautionBg : C.bestBg) : C.rowBg;
   const name = row.addText(best ? `${rwyLabel(rwy)} ${caution ? "⚠️" : "⭐"}` : rwyLabel(rwy));
   name.font = Font.heavySystemFont(20);

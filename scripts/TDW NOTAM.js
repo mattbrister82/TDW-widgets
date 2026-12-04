@@ -57,6 +57,14 @@ let BACKUP_STATION = PARAM_CODES[1] || (CUSTOM ? null : TDW.backup);   // METAR 
 let BACKUP_TAF_STATION = BACKUP_STATION;                               // TAF backup
 
 
+// Network limits for the code below. Each widget can set these to its own run budget:
+// NET_OK() false = start no new request (or iCloud download); NET_TIMEOUT() = seconds for one.
+let NET_OK = () => true;
+let NET_TIMEOUT = () => 8;
+// SITE_LOCKED: set when a widget stops waiting for the airport lookup; a lookup that
+// finishes later then changes nothing (SITE, the backups)
+let SITE_LOCKED = false;
+
 // A saved JSON file, or null if it's missing or damaged (never throws, so one bad
 // file can't take the whole widget down).
 function readJson(fm, path) {
@@ -86,8 +94,9 @@ async function stationsNear(loc, kind) {
       // that radius (a degree of longitude is shorter the further north you are).
       const lonSpan = (span * 1.05) / Math.max(0.3, Math.cos((loc.lat * Math.PI) / 180));
       const box = [loc.lat - span, loc.lon - lonSpan, loc.lat + span, loc.lon + lonSpan].map((v) => v.toFixed(3)).join(",");
+      if (!NET_OK()) return [];
       const req = new Request(`https://aviationweather.gov/api/data/${kind}?bbox=${box}&format=json`);
-      req.timeoutInterval = 8;
+      req.timeoutInterval = NET_TIMEOUT();
       const data = await req.loadJSON();
       const list = (Array.isArray(data) ? data : [])
         .filter((x) => /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null)
@@ -162,6 +171,17 @@ let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.mag
 
 
 
+// A runway record is usable: two end names numbered 01-36 (L/R/C), headings 0-360 that are
+// reciprocal (180° apart, ±10°), and not a water lane.
+function rwyRecordOk(r) {
+  if (!r || !Array.isArray(r.ids) || r.ids.length !== 2 || !Array.isArray(r.hdg) || r.hdg.length !== 2) return false;
+  const ok = r.ids.every((i) => typeof i === "string" && /^(0?[1-9]|[12]\d|3[0-6])[LRC]?$/.test(i.trim()));
+  const h = r.hdg.map(num);
+  if (!ok || h.some((v) => v === null || v < 0 || v > 360)) return false;
+  const diff = Math.abs((((h[1] - h[0]) % 360) + 360) % 360 - 180);
+  const s = String(r.surf || "").trim().toUpperCase();
+  return diff <= 10 && !/WATER/.test(s) && s !== "W";
+}
 
 // Offline airport data, saved by the "Airport Directory" script (OurAirports database)
 // in the "Airport Data" folder
@@ -184,24 +204,32 @@ async function loadOffline(id) {
       if (!fm.fileExists(path)) continue;
       OFFLINE_DATA = true;
       if (fm.isFileStoredIniCloud && fm.isFileStoredIniCloud(path) && !fm.isFileDownloaded(path)) {
+        if (!NET_OK()) continue;                        // no time to download it now
         await fm.downloadFileFromiCloud(path);
       }
       const rec = JSON.parse(fm.readString(path))[key];
       if (!rec) continue; // not in this copy: try the next one
       const [lat, lon, elevFt, rwys] = rec;
       if (num(lat) === null || num(lon) === null || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Array.isArray(rwys)) continue; // damaged record
-      return { lat, lon, elevFt, magVarEast: 0, offline: true, runways: rwys.map((r) => ({
+      // Runways kept only when well formed (see rwyRecordOk); water lanes never
+      const list = rwys.filter((r) => Array.isArray(r)).map((r) => ({
         ids: [r[0], r[1]], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
-        paved: !r[9], surf: r[9] || null, hdgApprox: !!r[10] })) };
+        // Surface as the Airport Directory saves it ("grass", "dirt" ...); a raw code is converted
+        paved: !r[9], surf: !r[9] ? null : ["grass", "dirt", "gravel", "unknown", "water"].includes(r[9]) ? r[9] : surfaceKind(r[9]) || "unknown",
+        hdgApprox: !!r[10] })).filter(rwyRecordOk);
+      if (rwys.length && !list.length) continue;        // every runway malformed: try another source
+      const ef = num(elevFt);
+      return { lat: num(lat), lon: num(lon), elevFt: ef !== null && ef >= -1500 && ef <= 15000 ? ef : null, magVarEast: 0, offline: true, runways: list };
     } catch (e) { /* try the next place */ }
   }
   return null;
 }
 
-// A finite number, or null (null, blank or whitespace text, booleans, NaN and Infinity are not numbers)
+// A finite number, or null. Only real numbers and plain decimal text ("12", "-3.5", " 7 ")
+// count; arrays ([5]), objects, booleans, blanks, hex, exponents and other text don't.
 const num = (v) => {
-  if (v === null || v === undefined || typeof v === "boolean") return null;
-  if (typeof v === "string" && !v.trim()) return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string" || !/^\s*[+-]?(\d+(\.\d*)?|\.\d+)\s*$/.test(v)) return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
@@ -216,6 +244,7 @@ function writeJson(fm, path, obj) {
 // AUTO_BACKUP: the saved file behind each automatic backup, so a widget can drop it when that
 // backup stops reporting (the next run looks again instead of waiting 30 days)
 const AUTO_BACKUP = {};
+let BACKUP_AUTO = false;   // the METAR backup was picked automatically (not typed in)
 
 // ---------- Settings ----------
 const REFRESH_MINUTES = 30;
