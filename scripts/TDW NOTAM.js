@@ -289,9 +289,7 @@ async function searchNotams(id) {
     let dup = false;
     for (const r of j.notamList) {
       // Required: an object with a NOTAM number, dates and text; anything else makes the download partial
-      const str = (v) => typeof v === "string" && v.trim().length > 0;
-      if (!r || typeof r !== "object" || !str(r.notamNumber) || !str(r.startDate) || !str(r.endDate) ||
-          !(str(r.traditionalMessageFrom4thWord) || str(r.traditionalMessage))) { why = "malformed record"; }
+      if (!wellFormed(r)) { why = "malformed record"; }
       const k = notamKey(r);
       if (ids.has(k)) dup = true;
       ids.add(k);
@@ -306,8 +304,14 @@ async function searchNotams(id) {
   return { list, complete, total, why };
 }
 
-// One identity for a NOTAM, used for paging checks, duplicates and merging saved copies
+// Identity of one record in a download (paging checks, duplicates): includes transactionID
 const notamKey = (r) => `${r && r.icaoId || ""}|${r && r.facilityDesignator || ""}|${r && r.notamNumber || ""}|${r && r.transactionID || ""}`;
+// Identity of the NOTAM itself (merging saved copies): no transactionID, which may change when
+// the FAA updates a NOTAM, so an updated NOTAM never shows twice
+const notamId = (r) => `${r && r.icaoId || ""}|${r && r.facilityDesignator || ""}|${String(r && r.notamNumber || "").trim()}`;
+const wellFormed = (r) => { const str = (v) => typeof v === "string" && v.trim().length > 0;
+  return !!r && typeof r === "object" && str(r.notamNumber) && str(r.startDate) && str(r.endDate) &&
+    (str(r.traditionalMessageFrom4thWord) || str(r.traditionalMessage)); };
 const isInt = (v) => Number.isInteger(v) && v >= 0;
 
 // NOTAM state: "current" (complete download), "incomplete" (some pages missing),
@@ -320,18 +324,21 @@ async function fetchNotams(ap) {
     const c = readJson(fm, cache);
     const age = c ? Date.now() - num(c.t) : NaN;
     return c && c.v === CACHE_SCHEMA && c.station === ID && Array.isArray(c.list) && c.complete &&
+      c.list.every(wellFormed) && (!Number.isInteger(c.total) || c.total === c.list.length) &&
       age >= 0 && age <= MAX_CACHE_HOURS * 3600000 ? c : null;
   };
   try {
     const r = await searchNotams(ID);
     const t = Date.now();
-    if (r.complete) { writeJson(fm, cache, { v: CACHE_SCHEMA, station: ID, t, list: r.list, complete: true }); return { state: "current", list: r.list, t }; }
+    if (r.complete) { writeJson(fm, cache, { v: CACHE_SCHEMA, station: ID, t, list: r.list, total: r.list.length, complete: true }); return { state: "current", list: r.list, t }; }
     // Partial: never replaces a complete saved copy. Restrictions from that copy (up to
     // MAX_CACHE_HOURS old) that the partial download didn't reach are added, marked "cached".
     const c = saved();
-    const have = new Set(r.list.map(notamKey));
-    const extra = c ? c.list.filter((n) => n && !have.has(notamKey(n))).map((n) => ({ ...n, _cached: c.t })) : [];
-    return { state: "incomplete", list: [...r.list, ...extra], t, got: r.list.length, total: r.total, why: r.why, cachedT: c ? c.t : null };
+    // Only well-formed live records count as "already have": a malformed one can't hide a saved restriction
+    const have = new Set(r.list.filter(wellFormed).map(notamId));
+    const extra = c ? c.list.filter((n) => !have.has(notamId(n))).map((n) => ({ ...n, _cached: c.t })) : [];
+    return { state: "incomplete", list: [...r.list, ...extra], t, got: r.list.length, total: r.total, why: r.why,
+      cachedT: extra.length ? c.t : null, cachedN: extra.length };
   } catch (e) {
     console.log(`NOTAMs: ${e}`);
     const c = saved();
@@ -440,15 +447,15 @@ function notamItems(list, now) {
   const seen = new Set();
   for (const n of list || []) {
     if (!n || typeof n !== "object") continue;
-    const st = String(n.status ?? "Active").trim();
+    const st = String(n.status ?? "").trim();                      // missing status: unverified, not "Active" 
     if (n.cancelledOrExpired === true || /^(cancel+ed|expired|inactive|deleted)$/i.test(st)) continue;
-    const statusOdd = !/^active$/i.test(st);                       // unknown status: kept, flagged
+    const statusOdd = !/^active$/i.test(st);                       // missing or unknown status: kept, flagged
     const key = notamKey(n) + (n.notamNumber ? "" : JSON.stringify(n).slice(0, 80));
     if (seen.has(key)) continue;
     seen.add(key);
     const start = notamTime(n.startDate), end = notamTime(n.endDate);
     const endEst = /EST/i.test(String(n.endDate || ""));
-    const badDates = statusOdd || !Number.isFinite(start) || Number.isNaN(end) || end <= start;   // unreadable, impossible, reversed or odd status
+    const badDates = statusOdd || !wellFormed(n) || !Number.isFinite(start) || Number.isNaN(end) || end <= start;   // unreadable, impossible, reversed or odd status
     if (!badDates) {
       if (end <= now && !endEst) continue;                        // over
       if (start > now + UPCOMING_HRS * 3600000) continue;         // too far ahead
@@ -464,7 +471,7 @@ function notamItems(list, now) {
       /\d{4}\s*-\s*\d{4}|\bSR\b|\bSS\b|INTMT|INTERMITTENT|WKDAYS|WEEKDAYS|WKEND|WEEKENDS|NIGHTS?/.test(body)) || /\bINTMT\b|\bINTERMITTENT\b/.test(body);
     items.push({ ...c, sev: badDates && c.sev === "info" ? "orange" : c.sev, text: plain(n) || `Unreadable NOTAM ${n.notamNumber || ""}: see briefing`.trim(), start: badDates ? now : start,
       end: badDates ? NaN : end, endEst, estPassed: !badDates && endEst && end <= now, badDates, daily,
-      active: badDates || start <= now, id: n.notamNumber, cached: n._cached ? num(n._cached) || true : false });
+      active: badDates || start <= now, unverified: statusOdd || !wellFormed(n), id: n.notamNumber, cached: n._cached ? num(n._cached) || true : false });
   }
   return items;
 }
@@ -524,9 +531,9 @@ const dirOf = (b) => DIRS[Math.round(b / 45) % 8];
 function altText(v, uom, ref, low) {
   const n = num(v), u = String(uom || "").toUpperCase(), r = String(ref || "").toUpperCase();
   if (n === null || n < 0) return "alt ?";
-  if (low && n === 0 && (r === "HEI" || !r)) return "SFC";         // 0 AGL = surface; "0′ MSL" stays as written
+  if (low && n === 0 && r === "HEI" && (u === "FT" || !u)) return "SFC";   // only 0 AGL = surface; no reference -> "0′ (ref ?)" 
   if (u === "FL") return n > 0 && n < 1000 ? `FL${String(n).padStart(3, "0")}` : "alt ?";
-  if (u !== "FT") return `${n} ${u || "?"}`;
+  if (u !== "FT") return `${n} ${u || "units ?"} (alt ?)`;
   // No "unlimited" shown: no real file used one, and no documented threshold was found
   return `${n.toLocaleString("en-US")}′ ${r === "HEI" ? "AGL" : r === "ALT" ? "MSL" : "(ref ?)"}`;
 }
@@ -543,7 +550,9 @@ const tfrIdOk = (x, id) => {
 const tfrXmlOk = (x) => typeof x === "string" && /<XNOTAM-Update[\s>]/.test(x) && /<\/XNOTAM-Update>\s*$/.test(x.trim());
 const modTime = (s) => { const m = String(s || "").match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})(?::(\d{2}))?$/);
   if (!m) return NaN; const v = Date.UTC(+m[3], +m[1] - 1, +m[2], +m[4], +m[5], +(m[6] || 0));
-  return new Date(v).getUTCDate() === +m[2] && +m[4] < 24 && +m[5] < 60 ? v : NaN; };
+  const d = new Date(v);
+  return d.getUTCFullYear() === +m[3] && d.getUTCMonth() === +m[1] - 1 && d.getUTCDate() === +m[2] &&
+    +m[4] < 24 && +m[5] < 60 && +(m[6] || 0) < 60 ? v : NaN; };
 async function loadTfrDetail(fm, id, mod, modRaw) {
   const dir = fm.joinPath(fm.documentsDirectory(), "notam-tfr");
   try { if (!fm.fileExists(dir)) fm.createDirectory(dir, true); } catch (e) { /* cache optional */ }
@@ -588,13 +597,13 @@ async function tfrList(fm) {
     const by = new Map();
     for (const x of list) { const o = by.get(x.notam_id); if (!o || (modTime(x.mod_date) || 0) > (modTime(o.mod_date) || 0)) by.set(x.notam_id, x); }
     list.length = 0; list.push(...by.values());
-    writeJson(fm, cache, { t: Date.now(), list });
+    writeJson(fm, cache, { v: CACHE_SCHEMA, t: Date.now(), list });
     return { list, t: Date.now(), cached: false };
   } catch (e) {
     console.log(`TFR list: ${e}`);
     const c = readJson(fm, cache);
     const age = c ? Date.now() - num(c.t) : NaN;
-    if (c && Array.isArray(c.list) && c.list.every((x) => x && typeof x.notam_id === "string" && /^\d\/\d+$/.test(x.notam_id)) &&
+    if (c && c.v === CACHE_SCHEMA && Array.isArray(c.list) && c.list.every((x) => x && typeof x.notam_id === "string" && /^\d\/\d+$/.test(x.notam_id)) &&
         age >= 0 && age <= TFR_CACHE_HOURS * 3600000) return { list: c.list, t: c.t, cached: true };
     return null;
   }
@@ -674,7 +683,9 @@ async function fetchTfrs(now, ap) {
         const altHere = `${altText(tag(g, "valDistVerLower")[0], tag(g, "uomDistVerLower")[0], tag(g, "codeDistVerLower")[0], true)}–` +
           `${altText(tag(g, "valDistVerUpper")[0], tag(g, "uomDistVerUpper")[0], tag(g, "codeDistVerUpper")[0], false)}`;
         alts.add(altHere);
-        keep.push({ ...r, eff, exp, active: timesBad || eff <= now, timesBad, sched: /TRUE/i.test(tag(g, "isScheduledTfrArea")[0] || ""), alt: altHere });
+        const shape = poly.map((v) => `${v.lat.toFixed(4)},${v.lon.toFixed(4)}`).join(";");   // outline identity
+        keep.push({ ...r, eff, exp, active: timesBad || eff <= now, timesBad, sched: /TRUE/i.test(tag(g, "isScheduledTfrArea")[0] || ""), alt: altHere,
+          shape });
       }
     }
     if (!groups.length) { badArea++; return; }                         // no area structure: unreadable
@@ -693,13 +704,14 @@ async function fetchTfrs(now, ap) {
       }
     }
     // Every qualifying area is its own item (own distance, altitudes and times); sorting and space
-    // decide what shows. Identical areas (same distance, altitudes and times) are merged.
+    // decide what shows. Only truly identical areas (same outline, altitudes, times and schedule) are merged.
     const seenA = new Set();
     for (const a of keep.sort((p, q) => (q.active - p.active) || p.d - q.d)) {
-      const key = `${Math.round(a.d * 10)}|${a.alt}|${a.eff}|${a.exp}`;
+      const key = `${a.shape}|${a.alt}|${a.eff}|${a.exp}|${a.sched}`;
       if (seenA.has(key)) continue;
       seenA.add(key);
-      const where = a.d < 0.5 ? "over the airport" : `${Math.round(a.d)} nm ${dirOf(a.brg)}`;
+      // Inside (airport within the outline) vs near the edge
+      const where = a.d === 0 ? "over the airport (inside)" : a.d < 1 ? `edge <1 nm ${dirOf(a.brg)}` : `${Math.round(a.d)} nm ${dirOf(a.brg)}`;
       items.push({ cat: "tfr", sev: a.d <= TFR_NEAR_NM + EDGE_NM ? "red" : "orange", head: uas ? "UAS TFR" : "TFR",
         text: `${outdated ? "OUTDATED COPY: " : ""}${uas ? "UAS TFR (verify if it applies to you)" : `${titleCase(t.type)} TFR`} ${where}`,
         sub: `${a.alt}${areas > 1 ? ` · ${areas} areas${alts.size > 1 ? ", altitudes differ" : ""}` : ""}`,
@@ -742,6 +754,7 @@ function whenText(ms) {
 }
 // "until Fri 6 PM", "until ~Fri 6 PM" (estimated end), "permanent", "starts Mon 8 AM"
 function timeText(it) {
+  if (it.unverified) return "unverified record: see NOTAM";
   if (it.badDates) return "dates unclear: see NOTAM";
   if (it.estPassed) return "est. end passed, still listed";
   if (!it.active) return `starts ${whenText(it.start)}`;
@@ -752,7 +765,7 @@ function timeText(it) {
 }
 // Very short tag for the small widget's "+" line: "TWY K", "AWOS", "TFR 24 nm"
 function shortTag(it) {
-  if (it.cat === "tfr") return `${it.head === "UAS TFR" ? "UAS TFR" : "TFR"} ${it.d < 0.5 ? "here" : `${Math.round(it.d)} nm`}`;
+  if (it.cat === "tfr") return `${it.head === "UAS TFR" ? "UAS TFR" : "TFR"} ${it.d === 0 ? "here" : it.d < 1 ? "<1 nm" : `${Math.round(it.d)} nm`}`;
   if (it.cat === "other" && it.head) return titleCase(it.head.replace(/ \(COND\.\)$/, ""));   // "Obstacle", "Parachute Jumps"
   const m = it.text.match(/^(RWY|TWY) ([A-Z0-9/]+)/);
   if (m) return `${m[1]} ${m[2]}`;
@@ -788,6 +801,8 @@ function widgetSize() {
 let NEAREST_NOTE = "";
 let SEARCH_DONE = false;             // set when the run moves on; a late lookup can't change the airport then
 const pick = (id, backup) => { if (!SEARCH_DONE) setStation(id, backup); return !SEARCH_DONE; };
+// Stops waiting after s seconds. It does not cancel the request itself (Scriptable can't), so the
+// run budget is a best-effort limit: each request also gets a timeout from the time left.
 const withTimeout = (p, s) => Promise.race([p, new Promise((_, rej) => Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))))]);
 // Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
 function bestCode(keys) {
@@ -807,7 +822,7 @@ async function airportIndex() {
       const info = JSON.parse(fm.readString(infoP));
       const lf = FileManager.local(), idxP = lf.joinPath(lf.documentsDirectory(), "notam-airport-index.json");
       const idx = readJson(lf, idxP);
-      if (idx && idx.updated === info.updated && Array.isArray(idx.a) && idx.a.length &&
+      if (idx && idx.v === CACHE_SCHEMA && idx.updated === info.updated && Array.isArray(idx.a) && idx.a.length &&
           idx.a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180)) return idx.a;
       // Build: one entry per airport (the same airport appears under several codes)
       const seen = new Map();
@@ -828,7 +843,7 @@ async function airportIndex() {
       // Complete only if it covers about all the airports the directory says it saved
       const want = num(info.airports);
       if (want && a.length < want * 0.95) { console.log(`Airport index: ${a.length} of ${want}`); return null; }
-      writeJson(lf, idxP, { updated: info.updated, a });
+      writeJson(lf, idxP, { v: CACHE_SCHEMA, updated: info.updated, a });
       return a;
     } catch (e) { console.log(`Airport index: ${e}`); }
   }
@@ -875,7 +890,8 @@ async function resolveNearestAirport() {
     }
   }
   // No airport data: nearest weather-reporting airport, from the same location (no second GPS request)
-  const mets = remainingS() > 14 ? await stationsNear(loc, "metar") : [];
+  // stationsNear (shared code) uses its own 8 s timeout per try, up to 2 tries: only started with room for both
+  const mets = remainingS() > 18 ? await stationsNear(loc, "metar") : [];
   if (mets.length && pick(mets[0].id, null)) {
     NEAREST_NM = mets[0].d;
     if (mets[0].d > 3) LABEL += ` ${Math.round(mets[0].d)}nm`;
@@ -923,7 +939,7 @@ function srcText(name, s) {
   // TFR list downloaded now, but some area details from saved files: say how old the oldest is
   if (name === "TFRs" && s.savedUsed && s.oldest) when += ` (list; ${s.savedUsed} details saved, up to ${ageText(s.oldest)})`;
   if (s.state !== "incomplete") return `${name} ${when}`;
-  if (name === "NOTAMs") return `${name} PARTIAL (${s.got} of ${s.total ?? "?"}) ${clock(s.t)}`;
+  if (name === "NOTAMs") return `${name} PARTIAL (${s.got} of ${s.total ?? "?"}) ${clock(s.t)}${s.cachedN ? ` + ${s.cachedN} CACHED ${ageText(s.cachedT)}` : ""}`;
   const bits = [s.missing ? `${s.missing} unread` : "", s.badArea ? `${s.badArea} unreadable area` : ""].filter(Boolean);
   return `${name} ${s.cached ? `CACHED ${ageText(s.t)}, ` : ""}PARTIAL (${bits.join(", ")})${s.cached ? "" : ` ${clock(s.t)}`}`;
 }
@@ -962,9 +978,13 @@ function header(w, ctx, right) {
 // Small widget: the same information, compacted to fit: one status line for both sources, any
 // warnings, then a short advisory
 function footerSmall(w, ctx) {
-  const st = (n, s) => `${n} ${s.state === "current" && !s.cached ? "✓" : s.state === "unavailable" ? "✗" : s.state === "incomplete" ? "partial" : "cached"}`;
+  const st = (n, s) => `${n} ${s.state === "current" && !s.cached ? "✓" : s.state === "unavailable" ? "✗" :
+    s.state === "incomplete" ? (s.cached || s.cachedN ? "partial+cached" : "partial") : "cached"}`;
   txt(w, `${allOk(ctx) ? "" : "⚠️ "}${st("NOTAMs", ctx.notam)} · ${st("TFRs", ctx.tfr)} · ${clock(Date.now(), true)}`, 9, "", allOk(ctx) ? COL.label : COL.orange, 2);
   if (ctx.tfr.unmapped) txt(w, `⚠️ ${ctx.tfr.unmapped} unmapped TFR${ctx.tfr.unmapped > 1 ? "s" : ""}`, 9, "", COL.orange);
+  // Nationwide and far-away notices: listed, plain (they don't hold back green: your choice)
+  const nf = [ctx.tfr.national ? `${ctx.tfr.national} national` : "", ctx.tfr.far ? `${ctx.tfr.far} distant` : ""].filter(Boolean);
+  if (nf.length) txt(w, `TFRs not mapped: ${nf.join(" · ")}`, 9, "", COL.label);
   if (ctx.note) txt(w, `📍 ${ctx.note}`, 9, "", COL.orange, 2);
   txt(w, "Advisory only · full briefing required", 9, "", COL.label);
 }
@@ -978,6 +998,8 @@ function footer(w, ctx, size = 10) {
   txt(w, ADVISORY, size, "", COL.label, 2);
 }
 const footerLines = (ctx) => 3 + (tfrNotes(ctx) ? 1 : 0) + (ctx.note ? 1 : 0);
+// Small widget footer lines (status, unmapped, national/distant, note, advisory)
+const smallFooterLines = (ctx) => 2 + (ctx.tfr.unmapped ? 1 : 0) + (ctx.tfr.national || ctx.tfr.far ? 1 : 0) + (ctx.note ? 2 : 0);
 
 // "No priority NOTAMs" is said only when both sources are current and complete
 function allClear(ctx) {
@@ -988,12 +1010,19 @@ function allClear(ctx) {
   return { text: `No priority NOTAMs or mapped TFRs found`, color: COL.green };
 }
 
+// Header counts: "active" = in effect now with no schedule or record doubts; scheduled or
+// unverified ones are counted apart ("sched / check"), upcoming = starts within UPCOMING_HRS
+function counts(items, long) {
+  const now = items.filter((i) => i.active), firm = now.filter((i) => !i.daily && !i.badDates).length;
+  const soft = now.length - firm, up = items.length - now.length;
+  return `${firm} active${soft ? ` · ${soft} ${long ? "sched/check" : "sched"}` : ""}${up ? ` · ${up} ${long ? "upcoming" : "up"}` : ""}`;
+}
 // Small: the single most important item, big; the next ones as short tags
 function buildSmall(w, ctx) {
   const top = ctx.items.filter((i) => i.sev !== "info");
   const act = ctx.items.filter((i) => i.active).length;
   const up = ctx.items.length - act;
-  header(w, ctx, `${act} active${up ? ` · ${up} up` : ""}`);
+  header(w, ctx, counts(ctx.items, false));
   w.addSpacer(8);
   if (!top.length) {
     const c = allClear(ctx);
@@ -1003,12 +1032,14 @@ function buildSmall(w, ctx) {
   } else {
     const it = top[0];
     txt(w, it.head || CATS[it.cat].big, 11, "bold", sevColor(it.sev));
-    txt(w, fit(it.text, 70), 14, "heavy", COL.white, 3);        // up to 3 lines: closure conditions kept
-    if (it.sub) txt(w, fit(it.sub, 60), 11, "semi", COL.text, 2); // TFR altitudes
+    // Footer lines are reserved first: a bigger footer means fewer lines for the item
+    const room = smallFooterLines(ctx) > 3;
+    txt(w, fit(it.text, room ? 48 : 70), 14, "heavy", COL.white, room ? 2 : 3);   // closure conditions kept when possible
+    if (it.sub) txt(w, fit(it.sub, 40), 11, "semi", COL.text, 1); // TFR altitudes
     txt(w, `${it.id ? `${it.id} · ` : ""}${it.cached ? `cached ${typeof it.cached === "number" ? ageText(it.cached) : ""} · ` : ""}${timeText(it)}`, 11, "", COL.label);
     if (top.length > 1) {
       w.addSpacer(3);
-      const n = footerLines(ctx) > 3 ? 1 : 3;                 // fewer tags when warnings need the room
+      const n = smallFooterLines(ctx) > 3 || it.sub ? 1 : 3;  // fewer tags when warnings need the room
       txt(w, `+${top.length - 1} more: ${top.slice(1, 1 + n).map(shortTag).join(" · ")}${top.length - 1 > n ? " …" : ""}`, 11, "semi", COL.orange);
     }
   }
@@ -1023,7 +1054,7 @@ function buildMedium(w, ctx) {
   const more = ctx.items.length - shown.length;
   const morePri = ctx.items.slice(room).filter((i) => i.sev !== "info").length;
   const act = ctx.items.filter((i) => i.active).length, up = ctx.items.length - act;
-  header(w, ctx, `${act} active${up ? ` · ${up} upcoming` : ""}${more > 0 ? ` · +${more} not shown${morePri ? ` (${morePri} priority)` : ""}` : ""}`);
+  header(w, ctx, `${counts(ctx.items, true)}${more > 0 ? ` · +${more} not shown${morePri ? ` (${morePri} priority)` : ""}` : ""}`);
   w.addSpacer(7);
   if (!shown.length) {
     const c = allClear(ctx);
@@ -1052,7 +1083,7 @@ function buildMedium(w, ctx) {
 // Large: one box per category, worst first inside each
 function buildLarge(w, ctx) {
   const act = ctx.items.filter((i) => i.active).length, up = ctx.items.length - act;
-  header(w, ctx, `${act} active${up ? ` · ${up} upcoming` : ""}`);
+  header(w, ctx, counts(ctx.items, true));
   w.addSpacer(7);
   for (const cat of ["rwy", "twy", "lgt", "fuel", "nav", "tfr"]) {
     const list = ctx.items.filter((i) => i.cat === cat);
