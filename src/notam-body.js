@@ -670,7 +670,8 @@ function sourcesLine(ctx) {
 }
 // Green needs both sources complete AND every TFR placed: nationwide or unmapped notices left over
 // mean the area check isn't complete, so no green
-const tfrCovered = (ctx) => srcOk(ctx.tfr) && !ctx.tfr.national && !ctx.tfr.unmapped;
+// (nationwide and far-away notices are listed in the footer but don't hold back green: your choice)
+const tfrCovered = (ctx) => srcOk(ctx.tfr) && !ctx.tfr.unmapped;
 // ...and no airport fallback (saved location, weather-airport substitute, timed-out search, TDW)
 const allOk = (ctx) => srcOk(ctx.notam) && tfrCovered(ctx) && !ctx.ap.fallback;
 const ADVISORY = "Advisory only · airport area, not a route · full briefing required";
@@ -691,7 +692,7 @@ function footer(w, ctx, size = 10) {
   txt(w, `${srcOk(ctx.notam) ? "" : "⚠️ "}${sourcesLine(ctx)}`, size, "", srcOk(ctx.notam) ? COL.label : COL.orange, 2);
   txt(w, `${srcOk(ctx.tfr) ? "" : "⚠️ "}${srcText("TFRs", ctx.tfr)}`, size, "", srcOk(ctx.tfr) ? COL.label : COL.orange, 2);
   const n = tfrNotes(ctx);
-  const warnN = ctx.tfr.national || ctx.tfr.unmapped;              // far-away-only: plain, listed
+  const warnN = ctx.tfr.unmapped;                                  // nationwide / far-away only: plain, listed
   if (n) txt(w, `${warnN ? "⚠️ " : ""}${n}`, size, "", warnN ? COL.orange : COL.label, 2);
   if (ctx.note) txt(w, `📍 ${ctx.note}`, size, "", COL.orange, 2);
   txt(w, ADVISORY, size, "", COL.label, 2);
