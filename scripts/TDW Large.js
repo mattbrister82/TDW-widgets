@@ -1971,17 +1971,22 @@ function addRow(w, rwy, best) {
 // ---------- Large widget ----------
 async function fetchMetarCached() {
   const fm = FileManager.local();
-  const cache = fm.joinPath(fm.documentsDirectory(),
-    CUSTOM ? `large-${STATION}-metar-cache.json` : "tdw-large-metar-cache.json");
   const m = (await loadMetar(STATION)) || (await loadMetar(BACKUP_STATION));
   if (m) {
-    writeJson(fm, cache, m);
+    if (!RUN_DONE) writeJson(fm, largeMetarPath(fm), m);   // a late answer never overwrites a newer save
     return { m, stale: false };
   }
-  // Saved report: only from this airport or its current backup, with wind, and recent
-  const c = readJson(fm, cache);
-  if (c && [STATION, BACKUP_STATION].includes(c._source) &&   // wind may be missing: shown as not reported
-      usableAge(c, MAX_CACHE_HOURS * 60)) return { m: c, stale: true };
+  return cachedLargeMetar();
+}
+const largeMetarPath = (fm) => fm.joinPath(fm.documentsDirectory(), CUSTOM ? `large-${STATION}-metar-cache.json` : "tdw-large-metar-cache.json");
+// Saved report: only from this airport or its current backup (its own station id), and recent
+function cachedLargeMetar() {
+  try {
+    const fm = FileManager.local();
+    const c = readJson(fm, largeMetarPath(fm));
+    if (c && [STATION, BACKUP_STATION].includes(c._source) && String(c.icaoId || "").toUpperCase() === c._source &&
+        usableAge(c, MAX_CACHE_HOURS * 60)) return { m: c, stale: true };   // wind may be missing: shown as not reported
+  } catch (e) { /* none */ }
   return null;
 }
 
@@ -2209,24 +2214,48 @@ function errorWidget(msg) {
 }
 
 // ---------- Run ----------
+// Whole run on a time budget (as TDW TAF and Perf): Scriptable stops a widget script at about
+// 30 s, so every request checks the time left, each step stops waiting when its share is used up,
+// and the locks keep a late answer from changing the airport, backup or saved data afterwards.
+const RUN_BUDGET_S = 24;
+const T_START = Date.now();
+const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
+const withTimeout = (p, s) => {
+  let tm = null;
+  return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])
+    .finally(() => { try { if (tm && tm.invalidate) tm.invalidate(); } catch (e) { /* already fired */ } });
+};
+let RUN_DONE = false;   // data final: a late answer saves nothing
+let ICON_POS = null;    // the TAF station's position, for the day/night icon only
 let widget;
 let taf = null, tafStale = false, met = null;
 try {
-  await resolveNearest(true);
-  await loadSite();
-  await fillBackup(true);
+  NET_OK = () => remainingS() > 4;
+  NET_TIMEOUT = () => Math.max(2, Math.min(8, remainingS() - 2));
+  await withTimeout(resolveNearest(true), Math.max(1, Math.min(10, remainingS() - 14))).catch((e) => {
+    console.log(`Nearest: ${e}`);
+    if (NEAREST && !STATION_LOCKED) LABEL = "TDW (location timed out)";
+  });
+  STATION_LOCKED = true;
+  await withTimeout(loadSite(), Math.max(1, remainingS() - 12)).catch((e) => console.log(`Airport: ${e}`));
+  SITE_LOCKED = true;
+  if (remainingS() > 12) await withTimeout(fillBackup(true), Math.max(1, remainingS() - 10)).catch((e) => console.log(`Backup: ${e}`));
+  BACKUP_LOCKED = true;
 } catch (e) { console.log(`Airport setup: ${e && e.stack || e}`); } // carry on with what we have
-// TAF and METAR at the same time
+// TAF and METAR at the same time; a timeout falls back to the saved copies
 const [tafR, metR] = await Promise.all([
-  fetchTaf().catch((e) => { console.log(`TAF: ${e}`); return null; }), // the runway half can still show
-  fetchMetarCached().catch((e) => { console.log(`METAR: ${e}`); return null; }),
+  withTimeout(fetchTaf(), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`TAF: ${e}`); return cachedTaf(); }),
+  withTimeout(fetchMetarCached(), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`METAR: ${e}`); return cachedLargeMetar(); }),
 ]);
+RUN_DONE = true;
 if (tafR) { taf = tafR.taf; tafStale = tafR.stale; }
 met = metR;
 if (met) useMetarElevation(met.m);
-if (taf && SITE.lat === null && num(taf.lat) !== null) { SITE.lat = num(taf.lat); SITE.lon = num(taf.lon); }
+// No position for this airport: the TAF station's is used for the day/night icon only
+if (taf && (SITE.lat === null || SITE.lat === undefined) && num(taf.lat) !== null) ICON_POS = { lat: num(taf.lat), lon: num(taf.lon) };
 try {
-  widget = taf || met ? buildLarge(taf, tafStale, met) : errorWidget("No weather data");
+  widget = taf || met ? buildLarge(taf, tafStale, met) : errorWidget(Object.keys(ANSWERED).length ? "No weather data"
+    : remainingS() <= 4 ? "Ran out of time before the weather service answered (slow connection)" : "Weather service not reachable (no connection)");
 } catch (e) {
   console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
   widget = errorWidget("Couldn't build the widget");
