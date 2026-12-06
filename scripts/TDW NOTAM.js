@@ -930,6 +930,7 @@ async function airportIndex() {
   }
   return null;
 }
+let LOCATION_WHY = "";   // why the location fix failed, when it did
 async function resolveNearestAirport() {
   if (!NEAREST) return;
   const fm = FileManager.local();
@@ -937,12 +938,18 @@ async function resolveNearestAirport() {
   let loc = null;
   try {
     Location.setAccuracyToThreeKilometers();
-    const l = await withTimeout(Location.current(), Math.max(1, Math.min(8, remainingS() - 12)));
+    const l = await withTimeout(Location.current(), Math.max(1, Math.min(9, remainingS() - 12)));
     const la = num(l && l.latitude), lo = num(l && l.longitude);
     if (la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || (la === 0 && lo === 0)) throw new Error("bad fix");
     loc = { lat: l.latitude, lon: l.longitude };
     writeJson(fm, cache, { lat: loc.lat, lon: loc.lon, t: Date.now() });
   } catch (e) {
+    // Why there's no fix, shown on the widget: iOS's own message (e.g. permission denied), a bad
+    // position, or no answer in time
+    const msg = String(e && e.message || e || "");
+    LOCATION_WHY = /^timeout$/.test(msg) ? "no fix in 9 s" : /bad fix/.test(msg) ? "invalid position"
+      : `iOS: ${msg.replace(/\s+/g, " ").slice(0, 60) || "no reason given"}`;
+    console.log(`Location: ${msg}`);
     const s = readJson(fm, cache);
     const age = s ? Date.now() - num(s.t) : NaN, la = s ? num(s.lat) : null, lo = s ? num(s.lon) : null;
     if (age >= -300000 && age < 12 * 3600000 && la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180) {
@@ -951,10 +958,10 @@ async function resolveNearestAirport() {
     }
   }
   if (SEARCH_DONE) return;
-  if (!loc) { LABEL = "TDW (no GPS)"; NEAREST_NOTE = "No location: showing TDW"; return; }
+  if (!loc) { LABEL = "TDW (no GPS)"; NEAREST_NOTE = `No location (${LOCATION_WHY || "unknown"}): showing TDW`; return; }
   for (const h of HOME_BASES) {
     if (distNm(loc, h) <= 3) {
-      if (pick(h.station, null)) { NEAREST_NM = distNm(loc, h); if (LOCATION_OLD) NEAREST_NOTE = "Using last saved location (no GPS fix)"; }
+      if (pick(h.station, null)) { NEAREST_NM = distNm(loc, h); if (LOCATION_OLD) NEAREST_NOTE = `Using last saved location (${LOCATION_WHY || "no GPS fix"})`; }
       return;
     }
   }
@@ -966,7 +973,7 @@ async function resolveNearestAirport() {
       if (!pick(best, null)) return;
       NEAREST_NM = bd;
       if (bd > 3) LABEL += ` ${Math.round(bd)}nm`;
-      if (LOCATION_OLD) NEAREST_NOTE = "Using last saved location (no GPS fix)";
+      if (LOCATION_OLD) NEAREST_NOTE = `Using last saved location (${LOCATION_WHY || "no GPS fix"})`;
       return;
     }
   }
