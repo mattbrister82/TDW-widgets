@@ -44,12 +44,32 @@ const R = {
 };
 const CATCOL = { VFR: "#22A447", MVFR: "#2F6FEB", IFR: "#E0352B", LIFR: "#C2339A", UNK: "#334155" };
 
+// ---------- Run from the Scriptable app ----------
+// No Parameter there: the script asks for the route (your last one filled in), so you can check
+// it without the widget
+const ROUTE_TOKENS = await (async () => {
+  if (PARAM_TOKENS.length || (typeof config !== "undefined" && config.runsInWidget) || typeof Alert === "undefined") return PARAM_TOKENS;
+  const fm = FileManager.local(), path = fm.joinPath(fm.documentsDirectory(), "route-last-param.txt");
+  let last = "";
+  try { if (fm.fileExists(path)) last = fm.readString(path).trim(); } catch (e) { /* none yet */ }
+  const a = new Alert();
+  a.title = "TDW Route";
+  a.message = "From, to, altitude, and optionally a departure time\n(e.g. TDW SNL 10500 or TDW SAF 11500 +2H)";
+  a.addTextField("TDW SNL 10500", last);
+  a.addAction("Show");
+  a.addCancelAction("Cancel");
+  if ((await a.presentAlert()) === -1) return null;                    // cancelled: nothing shown
+  const v = a.textFieldValue(0).trim();
+  try { if (v) fm.writeString(path, v); } catch (e) { /* not saved */ }
+  return v.toUpperCase().split(/[\s,]+/).filter(Boolean);
+})();
+
 // ---------- Parameter ----------
 // "T82 MTJ 14000", "KTDW KAPA FL150 +2H", "TDW SAF 11500 22:30", "TDW LBB 9500 7:30PM"
 // Two airport codes (from, to), an altitude (feet MSL, or FL), and optionally a departure time:
 // "+2H" / "+90M" from now, or a clock time (the phone's time zone; tomorrow if already past).
 const ROUTE_PARAM = (() => {
-  const toks = PARAM_TOKENS;
+  const toks = ROUTE_TOKENS || [];
   let alt = null, dep = null, bad = null;
   const codes = [];
   for (const t of toks) {
@@ -855,5 +875,5 @@ try {
 }
 
 if (config.runsInWidget) Script.setWidget(widget);
-else await widget.presentLarge();
+else if (ROUTE_TOKENS !== null) await widget.presentLarge();
 Script.complete();
