@@ -487,7 +487,7 @@ function nwsCat(n, ms) {
 
 // ---------- Model at a point ----------
 // Values at altitude ft for model point j at time ms: temperature (°C), cloud (%), wind (dir, kt)
-function modelAt(model, j, ms, ft) {
+function modelAt(model, j, ms, ft, groundFt = null) {
   const h = model[j] && model[j].hourly;
   if (!h) return null;
   let k = 0, best = Infinity;
@@ -512,10 +512,18 @@ function modelAt(model, j, ms, ft) {
     wind = { spd: Math.hypot(u, v), dir: (Math.atan2(-u, -v) / RAD + 360) % 360 };
   }
   const fz = num(h.freezing_level_height && h.freezing_level_height[k]);
-  // Freezing levels: each change of sign in the level temperatures (more than one = a warm layer aloft)
-  let frzN = 0;
-  for (let q = 1; q < lv.length; q++) if (lv[q - 1].t !== null && lv[q].t !== null && (lv[q - 1].t > 0) !== (lv[q].t > 0)) frzN++;
-  return { t: lerp(a.t, b.t), c: lerp(a.c, b.c), wind, levels: lv, frzFt: fz !== null ? fz * 3.28084 : null, frzN };
+  // Freezing levels: each change of sign in the level temperatures above the ground (levels under
+  // the terrain hold filler values). More than one = a warm layer aloft; it's flagged only when the
+  // model also has cloud (60% or more) in or above that warm layer, i.e. moisture that could fall
+  // through it as freezing rain or drizzle. A clear-night surface inversion alone isn't flagged.
+  const air = lv.filter((x) => x.t !== null && (groundFt === null || x.z > groundFt + 100));
+  let frzN = 0, warmAloft = false;
+  for (let q = 1; q < air.length; q++) if ((air[q - 1].t > 0) !== (air[q].t > 0)) frzN++;
+  if (frzN > 1) {
+    const wi = air.findIndex((x, q) => q > 0 && x.t > 0 && air[q - 1].t <= 0);    // bottom of a warm layer aloft
+    warmAloft = wi > 0 && air.slice(wi).some((x) => x.c !== null && x.c >= ICE_CLOUD_PCT);
+  }
+  return { t: lerp(a.t, b.t), c: lerp(a.c, b.c), wind, levels: lv, frzFt: fz !== null ? fz * 3.28084 : null, frzN, warmAloft };
 }
 const headwind = (wind, crs) => (wind ? wind.spd * Math.cos((wind.dir - crs) * RAD) : 0);   // + = headwind
 // Ground speed along the course (true) with the wind (from, true; kt), with the crosswind correction:
@@ -899,7 +907,7 @@ function hazardLines(ctx) {
     out.push({ rank: 50, sev: "warn", text: `⛰️ Est. profile ${tw.c < 0 ? `${ftText(-tw.c)} ft BELOW` : `only ${ftText(tw.c)} ft above`} sampled terrain${st ? ` near ${disp(st.id)}` : ""} (no obstacle data)` }); }
   // More than one freezing level in the model (a warm layer aloft): freezing rain or drizzle possible
   const mf = fine.filter((p) => p.multiFrz);
-  if (mf.length) { const st = nearSt(mf[0].s); out.push({ rank: 19, sev: "warn", text: `🌡️ Model: more than one freezing level${st ? ` near ${disp(st.id)}` : ""} (warm layer aloft)` }); }
+  if (mf.length) { const st = nearSt(mf[0].s); out.push({ rank: 19, sev: "warn", text: `🌡️ Model: warm layer aloft with cloud${st ? ` near ${disp(st.id)}` : ""}: freezing rain/drizzle possible` }); }
   // Model icing estimate along your flight path
   const iceNm = Math.round(fine.filter((p) => p.iceEst).length * step);
   if (iceNm) out.push({ rank: 18, sev: "warn", text: `🧊 Model icing est. on your path · ${iceNm} nm (cloud ${ICE_T_MIN_C} to ${ICE_T_MAX_C}°C; rough rule, not CIP/FIP)` });
@@ -1070,13 +1078,13 @@ try {
   fine.forEach((p, i) => {
     p.ground = terrain && terrain[i] !== null ? terrain[i] : null;
     if (p.ground === null && terrain) { for (let k = 1; k < fine.length; k++) { const v = terrain[i - k] ?? terrain[i + k]; if (v !== undefined && v !== null) { p.groundNear = v; break; } } }
-    const m = model ? modelAt(model, nearestM(p.s), p.ms, p.alt) : null;
+    const m = model ? modelAt(model, nearestM(p.s), p.ms, p.alt, p.ground) : null;
     p.hw = m && m.wind ? headwind(m.wind, crs[i]) : null;
     p.oat = m ? m.t : null;
     p.frzFt = m ? m.frzFt : null;
     p.iceEst = !!(m && m.c !== null && m.t !== null && m.c >= ICE_CLOUD_PCT && m.t >= ICE_T_MIN_C && m.t <= ICE_T_MAX_C && p.alt - (p.ground ?? 0) > 500);
     p.noModel = !m;                                      // no model values here: not "no icing"
-    p.multiFrz = !!(m && m.frzN > 1);
+    p.multiFrz = !!(m && m.warmAloft);
   });
   const frz = mpts.map((p, j) => { const m = model ? modelAt(model, j, p.ms, 0) : null; return { s: p.s, ft: m ? m.frzFt : null }; });
   const hazards = hazardsAlong(fine, gair ? gair.list : [], sigs, cwas);
