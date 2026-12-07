@@ -223,6 +223,8 @@ async function getJSON(url) {
   if (!NET_OK()) throw new Error("no time");
   const req = new Request(url);
   req.timeoutInterval = NET_TIMEOUT();
+  // aviationweather.gov asks for a custom user agent (requests without one can be filtered out)
+  req.headers = { "User-Agent": "TDW Widgets (Scriptable; personal use)" };
   return await req.loadJSON();
 }
 
@@ -249,19 +251,54 @@ async function loadModel(pts, hours, key) {
   }, (a) => Array.isArray(a) && a.length === pts.length && a.every((x) => x && x.hourly && Array.isArray(x.hourly.time) && x.hourly.time.length > 0));
 }
 
-// G-AIRMETs (icing, turbulence, IFR, mountain obscuration): all CONUS, filtered here
-async function loadGairmets(key) {
+// G-AIRMETs (icing, turbulence, IFR, mountain obscuration). The feed gives the current snapshot by
+// default; later snapshots (every 3 h, up to 12 h after issuance) are asked for with fore=3, 6 ...
+// only as far as the flight needs. A later snapshot counts only when the answer really is for that
+// time (an answer for another time, e.g. the setting ignored, is never used as if it were).
+// Kept: areas near the route (saves memory and storage). end = the last snapshot time covered.
+async function loadGairmets(key, pts, arrMs) {
   const kinds = ["ice", "turb-hi", "turb-lo", "ifr", "mtn_obs"];
-  const parts = await Promise.all(kinds.map((h) => withCache(`gairmet-${h}`, "all", ROUTE_CACHE_HOURS,
-    () => getJSON(`https://aviationweather.gov/api/data/gairmet?format=json&hazard=${h}`), Array.isArray)));
-  return parts.some((p) => p === null) ? { list: parts.flat().filter(Boolean), partial: true } : { list: parts.flat(), partial: false };
+  const la = pts.map((p) => p.lat), lo = pts.map((p) => p.lon);
+  const B = [Math.min(...la) - 1.5, Math.max(...la) + 1.5, Math.min(...lo) - 2, Math.max(...lo) + 2];
+  const near = (g) => {
+    const c = g && Array.isArray(g.coords) ? g.coords.map((x) => ({ la: num(x.lat), lo: num(x.lon) })).filter((x) => x.la !== null && x.lo !== null) : [];
+    if (!c.length) return false;
+    const a = Math.min(...c.map((x) => x.la)), b = Math.max(...c.map((x) => x.la)), d = Math.min(...c.map((x) => x.lo)), e = Math.max(...c.map((x) => x.lo));
+    return a <= B[1] && b >= B[0] && d <= B[3] && e >= B[2];       // its box overlaps the route's
+  };
+  const one = (h, fore, T) => withCache(`gairmet-${h}${fore ? `-f${fore}` : ""}`, `${key}${fore ? `-${T}` : ""}`, ROUTE_CACHE_HOURS, async () => {
+    const d = await getJSON(`https://aviationweather.gov/api/data/gairmet?format=json&hazard=${h}${fore ? `&fore=${fore}` : ""}`);
+    if (!Array.isArray(d)) return null;
+    const vts = d.map((x) => Date.parse(x && x.validTime)).filter(Number.isFinite);
+    // Snapshot 0's time: validTime minus the forecast hour when given, else the earliest time
+    const f0 = d.map((x) => { const v = Date.parse(x && x.validTime), f = num(x && (x.forecast ?? x.forecastHour)); return Number.isFinite(v) && f !== null ? v - f * 3600000 : null; }).filter((v) => v !== null);
+    return { list: d.filter(near), times: [...new Set(vts)], base: f0.length ? Math.min(...f0) : vts.length ? Math.min(...vts) : null };
+  }, (x) => !!x && Array.isArray(x.list) && Array.isArray(x.times));
+  const cur = await Promise.all(kinds.map((h) => one(h, 0)));
+  const list = cur.filter(Boolean).flatMap((x) => x.list);
+  const all = cur.filter(Boolean).flatMap((x) => x.times);
+  const bases = cur.filter((x) => x && x.base !== null).map((x) => x.base);
+  if (!all.length) return { list, partial: cur.some((x) => x === null), end: null };
+  let end = Math.max(...all);
+  const base = bases.length ? Math.min(...bases) : Math.min(...all);
+  for (const f of [3, 6, 9, 12]) {
+    if (end + 90 * 60000 >= arrMs || remainingS() < 8) break;      // covered, or no time left
+    const T = base + f * 3600000;
+    if (T <= end) continue;
+    const got = await Promise.all(kinds.map((h) => one(h, f, T)));
+    if (got.some((x) => x === null)) break;                       // incomplete: not counted
+    if (!got.some((x) => x.times.some((t) => Math.abs(t - T) < 5 * 60000))) break;   // not that time
+    for (const x of got) list.push(...x.list.filter((g) => Math.abs(Date.parse(g.validTime) - T) < 5 * 60000));
+    end = T;
+  }
+  return { list, partial: cur.some((x) => x === null), end };
 }
 // Domestic SIGMETs (convective, severe icing and turbulence ...)
 async function loadSigmets() {
   return withCache("sigmet", "all", ROUTE_CACHE_HOURS, () => getJSON("https://aviationweather.gov/api/data/airsigmet?format=json&type=sigmet"), Array.isArray);
 }
 // METARs and TAFs in boxes along the route
-async function loadStations(pts, key) {
+async function loadStations(pts, key, extraIds = []) {
   // Boxes about 150 nm long, padded by the corridor width
   const n = Math.max(1, Math.ceil(pts.length / 15)), boxes = [];
   for (let i = 0; i < n; i++) {
@@ -272,10 +309,25 @@ async function loadStations(pts, key) {
     boxes.push([Math.min(...la) - pad, Math.min(...lo) - lp, Math.max(...la) + pad, Math.max(...lo) + lp].map((v) => v.toFixed(2)).join(","));
   }
   // One retry for a failed box when there's time (a single failure left part of the strip empty)
-  const once = (kind, b) => getJSON(`https://aviationweather.gov/api/data/${kind}?bbox=${b}&format=json`)
-    .catch((e) => (remainingS() > 8 ? getJSON(`https://aviationweather.gov/api/data/${kind}?bbox=${b}&format=json`) : Promise.reject(e)));
-  const get = (kind) => Promise.all(boxes.map((b, i) => withCache(`${kind}-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once(kind, b), Array.isArray)));
-  const [m, t] = await Promise.all([get("metar"), get("taf")]);
+  const once = (kind, b, ids) => {
+    const url = `https://aviationweather.gov/api/data/${kind}?${ids ? `ids=${ids}` : `bbox=${b}`}&format=json`;
+    return getJSON(url).catch((e) => (remainingS() > 8 ? new Promise((r) => Timer.schedule(800, false, r)).then(() => getJSON(url)) : Promise.reject(e)));
+  };
+  const m = await Promise.all(boxes.map((b, i) => withCache(`metar-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("metar", b), Array.isArray)));
+  // TAFs by station (one request for the whole corridor, instead of one per box): the reporting
+  // stations near the route, plus both airports. A box whose METARs didn't load: its TAFs by box.
+  const ids = new Set(extraIds);
+  for (const x of m.flat()) {
+    if (!x || !/^[A-Z0-9]{3,4}$/.test(String(x.icaoId || "")) || !posOk(x.lat, x.lon)) continue;
+    const o = { lat: num(x.lat), lon: num(x.lon) };
+    if (pts.some((p) => distNm(o, p) <= CORRIDOR_NM + 5)) ids.add(x.icaoId);
+  }
+  const list = [...ids].sort(), chunks = [];
+  for (let i = 0; i < list.length; i += 30) chunks.push(list.slice(i, i + 30).join(","));
+  const t = await Promise.all([
+    ...chunks.map((c, i) => withCache(`taf-${i}`, `${key}-${c}`, ROUTE_CACHE_HOURS, () => once("taf", null, c), Array.isArray)),
+    ...boxes.map((b, i) => (m[i] === null ? withCache(`taf-b${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("taf", b), Array.isArray) : [])),
+  ]);
   return { metars: m.flat().filter(Boolean), tafs: t.flat().filter(Boolean), partial: [...m, ...t].some((x) => x === null) };
 }
 
@@ -762,9 +814,9 @@ try {
   const [terrain, model, gair, sigs, sta] = await Promise.all([
     part(loadTerrain(fine, `${key}-${FINE_POINTS}`), "terrain"),
     part(loadModel(mpts, Math.min(48, hours), `${key}-${MODEL_POINTS}-${Math.floor(P.depMs / 3600000)}`), "model"),
-    part(loadGairmets(key), "gairmet"),
+    part(loadGairmets(key, fine, fine[fine.length - 1].ms + 20 * 60000), "gairmet"),
     part(loadSigmets(), "sigmet"),
-    part(loadStations(fine, key), "stations"),
+    part(loadStations(fine, key, [A.id, B.id]), "stations"),
   ]);
   // Times again with the model's winds (cruise), then the values along your path
   const crs = fine.map((p, i) => course(i < fine.length - 1 ? p : fine[i - 1], i < fine.length - 1 ? fine[i + 1] : p));
@@ -789,8 +841,8 @@ try {
   const hazards = hazardsAlong(fine, gair ? gair.list : [], sigs);
   // How far ahead the hazard products reach: G-AIRMET snapshots (every 3 h, about 12 h ahead; none
   // anywhere = assume 12 h), SIGMETs (only those in effect now are published: about 4 h)
-  const gTimes = (gair ? gair.list : []).map((x) => Date.parse(x && x.validTime)).filter(Number.isFinite);
-  const gEnd = (gTimes.length ? Math.max(...gTimes) : Date.now() + 12 * 3600000) + 90 * 60000;
+  // (no G-AIRMETs anywhere for any hazard: nothing in effect, taken as covering their usual 12 h)
+  const gEnd = (gair && gair.end !== null ? gair.end : Date.now() + 12 * 3600000) + 90 * 60000;
   const arrMs0 = fine[fine.length - 1].ms;
   const coverage = { gair: !!gair && !gair.partial, gairEnd: gEnd, gairShort: arrMs0 > gEnd, sig: !!sigs, sigShort: arrMs0 > Date.now() + 4 * 3600000, model: !!model };
   // Weather stations in the corridor, spread along the route; departure and destination always
