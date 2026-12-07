@@ -873,7 +873,7 @@ function buildRoute(ctx) {
   // Hazards
   const lines = hazardLines(ctx);
   const room = 4;
-  if (!lines.length) rtxt(w, "No G-AIRMETs, SIGMETs or model icing found on the route", 10, "", R.label);
+  if (!lines.length) rtxt(w, "No G-AIRMETs, SIGMETs, CWAs, PIREPs or model icing on the route", 10, "", R.label);
   lines.slice(0, room).forEach((l, i) => rtxt(w, i === room - 1 && lines.length > room ? `${l.text} · +${lines.length - room} more` : l.text, 10, "semi", l.sev === "warn" ? R.warn : R.text));
   w.addSpacer();
   // Sources and the advisory
