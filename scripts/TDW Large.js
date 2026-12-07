@@ -1174,7 +1174,8 @@ function prevailingAt(taf, t) {
       lastReset = p.timeFrom;
     } else {
       // A BECMG after a gap changes only what it lists: everything else is unknown, not carried over
-      if (p.timeFrom >= coveredTo) cur = { clouds: [{ cover: "?", base: null }], visib: null, vertVis: null, wdir: null, wspd: null, wgst: null, wx: "" };
+      // (strictly after: the feed ends the group before exactly where the BECMG starts, which is no gap)
+      if (p.timeFrom > coveredTo) cur = { clouds: [{ cover: "?", base: null }], visib: null, vertVis: null, wdir: null, wspd: null, wgst: null, wx: "" };
       const after = becmgResult(cur, p, taf);
       const end = becEnd(p, taf);
       if (end === null) { cur = worseOf(cur, after); becUncertain = true; }
@@ -2189,7 +2190,7 @@ function buildLarge(taf, tafStale, met) {
   const wl = foot.addStack();
   wl.layoutVertically();
   if (!addWarningLines(wl, warnings, 3)) {
-    txt(wl, taf ? `No selected hazards flagged (${TEMPO_LOOKAHEAD_HRS} h · gusts ${GUST_LOOKAHEAD_HRS} h)` : obs ? "No observed hazards flagged" : "", 10, "", C.label);
+    txt(wl, taf ? `No hazards flagged · next ${TEMPO_LOOKAHEAD_HRS} h` : obs ? "No observed hazards flagged" : "", 10, "", C.label);
   }
   foot.addSpacer();
   if (metar && met.stale) {
