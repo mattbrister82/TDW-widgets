@@ -1956,6 +1956,143 @@ async function loadStations(pts, key) {
   return { metars: m.flat().filter(Boolean), tafs: t.flat().filter(Boolean), partial: [...m, ...t].some((x) => x === null) };
 }
 
+
+// ---------- Guidance rows: LAMP, GFS MOS, NWS ----------
+// LAMP (hourly, 1-25 h) and GFS MOS (MAV, every 3 h, 6-72 h): the NWS's complete text bulletins
+// for all stations, downloaded at most once per cycle and saved. NWS: the weather.gov forecast grid
+// at each station (ceiling and visibility when it has them; otherwise sky cover only).
+const GUIDE_UA = { "User-Agent": "TDW Widgets (Scriptable; personal use)", Accept: "application/geo+json" };
+const pad2 = (n) => String(n).padStart(2, "0");
+const ymd = (d) => `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}`;
+// A bulletin file: the newest cycle that's out, else the saved one (up to maxH hours after its cycle)
+async function loadBulletin(name, cands, maxH, looksOk) {
+  const fm = FileManager.local();
+  const path = cachePath(name);
+  const saved = readJson(fm, path);
+  const savedOk = saved && typeof saved.text === "string" && looksOk(saved.text);
+  for (const c of cands) {
+    if (savedOk && saved.cycle === c.cycle) { SOURCES[name] = "live"; return saved; }   // already have the newest
+    if (!NET_OK()) break;
+    for (const url of c.urls) {
+      try {
+        const req = new Request(url);
+        req.timeoutInterval = NET_TIMEOUT();
+        const text = await req.loadString();
+        if (typeof text === "string" && looksOk(text)) {
+          const rec = { cycle: c.cycle, t: c.t, text };
+          if (!RUN_DONE) writeJson(fm, path, rec);
+          SOURCES[name] = "live";
+          return rec;
+        }
+      } catch (e) { console.log(`${name} ${url}: ${e}`); }
+    }
+  }
+  if (savedOk && Date.now() - num(saved.t) < maxH * 3600000) { SOURCES[name] = "cached"; return saved; }
+  SOURCES[name] = "failed";
+  return null;
+}
+function lampCands() {
+  const out = [], now = Date.now();
+  for (let k = 1; k <= 3; k++) {
+    const d = new Date(Math.floor(now / 3600000) * 3600000 - k * 3600000 + 30 * 60000);   // HH:30 cycles
+    const base = `https://nomads.ncep.noaa.gov/pub/data/nccf/com/lmp/prod/lmp.${ymd(d)}/lmp.t${pad2(d.getUTCHours())}30z.lavtxt.ascii`;
+    out.push({ cycle: `${ymd(d)}${pad2(d.getUTCHours())}`, t: d.getTime(), urls: [base] });
+  }
+  return out;
+}
+function mosCands() {
+  const out = [], now = Date.now();
+  let d = new Date(Math.floor((now - 4.5 * 3600000) / (6 * 3600000)) * 6 * 3600000);   // MAV is out ~4-5 h after its cycle
+  for (let k = 0; k < 2; k++, d = new Date(d.getTime() - 6 * 3600000)) {
+    const p = `gfsmos.${ymd(d)}/mdl_gfsmav.t${pad2(d.getUTCHours())}z`;
+    out.push({ cycle: `${ymd(d)}${pad2(d.getUTCHours())}`, t: d.getTime(),
+      urls: [`https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod/${p}`, `https://ftpprd.ncep.noaa.gov/data/nccf/com/gfs/prod/${p}`] });
+  }
+  return out;
+}
+// Ceiling and visibility categories (LAMP and MOS use the same ones) -> flight category
+// CIG: 1 <200 ft, 2 200-400, 3 500-900, 4 1000-1900, 5 2000-3000, 6-8 above 3000
+// VIS: 1 <1/2 mi, 2 1/2-<1, 3 1-<2, 4 2-<3, 5 3-5, 6 6, 7 >6
+function catFromCodes(cig, vis) {
+  const c = cig === null ? null : cig <= 2 ? "LIFR" : cig === 3 ? "IFR" : cig <= 5 ? "MVFR" : "VFR";
+  const v = vis === null ? null : vis <= 2 ? "LIFR" : vis <= 4 ? "IFR" : vis === 5 ? "MVFR" : "VFR";
+  if (!c || !v) return "UNK";                                      // both needed: never VFR from half the data
+  return RANK[c] >= RANK[v] ? c : v;
+}
+// One station's forecasts from a bulletin: [{ ms, cat }]. Columns are read by position under the
+// hour row (UTC row in LAMP, HR row in MOS); times built from the run time in the header.
+function bulletinSeries(text, id) {
+  if (!text || !id) return null;
+  const head = new RegExp(`^[ \\t]*${id}[ \\t].*(LAMP|MOS GUIDANCE)`, "m");   // [ \\t]: never across lines
+  const m = head.exec(text);
+  if (!m) return null;
+  const rest = text.slice(m.index);
+  const next = rest.slice(m[0].length).search(/^[ \t]*[A-Z0-9]{3,4}[ \t].*(LAMP|MOS GUIDANCE)/m);
+  const lines = (next >= 0 ? rest.slice(0, m[0].length + next) : rest).split("\n");
+  const h = lines[0];
+  let run = null, mm;
+  if ((mm = h.match(/(\d{4})\s+UTC\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/))) run = Date.UTC(+mm[4], +mm[2] - 1, +mm[3], +mm[1].slice(0, 2), +mm[1].slice(2));
+  else if ((mm = h.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{4})\s+UTC/))) run = Date.UTC(+mm[3], +mm[1] - 1, +mm[2], +mm[4].slice(0, 2), +mm[4].slice(2));
+  if (!Number.isFinite(run)) return null;
+  const row = (lab) => lines.find((l) => new RegExp(`^[ \\t]*${lab}\\b`).test(l));
+  const hr = row("UTC") || row("HR");
+  const cigL = row("CIG"), visL = row("VIS");
+  if (!hr || !cigL || !visL) return null;
+  const at = (line, e) => { const v = line.slice(Math.max(0, e - 3), e).trim(); return /^\d+$/.test(v) ? Number(v) : null; };
+  const out = [];
+  let cur = Math.floor(run / 3600000) * 3600000;
+  const lab = hr.match(/^\s*\S+/)[0].length;
+  for (const t of hr.slice(lab).matchAll(/\d{1,2}/g)) {
+    const hour = Number(t[0]), e = lab + t.index + t[0].length;
+    if (hour > 23) continue;
+    do cur += 3600000; while (new Date(cur).getUTCHours() !== hour);   // the next time with that hour
+    out.push({ ms: cur, cat: catFromCodes(at(cigL, e), at(visL, e)) });
+  }
+  return out.length ? out : null;
+}
+// The forecast nearest a time, if close enough (LAMP hourly: 40 min; MOS 3-hourly: 100 min)
+function seriesAt(series, ms, tolMin) {
+  if (!series) return null;
+  let best = null;
+  for (const p of series) if (!best || Math.abs(p.ms - ms) < Math.abs(best.ms - ms)) best = p;
+  return best && Math.abs(best.ms - ms) <= tolMin * 60000 ? best.cat : null;
+}
+// NWS forecast grid at a station: ceiling, visibility and sky cover by hour
+const isoDur = (s) => { const m = String(s || "").match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/); return m ? ((+m[1] || 0) * 24 + (+m[2] || 0) + (+m[3] || 0) / 60) * 3600000 : 0; };
+function nwsLayer(props, name) {
+  const L = props && props[name];
+  if (!L || !Array.isArray(L.values)) return [];
+  return L.values.map((v) => { const [a, d] = String(v.validTime || "").split("/"); const s = Date.parse(a); return { s, e: s + isoDur(d), v: num(v.value) }; })
+    .filter((x) => Number.isFinite(x.s) && x.v !== null);
+}
+const nwsAt = (layer, ms) => { const x = layer.find((p) => ms >= p.s && ms < p.e); return x ? x.v : null; };
+async function loadNws(st) {
+  // Grid location for this spot: saved for good (the grid doesn't move)
+  const grid = await withCache(`nwspt-${st.id}`, `${st.lat.toFixed(3)},${st.lon.toFixed(3)}`, 24 * 365, async () => {
+    const req = new Request(`https://api.weather.gov/points/${st.lat.toFixed(4)},${st.lon.toFixed(4)}`);
+    req.headers = GUIDE_UA; req.timeoutInterval = NET_TIMEOUT();
+    const d = await req.loadJSON();
+    return d && d.properties && typeof d.properties.forecastGridData === "string" ? d.properties.forecastGridData : null;
+  }, (u) => typeof u === "string" && /^https:\/\/api\.weather\.gov\/gridpoints\//.test(u));
+  delete SOURCES[`nwspt-${st.id}`];
+  if (!grid) return null;
+  return withCache(`nws-${st.id}`, grid, 2, async () => {
+    const req = new Request(grid);
+    req.headers = GUIDE_UA; req.timeoutInterval = NET_TIMEOUT();
+    const d = await req.loadJSON();
+    const p = d && d.properties;
+    return p ? { ceil: nwsLayer(p, "ceilingHeight"), vis: nwsLayer(p, "visibility"), sky: nwsLayer(p, "skyCover") } : null;
+  }, (x) => !!x && Array.isArray(x.sky));
+}
+// NWS at a time: a flight category when the grid has ceiling and visibility; else sky cover only
+function nwsCat(n, ms) {
+  if (!n) return null;
+  const c = nwsAt(n.ceil, ms), v = nwsAt(n.vis, ms), sk = nwsAt(n.sky, ms);
+  if (c !== null && v !== null) return { cat: category(c * 3.28084, v / 1609.34, true) };   // meters -> ft, mi
+  if (sk === null) return null;
+  return { sky: sk < 6 ? "CLR" : sk < 25 ? "FEW" : sk < 50 ? "SCT" : sk < 88 ? "BKN" : "OVC", pct: sk };
+}
+
 // ---------- Model at a point ----------
 // Values at altitude ft for model point j at time ms: temperature (°C), cloud (%), wind (dir, kt)
 function modelAt(model, j, ms, ft) {
@@ -2064,7 +2201,7 @@ function stationCat(st, ms) {
 }
 
 // ---------- Drawing ----------
-const CW = 680, CH = 372;                        // canvas (shown at about half size)
+const CW = 680, CH = 412;                        // canvas (shown at about half size)
 const SX0 = 46, SX1 = CW - 8, SY0 = 26, SY1 = 268; // cross-section box
 const STRIP_Y = 278, STRIP_H = 30;
 function dashedLine(dc, x0, y0, x1, y1, on = 7, off = 5) {
@@ -2183,10 +2320,24 @@ function drawRoute(ctx) {
     dc.setFillColor(new Color(CATCOL.LIFR));
     for (const [a, b] of runs(h.idx)) dc.fillRect(new Rect(X(Math.max(0, a * step - step / 2)), STRIP_Y + STRIP_H + 3, X(Math.min(D, b * step + step / 2)) - X(Math.max(0, a * step - step / 2)), 5));
   }
-  label(dc, "Sfc", 2, STRIP_Y + 6, 14, R.faint, "left", 42);
+  label(dc, "TAF", 2, STRIP_Y + 6, 14, R.faint, "left", 42);
+  // Guidance rows: LAMP, GFS MOS, NWS at each station's passing time (dark = no data)
+  const ROWS = [["LAMP", "lamp"], ["MOS", "mos"], ["NWS", "nws"]];
+  ROWS.forEach(([name, k], r) => {
+    const y = STRIP_Y + STRIP_H + 12 + r * 15;
+    label(dc, name, 2, y - 2, 12, R.faint, "left", 42);
+    for (let i = 0; i < stations.length; i++) {
+      const st = stations[i], g = st.guide && st.guide[k];
+      const x0 = i === 0 ? SX0 : (X(stations[i - 1].s) + X(st.s)) / 2;
+      const x1 = i === stations.length - 1 ? SX1 : (X(st.s) + X(stations[i + 1].s)) / 2;
+      const col = !g ? new Color(CATCOL.UNK, 0.45) : g.sky ? new Color("#94A3B8", 0.15 + (g.pct / 100) * 0.5) : new Color(CATCOL[g.cat] || CATCOL.UNK, g.cat === "UNK" ? 0.45 : 1);
+      dc.setFillColor(col); dc.fillRect(new Rect(x0 + 1, y, x1 - x0 - 2, 11));
+      if (g && g.sky && x1 - x0 > 40) label(dc, g.sky, (x0 + x1) / 2, y - 2, 11, R.white, "center", x1 - x0);
+    }
+  });
   // Times: departure, arrival
-  label(dc, ctx.depText, SX0, STRIP_Y + STRIP_H + 12, 15, R.label, "left", 260);
-  label(dc, ctx.arrText, SX1, STRIP_Y + STRIP_H + 12, 15, R.label, "right", 300);
+  label(dc, ctx.depText, SX0, STRIP_Y + STRIP_H + 58, 15, R.label, "left", 260);
+  label(dc, ctx.arrText, SX1, STRIP_Y + STRIP_H + 58, 15, R.label, "right", 300);
   return dc.getImage();
 }
 
@@ -2277,11 +2428,11 @@ function buildRoute(ctx) {
   w.addSpacer();
   // Sources and the advisory
   const src = Object.entries(SOURCES).filter(([, v]) => v !== "live");
-  const NAMES = { gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model" };
+  const NAMES = { gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model", lamp: "LAMP", mos: "GFS MOS", nws: "NWS" };
   const grp = (st) => [...new Set(src.filter(([, v]) => v === st).map(([k]) => NAMES[k.replace(/-.*$/, "")] || k))];
-  const srcNote = src.length ? `⚠️ ${[grp("cached").length ? `saved (up to ${ROUTE_CACHE_HOURS} h): ${grp("cached").join(", ")}` : "", grp("failed").length ? `didn't load: ${grp("failed").join(", ")}${grp("failed").some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}` : ""].filter(Boolean).join(" · ")} · ` : "";
+  const srcNote = src.length ? `⚠️ ${[grp("cached").length ? `saved copy: ${grp("cached").join(", ")}` : "", grp("failed").length ? `didn't load: ${grp("failed").join(", ")}${grp("failed").some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}` : ""].filter(Boolean).join(" · ")} · ` : "";
   if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
-  rtxt(w, `${srcNote}Model + G-AIRMET/SIGMET + TAF · times ${zone()} · est. profile · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
+  rtxt(w, `${srcNote}Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · ${zone()} · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
   return w;
 }
 
@@ -2324,14 +2475,15 @@ try {
   const hours = Math.max(2, Math.ceil((fine[fine.length - 1].ms - Date.now()) / 3600000) + 3);
   // Everything at once, each part on its own (one failing never stops the others)
   const part = (p, name) => withTimeout(p, Math.max(1, remainingS() - 3)).catch((e) => { console.log(`${name}: ${e}`); SOURCES[name] = SOURCES[name] || "failed"; return null; });
-  const [terrain, model, gair, sigs, sta] = await Promise.all([
+  const [terrain, model, gair, sigs, sta, lampB, mosB] = await Promise.all([
     part(loadTerrain(fine, `${key}-${FINE_POINTS}`), "terrain"),
     part(loadModel(mpts, Math.min(48, hours), `${key}-${MODEL_POINTS}-${Math.floor(P.depMs / 3600000)}`), "model"),
     part(loadGairmets(key), "gairmet"),
     part(loadSigmets(), "sigmet"),
     part(loadStations(fine, key), "stations"),
+    part(loadBulletin("lamp", lampCands(), 3, (t) => /LAMP/.test(t) && /\bCIG\b/.test(t)), "lamp"),
+    part(loadBulletin("mos", mosCands(), 12, (t) => /MOS GUIDANCE/.test(t) && /\bCIG\b/.test(t)), "mos"),
   ]);
-  RUN_DONE = true;
   // Times again with the model's winds (cruise), then the values along your path
   const crs = fine.map((p, i) => course(i < fine.length - 1 ? p : fine[i - 1], i < fine.length - 1 ? fine[i + 1] : p));
   const nearestM = (s) => mpts.reduce((a, b, j) => (Math.abs(b.s - s) < Math.abs(mpts[a].s - s) ? j : a), 0);
@@ -2401,6 +2553,18 @@ try {
       stations.push(st);
     }
   }
+  // Guidance at each station's passing time; NWS grids fetched now that the stations are known
+  const nwsData = await withTimeout(Promise.all(stations.map((st) => (st.none || !posOk(st.lat, st.lon) ? null : loadNws(st).catch(() => null)))),
+    Math.max(1, remainingS() - 2)).catch(() => stations.map(() => null));
+  RUN_DONE = true;
+  if (stations.length && nwsData.every((x) => x === null)) SOURCES.nws = SOURCES.nws || "failed";
+  stations.forEach((st, i) => {
+    const f = fine.reduce((a, b) => (Math.abs(b.s - st.s) < Math.abs(a.s - st.s) ? b : a));
+    const gid = st.via || st.id;                            // a stand-in airport's own guidance
+    const lc = lampB ? seriesAt(bulletinSeries(lampB.text, gid), f.ms, 40) : null;
+    const mc = mosB ? seriesAt(bulletinSeries(mosB.text, gid), f.ms, 100) : null;
+    st.guide = { lamp: lc ? { cat: lc } : null, mos: mc ? { cat: mc } : null, nws: nwsCat(nwsData[i], f.ms) };
+  });
   const allTop = Math.max(prof.top + 5000, ...(terrain || [0]).map((v) => (v || 0) + 5000));
   const topFt = Math.min(30000, Math.max(12000, Math.ceil(allTop / 5000) * 5000));
   const arrMs = fine[fine.length - 1].ms;
