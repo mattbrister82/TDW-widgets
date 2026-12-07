@@ -1948,8 +1948,10 @@ async function loadStations(pts, key) {
     const lp = pad / Math.max(0.3, Math.cos((la[0] * Math.PI) / 180));
     boxes.push([Math.min(...la) - pad, Math.min(...lo) - lp, Math.max(...la) + pad, Math.max(...lo) + lp].map((v) => v.toFixed(2)).join(","));
   }
-  const get = (kind) => Promise.all(boxes.map((b, i) => withCache(`${kind}-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS,
-    () => getJSON(`https://aviationweather.gov/api/data/${kind}?bbox=${b}&format=json`), Array.isArray)));
+  // One retry for a failed box when there's time (a single failure left part of the strip empty)
+  const once = (kind, b) => getJSON(`https://aviationweather.gov/api/data/${kind}?bbox=${b}&format=json`)
+    .catch((e) => (remainingS() > 8 ? getJSON(`https://aviationweather.gov/api/data/${kind}?bbox=${b}&format=json`) : Promise.reject(e)));
+  const get = (kind) => Promise.all(boxes.map((b, i) => withCache(`${kind}-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once(kind, b), Array.isArray)));
   const [m, t] = await Promise.all([get("metar"), get("taf")]);
   return { metars: m.flat().filter(Boolean), tafs: t.flat().filter(Boolean), partial: [...m, ...t].some((x) => x === null) };
 }
@@ -2173,7 +2175,8 @@ function drawRoute(ctx) {
     const x1 = k === stations.length - 1 ? SX1 : (X(st.s) + X(stations[k + 1].s)) / 2;
     dc.setFillColor(new Color(CATCOL[st.cat.cat] || CATCOL.UNK)); dc.fillRect(new Rect(x0 + 1, STRIP_Y, x1 - x0 - 2, STRIP_H));
     if (st.cat.tempo) { dc.setFillColor(new Color(CATCOL[st.cat.tempo])); dc.fillRect(new Rect(x0 + 1, STRIP_Y + STRIP_H * 0.62, x1 - x0 - 2, STRIP_H * 0.38)); }
-    if (x1 - x0 > 52) label(dc, st.cat.cat === "UNK" ? "N/A" : st.cat.cat, (x0 + x1) / 2, STRIP_Y + 5, 14, R.white, "center", x1 - x0);
+    const txt = st.cat.cat === "UNK" ? (st.none ? "no wx" : st.m && !st.taf ? "no TAF" : "N/A") : `${st.cat.cat}${st.via ? ` ${disp(st.via)}` : ""}`;
+    if (x1 - x0 > 52) label(dc, txt, (x0 + x1) / 2, STRIP_Y + 5, txt.length > 7 ? 12 : 14, R.white, "center", x1 - x0);
   }
   // IFR AIRMET: purple line under the strip
   for (const h of hazards.filter((x) => x.kind === "IFR")) {
@@ -2252,7 +2255,9 @@ function buildRoute(ctx) {
   const img = drawRoute(ctx);
   const sw = typeof Device !== "undefined" && Device.screenSize ? Device.screenSize().width : 390;
   const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
-  const iw = Math.min(pad ? 360 : 340, (pad ? 420 : sw) - 60);
+  // Large widget content width (widget minus padding): about 336 pt on the biggest phones, 314 on
+  // 6.1-inch ones, 305 on smaller; iPads vary, so the narrow size is used there
+  const iw = pad ? 300 : sw >= 428 ? 336 : sw >= 390 ? 312 : 300;
   const wi = w.addImage(img);
   wi.imageSize = new Size(iw, (iw * CH) / CW);
   w.addSpacer(3);
@@ -2261,7 +2266,7 @@ function buildRoute(ctx) {
   if (cr.length) {
     const avg = cr.reduce((s, p) => s + p.hw, 0) / cr.length, max = Math.max(...cr.map((p) => p.hw)), minT = Math.min(...cr.map((p) => p.oat)), maxT = Math.max(...cr.map((p) => p.oat));
     const fz = ctx.frz.filter((f) => f.ft !== null).map((f) => f.ft);
-    rtxt(w, `${ftText(ctx.prof.top)}: ${avg >= 0 ? "HW" : "TW"} ${Math.abs(Math.round(avg))} kt avg${max > 0 && Math.round(max) > Math.round(avg) ? `, max ${Math.round(max)}` : ""} · OAT ${Math.round(minT)}/${Math.round(maxT)}°C${fz.length ? ` · 0°C ${ftText(Math.min(...fz))}–${ftText(Math.max(...fz))}` : ""}`,
+    rtxt(w, `${ftText(ctx.prof.top)}: ${avg >= 0 ? "HW" : "TW"} ${Math.abs(Math.round(avg))} kt avg${max >= 5 && max - avg >= 5 ? `, HW max ${Math.round(max)}` : ""} · OAT ${Math.round(minT)}/${Math.round(maxT)}°C${fz.length ? ` · 0°C ${ftText(Math.min(...fz))}–${ftText(Math.max(...fz))}` : ""}`,
       10, "semi", max >= 30 ? R.warn : R.text);
   } else rtxt(w, "Winds aloft unavailable: ETE without wind", 10, "semi", R.warn);
   // Hazards
@@ -2274,7 +2279,7 @@ function buildRoute(ctx) {
   const src = Object.entries(SOURCES).filter(([, v]) => v !== "live");
   const NAMES = { gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model" };
   const grp = (st) => [...new Set(src.filter(([, v]) => v === st).map(([k]) => NAMES[k.replace(/-.*$/, "")] || k))];
-  const srcNote = src.length ? `⚠️ ${[grp("cached").length ? `saved (up to ${ROUTE_CACHE_HOURS} h): ${grp("cached").join(", ")}` : "", grp("failed").length ? `missing: ${grp("failed").join(", ")}` : ""].filter(Boolean).join(" · ")} · ` : "";
+  const srcNote = src.length ? `⚠️ ${[grp("cached").length ? `saved (up to ${ROUTE_CACHE_HOURS} h): ${grp("cached").join(", ")}` : "", grp("failed").length ? `didn't load: ${grp("failed").join(", ")}${grp("failed").some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}` : ""].filter(Boolean).join(" · ")} · ` : "";
   if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
   rtxt(w, `${srcNote}Model + G-AIRMET/SIGMET + TAF · times ${zone()} · est. profile · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
   return w;
@@ -2374,7 +2379,10 @@ try {
       return { ...o, d: best, s };
     }).filter((o) => o.d <= CORRIDOR_NM);
     const isEnd = (o, ap) => distNm(o, ap) < 3 || [ap.id, shortId(ap.id)].includes(o.id) || o.id === `K${shortId(ap.id)}`;
-    const ends = [cand.find((o) => isEnd(o, A)), cand.find((o) => isEnd(o, B))];
+    // An airport with no weather of its own (e.g. TDW): the nearest one with a TAF or METAR within
+    // 15 nm stands in for it (as the other TDW widgets use AMA for TDW), and is named in the strip
+    const stand = (ap) => cand.filter((o) => (o.taf || o.m) && distNm(o, ap) <= 15).sort((x, y) => distNm(x, ap) - distNm(y, ap))[0];
+    const ends = [A, B].map((ap) => { const own = cand.find((o) => isEnd(o, ap)); if (own) return own; const sb = stand(ap); return sb ? { ...sb, via: sb.id } : null; });
     const bins = MAX_STATIONS - 2, picked = [];
     for (let b = 0; b < bins; b++) {
       const lo = (D * (b + 0.5)) / (bins + 1), hi = (D * (b + 1.5)) / (bins + 1);
@@ -2382,7 +2390,9 @@ try {
       inBin.sort((x, y) => (y.taf ? 1 : 0) - (x.taf ? 1 : 0) || x.d - y.d);
       if (inBin[0]) picked.push(inBin[0]);
     }
-    const list = [ends[0] ? { ...ends[0], s: 0 } : { id: A.id, s: 0, none: true }, ...picked.sort((x, y) => x.s - y.s), ends[1] ? { ...ends[1], s: D } : { id: B.id, s: D, none: true }];
+    const pk = picked.filter((o) => !ends.some((e) => e && e.id === o.id));     // a stand-in isn't listed twice
+    const list = [ends[0] ? { ...ends[0], id: ends[0].via ? A.id : ends[0].id, s: 0 } : { id: A.id, s: 0, none: true }, ...pk.sort((x, y) => x.s - y.s),
+      ends[1] ? { ...ends[1], id: ends[1].via ? B.id : ends[1].id, s: D } : { id: B.id, s: D, none: true }];
     list[0].end = list[list.length - 1].end = true;
     for (const st of list) {
       if (st.m) st.obs = obsOf({ ...st.m, _source: st.id });
