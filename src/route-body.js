@@ -255,58 +255,11 @@ async function loadStations(pts, key) {
 
 
 // ---------- Guidance rows: LAMP, GFS MOS, NWS ----------
-// LAMP (hourly, 1-25 h) and GFS MOS (MAV, every 3 h, 6-72 h): the NWS's complete text bulletins
-// for all stations, downloaded at most once per cycle and saved. NWS: the weather.gov forecast grid
-// at each station (ceiling and visibility when it has them; otherwise sky cover only).
+// LAMP (hourly, out to 25 h) and GFS MOS (every 3 h, out to 3 days), one station at a time from the
+// Iowa Environmental Mesonet's copy of the NWS bulletins (a few KB each; the NWS's own files hold
+// every station, ~3 MB, too big for a widget). NWS: the weather.gov forecast grid at each station
+// (ceiling and visibility when it has them; otherwise sky cover only).
 const GUIDE_UA = { "User-Agent": "TDW Widgets (Scriptable; personal use)", Accept: "application/geo+json" };
-const pad2 = (n) => String(n).padStart(2, "0");
-const ymd = (d) => `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}`;
-// A bulletin file: the newest cycle that's out, else the saved one (up to maxH hours after its cycle)
-async function loadBulletin(name, cands, maxH, looksOk) {
-  const fm = FileManager.local();
-  const path = cachePath(name);
-  const saved = readJson(fm, path);
-  const savedOk = saved && typeof saved.text === "string" && looksOk(saved.text);
-  for (const c of cands) {
-    if (savedOk && saved.cycle === c.cycle) { SOURCES[name] = "live"; return saved; }   // already have the newest
-    if (!NET_OK()) break;
-    for (const url of c.urls) {
-      try {
-        const req = new Request(url);
-        req.timeoutInterval = NET_TIMEOUT();
-        const text = await req.loadString();
-        if (typeof text === "string" && looksOk(text)) {
-          const rec = { cycle: c.cycle, t: c.t, text };
-          if (!RUN_DONE) writeJson(fm, path, rec);
-          SOURCES[name] = "live";
-          return rec;
-        }
-      } catch (e) { console.log(`${name} ${url}: ${e}`); }
-    }
-  }
-  if (savedOk && Date.now() - num(saved.t) < maxH * 3600000) { SOURCES[name] = "cached"; return saved; }
-  SOURCES[name] = "failed";
-  return null;
-}
-function lampCands() {
-  const out = [], now = Date.now();
-  for (let k = 1; k <= 3; k++) {
-    const d = new Date(Math.floor(now / 3600000) * 3600000 - k * 3600000 + 30 * 60000);   // HH:30 cycles
-    const base = `https://nomads.ncep.noaa.gov/pub/data/nccf/com/lmp/prod/lmp.${ymd(d)}/lmp.t${pad2(d.getUTCHours())}30z.lavtxt.ascii`;
-    out.push({ cycle: `${ymd(d)}${pad2(d.getUTCHours())}`, t: d.getTime(), urls: [base] });
-  }
-  return out;
-}
-function mosCands() {
-  const out = [], now = Date.now();
-  let d = new Date(Math.floor((now - 4.5 * 3600000) / (6 * 3600000)) * 6 * 3600000);   // MAV is out ~4-5 h after its cycle
-  for (let k = 0; k < 2; k++, d = new Date(d.getTime() - 6 * 3600000)) {
-    const p = `gfsmos.${ymd(d)}/mdl_gfsmav.t${pad2(d.getUTCHours())}z`;
-    out.push({ cycle: `${ymd(d)}${pad2(d.getUTCHours())}`, t: d.getTime(),
-      urls: [`https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod/${p}`, `https://ftpprd.ncep.noaa.gov/data/nccf/com/gfs/prod/${p}`] });
-  }
-  return out;
-}
 // Ceiling and visibility categories (LAMP and MOS use the same ones) -> flight category
 // CIG: 1 <200 ft, 2 200-400, 3 500-900, 4 1000-1900, 5 2000-3000, 6-8 above 3000
 // VIS: 1 <1/2 mi, 2 1/2-<1, 3 1-<2, 4 2-<3, 5 3-5, 6 6, 7 >6
@@ -316,36 +269,39 @@ function catFromCodes(cig, vis) {
   if (!c || !v) return "UNK";                                      // both needed: never VFR from half the data
   return RANK[c] >= RANK[v] ? c : v;
 }
-// One station's forecasts from a bulletin: [{ ms, cat }]. Columns are read by position under the
-// hour row (UTC row in LAMP, HR row in MOS); times built from the run time in the header.
-function bulletinSeries(text, id) {
-  if (!text || !id) return null;
-  const head = new RegExp(`^[ \\t]*${id}[ \\t].*(LAMP|MOS GUIDANCE)`, "m");   // [ \\t]: never across lines
-  const m = head.exec(text);
-  if (!m) return null;
-  const rest = text.slice(m.index);
-  const next = rest.slice(m[0].length).search(/^[ \t]*[A-Z0-9]{3,4}[ \t].*(LAMP|MOS GUIDANCE)/m);
-  const lines = (next >= 0 ? rest.slice(0, m[0].length + next) : rest).split("\n");
-  const h = lines[0];
-  let run = null, mm;
-  if ((mm = h.match(/(\d{4})\s+UTC\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/))) run = Date.UTC(+mm[4], +mm[2] - 1, +mm[3], +mm[1].slice(0, 2), +mm[1].slice(2));
-  else if ((mm = h.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{4})\s+UTC/))) run = Date.UTC(+mm[3], +mm[1] - 1, +mm[2], +mm[4].slice(0, 2), +mm[4].slice(2));
-  if (!Number.isFinite(run)) return null;
-  const row = (lab) => lines.find((l) => new RegExp(`^[ \\t]*${lab}\\b`).test(l));
-  const hr = row("UTC") || row("HR");
-  const cigL = row("CIG"), visL = row("VIS");
-  if (!hr || !cigL || !visL) return null;
-  const at = (line, e) => { const v = line.slice(Math.max(0, e - 3), e).trim(); return /^\d+$/.test(v) ? Number(v) : null; };
-  const out = [];
-  let cur = Math.floor(run / 3600000) * 3600000;
-  const lab = hr.match(/^\s*\S+/)[0].length;
-  for (const t of hr.slice(lab).matchAll(/\d{1,2}/g)) {
-    const hour = Number(t[0]), e = lab + t.index + t[0].length;
-    if (hour > 23) continue;
-    do cur += 3600000; while (new Date(cur).getUTCHours() !== hour);   // the next time with that hour
-    out.push({ ms: cur, cat: catFromCodes(at(cigL, e), at(visL, e)) });
-  }
-  return out.length ? out : null;
+// "2026-12-07 03:00:00+00", "2026-12-07T03:00Z", "2026-12-07 03:00" (UTC) -> ms
+const utcMs = (s) => {
+  let t = String(s || "").trim().replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00");
+  if (!/(Z|[+-]\d{2}:\d{2})$/.test(t)) t += "Z";
+  return Date.parse(t);
+};
+// The newest run's forecasts from the Mesonet's CSV: [{ ms, cat }] ([] = the station has none)
+function mosCsv(text) {
+  const lines = String(text || "").split(/\r?\n/).filter((l) => l.trim());
+  if (!lines.length) return null;
+  const head = lines[0].toLowerCase().split(",").map((x) => x.trim());
+  const ix = (n) => head.indexOf(n);
+  const [ir, iF, ic, iv] = [ix("runtime"), ix("ftime"), ix("cig"), ix("vis")];
+  if (ir < 0 || iF < 0 || ic < 0 || iv < 0) return null;             // not the table: treated as a failure
+  const code = (v) => (/^\d+$/.test(String(v).trim()) ? Number(v) : null);
+  const rows = lines.slice(1).map((l) => l.split(",")).map((c) => ({ run: utcMs(c[ir]), ms: utcMs(c[iF]), cig: code(c[ic]), vis: code(c[iv]) }))
+    .filter((r) => Number.isFinite(r.run) && Number.isFinite(r.ms));
+  if (!rows.length) return [];
+  const run = Math.max(...rows.map((r) => r.run));
+  return rows.filter((r) => r.run === run).map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis) })).sort((a, b) => a.ms - b.ms);
+}
+// model: "LAV" (LAMP) or "GFS" (MOS). Runs from the last few hours; the newest is used.
+async function loadMos(model, id) {
+  const iso = (ms) => new Date(ms).toISOString().slice(0, 19) + "Z";
+  const back = model === "LAV" ? 8 : 14;
+  const name = `${model === "LAV" ? "lamp" : "mos"}-${id}`;
+  return withCache(name, id, model === "LAV" ? 3 : 9, async () => {
+    if (!NET_OK()) throw new Error("no time");
+    const req = new Request(`https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=${encodeURIComponent(id)}&model=${model}` +
+      `&sts=${iso(Date.now() - back * 3600000)}&ets=${iso(Date.now() + 3600000)}&format=csv`);
+    req.timeoutInterval = NET_TIMEOUT();
+    return mosCsv(await req.loadString());
+  }, Array.isArray);
 }
 // The forecast nearest a time, if close enough (LAMP hourly: 40 min; MOS 3-hourly: 100 min)
 function seriesAt(series, ms, tolMin) {
@@ -356,11 +312,13 @@ function seriesAt(series, ms, tolMin) {
 }
 // NWS forecast grid at a station: ceiling, visibility and sky cover by hour
 const isoDur = (s) => { const m = String(s || "").match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/); return m ? ((+m[1] || 0) * 24 + (+m[2] || 0) + (+m[3] || 0) / 60) * 3600000 : 0; };
+// Only the hours that matter (the next two days) are kept
 function nwsLayer(props, name) {
   const L = props && props[name];
   if (!L || !Array.isArray(L.values)) return [];
+  const lo = Date.now() - 3 * 3600000, hi = Date.now() + 50 * 3600000;
   return L.values.map((v) => { const [a, d] = String(v.validTime || "").split("/"); const s = Date.parse(a); return { s, e: s + isoDur(d), v: num(v.value) }; })
-    .filter((x) => Number.isFinite(x.s) && x.v !== null);
+    .filter((x) => Number.isFinite(x.s) && x.v !== null && x.e > lo && x.s < hi);
 }
 const nwsAt = (layer, ms) => { const x = layer.find((p) => ms >= p.s && ms < p.e); return x ? x.v : null; };
 async function loadNws(st) {
@@ -753,6 +711,8 @@ try {
   NET_OK = () => remainingS() > 4;
   NET_TIMEOUT = () => Math.max(2, Math.min(10, remainingS() - 2));
   const P = ROUTE_PARAM;
+  // #62 saved the complete LAMP/MOS files (~3 MB each): removed
+  try { const fm0 = FileManager.local(); for (const n of ["lamp", "mos"]) { const p0 = cachePath(n); if (fm0.fileExists(p0)) fm0.remove(p0); } } catch (e) { /* next time */ }
   const [A, B] = await withTimeout(Promise.all([airportInfo(P.from), airportInfo(P.to)]), Math.max(1, remainingS() - 16)).catch(() => [null, null]);
   if (!A || !B) throw Object.assign(new Error(`Couldn't find ${[!A ? disp(P.from) : "", !B ? disp(P.to) : ""].filter(Boolean).join(" or ")} (check the code; offline data from the Airport Directory script helps)`), { user: true });
   const D = distNm(A, B);
@@ -772,14 +732,12 @@ try {
   const hours = Math.max(2, Math.ceil((fine[fine.length - 1].ms - Date.now()) / 3600000) + 3);
   // Everything at once, each part on its own (one failing never stops the others)
   const part = (p, name) => withTimeout(p, Math.max(1, remainingS() - 3)).catch((e) => { console.log(`${name}: ${e}`); SOURCES[name] = SOURCES[name] || "failed"; return null; });
-  const [terrain, model, gair, sigs, sta, lampB, mosB] = await Promise.all([
+  const [terrain, model, gair, sigs, sta] = await Promise.all([
     part(loadTerrain(fine, `${key}-${FINE_POINTS}`), "terrain"),
     part(loadModel(mpts, Math.min(48, hours), `${key}-${MODEL_POINTS}-${Math.floor(P.depMs / 3600000)}`), "model"),
     part(loadGairmets(key), "gairmet"),
     part(loadSigmets(), "sigmet"),
     part(loadStations(fine, key), "stations"),
-    part(loadBulletin("lamp", lampCands(), 3, (t) => /LAMP/.test(t) && /\bCIG\b/.test(t)), "lamp"),
-    part(loadBulletin("mos", mosCands(), 12, (t) => /MOS GUIDANCE/.test(t) && /\bCIG\b/.test(t)), "mos"),
   ]);
   // Times again with the model's winds (cruise), then the values along your path
   const crs = fine.map((p, i) => course(i < fine.length - 1 ? p : fine[i - 1], i < fine.length - 1 ? fine[i + 1] : p));
@@ -851,15 +809,23 @@ try {
     }
   }
   // Guidance at each station's passing time; NWS grids fetched now that the stations are known
-  const nwsData = await withTimeout(Promise.all(stations.map((st) => (st.none || !posOk(st.lat, st.lon) ? null : loadNws(st).catch(() => null)))),
-    Math.max(1, remainingS() - 2)).catch(() => stations.map(() => null));
+  // Two stations at a time (each NWS grid download is large; fewer at once keeps memory down)
+  const guide = stations.map(() => ({ lamp: null, mos: null, nws: null }));
+  const jobs = stations.map((st, i) => async () => {
+    if (st.none) return;
+    const gid = st.via || st.id;                            // a stand-in airport's own guidance
+    const [l, m] = await Promise.all([loadMos("LAV", gid).catch(() => null), loadMos("GFS", gid).catch(() => null)]);
+    guide[i].lamp = l; guide[i].mos = m;
+    if (posOk(st.lat, st.lon)) guide[i].nws = await loadNws(st).catch(() => null);
+  });
+  const worker = async () => { while (jobs.length && remainingS() > 3) await jobs.shift()(); };
+  await withTimeout(Promise.all([worker(), worker()]), Math.max(1, remainingS() - 2)).catch(() => null);
+  const nwsData = guide.map((g) => g.nws);
   RUN_DONE = true;
-  if (stations.length && nwsData.every((x) => x === null)) SOURCES.nws = SOURCES.nws || "failed";
+  for (const k of ["lamp", "mos", "nws"]) if (stations.some((st) => !st.none) && guide.every((g) => g[k] === null) && !Object.keys(SOURCES).some((n) => n.startsWith(k + "-"))) SOURCES[k] = "failed";
   stations.forEach((st, i) => {
     const f = fine.reduce((a, b) => (Math.abs(b.s - st.s) < Math.abs(a.s - st.s) ? b : a));
-    const gid = st.via || st.id;                            // a stand-in airport's own guidance
-    const lc = lampB ? seriesAt(bulletinSeries(lampB.text, gid), f.ms, 40) : null;
-    const mc = mosB ? seriesAt(bulletinSeries(mosB.text, gid), f.ms, 100) : null;
+    const lc = seriesAt(guide[i].lamp, f.ms, 40), mc = seriesAt(guide[i].mos, f.ms, 100);
     st.guide = { lamp: lc ? { cat: lc } : null, mos: mc ? { cat: mc } : null, nws: nwsCat(nwsData[i], f.ms) };
   });
   const allTop = Math.max(prof.top + 5000, ...(terrain || [0]).map((v) => (v || 0) + 5000));
