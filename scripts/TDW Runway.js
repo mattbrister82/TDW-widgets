@@ -1176,11 +1176,15 @@ function buildWidget(metar, stale, newer = null) {
   title.minimumScaleFactor = 0.6;   // long codes and backup names shrink rather than get cut
   head.addSpacer();
   const rq = rangeChecked(metar);
-  const wind = head.addText(`🧭 ${windText(metar)}${rq && !rq.bad ? rangeText(metar) : rq ? " V?" : ""}`);   // wind in kt (windText)
+  // Wind in kt. Small: without the "kt" (like the HW/XW figures), and allowed to shrink further, so the
+  // gust at the end is never cut off ("350T@16G2…")
+  const small = widgetSize() !== "medium";
+  const wTxt = small ? windText(metar).replace(/kt$/, "") : windText(metar);
+  const wind = head.addText(`🧭 ${wTxt}${rq && !rq.bad ? rangeText(metar) : rq ? " V?" : ""}`);
   wind.font = Font.semiboldSystemFont(10);
   wind.textColor = C.text;
   wind.lineLimit = 1;
-  wind.minimumScaleFactor = 0.7;
+  wind.minimumScaleFactor = small ? 0.5 : 0.7;
 
   w.addSpacer(7);
 
