@@ -15,7 +15,12 @@ head="""// TDW Route — large Home Screen widget for Scriptable: weather along 
 // Iowa Environmental Mesonet; sky cover from the weather.gov forecast grid. Times are the phone's.
 // The icing shown from the model is a rough estimate (cloud at 0 to -16 °C), NOT the FAA icing
 // forecast (CIP/FIP); turbulence comes only from G-AIRMETs, SIGMETs, CWAs and PIREPs (no GTG).
-// The profile uses rough SR22T numbers.
+// The climb/cruise/descent speeds and rates are planning estimates set below (not POH-verified);
+// ground speed uses the wind triangle with the model's winds in every phase.
+// Terrain is the 90 m elevation model sampled every ~2.5 nm on the route line: no obstacles and
+// nothing off the line, so it never establishes terrain or obstacle clearance.
+// The altitude comparison is by the model's winds only: not a recommendation, and not a check of
+// weather, terrain or the cruising-altitude rules for each leg.
 // ADVISORY ONLY: not a briefing. Get a full weather briefing before flight.
 
 """
