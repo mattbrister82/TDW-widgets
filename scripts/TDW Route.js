@@ -2238,7 +2238,7 @@ function stationCat(st, ms) {
 }
 
 // ---------- Drawing ----------
-const CW = 680, CH = 412;                        // canvas (shown at about half size)
+const CW = 680, CH = 427;                        // canvas (shown at about half size)
 const SX0 = 46, SX1 = CW - 8, SY0 = 26, SY1 = 268; // cross-section box
 const STRIP_Y = 278, STRIP_H = 30;
 function dashedLine(dc, x0, y0, x1, y1, on = 7, off = 5) {
@@ -2359,7 +2359,7 @@ function drawRoute(ctx) {
   }
   label(dc, "TAF", 2, STRIP_Y + 6, 14, R.faint, "left", 42);
   // Guidance rows: LAMP, GFS MOS, NWS at each station's passing time (dark = no data)
-  const ROWS = [["LAMP", "lamp"], ["MOS", "mos"], ["NWS", "nws"]];
+  const ROWS = [["METAR", "metar"], ["LAMP", "lamp"], ["MOS", "mos"], ["NWS", "nws"]];   // METAR: now, not at your passing time
   ROWS.forEach(([name, k], r) => {
     const y = STRIP_Y + STRIP_H + 12 + r * 15;
     label(dc, name, 2, y - 2, 12, R.faint, "left", 42);
@@ -2373,8 +2373,8 @@ function drawRoute(ctx) {
     }
   });
   // Times: departure, arrival
-  label(dc, ctx.depText, SX0, STRIP_Y + STRIP_H + 58, 15, R.label, "left", 260);
-  label(dc, ctx.arrText, SX1, STRIP_Y + STRIP_H + 58, 15, R.label, "right", 300);
+  label(dc, ctx.depText, SX0, STRIP_Y + STRIP_H + 73, 15, R.label, "left", 260);
+  label(dc, ctx.arrText, SX1, STRIP_Y + STRIP_H + 73, 15, R.label, "right", 300);
   return dc.getImage();
 }
 
@@ -2386,7 +2386,7 @@ const ftText = (ft) => (ft === null || ft === undefined ? "?" : ft >= 18000 ? `F
 
 function rtxt(stack, str, size, weight, color, lines = 1) {
   const t = stack.addText(str);
-  t.font = weight === "bold" ? Font.boldSystemFont(size) : weight === "semi" ? Font.semiboldSystemFont(size) : Font.systemFont(size);
+  t.font = weight === "mono" ? Font.regularMonospacedSystemFont(size) : weight === "bold" ? Font.boldSystemFont(size) : weight === "semi" ? Font.semiboldSystemFont(size) : Font.systemFont(size);
   t.textColor = color; t.lineLimit = lines; t.minimumScaleFactor = 0.7;
   return t;
 }
@@ -2459,9 +2459,17 @@ function buildRoute(ctx) {
   } else rtxt(w, "Winds aloft unavailable: ETE without wind", 10, "semi", R.warn);
   // Hazards
   const lines = hazardLines(ctx);
-  const room = 4;
+  const room = 3;                       // leaves room for the two METARs below
   if (!lines.length) rtxt(w, "No G-AIRMETs, SIGMETs or model icing found on the route", 10, "", R.label);
   lines.slice(0, room).forEach((l, i) => rtxt(w, i === room - 1 && lines.length > room ? `${l.text} · +${lines.length - room} more` : l.text, 10, "semi", l.sev === "warn" ? R.warn : R.text));
+  // Current METARs at both ends (a stand-in airport's, for a field with none of its own)
+  w.addSpacer(4);
+  const ends = [ctx.stations[0], ctx.stations[ctx.stations.length - 1]];
+  for (const st of ends) {
+    const raw = st && st.m && typeof st.m.rawOb === "string" ? st.m.rawOb.replace(/^(METAR|SPECI)\s+/, "").trim() : "";
+    const bad = st && st.obs && RANK[st.obs.cat] >= RANK.IFR;
+    rtxt(w, raw ? `${st.via ? `(for ${disp(st.id)}) ` : ""}${raw}` : `${disp(st ? st.id : "")}: no current METAR`, 9, "mono", raw ? (bad ? R.warn : R.text) : R.label, 2);
+  }
   w.addSpacer();
   // Sources and the advisory
   const src = Object.entries(SOURCES).filter(([, v]) => v !== "live");
@@ -2615,7 +2623,7 @@ try {
   stations.forEach((st, i) => {
     const f = fine.reduce((a, b) => (Math.abs(b.s - st.s) < Math.abs(a.s - st.s) ? b : a));
     const lc = seriesAt(guide[i].lamp, f.ms, 40), mc = seriesAt(guide[i].mos, f.ms, 100);
-    st.guide = { lamp: lc ? { cat: lc } : null, mos: mc ? { cat: mc } : null, nws: nwsCat(nwsData[i], f.ms) };
+    st.guide = { metar: st.obs && st.obs.cat !== "UNK" ? { cat: st.obs.cat } : null, lamp: lc ? { cat: lc } : null, mos: mc ? { cat: mc } : null, nws: nwsCat(nwsData[i], f.ms) };
   });
   const allTop = Math.max(prof.top + 5000, ...(terrain || [0]).map((v) => (v || 0) + 5000));
   const topFt = Math.min(30000, Math.max(12000, Math.ceil(allTop / 5000) * 5000));
