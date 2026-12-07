@@ -2459,17 +2459,9 @@ function buildRoute(ctx) {
   } else rtxt(w, "Winds aloft unavailable: ETE without wind", 10, "semi", R.warn);
   // Hazards
   const lines = hazardLines(ctx);
-  const room = 3;                       // leaves room for the two METARs below
+  const room = 4;
   if (!lines.length) rtxt(w, "No G-AIRMETs, SIGMETs or model icing found on the route", 10, "", R.label);
   lines.slice(0, room).forEach((l, i) => rtxt(w, i === room - 1 && lines.length > room ? `${l.text} · +${lines.length - room} more` : l.text, 10, "semi", l.sev === "warn" ? R.warn : R.text));
-  // Current METARs at both ends (a stand-in airport's, for a field with none of its own)
-  w.addSpacer(4);
-  const ends = [ctx.stations[0], ctx.stations[ctx.stations.length - 1]];
-  for (const st of ends) {
-    const raw = st && st.m && typeof st.m.rawOb === "string" ? st.m.rawOb.replace(/^(METAR|SPECI)\s+/, "").trim() : "";
-    const bad = st && st.obs && RANK[st.obs.cat] >= RANK.IFR;
-    rtxt(w, raw ? `${st.via ? `(for ${disp(st.id)}) ` : ""}${raw}` : `${disp(st ? st.id : "")}: no current METAR`, 9, "mono", raw ? (bad ? R.warn : R.text) : R.label, 2);
-  }
   w.addSpacer();
   // Sources and the advisory
   const src = Object.entries(SOURCES).filter(([, v]) => v !== "live");
