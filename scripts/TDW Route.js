@@ -2012,10 +2012,11 @@ async function withCache(name, key, maxH, load, ok, freshH = 0) {
   SOURCES[name] = "failed";
   return null;
 }
-async function getJSON(url) {
+// tmo: a shorter limit for this request (seconds), for downloads done one after another
+async function getJSON(url, tmo) {
   if (!NET_OK()) throw new Error("no time");
   const req = new Request(url);
-  req.timeoutInterval = NET_TIMEOUT();
+  req.timeoutInterval = tmo ? Math.min(tmo, NET_TIMEOUT()) : NET_TIMEOUT();
   // aviationweather.gov asks for a custom user agent (requests without one can be filtered out)
   req.headers = { "User-Agent": "TDW Widgets (Scriptable; personal use)" };
   // "Nothing to report" can come back empty (no list at all): that's an answer, an empty list
@@ -2154,9 +2155,11 @@ async function loadStations(pts, key, extraIds = []) {
     boxes.push([Math.min(...la) - pad, Math.min(...lo) - lp, Math.max(...la) + pad, Math.max(...lo) + lp].map((v) => v.toFixed(2)).join(","));
   }
   // One retry for a failed box when there's time (a single failure left part of the strip empty)
+  // METARs, then TAFs: each request at most 6 s, retried once (5 s) only with 12 s or more left, so a
+  // slow server costs some cells (or uses saved copies), never the whole strip
   const once = (kind, b, ids) => {
     const url = `https://aviationweather.gov/api/data/${kind}?${ids ? `ids=${ids}` : `bbox=${b}`}&format=json`;
-    return getJSON(url).catch((e) => (remainingS() > 8 ? new Promise((r) => Timer.schedule(800, false, r)).then(() => getJSON(url)) : Promise.reject(e)));
+    return getJSON(url, 6).catch((e) => (remainingS() > 12 ? new Promise((r) => Timer.schedule(800, false, r)).then(() => getJSON(url, 5)) : Promise.reject(e)));
   };
   const m = await Promise.all(boxes.map((b, i) => withCache(`metar-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("metar", b), Array.isArray)));
   // TAFs by station (one request for the whole corridor, instead of one per box): the reporting
@@ -2765,7 +2768,7 @@ function buildRoute(ctx) {
   w.addSpacer();
   // Sources and the advisory
   const src = Object.entries(SOURCES).filter(([, v]) => v !== "live");
-  const NAMES = { cwa: "CWA", pirep: "PIREP", gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model", lamp: "LAMP", mos: "GFS MOS", nws: "NWS" };
+  const NAMES = { stations: "METAR/TAF", cwa: "CWA", pirep: "PIREP", gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model", lamp: "LAMP", mos: "GFS MOS", nws: "NWS" };
   const grp = (st) => [...new Set(src.filter(([, v]) => v === st).map(([k]) => NAMES[k.replace(/-.*$/, "")] || k))];
   const srcNote = src.length ? `⚠️ ${[grp("cached").length ? `saved copy: ${grp("cached").join(", ")}` : "", grp("failed").length ? `didn't load: ${grp("failed").join(", ")}${grp("failed").some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}` : ""].filter(Boolean).join(" · ")} · ` : "";
   if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
