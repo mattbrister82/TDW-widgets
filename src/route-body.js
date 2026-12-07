@@ -40,7 +40,7 @@ const R = {
   warn: new Color("#FBBF77"), red: new Color("#F87171"), white: Color.white(),
   grid: new Color("#FFFFFF", 0.08), terrain: new Color("#8B5E34"), terrainEdge: new Color("#C08A55"),
   route: Color.white(), cloud: "#CBD5E1", ice: "#60A5FA", turb: "#FBBF24", sigmet: "#F87171",
-  frz: new Color("#67E8F9"), obsc: "#A8A29E",
+  frz: new Color("#67E8F9"), obsc: "#A8A29E", cwa: "#E879F9",
 };
 const CATCOL = { VFR: "#22A447", MVFR: "#2F6FEB", IFR: "#E0352B", LIFR: "#C2339A", UNK: "#334155" };
 
@@ -54,7 +54,7 @@ const ROUTE_TOKENS = await (async () => {
   try { if (fm.fileExists(path)) last = fm.readString(path).trim(); } catch (e) { /* none yet */ }
   const a = new Alert();
   a.title = "TDW Route";
-  a.message = "From, to, altitude, and optionally a departure time\n(e.g. TDW SNL 10500 or TDW SAF 11500 +2H)";
+  a.message = "From, [waypoints,] to, altitude, and optionally a departure time\n(e.g. TDW SNL 10500, TDW CDS SNL 9500 or TDW SAF 11500 +2H)";
   a.addTextField("TDW SNL 10500", last);
   a.addAction("Show");
   a.addCancelAction("Cancel");
@@ -88,8 +88,10 @@ const ROUTE_PARAM = (() => {
     else bad = `"${t}"`;
   }
   if (bad) return { err: `not understood: ${bad}` };
-  if (codes.length !== 2) return { err: codes.length < 2 ? "needs two airports, e.g. \"T82 MTJ 14000\"" : "more than two airport codes" };
-  if (codes[0] === codes[1]) return { err: "the two airports are the same" };
+  // Two airports, or up to 4 waypoints between them (airport codes), e.g. "TDW CDS SNL 9500"
+  if (codes.length < 2) return { err: "needs two airports, e.g. \"T82 MTJ 14000\"" };
+  if (codes.length > 6) return { err: "at most 4 waypoints between the airports" };
+  if (codes.some((c, i) => i && c === codes[i - 1])) return { err: `${codes.find((c, i) => i && c === codes[i - 1]).replace(/^K(?=[A-Z0-9]{3}$)/, "")} is listed twice in a row` };
   if (alt !== null && (alt < 1000 || alt > 25000)) return { err: "altitude must be 1,000 to 25,000 ft" };
   const now = Date.now();
   let depMs = now;
@@ -100,7 +102,7 @@ const ROUTE_PARAM = (() => {
     depMs = d.getTime();
   }
   if (depMs > now + MAX_AHEAD_H * 3600000) return { err: `departure more than ${MAX_AHEAD_H} h ahead` };
-  return { from: codes[0], to: codes[1], alt: alt ?? DEFAULT_ALT_FT, altAssumed: alt === null, depMs, depGiven: !!dep };
+  return { from: codes[0], to: codes[codes.length - 1], codes, alt: alt ?? DEFAULT_ALT_FT, altAssumed: alt === null, depMs, depGiven: !!dep };
 })();
 
 // ---------- Time budget ----------
@@ -297,6 +299,42 @@ async function loadGairmets(key, pts, arrMs) {
 async function loadSigmets() {
   return withCache("sigmet", "all", ROUTE_CACHE_HOURS, () => getJSON("https://aviationweather.gov/api/data/airsigmet?format=json&type=sigmet"), Array.isArray);
 }
+// Center Weather Advisories (short-notice warnings from the ARTCCs)
+async function loadCwas() {
+  return withCache("cwa", "all", ROUTE_CACHE_HOURS, () => getJSON("https://aviationweather.gov/api/data/cwa?format=json"), Array.isArray);
+}
+// PIREPs (last 2 h) around a few stations along the route: the feed searches by station and distance.
+// Reports kept: icing or turbulence, with a position and altitude, within the corridor.
+const SEV_TEXT = { 0.5: "TRC", 1: "LGT", 1.5: "LGT-MOD", 2: "MOD", 2.5: "MOD-SEV", 3: "SEV", 4: "EXTM" };
+function sevOf(v) {
+  const u = String(v || "").toUpperCase();
+  return /EXTM/.test(u) ? 4 : /MOD-SEV/.test(u) ? 2.5 : /SEV|HVY/.test(u) ? 3 : /LGT-MOD/.test(u) ? 1.5 : /MOD/.test(u) ? 2 : /LGT/.test(u) ? 1 : /TRC/.test(u) ? 0.5 : 0;
+}
+function pirepOf(p) {
+  if (!p || typeof p !== "object") return null;
+  const g = p.geometry && Array.isArray(p.geometry.coordinates) ? p.geometry.coordinates : null;
+  const lat = num(p.lat) ?? (g ? num(g[1]) : null), lon = num(p.lon) ?? (g ? num(g[0]) : null);
+  const fl = num(p.fltLvl ?? p.fltlvl);                                    // hundreds of feet
+  if (!posOk(lat, lon) || fl === null || fl < 0 || fl > 600) return null;
+  const ms = tms(p.obsTime);
+  return { lat, lon, ft: fl * 100, ms: Number.isFinite(ms) ? ms : null, raw: String(p.rawOb || ""),
+    ice: Math.max(sevOf(p.icgInt1), sevOf(p.icgInt2)), turb: Math.max(sevOf(p.tbInt1), sevOf(p.tbInt2)) };
+}
+async function loadPireps(centers, key, fine) {
+  const parts = await Promise.all(centers.map((c, i) => withCache(`pirep-${i}`, `${key}-${c.id}-${c.r}`, 1,
+    () => getJSON(`https://aviationweather.gov/api/data/pirep?id=${c.id}&distance=${c.r}&age=2&format=json`), Array.isArray)));
+  const all = parts.filter(Boolean).flat().filter((x) => x && typeof x === "object");
+  const read = all.map(pirepOf).filter(Boolean);
+  const seen = new Set(), list = [];
+  for (const r of read) {
+    if (!(r.ice > 0 || r.turb > 0) || seen.has(r.raw + r.lat + r.lon)) continue;
+    seen.add(r.raw + r.lat + r.lon);
+    let best = Infinity, s = 0, i0 = 0;
+    fine.forEach((p, i) => { const d = distNm(r, p); if (d < best) { best = d; s = p.s; i0 = i; } });
+    if (best <= CORRIDOR_NM + 10) list.push({ ...r, s, i: i0 });
+  }
+  return { list, unread: all.length > 0 && read.length === 0, partial: parts.some((x) => x === null) };
+}
 // METARs and TAFs in boxes along the route
 async function loadStations(pts, key, extraIds = []) {
   // Boxes about 150 nm long, padded by the corridor width
@@ -360,13 +398,15 @@ function mosCsv(text) {
   const head = lines[0].toLowerCase().split(",").map((x) => x.trim());
   const ix = (n) => head.indexOf(n);
   const [ir, iF, ic, iv] = [ix("runtime"), ix("ftime"), ix("cig"), ix("vis")];
+  // LAMP: chance of lightning (thunderstorm) in the hour, %: LP1 (newer LAMP), else TP2/TP1 (older)
+  const il = ["lp1", "tp2", "tp1"].map(ix).find((i) => i >= 0) ?? -1;
   if (ir < 0 || iF < 0 || ic < 0 || iv < 0) return null;             // not the table: treated as a failure
   const code = (v) => (/^\d+$/.test(String(v).trim()) ? Number(v) : null);
-  const rows = lines.slice(1).map((l) => l.split(",")).map((c) => ({ run: utcMs(c[ir]), ms: utcMs(c[iF]), cig: code(c[ic]), vis: code(c[iv]) }))
+  const rows = lines.slice(1).map((l) => l.split(",")).map((c) => ({ run: utcMs(c[ir]), ms: utcMs(c[iF]), cig: code(c[ic]), vis: code(c[iv]), lp: il >= 0 ? code(c[il]) : null }))
     .filter((r) => Number.isFinite(r.run) && Number.isFinite(r.ms));
   if (!rows.length) return [];
   const run = Math.max(...rows.map((r) => r.run));
-  return rows.filter((r) => r.run === run).map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis) })).sort((a, b) => a.ms - b.ms);
+  return rows.filter((r) => r.run === run).map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis), lp: r.lp, ...(il < 0 ? { nolp: true } : {}) })).sort((a, b) => a.ms - b.ms);
 }
 // model: "LAV" (LAMP) or "GFS" (MOS). Runs from the last few hours; the newest is used.
 async function loadMos(model, id) {
@@ -382,11 +422,12 @@ async function loadMos(model, id) {
   }, Array.isArray, model === "LAV" ? 1.5 : 3);   // saved runs reused for a while (new runs every 1-6 h)
 }
 // The forecast nearest a time, if close enough (LAMP hourly: 40 min; MOS 3-hourly: 100 min)
-function seriesAt(series, ms, tolMin) {
+function seriesAt(series, ms, tolMin) { const p = seriesItem(series, ms, tolMin); return p ? p.cat : null; }
+function seriesItem(series, ms, tolMin) {
   if (!series) return null;
   let best = null;
   for (const p of series) if (!best || Math.abs(p.ms - ms) < Math.abs(best.ms - ms)) best = p;
-  return best && Math.abs(best.ms - ms) <= tolMin * 60000 ? best.cat : null;
+  return best && Math.abs(best.ms - ms) <= tolMin * 60000 ? best : null;
 }
 // NWS forecast grid at a station: ceiling, visibility and sky cover by hour
 const isoDur = (s) => { const m = String(s || "").match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/); return m ? ((+m[1] || 0) * 24 + (+m[2] || 0) + (+m[3] || 0) / 60) * 3600000 : 0; };
@@ -461,14 +502,17 @@ const headwind = (wind, crs) => (wind ? wind.spd * Math.cos((wind.dir - crs) * R
 const ftOf = (v) => { const n = num(v); return n === null ? null : n > 0 && n <= 600 ? n * 100 : n; };
 function sigmetPoly(s) {
   if (Array.isArray(s.coords)) return s.coords.map((c) => ({ lat: num(c.lat), lon: num(c.lon) })).filter((c) => posOk(c.lat, c.lon));
-  const g = String(s.geometry || "");
+  // WKT text or GeoJSON coordinates: lon, lat pairs either way
+  const g = typeof s.geometry === "string" ? s.geometry : s.geometry ? JSON.stringify(s.geometry.coordinates || s.geometry) : "";
   const nums = (g.match(/-?\d+(\.\d+)?/g) || []).map(Number);
   const out = [];
   for (let i = 0; i + 1 < nums.length; i += 2) out.push({ lon: nums[i], lat: nums[i + 1] });   // WKT: lon lat
   return out.filter((c) => posOk(c.lat, c.lon));
 }
 // Every hazard area along the route at the time you'd be there: [{ kind, label, base, top, idx: [fine point indexes] }]
-function hazardsAlong(fine, gair, sigs) {
+// A time from the feeds: seconds, milliseconds or ISO text
+const tms = (v) => { const n = num(v); return n !== null ? (n < 1e12 ? n * 1000 : n) : typeof v === "string" ? Date.parse(v) : NaN; };
+function hazardsAlong(fine, gair, sigs, cwas) {
   const out = [];
   const hz = { ICE: "ICE", "TURB-HI": "TURB", "TURB-LO": "TURB", IFR: "IFR", MT_OBSC: "MTN OBSC" };
   // G-AIRMET snapshots every 3 h: use the one nearest each point's time
@@ -508,6 +552,20 @@ function hazardsAlong(fine, gair, sigs) {
     out.push({ kind: `SIG-${kind}`, label: `${kind === "CONV" ? "CONVECTIVE" : kind} SIGMET`, base: ftOf(s.altitudeLow1) ?? 0, top: ftOf(s.altitudeHi1),
       idx, src: "SIGMET", sev: s.severity });
   }
+  // CWAs: like SIGMETs. Field names read both ways (validTimeFrom/To or validFrom/To; base/top or
+  // altitudeLow1/Hi1); any CWA that can't be read is counted (shown as not checked)
+  let unread = 0;
+  for (const c of cwas || []) {
+    if (!c) continue;
+    const poly = sigmetPoly(c);
+    const vf = tms(c.validTimeFrom ?? c.validFrom), vt = tms(c.validTimeTo ?? c.validTo);
+    if (poly.length < 3 || !Number.isFinite(vf) || !Number.isFinite(vt)) { unread++; continue; }
+    const idx = fine.map((p, i) => (p.ms >= vf - 1800000 && p.ms <= vt && inPoly(p, poly) ? i : -1)).filter((i) => i >= 0);
+    if (!idx.length) continue;
+    const hz = String(c.hazard || "").toUpperCase();
+    out.push({ kind: `CWA-${hz}`, label: `CWA${hz ? ` ${hz}` : ""}`, base: ftOf(c.base ?? c.altitudeLow1 ?? c.bottom) ?? 0, top: ftOf(c.top ?? c.altitudeHi1), idx, src: "CWA" });
+  }
+  out.cwaUnread = (cwas || []).length && unread === (cwas || []).filter(Boolean).length ? unread : 0;
   return out;
 }
 
@@ -597,14 +655,15 @@ function drawRoute(ctx) {
   const step = D / (fine.length - 1);
   const runs = (idx) => { const r = []; let a = null, b = null; for (const i of idx) { if (a === null) { a = b = i; } else if (i === b + 1) b = i; else { r.push([a, b]); a = b = i; } } if (a !== null) r.push([a, b]); return r; };
   for (const h of hazards) {
-    if (!["ICE", "TURB-HI", "TURB-LO"].includes(h.kind) && !h.kind.startsWith("SIG-")) continue;
-    const color = h.kind === "ICE" ? R.ice : h.kind.startsWith("SIG-") ? R.sigmet : R.turb;
+    const cwa = h.kind.startsWith("CWA");
+    if (!["ICE", "TURB-HI", "TURB-LO"].includes(h.kind) && !h.kind.startsWith("SIG-") && !cwa) continue;
+    const color = h.kind === "ICE" ? R.ice : h.kind.startsWith("SIG-") ? R.sigmet : cwa ? R.cwa : R.turb;
     for (const [a, b] of runs(h.idx)) {
       const s0 = Math.max(0, a * step - step / 2), s1 = Math.min(D, b * step + step / 2);
       const baseFt = h.base === "FZL" ? Math.min(...h.idx.map((i) => fine[i].frzFt ?? 0)) : h.base ?? 0;
       const topH = h.top ?? topFt;
-      dashedRect(dc, X(s0), Y(topH), X(s1) - X(s0), Y(baseFt) - Y(topH), color, h.kind.startsWith("SIG-") ? 3 : 2);
-      if (X(s1) - X(s0) > 40) label(dc, h.kind === "ICE" ? "ICE" : h.kind.startsWith("SIG-") ? h.label.replace(" SIGMET", "") : h.kind.replace("TURB-", "TURB "),
+      dashedRect(dc, X(s0), Y(topH), X(s1) - X(s0), Y(baseFt) - Y(topH), color, h.kind.startsWith("SIG-") || cwa ? 3 : 2);
+      if (X(s1) - X(s0) > 40) label(dc, h.kind === "ICE" ? "ICE" : h.kind.startsWith("SIG-") ? h.label.replace(" SIGMET", "") : cwa ? h.label : h.kind.replace("TURB-", "TURB "),
         X(s0) + 4, Y(topH) + 2, 14, new Color(color));
     }
   }
@@ -630,6 +689,22 @@ function drawRoute(ctx) {
   dc.addPath(rp); dc.setStrokeColor(new Color("#0B1220", 0.9)); dc.setLineWidth(7); dc.strokePath();   // dark edge: visible over clouds
   dc.addPath(rp); dc.setStrokeColor(R.route); dc.setLineWidth(3); dc.strokePath();
   label(dc, `${Math.round(prof.top).toLocaleString("en-US")} ft${prof.capped ? " (peak)" : ""}`, X(D / 2) - 60, Y(prof.top) - 22, 15, R.white, "left", 160);
+  // PIREPs: icing = blue dot, turbulence = yellow triangle; moderate or worse larger, white edge
+  for (const r of ctx.pireps || []) {
+    const x = X(r.s), y = Y(r.ft);
+    if (r.ice > 0) {
+      const big = r.ice >= 2, rad = big ? 7 : 5, xi = r.turb > 0 ? x - 5 : x;
+      dc.setFillColor(new Color(R.ice, big ? 1 : 0.75)); dc.fillEllipse(new Rect(xi - rad, y - rad, rad * 2, rad * 2));
+      if (big) { dc.setStrokeColor(R.white); dc.setLineWidth(1.5); dc.strokeEllipse(new Rect(xi - rad, y - rad, rad * 2, rad * 2)); }
+    }
+    if (r.turb > 0) {
+      const big = r.turb >= 2, a = big ? 8 : 6, xt = r.ice > 0 ? x + 5 : x;
+      const tri = new Path();
+      tri.move(new Point(xt, y - a)); tri.addLine(new Point(xt + a, y + a * 0.8)); tri.addLine(new Point(xt - a, y + a * 0.8)); tri.closeSubpath();
+      dc.addPath(tri); dc.setFillColor(new Color(R.turb, big ? 1 : 0.75)); dc.fillPath();
+      if (big) { dc.addPath(tri); dc.setStrokeColor(R.white); dc.setLineWidth(1.5); dc.strokePath(); }
+    }
+  }
   // Stations along the top, ticks on the route
   let lastX = -99;
   for (const st of stations) {
@@ -637,7 +712,7 @@ function drawRoute(ctx) {
     dc.setFillColor(new Color("#FFFFFF", 0.25)); dc.fillRect(new Rect(x, SY0, 1, SY1 - SY0));
     // End airports aligned inward so they're never cut off at the edges
     const al = st.s === 0 ? "left" : st.s >= D ? "right" : "center";
-    if (x - lastX > 44 || st.end) { label(dc, disp(st.id), al === "left" ? x - 4 : al === "right" ? x + 4 : x, 2, 14, st.end ? R.white : R.label, al, 70); lastX = x; }
+    if (x - lastX > 44 || st.end || st.wp) { label(dc, disp(st.id), al === "left" ? x - 4 : al === "right" ? x + 4 : x, 2, 14, st.end || st.wp ? R.white : R.label, al, 70); lastX = x; }
   }
   // Surface category strip (TAF at your passing time; METAR near now); TEMPO worse: lower third
   for (let k = 0; k < stations.length; k++) {
@@ -667,6 +742,7 @@ function drawRoute(ctx) {
       const col = !g ? new Color(CATCOL.UNK, 0.45) : g.sky ? new Color("#94A3B8", 0.15 + (g.pct / 100) * 0.5) : new Color(CATCOL[g.cat] || CATCOL.UNK, g.cat === "UNK" ? 0.45 : 1);
       dc.setFillColor(col); dc.fillRect(new Rect(x0 + 1, y, x1 - x0 - 2, 11));
       if (g && g.sky && x1 - x0 > 40) label(dc, g.sky, (x0 + x1) / 2, y - 2, 11, R.white, "center", x1 - x0);
+      if (k === "lamp" && g && g.lp >= 20 && x1 - x0 > 16) label(dc, x1 - x0 > 50 ? `⚡${g.lp}%` : "⚡", (x0 + x1) / 2, y - 2, 11, R.white, "center", x1 - x0);
     }
   });
   // Times: departure, arrival
@@ -702,9 +778,9 @@ function hazardLines(ctx) {
     });
     const band = h.kind === "IFR" ? "surface" : h.kind === "MT_OBSC" ? "terrain" :
       `${h.base === "FZL" ? "FZL" : h.base === 0 ? "SFC" : ftText(h.base)}–${h.top ? ftText(h.top) : "?"}`;
-    const rank = (h.kind.startsWith("SIG-") ? 30 : h.kind === "ICE" ? 20 : h.kind.startsWith("TURB") ? 15 : 10) + (hit.length ? 10 : 0);
+    const rank = (h.kind.startsWith("SIG-") || h.kind.startsWith("CWA") ? 30 : h.kind === "ICE" ? 20 : h.kind.startsWith("TURB") ? 15 : 10) + (hit.length ? 10 : 0);
     out.push({ rank, sev: hit.length ? "warn" : "info",
-      text: `${h.kind.startsWith("SIG-") ? "⚡️" : h.kind === "ICE" ? "🧊" : h.kind.startsWith("TURB") ? "〰️" : h.kind === "IFR" ? "☁️" : "⛰️"} ` +
+      text: `${h.kind.startsWith("SIG-") ? "⚡️" : h.kind.startsWith("CWA") ? "📢" : h.kind === "ICE" ? "🧊" : h.kind.startsWith("TURB") ? "〰️" : h.kind === "IFR" ? "☁️" : "⛰️"} ` +
         `${h.label}${h.src === "G-AIRMET" ? " AIRMET" : ""} ${band} · ${nm} nm${hit.length && !["IFR", "MT_OBSC"].includes(h.kind) ? " · at your altitude" : hit.length ? " · on your climb/descent" : ""}` });
   }
   // What couldn't be checked (always listed, so "nothing found" is never read as "all clear")
@@ -715,7 +791,31 @@ function hazardLines(ctx) {
   if (!cv.sig) gaps.push("SIGMETs unavailable");
   else if (cv.sigShort) gaps.push("SIGMETs: only those in effect now");
   if (!cv.model) gaps.push("no model data (clouds, icing est., winds)");
+  if (!cv.cwa) gaps.push("CWAs unavailable");
+  else if (hazards.cwaUnread) gaps.push("CWAs couldn't be read");
+  if (!cv.pirep) gaps.push("PIREPs unavailable");
+  else if (cv.pirepUnread) gaps.push("PIREPs couldn't be read");
+  if (cv.lampNoTs) gaps.push("no LAMP thunderstorm chance");
   ctx.gaps = gaps;                      // shown on the bottom line (never pushed out by hazards)
+  // PIREPs: the worst icing and the worst turbulence report, and how many more
+  const pl = ctx.pireps || [];
+  const nearSt = (sv) => (ctx.stations || []).reduce((a, b) => (!a || Math.abs(b.s - sv) < Math.abs(a.s - sv) ? b : a), null);
+  for (const k of ["ice", "turb"]) {
+    const rs = pl.filter((r) => r[k] >= 1);
+    if (!rs.length) continue;
+    const r = rs.reduce((a, b) => (b[k] > a[k] || (b[k] === a[k] && Math.abs(b.ft - fine[b.i].alt) < Math.abs(a.ft - fine[a.i].alt)) ? b : a));
+    const atAlt = Math.abs(r.ft - fine[r.i].alt) <= 3000, st = nearSt(r.s);
+    const ago = r.ms ? Math.max(0, Math.round((Date.now() - r.ms) / 60000)) : null;
+    out.push({ rank: 12 + r[k] * 5 + (atAlt ? 10 : 0), sev: r[k] >= 2 && atAlt ? "warn" : "info",
+      text: `🛩️ PIREP ${SEV_TEXT[r[k]] || ""} ${k === "ice" ? "ICE" : "TURB"} ${ftText(r.ft)}${st ? ` near ${disp(st.id)}` : ""}` +
+        `${ago !== null ? ` · ${ago < 60 ? `${ago} min` : `${Math.floor(ago / 60)} h ${ago % 60} min`} ago` : ""}${rs.length > 1 ? ` · ${rs.length} reports` : ""}` });
+  }
+  // LAMP thunderstorm chance (20% or more) at a station, at your passing time
+  const ts = (ctx.stations || []).filter((st) => st.guide && st.guide.lamp && st.guide.lamp.lp >= 20);
+  if (ts.length) {
+    const t = ts.reduce((a, b) => (b.guide.lamp.lp > a.guide.lamp.lp ? b : a));
+    out.push({ rank: 26, sev: "warn", text: `⚡ LAMP thunderstorm ${t.guide.lamp.lp}% near ${disp(t.id)}${ts.length > 1 ? ` (+${ts.length - 1} more)` : ""}` });
+  }
   // Model icing estimate along your flight path
   const iceNm = Math.round(fine.filter((p) => p.iceEst).length * step);
   if (iceNm) out.push({ rank: 18, sev: "warn", text: `🧊 Model icing est. on your path · ${iceNm} nm (cloud ${ICE_T_MIN_C} to ${ICE_T_MAX_C}°C)` });
@@ -732,7 +832,7 @@ function buildRoute(ctx) {
   const P = ROUTE_PARAM;
   // Header: route, altitude, departure, time en route
   const h = w.addStack(); h.centerAlignContent();
-  rtxt(h, `${disp(P.from)} → ${disp(P.to)}`, 14, "bold", R.white);
+  rtxt(h, P.codes.map(disp).join(" → "), 14, "bold", R.white);
   rtxt(h, `  ${ftText(ctx.prof.top)} ft${P.altAssumed ? " (assumed)" : ctx.prof.capped ? " (peak: short route)" : ""} · ${Math.round(ctx.D)} nm `, 11, "", P.altAssumed || ctx.prof.capped ? R.warn : R.label);
   h.addSpacer();
   rtxt(h, `ETE ${hm(ctx.eteMin)}`, 11, "semi", R.text);
@@ -754,6 +854,13 @@ function buildRoute(ctx) {
     rtxt(w, `${ftText(ctx.prof.top)}: ${avg >= 0 ? "HW" : "TW"} ${Math.abs(Math.round(avg))} kt avg${max >= 5 && max - avg >= 5 ? `, HW max ${Math.round(max)}` : ""} · OAT ${Math.round(minT)}/${Math.round(maxT)}°C${fz.length ? ` · 0°C ${ftText(Math.min(...fz))}–${ftText(Math.max(...fz))}` : ""}`,
       10, "semi", max >= 30 ? R.warn : R.text);
   } else rtxt(w, "Winds aloft unavailable: ETE without wind", 10, "semi", R.warn);
+  // Best altitude from the model's winds
+  const b = ctx.best;
+  if (b) {
+    const save = Math.round(b.mine.min - b.fast.min);
+    if (save >= 3) rtxt(w, `⏱ Faster: ${ftText(b.fast.alt)} ft · ETE ${hm(b.fast.min)} (${save} min less)${b.fast.ice ? ` · model icing est. ${b.fast.ice} nm` : ""}${b.fast.alt > 12500 ? " · O2" : ""}`, 10, "semi", b.fast.ice > b.mine.ice ? R.warn : R.text);
+    else rtxt(w, `⏱ ${ftText(ctx.prof.top)} ft is within 3 min of the best altitude (${ftText(b.lo)}–${ftText(b.hi)} checked)`, 10, "", R.label);
+  }
   // Hazards
   const lines = hazardLines(ctx);
   const room = 4;
@@ -762,7 +869,7 @@ function buildRoute(ctx) {
   w.addSpacer();
   // Sources and the advisory
   const src = Object.entries(SOURCES).filter(([, v]) => v !== "live");
-  const NAMES = { gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model", lamp: "LAMP", mos: "GFS MOS", nws: "NWS" };
+  const NAMES = { cwa: "CWA", pirep: "PIREP", gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model", lamp: "LAMP", mos: "GFS MOS", nws: "NWS" };
   const grp = (st) => [...new Set(src.filter(([, v]) => v === st).map(([k]) => NAMES[k.replace(/-.*$/, "")] || k))];
   const srcNote = src.length ? `⚠️ ${[grp("cached").length ? `saved copy: ${grp("cached").join(", ")}` : "", grp("failed").length ? `didn't load: ${grp("failed").join(", ")}${grp("failed").some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}` : ""].filter(Boolean).join(" · ")} · ` : "";
   if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
@@ -777,7 +884,7 @@ function routeError(msg) {
   w.addSpacer(8);
   rtxt(w, `⚠️ ${msg}`, 12, "", R.warn, 4);
   w.addSpacer();
-  rtxt(w, "Parameter: FROM TO ALTITUDE [time], e.g. \"T82 MTJ 14000\" or \"TDW SAF 11500 +2H\"", 9, "", R.label, 2);
+  rtxt(w, "Parameter: FROM [VIA ...] TO ALTITUDE [time], e.g. \"T82 MTJ 14000\", \"TDW CDS SNL 9500\" or \"TDW SAF 11500 +2H\"", 9, "", R.label, 2);
   rtxt(w, "Advisory only · get a full briefing", 9, "", R.faint);
   w.refreshAfterDate = new Date(Date.now() + 10 * 60000);
   return w;
@@ -792,31 +899,39 @@ try {
   const P = ROUTE_PARAM;
   // #62 saved the complete LAMP/MOS files (~3 MB each): removed
   try { const fm0 = FileManager.local(); for (const n of ["lamp", "mos"]) { const p0 = cachePath(n); if (fm0.fileExists(p0)) fm0.remove(p0); } } catch (e) { /* next time */ }
-  const [A, B] = await withTimeout(Promise.all([airportInfo(P.from), airportInfo(P.to)]), Math.max(1, remainingS() - 16)).catch(() => [null, null]);
-  if (!A || !B) throw Object.assign(new Error(`Couldn't find ${[!A ? disp(P.from) : "", !B ? disp(P.to) : ""].filter(Boolean).join(" or ")} (check the code; offline data from the Airport Directory script helps)`), { user: true });
-  const D = distNm(A, B);
+  const aps = await withTimeout(Promise.all(P.codes.map((c) => airportInfo(c).catch(() => null))), Math.max(1, remainingS() - 16)).catch(() => P.codes.map(() => null));
+  const missing = P.codes.filter((c, i) => !aps[i]).map(disp);
+  if (missing.length) throw Object.assign(new Error(`Couldn't find ${missing.join(", ")} (check the code; offline data from the Airport Directory script helps)`), { user: true });
+  const A = aps[0], B = aps[aps.length - 1];
+  // Legs between the airports (a straight line when there are no waypoints); s = nm from the start
+  const legs = [];
+  let D = 0;
+  for (let i = 0; i + 1 < aps.length; i++) { const d = distNm(aps[i], aps[i + 1]); legs.push({ a: aps[i], b: aps[i + 1], d, s0: D }); D += d; }
+  const pointAt = (s) => { const L = legs.find((l) => s <= l.s0 + l.d) || legs[legs.length - 1]; return gcPoint(L.a, L.b, L.d ? Math.min(1, Math.max(0, (s - L.s0) / L.d)) : 0); };
+  const apS = aps.map((ap, k) => (k === 0 ? 0 : k === aps.length - 1 ? D : legs[k].s0));
   if (D < 5) throw Object.assign(new Error("The airports are less than 5 nm apart"), { user: true });
   if (D > MAX_ROUTE_NM) throw Object.assign(new Error(`Route is ${Math.round(D)} nm: over ${MAX_ROUTE_NM} nm isn't drawn`), { user: true });
   const e0 = A.elevFt ?? 0, e1 = B.elevFt ?? 0;
   const prof = profile(D, P.alt, e0, e1);
   // Points along the route, with altitude and (first, no wind) passing time
   const speedAt = (s) => (prof.phase(s) === "climb" ? CLIMB_KTAS : prof.phase(s) === "desc" ? DESCENT_KTAS : CRUISE_KTAS);
-  const mk = (n) => Array.from({ length: n }, (_, i) => { const f = i / (n - 1); return { ...gcPoint(A, B, f), s: f * D }; });
+  const mk = (n) => Array.from({ length: n }, (_, i) => { const s = (i / (n - 1)) * D; return { ...pointAt(s), s }; });
   const fine = mk(FINE_POINTS), mpts = mk(MODEL_POINTS);
   const timeAlong = (pts, gsFn) => { let t = P.depMs; pts.forEach((p, i) => { if (i) { const ds = p.s - pts[i - 1].s; t += (ds / Math.max(60, gsFn(pts[i - 1], (p.s + pts[i - 1].s) / 2))) * 3600000; } p.ms = t; }); };
   timeAlong(fine, (p, s) => speedAt(s));
   const syncTimes = () => mpts.forEach((p) => { const f = fine.reduce((a, b) => (Math.abs(b.s - p.s) < Math.abs(a.s - p.s) ? b : a)); p.ms = f.ms; });
   syncTimes();
-  const key = `${P.from}-${P.to}`;
+  const key = P.codes.join("-");
   const hours = Math.max(2, Math.ceil((fine[fine.length - 1].ms - Date.now()) / 3600000) + 3);
   // Everything at once, each part on its own (one failing never stops the others)
   const part = (p, name) => withTimeout(p, Math.max(1, remainingS() - 3)).catch((e) => { console.log(`${name}: ${e}`); SOURCES[name] = SOURCES[name] || "failed"; return null; });
-  const [terrain, model, gair, sigs, sta] = await Promise.all([
+  const [terrain, model, gair, sigs, sta, cwas] = await Promise.all([
     part(loadTerrain(fine, `${key}-${FINE_POINTS}`), "terrain"),
     part(loadModel(mpts, Math.min(48, hours), `${key}-${MODEL_POINTS}-${Math.floor(P.depMs / 3600000)}`), "model"),
     part(loadGairmets(key, fine, fine[fine.length - 1].ms + 20 * 60000), "gairmet"),
     part(loadSigmets(), "sigmet"),
-    part(loadStations(fine, key, [A.id, B.id]), "stations"),
+    part(loadStations(fine, key, aps.map((a) => a.id)), "stations"),
+    part(loadCwas(), "cwa"),
   ]);
   // Times again with the model's winds (cruise), then the values along your path
   const crs = fine.map((p, i) => course(i < fine.length - 1 ? p : fine[i - 1], i < fine.length - 1 ? fine[i + 1] : p));
@@ -838,7 +953,7 @@ try {
     p.iceEst = !!(m && m.c !== null && m.t !== null && m.c >= ICE_CLOUD_PCT && m.t >= ICE_T_MIN_C && m.t <= ICE_T_MAX_C && p.alt - (p.ground ?? 0) > 500);
   });
   const frz = mpts.map((p, j) => { const m = model ? modelAt(model, j, p.ms, 0) : null; return { s: p.s, ft: m ? m.frzFt : null }; });
-  const hazards = hazardsAlong(fine, gair ? gair.list : [], sigs);
+  const hazards = hazardsAlong(fine, gair ? gair.list : [], sigs, cwas);
   // How far ahead the hazard products reach: G-AIRMET snapshots (every 3 h, about 12 h ahead; none
   // anywhere = assume 12 h), SIGMETs (only those in effect now are published: about 4 h)
   // (no G-AIRMETs anywhere for any hazard: nothing in effect, taken as covering their usual 12 h)
@@ -868,18 +983,22 @@ try {
     // An airport with no weather of its own (e.g. TDW): the nearest one with a TAF or METAR within
     // 15 nm stands in for it (as the other TDW widgets use AMA for TDW), and is named in the strip
     const stand = (ap) => cand.filter((o) => (o.taf || o.m) && distNm(o, ap) <= 15).sort((x, y) => distNm(x, ap) - distNm(y, ap))[0];
-    const ends = [A, B].map((ap) => { const own = cand.find((o) => isEnd(o, ap)); if (own) return own; const sb = stand(ap); return sb ? { ...sb, via: sb.id } : null; });
-    const bins = MAX_STATIONS - 2, picked = [];
+    // The airports you name (both ends and any waypoints) are always in the strip
+    const ends = aps.map((ap) => { const own = cand.find((o) => isEnd(o, ap)); if (own) return own; const sb = stand(ap); return sb ? { ...sb, via: sb.id } : null; });
+    const bins = Math.max(3, MAX_STATIONS - aps.length), picked = [];
+    const nearFixed = (o) => apS.some((s0, k) => k && k < aps.length - 1 && Math.abs(o.s - s0) < D / (bins + 1) / 2);
     for (let b = 0; b < bins; b++) {
       const lo = (D * (b + 0.5)) / (bins + 1), hi = (D * (b + 1.5)) / (bins + 1);
-      const inBin = cand.filter((o) => o.s >= lo && o.s < hi && !ends.includes(o) && (o.taf || o.m));
+      const inBin = cand.filter((o) => o.s >= lo && o.s < hi && !ends.includes(o) && !nearFixed(o) && (o.taf || o.m));
       inBin.sort((x, y) => (y.taf ? 1 : 0) - (x.taf ? 1 : 0) || x.d - y.d);
       if (inBin[0]) picked.push(inBin[0]);
     }
     const pk = picked.filter((o) => !ends.some((e) => e && e.id === o.id));     // a stand-in isn't listed twice
-    const list = [ends[0] ? { ...ends[0], id: ends[0].via ? A.id : ends[0].id, s: 0 } : { id: A.id, s: 0, none: true }, ...pk.sort((x, y) => x.s - y.s),
-      ends[1] ? { ...ends[1], id: ends[1].via ? B.id : ends[1].id, s: D } : { id: B.id, s: D, none: true }];
-    list[0].end = list[list.length - 1].end = true;
+    const fixed = aps.map((ap, k) => {
+      const e = ends[k], flag = { s: apS[k], end: k === 0 || k === aps.length - 1, wp: k > 0 && k < aps.length - 1 };
+      return e ? { ...e, id: e.via ? ap.id : e.id, ...flag } : { id: ap.id, none: true, ...flag };
+    });
+    const list = [...fixed, ...pk].sort((x, y) => x.s - y.s);
     for (const st of list) {
       if (st.m) st.obs = obsOf({ ...st.m, _source: st.id });
       const f = fine.reduce((a, b) => (Math.abs(b.s - st.s) < Math.abs(a.s - st.s) ? b : a));
@@ -887,6 +1006,16 @@ try {
       stations.push(st);
     }
   }
+  // PIREPs: searched around up to 6 reporting stations spread along the route
+  const nPir = Math.min(6, Math.max(1, Math.ceil(D / 200)));
+  const pool = sta ? sta.metars.filter((m) => m && /^[A-Z0-9]{3,4}$/.test(String(m.icaoId || "")) && posOk(m.lat, m.lon)).map((m) => ({ id: m.icaoId, lat: num(m.lat), lon: num(m.lon) })) : [];
+  if (!pool.length) aps.forEach((a) => pool.push({ id: a.id, lat: a.lat, lon: a.lon }));
+  const centers = Array.from({ length: nPir }, (_, k) => {
+    const c = pointAt(((k + 0.5) * D) / nPir);
+    const near = pool.reduce((a, b) => (distNm(b, c) < distNm(a, c) ? b : a));
+    return { id: near.id, r: Math.ceil((D / nPir / 2 + CORRIDOR_NM + distNm(near, c)) * 1.2 + 10) };
+  });
+  const pirP = part(loadPireps(centers, key, fine), "pirep");
   // Guidance at each station's passing time; NWS grids fetched now that the stations are known
   // Two stations at a time (each NWS grid download is large; fewer at once keeps memory down)
   const guide = stations.map(() => ({ lamp: null, mos: null, nws: null }));
@@ -907,19 +1036,53 @@ try {
   const worker = (q) => async () => { while (q.length && remainingS() > 3) await q.shift()(); };
   await withTimeout(Promise.all([worker(mosQ)(), worker(mosQ)(), worker(mosQ)(), worker(nwsQ)(), worker(nwsQ)()]), Math.max(1, remainingS() - 2)).catch(() => null);
   const nwsData = guide.map((g) => g.nws);
+  const pireps = await pirP;
+  coverage.cwa = !!cwas;
+  // LAMP loaded but without a thunderstorm column: said, so no ⚡ isn't read as "no storms"
+  const lampAll = guide.filter((g) => Array.isArray(g.lamp) && g.lamp.length);
+  coverage.lampNoTs = lampAll.length > 0 && lampAll.every((g) => g.lamp.every((x) => x.nolp));
+  coverage.pirep = !!pireps && !pireps.partial;
+  coverage.pirepUnread = !!pireps && pireps.unread;
   RUN_DONE = true;
   for (const k of ["lamp", "mos", "nws"]) if (stations.some((st) => !st.none) && guide.every((g) => g[k] === null) && !Object.keys(SOURCES).some((n) => n.startsWith(k + "-"))) SOURCES[k] = "failed";
   stations.forEach((st, i) => {
     const f = fine.reduce((a, b) => (Math.abs(b.s - st.s) < Math.abs(a.s - st.s) ? b : a));
-    const lc = seriesAt(guide[i].lamp, f.ms, 40), mc = seriesAt(guide[i].mos, f.ms, 100);
-    st.guide = { metar: st.obs && st.obs.cat !== "UNK" ? { cat: st.obs.cat } : null, lamp: lc ? { cat: lc } : null, mos: mc ? { cat: mc } : null, nws: nwsCat(nwsData[i], f.ms) };
+    const li = seriesItem(guide[i].lamp, f.ms, 40), mc = seriesAt(guide[i].mos, f.ms, 100);
+    const lc = li ? li.cat : null;
+    st.guide = { metar: st.obs && st.obs.cat !== "UNK" ? { cat: st.obs.cat } : null, lamp: lc ? { cat: lc, lp: li.lp } : null, mos: mc ? { cat: mc } : null, nws: nwsCat(nwsData[i], f.ms) };
   });
+  // Best altitude: the time en route at other altitudes 2,000 ft apart (so the same east/west
+  // VFR or IFR altitude rule as yours), from the model's winds; at least 1,500 ft over the highest
+  // terrain, at most 17,500. Also how much of each would be in the model icing estimate.
+  let best = null;
+  if (model && !prof.capped) {
+    const eteAt = (alt) => {
+      const pr = profile(D, alt, e0, e1);
+      let t = P.depMs, ice = 0;
+      for (let i = 1; i < fine.length; i++) {
+        const sm = (fine[i].s + fine[i - 1].s) / 2, ph = pr.phase(sm), ds = fine[i].s - fine[i - 1].s;
+        const tas = ph === "climb" ? CLIMB_KTAS : ph === "desc" ? DESCENT_KTAS : CRUISE_KTAS;
+        const m = ph === "cruise" ? modelAt(model, nearestM(sm), t, pr.altAt(sm)) : null;
+        t += (ds / Math.max(60, tas - (m && m.wind ? headwind(m.wind, crs[i - 1]) : 0))) * 3600000;
+        if (m && m.c !== null && m.t !== null && m.c >= ICE_CLOUD_PCT && m.t >= ICE_T_MIN_C && m.t <= ICE_T_MAX_C) ice += ds;
+      }
+      return { alt, min: (t - P.depMs) / 60000, ice: Math.round(ice), capped: pr.capped };
+    };
+    const hiTerr = Math.max(e0, e1, ...(terrain || []).filter((v) => v !== null));
+    const alts = [];
+    for (let a = P.alt % 2000; a <= 17500; a += 2000) if (a >= Math.max(3000, hiTerr + 1500) && a !== P.alt) alts.push(a);
+    const mine = eteAt(P.alt), tried = alts.map(eteAt).filter((x) => !x.capped);
+    if (tried.length) {
+      const fast = tried.reduce((a, b) => (b.min < a.min ? b : a));
+      best = { mine, fast, lo: Math.min(...alts), hi: Math.max(...alts) };
+    }
+  }
   const allTop = Math.max(prof.top + 5000, ...(terrain || [0]).map((v) => (v || 0) + 5000));
   const topFt = Math.min(30000, Math.max(12000, Math.ceil(allTop / 5000) * 5000));
   const arrMs = fine[fine.length - 1].ms;
   const hzComplete = coverage.gair && coverage.sig && !coverage.gairShort && !coverage.sigShort && coverage.model;
   widget = buildRoute({ D, prof, fine, mpts, model, terrain, hazards, topFt, stations: stations.length ? stations : [{ id: A.id, s: 0, end: true, cat: { cat: "UNK" } }, { id: B.id, s: D, end: true, cat: { cat: "UNK" } }],
-    frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage,
+    frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage, pireps: pireps ? pireps.list : [], best,
     depText: `${P.depGiven ? "Dep" : "Dep now"} ${clockText(P.depMs)}`, arrText: `Arr ~${clockText(arrMs)} ${zone()}` });
 } catch (e) {
   console.log(String(e && e.stack || e));
