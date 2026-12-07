@@ -1908,9 +1908,11 @@ function rankRunways(metar) {
   // (which is always counted). A malformed range is ignored and flagged (rangeBad).
   const range = rangeChecked(metar);
   const rangeOk = range && !range.bad ? range : null;
-  // Headings worked out from the runway number are within ±5° (a runway number is its
-  // magnetic heading rounded to 10°): the wind is treated as anywhere in that band, so the
-  // "≤" bounds are the worst case. No other uncertainty is assumed.
+  // Headings worked out from the runway number: ±5° is ASSUMED (a runway number is its magnetic
+  // heading rounded to 10°), and the wind is treated as anywhere in that band. The real heading can
+  // be further off (variation drift since the runway was numbered, an out-of-date record), so the
+  // "≤" bounds are the worst case only within that assumption, not guaranteed limits; the best
+  // runway stays amber and the bottom line says "hdg est. (±5° assumed)".
   const pad = SITE.hdgApprox ? 5 : 0;                // an estimate from the runway numbering, not a guarantee
   // An unreadable range: the wind could have been anywhere, so the "≤" bounds use the full
   // circle (the whole wind or gust); the prevailing-wind numbers stay shown for reference
@@ -1950,7 +1952,7 @@ function densityAltitude(m) {
   const dGiven = m.dewp !== null && m.dewp !== undefined && String(m.dewp).trim() !== "";
   if (dGiven && dRaw === null) return null;                 // dewpoint present but unreadable: no DA
   if (t === null || t < -60 || t > 60 || alt === null || alt < 850 || alt > 1100) return null;
-  if (SITE.elevFt === null || SITE.elevFt === undefined || SITE.elevFt < -1500 || SITE.elevFt > 15000) return null;
+  if (typeof SITE.elevFt !== "number" || !Number.isFinite(SITE.elevFt) || SITE.elevFt < -1500 || SITE.elevFt > 15000) return null;
   if (dRaw !== null && (dRaw > t + 0.5 || dRaw < -80)) return null;
   const elevM = SITE.elevFt * 0.3048;
   const p = alt * Math.pow((288 - 0.0065 * elevM) / 288, 5.2561); // station pressure, hPa
@@ -1963,7 +1965,8 @@ function densityAltitude(m) {
   const ratio = p / 1013.25 / (T / 288.15);                 // air density relative to standard
   if (!(p > 0) || !(ratio > 0)) return null;
   const da = 145442.16 * (1 - Math.pow(ratio, 0.234969));
-  return isFinite(da) && da > -5000 && da < 25000 ? Math.round(da / 10) * 10 : null;
+  // Very cold, high-pressure days near sea level reach -5,000 ft and below: allowed down to -10,000
+  return isFinite(da) && da > -10000 && da < 25000 ? Math.round(da / 10) * 10 : null;
 }
 
 function obsDate(m) {
@@ -2024,8 +2027,9 @@ function addRow(w, rwy, best) {
 
   const tail = rwy.hw < 0 || rwy.gtw || rwy.vtw;
   let hwLabel = rwy.hw >= 0 ? `HW ${rwy.hw}` : `TW ${Math.abs(rwy.hw)}`;
-  // Gust tailwind: added after the sustained value (a headwind stays shown): "HW 3 · gust TW 5"
-  if (rwy.gtw && SHOW_GUSTS) hwLabel = rwy.hw < 0 ? `${hwLabel} G${rwy.gtw}` : `${hwLabel} · gust TW ${rwy.gtw}`;
+  // Gust tailwind: added after the sustained value (a headwind stays shown): "HW 3 · gust TW 5".
+  // Always shown, SHOW_GUSTS or not: a tailwind is never hidden by a display setting
+  if (rwy.gtw) hwLabel = rwy.hw < 0 ? `${hwLabel} G${rwy.gtw}` : `${hwLabel} · gust TW ${rwy.gtw}`;
   if (rwy.vtw) hwLabel += ` TW≤${rwy.vtw}`; // tailwind possible within the variable range
   const hwRow = col.addStack();
   hwRow.addSpacer();
@@ -2036,7 +2040,8 @@ function addRow(w, rwy, best) {
   hwT.minimumScaleFactor = 0.7;
 
   let xwLabel = rwy.xw === 0 ? "XW 0" : `XW ${rwy.xw}${rwy.side}`;
-  if (rwy.gxw && SHOW_GUSTS) xwLabel = `XW ${rwy.xw}${rwy.side} G${rwy.gxw}`;
+  // Gust crosswind: shown with SHOW_GUSTS, and always when it's 5 kt or more above the sustained one
+  if (rwy.gxw && (SHOW_GUSTS || rwy.gxw - rwy.xw >= 5)) xwLabel = `XW ${rwy.xw}${rwy.side} G${rwy.gxw}`;
   if (rwy.vxw) xwLabel += ` ≤${rwy.vxw}`;    // up to this within the variable range
   const xwRow = col.addStack();
   xwRow.addSpacer();
