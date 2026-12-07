@@ -2522,13 +2522,21 @@ try {
   // Two stations at a time (each NWS grid download is large; fewer at once keeps memory down)
   const guide = stations.map(() => ({ lamp: null, mos: null, nws: null }));
   // LAMP and MOS (a few KB each): all stations at once; NWS grids (large): two at a time
-  const mosJobs = stations.map((st, i) => (st.none ? null : Promise.all([
-    loadMos("LAV", st.via || st.id).catch(() => null).then((x) => { guide[i].lamp = x; }),   // a stand-in airport's own
-    loadMos("GFS", st.via || st.id).catch(() => null).then((x) => { guide[i].mos = x; }),
-  ])));
-  const jobs = stations.map((st, i) => async () => { if (!st.none && posOk(st.lat, st.lon)) guide[i].nws = await loadNws(st).catch(() => null); });
-  const worker = async () => { while (jobs.length && remainingS() > 3) await jobs.shift()(); };
-  await withTimeout(Promise.all([...mosJobs, worker(), worker()]), Math.max(1, remainingS() - 2)).catch(() => null);
+  // LAMP and MOS: three requests at a time (the Mesonet turns away many at once), one retry each;
+  // NWS grids (large): two at a time. Saved results are reused (see loadMos), so later refreshes
+  // only ask for what's missing.
+  const mosQ = [], nwsQ = [];
+  stations.forEach((st, i) => {
+    if (st.none) return;
+    for (const [model, k] of [["LAV", "lamp"], ["GFS", "mos"]]) mosQ.push(async () => {
+      let x = await loadMos(model, st.via || st.id).catch(() => null);   // a stand-in airport's own guidance
+      if (x === null && remainingS() > 6) { await new Promise((r) => Timer.schedule(700, false, r)); x = await loadMos(model, st.via || st.id).catch(() => null); }
+      guide[i][k] = x;
+    });
+    if (posOk(st.lat, st.lon)) nwsQ.push(async () => { guide[i].nws = await loadNws(st).catch(() => null); });
+  });
+  const worker = (q) => async () => { while (q.length && remainingS() > 3) await q.shift()(); };
+  await withTimeout(Promise.all([worker(mosQ)(), worker(mosQ)(), worker(mosQ)(), worker(nwsQ)(), worker(nwsQ)()]), Math.max(1, remainingS() - 2)).catch(() => null);
   const nwsData = guide.map((g) => g.nws);
   RUN_DONE = true;
   for (const k of ["lamp", "mos", "nws"]) if (stations.some((st) => !st.none) && guide.every((g) => g[k] === null) && !Object.keys(SOURCES).some((n) => n.startsWith(k + "-"))) SOURCES[k] = "failed";
