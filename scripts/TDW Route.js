@@ -2323,6 +2323,23 @@ function dashedLine(dc, x0, y0, x1, y1, on = 7, off = 5) {
   }
   dc.addPath(p); dc.strokePath();
 }
+// Wind barb at (x, y): staff toward where the wind comes from (north up, true), a full barb per
+// 10 kt, half per 5, a pennant per 50
+function windBarb(dc, x, y, dir, spd, color, len = 22) {
+  if (!(spd >= 2.5)) { dc.setStrokeColor(color); dc.setLineWidth(1.3); dc.strokeEllipse(new Rect(x - 3, y - 3, 6, 6)); return; }   // calm
+  const a = (dir * Math.PI) / 180, dx = Math.sin(a), dy = -Math.cos(a), px = -dy, py = dx;
+  const x2 = x + dx * len, y2 = y + dy * len;
+  const st = new Path(); st.move(new Point(x, y)); st.addLine(new Point(x2, y2));
+  let n = Math.round(spd / 5), pos = 0;
+  const flags = new Path();
+  while (n >= 10) { const bx = x2 - dx * pos, by = y2 - dy * pos;
+    flags.move(new Point(bx, by)); flags.addLine(new Point(bx + px * 10 - dx * 3, by + py * 10 - dy * 3)); flags.addLine(new Point(bx - dx * 7, by - dy * 7)); flags.closeSubpath(); pos += 9; n -= 10; }
+  while (n >= 2) { const bx = x2 - dx * pos, by = y2 - dy * pos; st.move(new Point(bx, by)); st.addLine(new Point(bx + px * 10 + dx * 3, by + py * 10 + dy * 3)); pos += 5; n -= 2; }
+  if (n === 1) { const bx = x2 - dx * (pos || 5), by = y2 - dy * (pos || 5); st.move(new Point(bx, by)); st.addLine(new Point(bx + px * 6 + dx * 2, by + py * 6 + dy * 2)); }
+  dc.addPath(st); dc.setStrokeColor(new Color("#0B1220", 0.85)); dc.setLineWidth(4); dc.strokePath();   // dark edge: readable over clouds
+  dc.addPath(st); dc.setStrokeColor(color); dc.setLineWidth(2); dc.strokePath();
+  if (pos && Math.round(spd / 5) >= 10) { dc.addPath(flags); dc.setFillColor(color); dc.fillPath(); }
+}
 function dashedRect(dc, x, y, w, h, color, width = 2) {
   dc.setStrokeColor(new Color(color, 0.95)); dc.setLineWidth(width);
   dashedLine(dc, x, y, x + w, y); dashedLine(dc, x + w, y, x + w, y + h); dashedLine(dc, x + w, y + h, x, y + h); dashedLine(dc, x, y + h, x, y);
@@ -2399,10 +2416,35 @@ function drawRoute(ctx) {
     const mid = fine[h.idx[Math.floor(h.idx.length / 2)]];
     if (mid) label(dc, "Mtn obscn", X(mid.s) - 30, Y((terrain && terrain[h.idx[0]]) || 0) - 64, 13, new Color(R.obsc));
   }
+  // Winds aloft: barbs every 3,000 ft (5,000 on tall pictures) at every other model point, at the
+  // time you'd pass it, so other altitudes can be compared at a glance
+  if (model) {
+    const stepFt = topFt > 20000 ? 5000 : 3000, barbCol = new Color("#E2E8F0", 0.95);
+    mpts.forEach((p, j) => {
+      if (j % 2 === 0 || j === mpts.length - 1) return;
+      const fi = fine.reduce((a, b, i) => (Math.abs(b.s - p.s) < Math.abs(fine[a].s - p.s) ? i : a), 0);
+      const g = terrain && terrain[fi] !== null ? terrain[fi] : 0;
+      for (let a = stepFt; a < topFt; a += stepFt) {
+        if (a < g + 800) continue;
+        const m = modelAt(model, j, p.ms, a);
+        if (m && m.wind) windBarb(dc, X(p.s), Y(a), m.wind.dir, m.wind.spd, barbCol);
+      }
+    });
+  }
+  // Headwind band around your route line: red = headwind, green = tailwind, width = strength
+  for (let i = 1; i < fine.length; i++) {
+    const a = fine[i - 1], b = fine[i];
+    if (a.hw === null || b.hw === null) continue;
+    const h = (a.hw + b.hw) / 2, wd = Math.min(14, Math.abs(h) * 0.3) + 1;
+    const q = new Path();
+    q.move(new Point(X(a.s), Y(a.alt) - wd)); q.addLine(new Point(X(b.s), Y(b.alt) - wd));
+    q.addLine(new Point(X(b.s), Y(b.alt) + wd)); q.addLine(new Point(X(a.s), Y(a.alt) + wd)); q.closeSubpath();
+    dc.addPath(q); dc.setFillColor(new Color(h >= 0 ? "#E24B4A" : "#22A447", 0.5)); dc.fillPath();
+  }
   // Route (your climb, cruise and descent) with dots at the stations
   const rp = new Path();
   fine.forEach((p, i) => (i ? rp.addLine(new Point(X(p.s), Y(p.alt))) : rp.move(new Point(X(p.s), Y(p.alt)))));
-  dc.addPath(rp); dc.setStrokeColor(new Color("#0B1220", 0.9)); dc.setLineWidth(7); dc.strokePath();   // dark edge: visible over clouds
+  dc.addPath(rp); dc.setStrokeColor(new Color("#0B1220", 0.9)); dc.setLineWidth(5); dc.strokePath();   // dark edge: visible over clouds
   dc.addPath(rp); dc.setStrokeColor(R.route); dc.setLineWidth(3); dc.strokePath();
   label(dc, `${Math.round(prof.top).toLocaleString("en-US")} ft${prof.capped ? " (peak)" : ""}`, X(D / 2) - 60, Y(prof.top) - 22, 15, R.white, "left", 160);
   // PIREPs: icing = blue dot, turbulence = yellow triangle; moderate or worse larger, white edge
