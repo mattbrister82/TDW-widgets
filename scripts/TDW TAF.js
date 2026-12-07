@@ -1824,6 +1824,11 @@ function buildWidget(taf, stale, obs) {
   if (cur && cur.becUncertain) notes.push("BECMG end unclear");
   if (taf && taf._badGroups) notes.push(`${taf._badGroups} TAF group${taf._badGroups > 1 ? "s" : ""} unreadable`);
   if (taf && taf._badIssue) notes.push("issue time unreadable");
+  // A saved TAF shown because no live one came in this run: why (the first TAF request that failed)
+  if (taf && stale) {
+    const f = Object.keys(WX_FAIL).filter((k) => k.startsWith("taf:")).map((k) => WX_FAIL[k])[0];
+    notes.push(`saved TAF: ${f ? FAIL_TEXT[f] : remainingS() <= 4 ? "out of time" : "no live TAF"}`);
+  }
   if (NEAREST && LOCATION_ROUGH) notes.push(`location ±${(LOCATION_ROUGH / 1000).toFixed(1)} km`);
   if (obs && obs.ownIncomplete) notes.push(`${LABEL} METAR incomplete`);
   if (obs && (obs.vis === null || !obs.sky)) notes.push(`METAR ${obs.vis === null && !obs.sky ? "sky, vis" : obs.vis === null ? "vis" : "sky"} missing`);
@@ -1882,11 +1887,14 @@ function buildSmall(w, ctx) {
   head.centerAlignContent();
   addLine(head, `${headerIcon(catKey)} ${LABEL} TAF`, Font.boldSystemFont(10), SOFT);
   head.addSpacer();
-  const src = tafSourceText(taf);
+  // Backup TAF: its airport, and its distance unless the METAR line below already gives it (same
+  // airport), so the issue time fits
+  const src = taf && obs && obs.source === taf._source && taf._source !== STATION ? shortId(taf._source) : tafSourceText(taf);
   const when = !taf ? "no TAF" : !started ? `starts ${timeText(taf.validTimeFrom)}`
     : taf._newFrom && !stale ? `new ${taf._next && taf._next._source !== taf._source ? shortId(taf._next._source) + " " : ""}${timeText(taf._newFrom)}` : issuedText(taf);
   const tag = `${stale ? "⚠️ " : taf && taf._held ? "saved " : ""}${src ? src + " " : ""}${when}`;
-  addLine(head, tag, Font.semiboldSystemFont(9), stale || !started || !taf || src ? WARN : SOFT);
+  const tg = addLine(head, tag, Font.semiboldSystemFont(9), stale || !started || !taf || src ? WARN : SOFT);
+  tg.minimumScaleFactor = 0.6;   // shrinks rather than cut off the time
 
   w.addSpacer(2);
 
