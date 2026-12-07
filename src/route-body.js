@@ -176,9 +176,15 @@ function cachePath(name) {
 }
 // A download with a saved copy: live if it answers and passes the check, else the saved copy
 // (up to maxH hours old, marked cached), else null
-async function withCache(name, key, maxH, load, ok) {
+// freshH: a saved copy this new is used without downloading again (data that only changes every
+// few hours: guidance, airport positions), so refreshes don't spend the run's time on it
+async function withCache(name, key, maxH, load, ok, freshH = 0) {
   const fm = FileManager.local();
   const path = cachePath(name);
+  if (freshH > 0) {
+    const c0 = readJson(fm, path), a0 = c0 ? Date.now() - num(c0.t) : NaN;
+    if (c0 && c0.key === key && a0 >= 0 && a0 < freshH * 3600000 && ok(c0.d)) { SOURCES[name] = "live"; return c0.d; }
+  }
   try {
     const d = await load();
     if (ok(d)) {
@@ -301,7 +307,7 @@ async function loadMos(model, id) {
       `&sts=${iso(Date.now() - back * 3600000)}&ets=${iso(Date.now() + 3600000)}&format=csv`);
     req.timeoutInterval = NET_TIMEOUT();
     return mosCsv(await req.loadString());
-  }, Array.isArray);
+  }, Array.isArray, model === "LAV" ? 1.5 : 3);   // saved runs reused for a while (new runs every 1-6 h)
 }
 // The forecast nearest a time, if close enough (LAMP hourly: 40 min; MOS 3-hourly: 100 min)
 function seriesAt(series, ms, tolMin) {
@@ -328,7 +334,7 @@ async function loadNws(st) {
     req.headers = GUIDE_UA; req.timeoutInterval = NET_TIMEOUT();
     const d = await req.loadJSON();
     return d && d.properties && typeof d.properties.forecastGridData === "string" ? d.properties.forecastGridData : null;
-  }, (u) => typeof u === "string" && /^https:\/\/api\.weather\.gov\/gridpoints\//.test(u));
+  }, (u) => typeof u === "string" && /^https:\/\/api\.weather\.gov\/gridpoints\//.test(u), 24 * 365);
   delete SOURCES[`nwspt-${st.id}`];
   if (!grid) return null;
   return withCache(`nws-${st.id}`, grid, 2, async () => {
@@ -336,14 +342,15 @@ async function loadNws(st) {
     req.headers = GUIDE_UA; req.timeoutInterval = NET_TIMEOUT();
     const d = await req.loadJSON();
     const p = d && d.properties;
-    return p ? { ceil: nwsLayer(p, "ceilingHeight"), vis: nwsLayer(p, "visibility"), sky: nwsLayer(p, "skyCover") } : null;
-  }, (x) => !!x && Array.isArray(x.sky));
+    return p ? { sky: nwsLayer(p, "skyCover") } : null;
+  }, (x) => !!x && Array.isArray(x.sky) && x.sky.length > 0, 1.5);
 }
 // NWS at a time: a flight category when the grid has ceiling and visibility; else sky cover only
 function nwsCat(n, ms) {
   if (!n) return null;
-  const c = nwsAt(n.ceil, ms), v = nwsAt(n.vis, ms), sk = nwsAt(n.sky, ms);
-  if (c !== null && v !== null) return { cat: category(c * 3.28084, v / 1609.34, true) };   // meters -> ft, mi
+  // Sky cover only: the grid's ceiling and visibility layers gave LIFR where every other source said
+  // MVFR (#63), and their meaning isn't documented well enough to turn into a flight category
+  const sk = nwsAt(n.sky, ms);
   if (sk === null) return null;
   return { sky: sk < 6 ? "CLR" : sk < 25 ? "FEW" : sk < 50 ? "SCT" : sk < 88 ? "BKN" : "OVC", pct: sk };
 }
@@ -811,15 +818,14 @@ try {
   // Guidance at each station's passing time; NWS grids fetched now that the stations are known
   // Two stations at a time (each NWS grid download is large; fewer at once keeps memory down)
   const guide = stations.map(() => ({ lamp: null, mos: null, nws: null }));
-  const jobs = stations.map((st, i) => async () => {
-    if (st.none) return;
-    const gid = st.via || st.id;                            // a stand-in airport's own guidance
-    const [l, m] = await Promise.all([loadMos("LAV", gid).catch(() => null), loadMos("GFS", gid).catch(() => null)]);
-    guide[i].lamp = l; guide[i].mos = m;
-    if (posOk(st.lat, st.lon)) guide[i].nws = await loadNws(st).catch(() => null);
-  });
+  // LAMP and MOS (a few KB each): all stations at once; NWS grids (large): two at a time
+  const mosJobs = stations.map((st, i) => (st.none ? null : Promise.all([
+    loadMos("LAV", st.via || st.id).catch(() => null).then((x) => { guide[i].lamp = x; }),   // a stand-in airport's own
+    loadMos("GFS", st.via || st.id).catch(() => null).then((x) => { guide[i].mos = x; }),
+  ])));
+  const jobs = stations.map((st, i) => async () => { if (!st.none && posOk(st.lat, st.lon)) guide[i].nws = await loadNws(st).catch(() => null); });
   const worker = async () => { while (jobs.length && remainingS() > 3) await jobs.shift()(); };
-  await withTimeout(Promise.all([worker(), worker()]), Math.max(1, remainingS() - 2)).catch(() => null);
+  await withTimeout(Promise.all([...mosJobs, worker(), worker()]), Math.max(1, remainingS() - 2)).catch(() => null);
   const nwsData = guide.map((g) => g.nws);
   RUN_DONE = true;
   for (const k of ["lamp", "mos", "nws"]) if (stations.some((st) => !st.none) && guide.every((g) => g[k] === null) && !Object.keys(SOURCES).some((n) => n.startsWith(k + "-"))) SOURCES[k] = "failed";
