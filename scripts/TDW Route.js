@@ -1934,7 +1934,12 @@ async function getJSON(url) {
   req.timeoutInterval = NET_TIMEOUT();
   // aviationweather.gov asks for a custom user agent (requests without one can be filtered out)
   req.headers = { "User-Agent": "TDW Widgets (Scriptable; personal use)" };
-  return await req.loadJSON();
+  // "Nothing to report" can come back empty (no list at all): that's an answer, an empty list
+  const text = await req.loadString();
+  const code = req.response && num(req.response.statusCode);
+  if (code !== null && code >= 400) throw new Error(`HTTP ${code}`);
+  if (!String(text || "").trim()) return [];
+  return JSON.parse(text);
 }
 
 // Terrain along the route (Open-Meteo elevation, 90 m model, meters): feet MSL
@@ -2021,8 +2026,12 @@ function pirepOf(p) {
   if (!p || typeof p !== "object") return null;
   const g = p.geometry && Array.isArray(p.geometry.coordinates) ? p.geometry.coordinates : null;
   const lat = num(p.lat) ?? (g ? num(g[1]) : null), lon = num(p.lon) ?? (g ? num(g[0]) : null);
-  const fl = num(p.fltLvl ?? p.fltlvl);                                    // hundreds of feet
-  if (!posOk(lat, lon) || fl === null || fl < 0 || fl > 600) return null;
+  // Altitude in hundreds of feet: the field, else the report's own /FL080 (a 0 or blank field is
+  // treated as not given); none at all: not used (never drawn at the surface by mistake)
+  const raw = String(p.rawOb || "");
+  let fl = num(p.fltLvl ?? p.fltlvl);
+  if (fl === null || fl <= 0) { const m = raw.match(/\/FL(\d{3})\b/); fl = m ? Number(m[1]) : null; }
+  if (!posOk(lat, lon) || fl === null || fl <= 0 || fl > 600) return null;
   const ms = tms(p.obsTime);
   return { lat, lon, ft: fl * 100, ms: Number.isFinite(ms) ? ms : null, raw: String(p.rawOb || ""),
     ice: Math.max(sevOf(p.icgInt1), sevOf(p.icgInt2)), turb: Math.max(sevOf(p.tbInt1), sevOf(p.tbInt2)) };
