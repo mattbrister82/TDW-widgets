@@ -64,9 +64,10 @@ Full form (changes to shared code, behaviour changes, releases):
 
 ## Branches, releases and rollback
 
-- Substantial work happens on a branch. GitHub checks it on every push; the owner reviews the
-  report and merges on GitHub (from the branch's "Compare & pull request", then "Merge").
-  Claude can't open pull requests or change repository settings from its sessions.
+- Substantial work happens on a branch with a pull request (Claude opens it with
+  `gh api repos/mattbrister82/TDW-widgets/pulls`; `gh pr create` doesn't work from its sessions).
+  GitHub checks every push; the owner reviews the report and taps "Merge" on GitHub.
+  Claude can't change repository settings or delete branches on GitHub from its sessions.
 - A release is a commit that changes `manifest.json`'s version (`YYYY-MM-DD #N`). Bump it only when
   a generated script's output changes, every check passes and the owner approves. The phone gets it
   when Update TDW Widgets is run.

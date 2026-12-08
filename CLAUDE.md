@@ -55,8 +55,10 @@ caches; check cache identity, schema, age and validity; label stale or partial d
 wait doesn't cancel the request: never say it does.
 
 ## Git and releases
-- Substantial changes go on a branch; the owner merges (on GitHub) after approval. Small fixes
-  only with the owner's go-ahead. Focused commits with clear messages.
+- Substantial changes go on a branch with a pull request (open it with
+  `gh api repos/mattbrister82/TDW-widgets/pulls -f title=... -f head=<branch> -f base=main -f body=...`);
+  the owner merges on GitHub after approval. Small fixes only with the owner's go-ahead.
+  Focused commits with clear messages.
 - Bump `manifest.json`'s version only when a generated script's output changes, all checks pass
   and the owner approves the release. Never publish without approval.
 - Never force-push to or delete `main` or `backup/pre-core`. Rollback steps: `docs/DEVELOPMENT.md`.
