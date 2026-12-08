@@ -71,20 +71,7 @@ const PARAM_ISSUE = (() => {
 })();
 
 // ---------- Colors ----------
-const C = {
-  bgTop: new Color("#1E293B"),
-  bgBottom: new Color("#334155"),
-  label: new Color("#94A3B8"),
-  text: new Color("#E2E8F0"),
-  white: Color.white(),
-  bestBg: new Color("#34C759", 0.24),
-  bestText: new Color("#B9F5C9"),
-  cautionBg: new Color("#FBBF77", 0.22),   // best runway when the inputs aren't fully reliable
-  cautionText: new Color("#FDE1C0"),
-  rowBg: new Color("#FFFFFF", 0.08),
-  rowText: new Color("#CBD5E1"),
-  warn: new Color("#FBBF77"),
-};
+//@include {"file": "core/runway-colors.js"}
 
 // ---------- Data ----------
 // Returns a usable METAR for one station, or null if it isn't reporting.
@@ -236,11 +223,7 @@ function windText(m) {
 
 //@include {"file": "core/density-altitude.js"}
 
-function obsDate(m) {
-  if (m.obsTime) return new Date(m.obsTime * 1000);
-  if (m.reportTime) return new Date(m.reportTime);
-  return new Date(NaN); // no time: never shown as "now"
-}
+//@include {"file": "core/obs-date.js"}
 
 // ---------- Widget ----------
 function widgetSize() {
@@ -248,82 +231,7 @@ function widgetSize() {
   return ["medium", "large", "extraLarge"].includes(fam) ? "medium" : "small";
 }
 
-// Medium: one line per runway, both ends side by side (17 | 35, 05 | 23).
-// Airports with more than two runways show the two best-aligned ones.
-// BEST_CAUTION: set by the widget when the weather or headings aren't fully reliable (backup or
-// cached weather, approximate headings): the best runway is then amber, not green.
-let BEST_CAUTION = false;
-function addGrid(w, list, maxLines = 2) {
-  const bySlot = {};
-  list.forEach((r) => (bySlot[r._i] = r));     // by position, so same-named runways stay separate
-  const bestI = list[0]._i;
-  const pairs = [];
-  for (let i = 0; i + 1 < SITE.runways.length; i += 2) pairs.push([i, i + 1]);
-  // More runways than lines: the best runway's pair always shows, then paved before
-  // unpaved, then most headwind (unrounded).
-  const rank = (pair) => Math.max(...pair.map((i) => bySlot[i].hwRaw));
-  const hasBest = (pair) => pair.includes(bestI);
-  const shown = pairs.length > maxLines
-    ? [...pairs].sort((a, b) => hasBest(b) - hasBest(a) || pavedFirst(bySlot[a[0]], bySlot[b[0]]) || rank(b) - rank(a)).slice(0, maxLines)
-    : pairs;
-  shown.forEach((pair, i) => {
-    if (i > 0) w.addSpacer(6);
-    const line = w.addStack();
-    line.layoutHorizontally();
-    line.spacing = 8;
-    for (const i of pair) addRow(line, bySlot[i], i === bestI);
-  });
-}
-
-function addRow(w, rwy, best) {
-  const row = w.addStack();
-  row.layoutHorizontally();
-  row.centerAlignContent();
-  row.setPadding(5, 8, 5, 8);
-  row.cornerRadius = 10;
-  // Best wind alignment (not a runway approval): green ⭐ only when the inputs are reliable;
-  // amber ⚠️ with backup/cached weather, approximate headings or a possible tailwind
-  const tailRisk = rwy.hw < 0 || rwy.gtw > 0 || rwy.vtw > 0;
-  const caution = best && (BEST_CAUTION || tailRisk || !!SITE.hdgApprox || !!SITE.recordOld || rwy.surf === "unknown");
-  row.backgroundColor = best ? (caution ? C.cautionBg : C.bestBg) : C.rowBg;
-  const name = row.addText(best ? `${rwyLabel(rwy)} ${caution ? "⚠️" : "⭐"}` : rwyLabel(rwy));
-  name.font = Font.heavySystemFont(20);
-  name.textColor = C.white;
-  name.lineLimit = 1;
-  name.minimumScaleFactor = 0.7;
-
-  row.addSpacer();
-
-  const col = row.addStack();
-  col.layoutVertically();
-  const sub = best ? (caution ? C.cautionText : C.bestText) : C.rowText;
-
-  const tail = rwy.hw < 0 || rwy.gtw || rwy.vtw;
-  let hwLabel = rwy.hw >= 0 ? `HW ${rwy.hw}` : `TW ${Math.abs(rwy.hw)}`;
-  // Gust tailwind: added after the sustained value (a headwind stays shown): "HW 3 · gust TW 5".
-  // Always shown, SHOW_GUSTS or not: a tailwind is never hidden by a display setting
-  if (rwy.gtw) hwLabel = rwy.hw < 0 ? `${hwLabel} G${rwy.gtw}` : `${hwLabel} · gust TW ${rwy.gtw}`;
-  if (rwy.vtw) hwLabel += ` TW≤${rwy.vtw}`; // tailwind possible within the variable range
-  const hwRow = col.addStack();
-  hwRow.addSpacer();
-  const hwT = hwRow.addText(hwLabel);
-  hwT.font = Font.semiboldSystemFont(10);
-  hwT.textColor = tail ? C.warn : sub;
-  hwT.lineLimit = 1;
-  hwT.minimumScaleFactor = 0.7;
-
-  let xwLabel = rwy.xw === 0 ? "XW 0" : `XW ${rwy.xw}${rwy.side}`;
-  // Gust crosswind: shown with SHOW_GUSTS, and always when it's 5 kt or more above the sustained one
-  if (rwy.gxw && (SHOW_GUSTS || rwy.gxw - rwy.xw >= 5)) xwLabel = `XW ${rwy.xw}${rwy.side} G${rwy.gxw}`;
-  if (rwy.vxw) xwLabel += ` ≤${rwy.vxw}`;    // up to this within the variable range
-  const xwRow = col.addStack();
-  xwRow.addSpacer();
-  const xwT = xwRow.addText(xwLabel);
-  xwT.font = Font.semiboldSystemFont(10);
-  xwT.textColor = sub;
-  xwT.lineLimit = 1;
-  xwT.minimumScaleFactor = 0.7;
-}
+//@include {"file": "core/runway-display.js"}
 
 function buildWidget(metar, stale, newer = null) {
   const w = new ListWidget();

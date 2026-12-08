@@ -22,14 +22,35 @@ const METAR_OLD_MINUTES = 60;      // METAR age shows in orange past this
 const GUST_ALERT_KT = 20;
 const GUST_LOOKAHEAD_HRS = 24;
 
-//@include {"file": "widgets/taf.js", "from": "// ---------- Colors ----------", "to": "// ---------- Data ----------"}
+// ---------- Colors ----------
+//@include {"file": "core/taf-colors.js"}
+
 // Runway colors
-//@include {"file": "widgets/runway.js", "from": "const C = {", "to": "// ---------- Data ----------"}
-//@include {"file": "widgets/taf.js", "from": "// ---------- Data ----------", "to": "function buildWidget(taf, stale, obs) {"}
+//@include {"file": "core/runway-colors.js"}
+
+// ---------- Data ----------
+//@include {"file": "core/weather-data.js"}
+
+// ---------- Parsing ----------
+//@include {"file": "core/weather.js"}
+
+// ---------- Text ----------
+//@include {"file": "core/weather-text.js"}
+
+// ---------- Widget ----------
+//@include {"file": "core/taf-display.js"}
+
+// Works with a TAF and a METAR, a TAF only (no current METAR), or a METAR only (no TAF).
 // ---------- Runways ----------
-//@include {"file": "widgets/runway.js", "from": "function normalize(deg) {", "to": "function windText(m) {"}
-//@include {"file": "widgets/runway.js", "from": "function densityAltitude(m) {", "to": "// ---------- Widget ----------"}
-//@include {"file": "widgets/runway.js", "from": "// Medium: one line per runway", "to": "function buildWidget(metar, stale"}
+//@include {"file": "core/wind.js", "from": "function normalize(deg) {"}
+
+// "180T@15G25": METAR wind direction is TRUE. Missing direction: "dir?"; invalid wind: "Wind ?"
+//@include {"file": "core/density-altitude.js", "from": "function densityAltitude(m) {"}
+
+//@include {"file": "core/obs-date.js"}
+
+//@include {"file": "core/runway-display.js"}
+
 //@drop {"function": "widgetSize"}
 // ---------- Large widget ----------
 // How usable a report's wind is (as TDW Runway): 3 = complete (direction, VRB or calm), 2 = speed
