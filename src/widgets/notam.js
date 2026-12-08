@@ -613,7 +613,12 @@ let SEARCH_DONE = false;             // set when the run moves on; a late lookup
 const pick = (id, backup) => { if (!SEARCH_DONE) setStation(id, backup); return !SEARCH_DONE; };
 // Stops waiting after s seconds. It does not cancel the request itself (Scriptable can't), so the
 // run budget is a best-effort limit: each request also gets a timeout from the time left.
-const withTimeout = (p, s) => Promise.race([p, new Promise((_, rej) => Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))))]);
+// The timer is cleared when the step finishes first, so it never fires later in the run
+const withTimeout = (p, s) => {
+  let tm = null;
+  return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])
+    .finally(() => { try { if (tm && tm.invalidate) tm.invalidate(); } catch (e) { /* already fired */ } });
+};
 // Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
 function bestCode(keys) {
   return keys.find((k) => /^[KP][A-Z]{3}$/.test(k)) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
@@ -730,6 +735,7 @@ async function loadPosition(id) {
   try {
     const req = new Request(`https://aviationweather.gov/api/data/airport?ids=${encodeURIComponent(id)}&format=json`);
     req.timeoutInterval = timeoutS();
+    req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
     const data = await req.loadJSON();
     const a = Array.isArray(data) && data.length === 1 ? data[0] : null;
     const rid = a && String(a.icaoId || a.id || a.faaId || "").toUpperCase();
