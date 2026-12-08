@@ -1,0 +1,119 @@
+# Developing the TDW widgets
+
+The short rules are in `CLAUDE.md`. This file explains them and holds the details: how the code is
+organised, how a change is checked and reported, how releases and rollbacks work, and where a
+widget keeps its own version of shared code on purpose.
+
+## How the code is organised
+
+- `src/core/`: code shared by several widgets (airport and Parameter handling, METAR/TAF download
+  and interpretation, wind components, density altitude, display helpers). `src/BUILD.md` lists
+  each file and the widgets that use it.
+- `src/widgets/`: one template per widget. A template is plain JavaScript plus `//@include` and
+  `//@drop` lines that say where shared code goes.
+- `src/build.mjs`: builds `scripts/<widget>.js` from the templates. Each generated script is
+  complete on its own (Scriptable can't load shared files at run time), starts with a "Generated
+  from" line, and must never be edited by hand. The build stops, writing nothing for that widget,
+  when it can't do a step exactly (see the comment at the top of `src/build.mjs`), and it checks that
+  every generated script parses.
+- `scripts/Airport Directory.js` and `scripts/Update TDW Widgets.js` are not generated: edit them
+  in `scripts/` directly. `node src/build.mjs --check` parses them too.
+- `manifest.json`: the scripts Update TDW Widgets installs, and the version shown.
+- `tests/`: unit tests, the Scriptable stand-in, the cases and their snapshots (`tests/README.md`).
+- `.github/workflows/check.yml`: runs the build check, unit tests and snapshots on every push.
+
+A change in `src/core/` can change several widgets: `src/BUILD.md` says which, and the snapshots
+show it.
+
+## Checking a change
+
+```
+node src/build.mjs                  # regenerate scripts/
+node src/build.mjs --check          # scripts/ matches src/, builds are identical, every script parses
+node --test tests/unit/*.test.mjs   # unit tests (shared code, Perf's request, build, runner)
+node tests/run.mjs                  # every case against its snapshot
+```
+
+All four must pass before a change is merged; GitHub runs the last three on every push. A
+snapshot difference is reviewed line by line and either explained as intended or fixed.
+`node tests/run.mjs --update` saves new snapshots only for runs that completed: a crash, timeout,
+broken output or missing widget fails and is never saved.
+
+### Kinds of testing (never claim one for another)
+| Kind | What it shows | Who |
+|---|---|---|
+| Unit tests | a function gives the expected answer for made-up inputs | automatic |
+| Simulated Scriptable runs | the whole script runs in a stand-in with made-up weather | automatic |
+| Snapshot comparison | the widget's content didn't change unexpectedly | automatic |
+| Device run | it really works and fits on the phone or iPad | the owner only |
+| Live API check | a provider really answers as assumed | only when actually done, and said so |
+| Aviation verification | a number matches an authoritative source (FAA, NWS, POH) | only when actually done, with the source |
+
+## Reporting a change
+
+Short form (small fixes): what changed and why, widgets affected, tests run and results,
+anything not tested, anything needing approval.
+
+Full form (changes to shared code, behaviour changes, releases):
+1. Summary, and the reason for each correction
+2. Source files modified, shared modules affected, widgets affected, generated scripts updated
+3. Tests added or changed; tests actually run, with their results
+4. Snapshot differences, each explained; build check result
+5. Remaining limitations and unverified aviation assumptions
+6. What needs the owner's approval; branch and commit
+
+## Branches, releases and rollback
+
+- Substantial work happens on a branch. GitHub checks it on every push; the owner reviews the
+  report and merges on GitHub (from the branch's "Compare & pull request", then "Merge").
+  Claude can't open pull requests or change repository settings from its sessions.
+- A release is a commit that changes `manifest.json`'s version (`YYYY-MM-DD #N`). Bump it only when
+  a generated script's output changes, every check passes and the owner approves. The phone gets it
+  when Update TDW Widgets is run.
+- `backup/pre-core` is the state before the shared-core restructure (version #83 plus the Large
+  change 4b16ee5). Never delete or force-push it.
+
+**Rolling back a bad release**
+1. Find the release commit on GitHub (its message starts with "Version #N").
+2. Revert it, and the change commit before it, with new commits (`git revert`), never by
+   rewriting history. Then bump the version again (#N+1) so the phone sees a newer version.
+3. Run Update TDW Widgets on the phone.
+
+For an emergency without a computer: edit `const BRANCH = "main"` in Update TDW Widgets on the
+phone to `"backup/pre-core"` and run it. That installs the scripts from before the restructure,
+including that branch's own Update TDW Widgets, which points back at `main`.
+
+## Recommended GitHub settings
+
+Settings → Branches (or Rules → Rulesets) → add a rule for `main`:
+- Require status checks to pass: "check" (the "Check widgets" workflow)
+- Block force pushes; restrict deletions
+- Optional: require a pull request before merging (every change, even a one-line fix, then waits
+  for the owner to merge on GitHub)
+
+A second rule for `backup/pre-core`: block force pushes, restrict deletions.
+
+## Intentional differences: TDW Perf
+
+TDW Perf keeps some of its own code on purpose. Reviewed December 2026:
+
+| Perf function | Shared version | Why Perf keeps its own |
+|---|---|---|
+| `perfWindOk` | `windCheck` (core/wind.js) | Stricter: whole knots only, and a missing direction makes the report unusable. Performance needs a definite wind; the runway widgets can show "direction not reported" instead. |
+| `windOn` | `components` (core/wind.js) | SR22T planning conventions: headwind credit from the sustained wind only, tailwind penalty from the worse of wind and gust, no headwind credit with a variable wind, unrounded values (rounded cautiously only when shown). It already uses the shared `windRange` and `rangeWorst`. |
+| `pressureAltitude` | none | Only Perf needs pressure altitude (the POH tables use it). |
+| `densityAltitude(m, elevFt)` | `densityAltitude(m)` (core/density-altitude.js) | Same NWS formula. Perf's is unrounded (shown rounded up), takes the elevation as a parameter, and relies on `perfInputsOk` for its range checks. It doesn't reject a dewpoint above the temperature, which the shared version does; that case gives a slightly higher (more cautious) density altitude. Switching to the shared one would change Perf's displayed number (rounding to 10 ft), so it's a behaviour change needing approval, not a cleanup. |
+| `obsDate` | `obsDate` (core/obs-date.js) | Differs only for a report with no time (1970 vs "invalid"), which Perf never shows because such reports are rejected first. Could use the shared one with no visible change; low value. |
+| `loadMetar` | `loadMetar` (core/weather-data.js) | Different selection: only reports with usable temperature, altimeter and wind count. Since Stage 4 it uses the shared `awcList`. |
+
+The POH tables, interpolation, weight blending, slope, grass, wet, A/C and safety-factor
+corrections, and the tailwind and crosswind limits are aircraft-specific and are not changed
+without an independent source.
+
+## Adding a widget
+1. Read `src/core/` and `src/BUILD.md`; reuse what fits.
+2. Put genuinely new shared code in `src/core/`; keep widget-only code in the template.
+3. Add the template, its `WIDGETS` entry in `src/build.mjs`, and the script in `manifest.json`.
+4. Add cases to `tests/cases.mjs` (and weather to `tests/harness/world.mjs` if needed), snapshots,
+   and unit tests for new calculations.
+5. Use the same terms and source/uncertainty labels as the other widgets; update the README.
