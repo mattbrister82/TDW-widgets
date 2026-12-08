@@ -1107,7 +1107,7 @@ function evaluate(m, elevFt, magVar, weight) {
   const pa = pressureAltitude(m, elevFt);
   const t = num(m.temp);
   const flags = [];
-  if (t < 0) flags.push("below 0°C: 0°C column used (AFM 5-3)");
+  if (t < 0) flags.push("below 0°C: 0°C column (AFM 5-3)");
   if (pa < 0) flags.push("press alt below SL: SL row used");
   if (weight < 2900) flags.push("below 2,900 lb: 2,900 lb takeoff table used");
   // Above the tables (PA over 10,000 ft or over 50°C): no numbers at all, never clamped
@@ -1473,14 +1473,14 @@ function footer(w, ctx) {
   notes.push(...ctx.ev.flags);
   const b = ctx.ev.best;
   if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
-  if (ctx.m._source !== STATION) notes.unshift(`WX est. from ${shortId(ctx.m._source)}${WX_NM !== null ? ` (${Math.round(WX_NM)} nm)` : " (dist?)"}`);
+  if (ctx.m._source !== STATION) notes.unshift(`WX est. ${shortId(ctx.m._source)} ${WX_NM !== null ? `${Math.round(WX_NM)} nm` : "(dist?)"}`);
   if (ctx.newer) notes.unshift(`newer ${shortId(ctx.newer._source || ctx.m._source)} METAR ${clock(ctx.newer)} incomplete: ${clock(ctx.m)} used`);
   if (WT_INTERP(ctx.weight)) {
     const r = b && b.toRef;
-    notes.unshift(`TO ${ctx.weight.toLocaleString("en-US")} lb interpolated: estimate, not an AFM method` +
-      (r && Number.isFinite(r.pct) ? ` · 3,600 lb: TO ${pctText(r.pct)}` : ""));
+    notes.unshift(`TO ${ctx.weight.toLocaleString("en-US")} lb interpolated (estimate, not AFM)` +
+      (r && Number.isFinite(r.pct) ? ` · 3,600 lb TO ${pctText(r.pct)}` : ""));
   }
-  if (ctx.weight < 3600) notes.push("LDG tables at 3,600 lb");
+  if (ctx.weight < 3600) notes.push("LDG tables 3,600 lb");
   if (WET) notes.push(b && b.paved ? "DRY DATA ONLY — WET PERFORMANCE UNKNOWN" : "WET grass");
   if (ctx.stale) notes.push("cached wx");
   if (SITE.known && SITE.known.note) notes.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits applied" : SITE.known.note);
@@ -1495,9 +1495,10 @@ function footer(w, ctx) {
   // DA is in the chip row at the top. At most MAX_NOTES notes, then a count, so a note is never
   // lost off the end of a line (most important first)
   const MAX_NOTES = 6;
-  const shown = notes.length > MAX_NOTES ? [...notes.slice(0, MAX_NOTES - 1), `+${notes.length - MAX_NOTES + 1} more`] : notes;
+  // The count goes first ("+2 more ·"), so a line iOS cuts at the end never loses it (as TDW Runway)
+  const shown = notes.length > MAX_NOTES ? [`+${notes.length - MAX_NOTES + 1} more`, ...notes.slice(0, MAX_NOTES - 1)] : notes;
   const nt = txt(f, shown.join(" · "), 10, "", COL.orangeT);
-  nt.lineLimit = 3; // warnings wrap rather than get cut off
+  nt.lineLimit = 4; // warnings wrap rather than get cut off (narrow iPhones need 4)
   f.addSpacer();
   const zf = new DateFormatter(); zf.dateFormat = "zzz";
   // Assumptions: short enough to fit beside the notes; two lines allowed so the end is never cut off
