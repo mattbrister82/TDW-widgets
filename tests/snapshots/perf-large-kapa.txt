@@ -110,7 +110,7 @@ case perf-large-kapa: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:00:30Z
   [stack]
     "weight not entered: 3,600 lb assumed"  {systemFont 10; #FBBF77; lines 3}
     <spacer>
-    "TO over 50′ · A/C on · LDG flaps 100 · × 1.25 margin · times CST · advisory"  {systemFont 10; #94A3B8; lines 1}
+    "TO 50′ · A/C on · LDG F100 · ×1.25 · CST · advisory"  {systemFont 10; #94A3B8; lines 2}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KAPA&format=json
