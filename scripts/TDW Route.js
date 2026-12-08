@@ -153,9 +153,7 @@ async function stationsNear(loc, kind) {
         .filter((x) => x && /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null &&
           Math.abs(num(x.lat)) <= 90 && Math.abs(num(x.lon)) <= 180 &&
           // METAR search: only stations with a current report (90 min) that includes a wind speed
-          (kind !== "metar" || (usableAge(x, 90) && num(x.wspd) !== null && num(x.wspd) >= 0)) &&
-          // TAF search: only TAFs still valid (validTimeTo, as in the TAF data, when given)
-          (kind !== "taf" || x.validTimeTo === undefined || (num(x.validTimeTo) ?? 0) > Date.now() / 1000))
+          (kind !== "metar" || (usableAge(x, 90) && num(x.wspd) !== null && num(x.wspd) >= 0)))
         .map((x) => ({ id: x.icaoId, lat: num(x.lat), lon: num(x.lon), d: distNm(loc, { lat: num(x.lat), lon: num(x.lon) }) }))
         .sort((a, b) => a.d - b.d);
       const seen = new Set();
@@ -523,10 +521,7 @@ async function loadSite(needElev = true) {
   const saved = readJson(fm, cache);
   const age = saved ? Date.now() - (num(saved._fetchedAt) ?? NaN) : NaN;   // no date / a future date: not current
   const current = age >= 0 && age < 30 * 86400000;
-  // A record is usable: the right airport, a real position, a runway list (saved copies too)
-  const usableRec = (r) => isThis(r) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
-    Math.abs(num(r.lon)) <= 180 && !(num(r.lat) === 0 && num(r.lon) === 0) && Array.isArray(r.runways);
-  if (current && usableRec(saved)) a = saved;
+  if (current && isThis(saved)) a = saved;
   if (!a) {
     try {
       if (!NET_OK()) throw new Error("no time");
@@ -534,12 +529,15 @@ async function loadSite(needElev = true) {
       req.timeoutInterval = NET_TIMEOUT();
       const data = await req.loadJSON();
       if (Array.isArray(data)) {
-        // Saved only when usable; a damaged answer never replaces a good saved copy
+        // Saved only when usable (right airport, real position, a runway list); a damaged answer
+        // never replaces a good saved copy
+        const usableRec = (r) => isThis(r) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
+          Math.abs(num(r.lon)) <= 180 && !(num(r.lat) === 0 && num(r.lon) === 0) && Array.isArray(r.runways);
         a = data.find(usableRec) || null;
         if (a) { a._fetchedAt = Date.now(); writeJson(fm, cache, a); }
       }
     } catch (e) { /* use the saved copy below, if any */ }
-    if (!a && usableRec(saved)) { a = saved; old = !current; }
+    if (!a && isThis(saved)) { a = saved; old = !current; }
   }
   if (SITE_LOCKED) return;
   SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, runways: [], exact: false,
@@ -2013,20 +2011,20 @@ async function withCache(name, key, maxH, load, ok, freshH = 0) {
   const path = cachePath(name);
   if (freshH > 0) {
     const c0 = readJson(fm, path), a0 = c0 ? Date.now() - num(c0.t) : NaN;
-    if (c0 && c0.key === key && a0 >= 0 && a0 < freshH * 3600000 && ok(c0.d)) { SOURCES[name] = "live"; return c0.d; }
+    if (c0 && c0.key === key && a0 >= 0 && a0 < freshH * 3600000 && ok(c0.d)) { if (!RUN_DONE) SOURCES[name] = "live"; return c0.d; }
   }
   try {
     const d = await load();
     if (ok(d)) {
       if (!RUN_DONE) writeJson(fm, path, { key, t: Date.now(), d });
-      SOURCES[name] = "live";
+      if (!RUN_DONE) SOURCES[name] = "live";
       return d;
     }
   } catch (e) { console.log(`${name}: ${e}`); }
   const c = readJson(fm, path);
   const age = c ? Date.now() - num(c.t) : NaN;
-  if (c && c.key === key && age >= 0 && age < maxH * 3600000 && ok(c.d)) { SOURCES[name] = "cached"; return c.d; }
-  SOURCES[name] = "failed";
+  if (c && c.key === key && age >= 0 && age < maxH * 3600000 && ok(c.d)) { if (!RUN_DONE) SOURCES[name] = "cached"; return c.d; }
+  if (!RUN_DONE) SOURCES[name] = "failed";
   return null;
 }
 // tmo: a shorter limit for this request (seconds), for downloads done one after another
@@ -2236,16 +2234,42 @@ function mosCsv(text) {
   return rows.filter((r) => r.run === run).map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis), lp: r.lp, ...(il < 0 ? { nolp: true } : {}) })).sort((a, b) => a.ms - b.ms);
 }
 // model: "LAV" (LAMP) or "GFS" (MOS). Runs from the last few hours; the newest is used.
-async function loadMos(model, id) {
+// At most 3 Mesonet requests at once (it turns away many at once), each limited to 6 s so one
+// slow answer can't hold the others; each station and model is asked once per run (shared).
+const IEM = { busy: 0, wait: [], memo: new Map() };
+async function iemSlot(fn) {
+  while (IEM.busy >= 3) await new Promise((r) => IEM.wait.push(r));
+  IEM.busy++;
+  try { return await fn(); } finally { IEM.busy--; const n = IEM.wait.shift(); if (n) n(); }
+}
+function loadMos(model, id) {
+  const k = `${model}-${id}`;
+  if (!IEM.memo.has(k)) IEM.memo.set(k, loadMos1(model, id));
+  return IEM.memo.get(k);
+}
+async function loadMos1(model, id) {
   const iso = (ms) => new Date(ms).toISOString().slice(0, 19) + "Z";
   const back = model === "LAV" ? 8 : 14;
   const name = `${model === "LAV" ? "lamp" : "mos"}-${id}`;
-  return withCache(name, id, model === "LAV" ? 3 : 9, async () => {
+  const get = () => iemSlot(async () => {
     if (!NET_OK()) throw new Error("no time");
     const req = new Request(`https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=${encodeURIComponent(id)}&model=${model}` +
       `&sts=${iso(Date.now() - back * 3600000)}&ets=${iso(Date.now() + 3600000)}&format=csv`);
-    req.timeoutInterval = NET_TIMEOUT();
-    return mosCsv(await req.loadString());
+    req.timeoutInterval = Math.min(6, NET_TIMEOUT());
+    const text = await req.loadString();
+    const code = req.response && num(req.response.statusCode);
+    if (code >= 400) throw new Error(`HTTP ${code}`);
+    const d = mosCsv(text);
+    if (!Array.isArray(d)) throw new Error("not the table");
+    return d;
+  });
+  return withCache(name, id, model === "LAV" ? 3 : 9, async () => {
+    try { return await get(); }
+    catch (e) {   // one retry, if there's time for it
+      if (remainingS() <= 6) throw e;
+      await new Promise((r) => Timer.schedule(700, false, r));
+      return get();
+    }
   }, Array.isArray, model === "LAV" ? 1.5 : 3);   // saved runs reused for a while (new runs every 1-6 h)
 }
 // The forecast nearest a time, if close enough (LAMP hourly: 40 min; MOS 3-hourly: 100 min)
@@ -2863,12 +2887,19 @@ try {
   const hours = Math.max(2, Math.ceil((fine[fine.length - 1].ms - Date.now()) / 3600000) + 3);
   // Everything at once, each part on its own (one failing never stops the others)
   const part = (p, name) => withTimeout(p, Math.max(1, remainingS() - 3)).catch((e) => { console.log(`${name}: ${e}`); SOURCES[name] = SOURCES[name] || "failed"; return null; });
+  // LAMP and GFS MOS for the airports you named that report weather start as soon as the reports
+  // are in (the stations along the way are chosen later)
+  const staP = loadStations(fine, key, aps.map((a) => a.id));
+  staP.then((sta) => {
+    const has = (id) => sta && Array.isArray(sta.metars) && sta.metars.some((m) => m && m.icaoId === id);
+    for (const model of ["LAV", "GFS"]) aps.forEach((a) => { if (has(a.id)) loadMos(model, a.id).catch(() => null); });
+  }).catch(() => null);
   const [terrain, model, gair, sigs, sta, cwas] = await Promise.all([
     part(loadTerrain(fine, `${key}-${fineN}`), "terrain"),
     part(loadModel(mpts, Math.min(48, hours), `${key}-${MODEL_POINTS}-${Math.floor(P.depMs / 3600000)}`), "model"),
     part(loadGairmets(key, fine, fine[fine.length - 1].ms + 20 * 60000), "gairmet"),
     part(loadSigmets(), "sigmet"),
-    part(loadStations(fine, key, aps.map((a) => a.id)), "stations"),
+    part(staP, "stations"),
     part(loadCwas(), "cwa"),
   ]);
   // Times again with the model's winds (cruise), then the values along your path
@@ -2974,15 +3005,19 @@ try {
   const mosQ = [], nwsQ = [];
   stations.forEach((st, i) => {
     if (st.none) return;
-    for (const [model, k] of [["LAV", "lamp"], ["GFS", "mos"]]) mosQ.push(async () => {
-      let x = await loadMos(model, st.via || st.id).catch(() => null);   // a stand-in airport's own guidance
-      if (x === null && remainingS() > 6) { await new Promise((r) => Timer.schedule(700, false, r)); x = await loadMos(model, st.via || st.id).catch(() => null); }
-      guide[i][k] = x;
-    });
+    for (const [model, k] of [["LAV", "lamp"], ["GFS", "mos"]]) mosQ.push({ model, name: `${k}-${st.via || st.id}`, run: async () => {
+      const x = await loadMos(model, st.via || st.id).catch(() => null);   // a stand-in airport's own guidance
+      if (!RUN_DONE) guide[i][k] = x;
+    } });
     if (posOk(st.lat, st.lon)) nwsQ.push(async () => { guide[i].nws = await loadNws(st).catch(() => null); });
   });
   const worker = (q) => async () => { while (q.length && remainingS() > 3) await q.shift()(); };
-  await withTimeout(Promise.all([worker(mosQ)(), worker(mosQ)(), worker(mosQ)(), worker(nwsQ)(), worker(nwsQ)()]), Math.max(1, remainingS() - 2)).catch(() => null);
+  // LAMP for every station before any GFS MOS (LAMP is the nearer-term guidance); started all at
+  // once, the shared limit above keeps it to 3 Mesonet requests at a time
+  const mosAll = [...mosQ.filter((q) => q.model === "LAV"), ...mosQ.filter((q) => q.model === "GFS")].map((q) => q.run());
+  await withTimeout(Promise.all([...mosAll, worker(nwsQ)(), worker(nwsQ)()]), Math.max(1, remainingS() - 2)).catch(() => null);
+  // Out of time before an answer came: said as not loaded (an empty cell isn't "nothing forecast")
+  mosQ.forEach((q) => { if (!SOURCES[q.name]) SOURCES[q.name] = "failed"; });
   const nwsData = guide.map((g) => g.nws);
   const pireps = await pirP;
   coverage.cwa = !!cwas;
