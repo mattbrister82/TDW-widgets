@@ -1500,7 +1500,9 @@ function footer(w, ctx) {
   nt.lineLimit = 3; // warnings wrap rather than get cut off
   f.addSpacer();
   const zf = new DateFormatter(); zf.dateFormat = "zzz";
-  txt(f, `${ROLL_ONLY ? "TO roll" : "TO over 50′"} · ${AC_ON ? "A/C on" : "A/C off"} · LDG flaps ${LDG_FLAPS} · × ${SAFETY_FACTOR} margin · times ${zf.string(new Date())} · advisory`, 10, "", COL.label);
+  // Assumptions: short enough to fit beside the notes; two lines allowed so the end is never cut off
+  const as = txt(f, `${ROLL_ONLY ? "TO roll" : "TO 50′"} · A/C ${AC_ON ? "on" : "off"} · LDG F${LDG_FLAPS} · ×${SAFETY_FACTOR} · ${zf.string(new Date())} · advisory`, 10, "", COL.label);
+  as.lineLimit = 2;
 }
 
 function build(ctx) {
