@@ -1,3 +1,4 @@
+// Generated from src/widgets/perf.js by src/build.mjs. Edit the files in src/, then run: node src/build.mjs
 // TDW Perf — SR22T takeoff and landing distance widget for Scriptable
 // Uses the latest METAR and your SR22T POH tables (Section 5) to work out the
 // takeoff and landing distance on every runway end, picks the best runway for

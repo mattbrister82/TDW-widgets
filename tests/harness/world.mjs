@@ -1,0 +1,149 @@
+// A made-up weather world for the widget tests: answers every request the TDW widgets make, offline.
+// Everything is computed from the case's clock (now) and its options, so the same case always gets
+// the same answers. None of this is real weather; it only has the shape of the real services'
+// replies (aviationweather.gov, Open-Meteo, Iowa Mesonet, weather.gov, FAA NOTAM/TFR).
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const NOTAM = JSON.parse(fs.readFileSync(path.join(HERE, "..", "fixtures", "notam-tdw.json"), "utf8"));
+
+// Reporting stations: id, lat, lon, field elevation (ft). TDW, F21 and H81 have no weather of their own.
+export const ST = [
+  ["KAMA", 35.22, -101.71, 3606], ["KLBB", 33.66, -101.82, 3282], ["KDUX", 35.86, -102.01, 3705], ["KDHT", 36.02, -102.55, 3991],
+  ["KCAO", 36.45, -103.15, 4970], ["KSPD", 37.28, -102.61, 4759], ["KLAA", 38.07, -102.69, 3706], ["KLHX", 38.05, -103.51, 4238],
+  ["KTAD", 37.26, -104.34, 5762], ["KPUB", 38.29, -104.5, 4726], ["KCOS", 38.81, -104.7, 6187], ["KFLY", 38.95, -104.57, 6874],
+  ["KAPA", 39.57, -104.85, 5885], ["KBKF", 39.7, -104.75, 5664], ["KGUY", 36.68, -101.51, 3123], ["KBGD", 35.7, -101.39, 3055],
+  ["KRTN", 36.74, -104.5, 6352], ["KCSM", 35.34, -99.2, 1922], ["KOJA", 35.54, -98.67, 1605], ["KRQO", 35.47, -98.01, 1422],
+  ["KOKC", 35.39, -97.6, 1295], ["KSNL", 35.36, -96.94, 1085], ["KPPA", 35.61, -100.99, 3245], ["KCDS", 34.43, -100.29, 1957],
+  ["KCVN", 34.43, -103.08, 4216], ["KTCC", 35.18, -103.6, 4065], ["KLVS", 35.65, -105.14, 6877], ["KSAF", 35.62, -106.09, 6349],
+];
+const NO_TAF = ["KSNL", "KDHT"];                     // stations with a METAR but no TAF
+const find = (id) => ST.find((s) => s[0] === id || s[0] === `K${id}`);
+
+// Category by latitude, so a route crosses a few: VFR south, MVFR middle, IFR north (opts.allVfr: VFR)
+const catOf = (la, o) => (o.allVfr ? "VFR" : la > 37.2 ? "IFR" : la > 35.4 ? "MVFR" : "VFR");
+
+export function makeWorld(nowMs, o = {}) {
+  const NOW = Math.floor(nowMs / 1000);
+  const iso = (s) => new Date(s * 1000).toISOString().replace(".000Z", "Z");
+  const wind = o.wind || { dir: 200, spd: 14, gst: o.gust ?? 24 };
+  const metar = ([id, la, lo, el]) => {
+    const c = catOf(la, o);
+    const sky = c === "VFR" ? [{ cover: "FEW", base: 6000 }] : c === "MVFR" ? [{ cover: "OVC", base: 2500 }] : [{ cover: "OVC", base: 600 }];
+    const vis = c === "IFR" ? "2" : "10+";
+    const g = wind.gst ? `G${wind.gst}` : "";
+    return { icaoId: id, lat: la, lon: lo, elev: Math.round(el / 3.28084), obsTime: NOW - 17 * 60, reportTime: iso(NOW - 17 * 60),
+      temp: 4, dewp: -3, altim: 1019.6, wdir: wind.dir, wspd: wind.spd, wgst: wind.gst || null, visib: vis, clouds: sky,
+      fltCat: c, wxString: c === "IFR" ? "BR" : null,
+      rawOb: `${id} ${new Date((NOW - 1020) * 1000).toISOString().slice(8, 10)}0253Z AUTO ${String(wind.dir).padStart(3, "0")}${wind.spd}${g}KT ${vis === "2" ? "2SM BR" : "10SM"} ${sky.map((s) => `${s.cover}${String(s.base / 100).padStart(3, "0")}`).join(" ")} 04/M03 A3011 RMK AO2` };
+  };
+  // TAF: an opening group, a TEMPO, a PROB30 thunderstorm, an FM change with gusts and wind shear,
+  // and a BECMG, all relative to the clock
+  const taf = ([id, la, lo]) => {
+    const vf = Math.floor(NOW / 3600) * 3600 - 2 * 3600, vt = vf + 30 * 3600, c = catOf(la, o);
+    const base = c === "IFR" ? [{ cover: "OVC", base: 800 }] : c === "MVFR" ? [{ cover: "BKN", base: 2500 }] : [{ cover: "SCT", base: 8000 }];
+    const t = (h) => vf + h * 3600;
+    return { icaoId: id, lat: la, lon: lo, issueTime: iso(vf - 1200), bulletinTime: iso(vf - 1200), validTimeFrom: vf, validTimeTo: vt,
+      rawTAF: `TAF ${id} 000000Z 0000/0006 20014G24KT P6SM SCT080 TEMPO 0004/0008 3SM -SHRA BKN015 PROB30 0008/0012 2SM TSRA BKN010CB FM001200 34018G30KT P6SM BKN040 WS020/36045KT BECMG 0018/0020 33010KT`,
+      fcsts: [
+        { timeFrom: t(0), timeTo: t(12), fcstChange: null, wdir: 200, wspd: 14, wgst: 24, visib: c === "IFR" ? 2 : "6+", clouds: base },
+        { timeFrom: t(4), timeTo: t(8), fcstChange: "TEMPO", visib: 3, wxString: "-SHRA", clouds: [{ cover: "BKN", base: 1500 }] },
+        { timeFrom: t(8), timeTo: t(12), fcstChange: "PROB", probability: 30, visib: 2, wxString: "TSRA", clouds: [{ cover: "BKN", base: 1000, type: "CB" }] },
+        { timeFrom: t(12), timeTo: t(18), fcstChange: "FM", wdir: 340, wspd: 18, wgst: 30, visib: "6+", clouds: [{ cover: "BKN", base: 4000 }], wshearHgt: 20, wshearDir: 360, wshearSpd: 45 },
+        { timeFrom: t(18), timeTo: vt, timeBec: t(20), fcstChange: "BECMG", wdir: 330, wspd: 10 },
+      ] };
+  };
+  const inBox = (b, la, lo) => la >= b[0] && la <= b[2] && lo >= b[1] && lo <= b[3];
+  const terrainFt = (la, lo) => (la < 34 ? 1700 + (la - 30) * 600 : la < 36 ? Math.max(1050, 3600 - (lo + 101.83) * 520) : 4100 + (la - 36) * 900 + Math.max(0, -104 - lo) * 1500);
+  const Z = { 1000: 110, 975: 320, 950: 540, 925: 760, 900: 990, 850: 1460, 800: 1950, 700: 3010, 600: 4210, 500: 5570, 400: 7190, 300: 9160 };
+  const model = (la, lo) => {
+    const time = [], h = { time };
+    for (let i = 0; i < 30; i++) time.push(Math.floor(NOW / 3600) * 3600 - 3600 + i * 3600);
+    for (const [L, z] of Object.entries(Z)) {
+      h[`temperature_${L}hPa`] = time.map(() => 18 - (6.5 * z) / 1000 - (la - 30) * 1.4);
+      h[`geopotential_height_${L}hPa`] = time.map(() => z);
+      h[`cloud_cover_${L}hPa`] = time.map(() => (la > 33 && la < 37.5 && (L == 700 || L == 600) ? 85 : la > 36 && L == 500 ? 60 : 0));
+      h[`wind_speed_${L}hPa`] = time.map(() => 10 + (1000 - L) / 15);
+      h[`wind_direction_${L}hPa`] = time.map(() => 280);
+    }
+    h.freezing_level_height = time.map(() => Math.max(0, ((18 - (la - 30) * 1.4) / 6.5) * 1000));
+    return { latitude: la, longitude: lo, hourly: h };
+  };
+  const poly = (a) => a.map(([lat, lon]) => ({ lat, lon }));
+  const vtime = (k) => new Date((Math.floor(NOW / 10800) * 10800 + k * 10800) * 1000).toISOString();
+  const gair = {
+    ice: [0, 1, 2, 3, 4].map((k) => ({ hazard: "ICE", validTime: vtime(k), forecast: String(k * 3), base: "FZL", top: 18000, fzlbase: "SFC", fzltop: 12000, coords: poly([[33.8, -104.5], [36.8, -104.5], [36.8, -101], [33.8, -101]]) })),
+    "turb-hi": [0, 1, 2, 3, 4].map((k) => ({ hazard: "TURB-HI", validTime: vtime(k), forecast: String(k * 3), base: "170", top: "340", coords: poly([[37.5, -105.5], [39.8, -105.5], [39.8, -103.5], [37.5, -103.5]]) })),
+    "turb-lo": [], ifr: [], mtn_obs: [],
+  };
+  const codeCat = (la) => (la > 37.2 ? [3, 4] : la > 35.4 ? [5, 5] : [7, 7]);
+  const iem = (u) => {
+    const q = new URL(u).searchParams, st = find(q.get("station")), model = q.get("model");
+    if (!st) return "station,model,runtime,ftime,cig,vis\n";
+    const [c, v] = codeCat(st[1]), step = model === "LAV" ? 1 : 3, run = Math.floor((NOW - 2 * 3600) / 3600 / step) * step * 3600;
+    const f = (t) => new Date(t * 1000).toISOString().replace("T", " ").slice(0, 19) + "+00";
+    let out = `station,model,runtime,ftime,tmp,cig,vis,obv${model === "LAV" ? ",lp1" : ""}\n`;
+    for (let k = 1; k <= 25; k++) out += `${st[0]},${model},${f(run)},${f(run + k * step * 3600)},40,${model === "GFS" ? Math.min(8, c + 1) : c},${v},N${model === "LAV" ? `,${st[2] > -98.5 ? 35 : 5}` : ""}\n`;
+    return out;
+  };
+  const nwsGrid = (la) => {
+    const t0 = Math.floor(NOW / 3600) * 3600;
+    return { properties: { skyCover: { values: Array.from({ length: 30 }, (_, k) => ({ validTime: new Date((t0 + k * 3600) * 1000).toISOString().replace(".000Z", "+00:00") + "/PT1H", value: la > 36 ? 95 : la > 33 ? 60 : 10 })) } } };
+  };
+  const airport = (s) => ({ icaoId: s[0], faaId: s[0].replace(/^K/, ""), lat: s[1], lon: s[2], elev: Math.round(s[3] / 3.28084), magdec: "7E",
+    runways: s[0] === "KLBB" ? [{ id: "17R/35L", dimension: "11500x150", surface: "C" }, { id: "08/26", dimension: "8000x150", surface: "A" }, { id: "17L/35R", dimension: "2891x75", surface: "A" }]
+      : [{ id: "04/22", dimension: "13502x200", surface: "C" }, { id: "13/31", dimension: "7901x150", surface: "A" }] });
+  const pireps = [
+    { lat: 35.5, lon: -99.2, fltLvl: 80, obsTime: NOW - 2400, icgInt1: "MOD", rawOb: "CSM UA /OV CSM/FL080/IC MOD RIME" },
+    { lat: 38.4, lon: -104.4, fltLvl: 190, obsTime: NOW - 900, tbInt1: "LGT-MOD", rawOb: "PUB UA /FL190/TB LGT-MOD" },
+  ];
+
+  // Answer one request: { status, text } or null (no answer at all: the request fails)
+  return function respond(url, body) {
+    const json = (v) => ({ status: 200, text: JSON.stringify(v) });
+    const u = new URL(url), q = u.searchParams, p = u.pathname;
+    if (o.offline) return null;
+    if (u.host === "aviationweather.gov") {
+      const ids = (q.get("ids") || "").split(",").filter(Boolean);
+      const bbox = q.get("bbox") ? q.get("bbox").split(",").map(Number) : null;
+      const pick = (fn, skip = []) => {
+        const list = bbox ? ST.filter((s) => inBox(bbox, s[1], s[2])) : ids.map(find).filter(Boolean);
+        return list.filter((s) => !skip.includes(s[0])).map(fn);
+      };
+      const listOr204 = (a) => (a.length ? json(a) : { status: 204, text: "" });
+      if (p.endsWith("/metar")) return listOr204(pick(metar));
+      if (p.endsWith("/taf")) return listOr204(pick(taf, NO_TAF));
+      if (p.endsWith("/airport")) return json(ids.map(find).filter(Boolean).map(airport));
+      if (p.endsWith("/gairmet")) { const f = Number(q.get("fore") || 0) / 3; return json((gair[q.get("hazard")] || []).filter((g) => g.validTime === vtime(f))); }
+      if (p.endsWith("/airsigmet")) return json([]);
+      if (p.endsWith("/cwa")) return { status: 200, text: "" };
+      if (p.endsWith("/pirep")) return json(pireps);
+      return null;
+    }
+    if (u.host === "api.open-meteo.com") {
+      const la = (q.get("latitude") || "").split(",").map(Number), lo = (q.get("longitude") || "").split(",").map(Number);
+      if (p.startsWith("/v1/elevation")) return json({ elevation: la.map((a, i) => terrainFt(a, lo[i]) / 3.28084) });
+      if (p.startsWith("/v1/forecast")) return json(la.length > 1 ? la.map((a, i) => model(a, lo[i])) : model(la[0], lo[0]));
+      return null;
+    }
+    if (u.host === "mesonet.agron.iastate.edu") return { status: 200, text: iem(url) };
+    if (u.host === "api.weather.gov") {
+      if (p.startsWith("/points/")) { const [la, lo] = p.split("/")[2].split(",").map(Number); return json({ properties: { forecastGridData: `https://api.weather.gov/gridpoints/AMA/${Math.round(la * 10)},${Math.round(-lo * 10)}` } }); }
+      if (p.startsWith("/gridpoints/")) return json(nwsGrid(Number(p.split("/").pop().split(",")[0]) / 10));
+      return null;
+    }
+    if (u.host === "notams.aim.faa.gov") {
+      const id = decodeURIComponent(((body || "").match(/designatorsForLocation=([^&]+)/) || [])[1] || "");
+      const v = NOTAM.notam[id];
+      return v ? json(v) : json({ notamList: [], totalNotamCount: 0 });
+    }
+    if (u.host === "tfr.faa.gov") {
+      if (p.includes("getTfrList")) return json(NOTAM.tfr_list);
+      const id = (p.match(/detail_(\d+)_(\d+)/) || []).slice(1).join("/");
+      return NOTAM.tfr_detail[id] ? { status: 200, text: NOTAM.tfr_detail[id] } : { status: 404, text: "" };
+    }
+    return null;
+  };
+}

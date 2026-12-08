@@ -1,0 +1,14 @@
+case runway-medium-default-offline: TDW Runway, medium, Parameter "", at 2026-12-04T02:00:30Z
+[widget]  {bg #1E293B; refresh +5 min}
+  "🛬 TDW RUNWAY"  {boldSystemFont 11; #94A3B8}
+  <spacer 8>
+  "⚠️ Weather service not reachable (no connection)"  {systemFont 11; #FBBF77; lines 4}
+  <spacer>
+  <spacer 1>
+  "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+requests:
+  GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KTDW&format=json
+unanswered:
+  https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
+  https://aviationweather.gov/api/data/metar?ids=KTDW&format=json

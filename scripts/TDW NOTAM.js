@@ -1,3 +1,4 @@
+// Generated from src/widgets/notam.js by src/build.mjs. Edit the files in src/, then run: node src/build.mjs
 // TDW NOTAM — airport NOTAM widget for Scriptable (small, medium or large)
 // Shows the NOTAMs that matter most: airport and runway closures, taxiway closures, lighting,
 // fuel, navaid, weather-station and radio outages, procedure limits, and TFRs within 50 nm of the

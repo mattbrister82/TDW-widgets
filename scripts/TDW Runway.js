@@ -1,3 +1,4 @@
+// Generated from src/widgets/runway.js by src/build.mjs. Edit the files in src/, then run: node src/build.mjs
 // TDW Runway — Home Screen widget for Scriptable (small or medium)
 // Wind alignment only: which runway end lines up best with the reported wind. It does not
 // show runway availability (NOTAMs), aircraft performance or approval for flight.

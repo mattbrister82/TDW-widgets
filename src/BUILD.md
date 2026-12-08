@@ -1,13 +1,37 @@
 # How the scripts are built
 
-- `airport-block.js` — shared airport/Parameter code. It appears verbatim in TDW Runway, TDW TAF,
-  TDW Perf and TDW NOTAM, between `// ---------- Airport (the widget's Parameter field) ----------` and
-  `// ---------- Settings ----------`. After editing it, replace that section in each script.
-- **TDW Perf** = its header comment + `airport-block.js` + `perf-body.js`.
-- **TDW NOTAM** = `notam-header.js` + `airport-block.js` (minus the weather/wind/elevation parts it doesn't use) + `notam-body.js`. Built by `build_notam.py`.
-- **TDW Large** = built by `build_large.py` from TDW TAF (data, parsing, warnings, helpers),
-  TDW Runway (runway functions, grid) and `large-tail.js`. Run it in a folder holding all of
-  those files (named as in `scripts/`); it writes `TDW Large.js`.
-- **TDW TAF**, **TDW Runway**, **Airport Directory** and **Update TDW Widgets** are edited directly.
+The six widget scripts in `scripts/` are **generated**. Their first line says so. Edit the files in
+`src/`, then run the build from the repository root:
 
-After changing scripts, bump `version` in `manifest.json`.
+```
+node src/build.mjs            # writes scripts/
+node src/build.mjs --check    # changes nothing; fails if scripts/ differs from what src/ builds
+node tests/run.mjs            # runs every test case and compares with tests/snapshots/
+```
+
+Then bump `version` in `manifest.json`. `Airport Directory.js` and `Update TDW Widgets.js` are not
+generated; edit them directly in `scripts/`.
+
+## Where the code lives
+
+| File | What it is | Used by |
+| --- | --- | --- |
+| `src/core/airport.js` | Airport and Parameter code: NEAREST, backups, airport records, Airport Directory data | Runway, TAF, Large, Perf; NOTAM (a trimmed part) |
+| `src/widgets/runway.js` | TDW Runway | also supplies Large's runway functions and grid |
+| `src/widgets/taf.js` | TDW TAF | also supplies the METAR/TAF code in Large and Route |
+| `src/widgets/large.js` | TDW Large's own code, plus the parts it takes from TAF and Runway | |
+| `src/widgets/perf.js` | TDW Perf (POH tables and performance code included) | |
+| `src/widgets/route.js` | TDW Route's own code, plus the parts it takes from TAF | |
+| `src/widgets/route-airport-legacy.js` | An older copy of the airport code that Route still uses. Temporary: replaced by `core/airport.js` in Stage 5 | Route |
+| `src/widgets/notam.js` | TDW NOTAM | |
+
+A widget file is plain JavaScript plus `//@include` and `//@drop` lines that say which code goes
+where; `src/build.mjs` explains them. The build refuses to finish if a top-level name is declared
+twice.
+
+## Rules
+
+- Never edit a generated script in `scripts/` by hand: the next build overwrites it, and
+  `--check` (run by GitHub on every push) reports it.
+- A change in `src/core/` or in `src/widgets/taf.js` / `runway.js` can change several widgets.
+  Run `node tests/run.mjs` and explain every snapshot difference before committing.

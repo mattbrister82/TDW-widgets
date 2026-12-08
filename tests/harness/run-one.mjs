@@ -1,0 +1,178 @@
+// Runs one widget script in a stand-in for Scriptable and prints what it produced, as plain text.
+//   node tests/harness/run-one.mjs <script.js> <case name>
+// The stand-in records the widget (every text, its font and color, every stack and image) and every
+// drawing call, instead of drawing. A fixed clock, the made-up weather in world.mjs and an empty
+// folder for saved files make each run repeatable. Not tested this way: real layout, fonts, memory
+// limits, iCloud, location services and real network timing.
+import fs from "fs";
+import os from "os";
+import path from "path";
+import crypto from "crypto";
+import { makeWorld } from "./world.mjs";
+import { CASES } from "../cases.mjs";
+
+const [, , scriptFile, caseName] = process.argv;
+const C = CASES.find((c) => c.name === caseName);
+if (!C) { console.error(`no case named ${caseName}`); process.exit(2); }
+
+// ---------- Clock: starts at the case's time and runs at normal speed ----------
+const RealDate = Date, t0 = RealDate.now(), base = RealDate.parse(C.now);
+class FakeDate extends RealDate {
+  constructor(...a) { if (a.length) super(...a); else super(base + (RealDate.now() - t0)); }
+  static now() { return base + (RealDate.now() - t0); }
+}
+globalThis.Date = FakeDate;
+
+// ---------- Recording ----------
+const log = [], requests = [], unanswered = [], drawings = [];
+const r2 = (v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v);
+const colorText = (c) => (c && c.hex ? `${c.hex}${c.alpha !== undefined && c.alpha !== 1 ? `@${r2(c.alpha)}` : ""}` : c && c.gradient ? `gradient(${c.colors.map(colorText).join(",")})` : String(c));
+const fontText = (f) => (f ? `${f.name} ${f.size}` : "");
+class Element {
+  constructor(kind, props = {}) { this.kind = kind; this.props = props; this.children = []; this.calls = []; }
+  addStack() { return this.push(new Element("stack")); }
+  addText(t) { return this.push(new Element("text", { text: String(t) })); }
+  addDate(d) { return this.push(new Element("date", { date: d })); }
+  addSpacer(n) { return this.push(new Element("spacer", { length: n })); }
+  addImage(img) { return this.push(new Element("image", { image: img })); }
+  push(e) { this.children.push(e); return e; }
+}
+// Any other method (layoutVertically, centerAlignContent, setPadding, presentLarge ...) is recorded
+const recorder = (e) => new Proxy(e, {
+  get(t, k) {
+    if (k in t || typeof k === "symbol") { const v = t[k]; return typeof v === "function" ? (...a) => { const r = v.apply(t, a); return r instanceof Element ? recorder(r) : r; } : v; }
+    if (k === "then") return undefined;
+    return (...a) => { t.calls.push(`${String(k)}(${a.map((x) => JSON.stringify(r2(x))).join(",")})`); };
+  },
+  set(t, k, v) { t.props[k] = v; return true; },
+});
+function dump(e, depth = 0, out = []) {
+  const pad = "  ".repeat(depth), p = e.props, extra = [];
+  if (p.font) extra.push(fontText(p.font));
+  if (p.textColor) extra.push(colorText(p.textColor));
+  if (p.lineLimit) extra.push(`lines ${p.lineLimit}`);
+  if (p.backgroundColor) extra.push(`bg ${colorText(p.backgroundColor)}`);
+  if (p.backgroundGradient) extra.push(`bg ${colorText(p.backgroundGradient)}`);
+  if (p.size) extra.push(`size ${r2(p.size.w)}x${r2(p.size.h)}`);
+  if (p.imageSize) extra.push(`size ${r2(p.imageSize.w)}x${r2(p.imageSize.h)}`);
+  if (p.url) extra.push(`url ${p.url}`);
+  if (p.refreshAfterDate) extra.push(`refresh +${Math.round((p.refreshAfterDate - Date.now()) / 60000)} min`);
+  if (e.calls.length) extra.push(e.calls.join(" "));
+  const x = extra.length ? `  {${extra.join("; ")}}` : "";
+  if (e.kind === "text") out.push(`${pad}"${p.text}"${x}`);
+  else if (e.kind === "spacer") out.push(`${pad}<spacer${p.length !== undefined ? ` ${p.length}` : ""}>`);
+  else if (e.kind === "date") out.push(`${pad}<date ${Math.round((Date.now() - p.date) / 60000)} min ago>${x}`);
+  else if (e.kind === "image") out.push(`${pad}<image ${p.image && p.image.drawing !== undefined ? `drawing ${p.image.drawing}` : "?"}>${x}`);
+  else out.push(`${pad}[${e.kind}]${x}`);
+  for (const c of e.children) dump(c, depth + 1, out);
+  return out;
+}
+
+// ---------- Scriptable globals ----------
+class Color { constructor(hex, alpha = 1) { this.hex = String(hex).replace(/^#?/, "#").toUpperCase(); this.alpha = alpha; } }
+for (const [n, h] of Object.entries({ white: "#FFFFFF", black: "#000000", red: "#FF0000", green: "#00FF00", blue: "#0000FF", gray: "#808080", orange: "#FFA500", yellow: "#FFFF00", clear: "#000000" }))
+  Color[n] = () => new Color(h, n === "clear" ? 0 : 1);
+Color.dynamic = (a) => a;
+const font = (name) => (size) => ({ name, size });
+const Font = new Proxy({}, { get: (t, k) => font(String(k)) });
+class LinearGradient { constructor() { this.gradient = true; this.colors = []; this.locations = []; } }
+class Point { constructor(x, y) { this.x = x; this.y = y; } }
+class Size { constructor(w, h) { this.w = w; this.h = h; } }
+class Rect { constructor(x, y, w, h) { this.x = x; this.y = y; this.w = w; this.h = h; } }
+class Path { constructor() { this.ops = []; } move(p) { this.ops.push(["m", r2(p.x), r2(p.y)]); } addLine(p) { this.ops.push(["l", r2(p.x), r2(p.y)]); } closeSubpath() { this.ops.push(["c"]); } }
+class DrawContext {
+  constructor() { this.ops = []; this.texts = []; }
+  getImage() {
+    const s = JSON.stringify(this.ops);
+    const id = `#${drawings.length + 1}: ${this.ops.length} calls, sha1 ${crypto.createHash("sha1").update(s).digest("hex").slice(0, 12)}`;
+    drawings.push({ id, texts: this.texts });
+    return { drawing: id };
+  }
+}
+const ser = (a) => (a instanceof Path ? a.ops : a instanceof Color ? colorText(a) : a && typeof a === "object" && "x" in a ? [r2(a.x), r2(a.y), r2(a.w), r2(a.h)] : a && a.size !== undefined && a.name ? fontText(a) : r2(a));
+const DC = new Proxy(DrawContext, { construct(T) {
+  const dc = new T();
+  return new Proxy(dc, {
+    get(t, k) {
+      if (k in t) return t[k];
+      return (...a) => { t.ops.push([String(k), ...a.map(ser)]); if (/^drawText/.test(String(k))) t.texts.push(String(a[0])); };
+    },
+    set(t, k, v) { t.ops.push([`=${String(k)}`, ser(v)]); return true; },
+  });
+} });
+
+// DateFormatter: the patterns the widgets use, in the case's time zone (America/Chicago by default)
+const TZ = C.tz || "America/Chicago";
+class DateFormatter {
+  set dateFormat(f) { this.f = f; } get dateFormat() { return this.f; }
+  useShortTimeStyle() { this.f = "h:mm a"; } useNoDateStyle() {} useShortDateStyle() { this.f = "M/d/yy"; }
+  string(d) {
+    const part = (opts) => new Intl.DateTimeFormat("en-US", { timeZone: TZ, ...opts }).formatToParts(d);
+    const get = (opts, type) => (part(opts).find((x) => x.type === type) || {}).value;
+    const map = {
+      yyyy: () => get({ year: "numeric" }, "year"), yy: () => get({ year: "2-digit" }, "year"),
+      MMM: () => get({ month: "short" }, "month"), M: () => get({ month: "numeric" }, "month"),
+      d: () => get({ day: "numeric" }, "day"), EEE: () => get({ weekday: "short" }, "weekday"),
+      h: () => get({ hour: "numeric", hour12: true }, "hour"), HH: () => get({ hour: "2-digit", hourCycle: "h23" }, "hour"),
+      mm: () => get({ minute: "2-digit" }, "minute").padStart(2, "0"), a: () => get({ hour: "numeric", hour12: true }, "dayPeriod"),
+      zzz: () => get({ timeZoneName: "short" }, "timeZoneName"),
+    };
+    return String(this.f || "h:mm a").replace(/yyyy|yy|MMM|M|d|EEE|HH|h|mm|a|zzz/g, (t) => map[t]());
+  }
+}
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-test-"));
+for (const [rel, text] of Object.entries(C.files || {})) { const f = path.join(tmp, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }
+const fileManager = (root) => ({
+  documentsDirectory: () => root, cacheDirectory: () => root, libraryDirectory: () => root,
+  joinPath: (a, b) => path.join(a, b), fileExists: (p) => fs.existsSync(p), isDirectory: (p) => fs.existsSync(p) && fs.statSync(p).isDirectory(),
+  readString: (p) => fs.readFileSync(p, "utf8"), writeString: (p, t) => fs.writeFileSync(p, t),
+  createDirectory: (p) => fs.mkdirSync(p, { recursive: true }), remove: (p) => fs.rmSync(p, { recursive: true, force: true }),
+  listContents: (p) => fs.readdirSync(p), modificationDate: (p) => new Date(fs.statSync(p).mtimeMs - t0 + base),
+  isFileStoredIniCloud: () => false, isFileDownloaded: () => true, downloadFileFromiCloud: async () => {},
+});
+const respond = makeWorld(base, C.world || {});
+class Request {
+  constructor(url) { this.url = url; this.method = "GET"; this.headers = {}; this.timeoutInterval = 60; this.response = null; }
+  async _get() {
+    requests.push(`${this.method} ${this.url}`);
+    await new Promise((r) => setTimeout(r, C.delayMs || 5));
+    const a = respond(this.url, this.body);
+    if (!a) { unanswered.push(this.url); throw new Error("The Internet connection appears to be offline."); }
+    this.response = { statusCode: a.status, headers: {} };
+    return a.text;
+  }
+  async loadString() { return this._get(); }
+  async loadJSON() { return JSON.parse(await this._get()); }
+  async load() { const t = await this._get(); return { toRawString: () => t, getBytes: () => [...Buffer.from(t)] }; }
+}
+let shown = null;
+const G = {
+  ListWidget: class { constructor() { return recorder(new Element("widget")); } },
+  Color, Font, LinearGradient, Point, Size, Rect, Path, DrawContext: DC, DateFormatter, Request,
+  FileManager: { local: () => fileManager(tmp), iCloud: () => { if (!C.icloud) throw new Error("iCloud is off"); return fileManager(path.join(tmp, "icloud")); } },
+  Location: { setAccuracyToThreeKilometers() {}, setAccuracyToHundredMeters() {}, async current() { if (!C.location) throw new Error("Location services are off"); return { latitude: C.location[0], longitude: C.location[1], horizontalAccuracy: 50 }; } },
+  Timer: { schedule(ms, repeats, fn) { const h = (repeats ? setInterval : setTimeout)(fn, ms); return { invalidate() { clearTimeout(h); clearInterval(h); } }; } },
+  Device: { screenSize: () => new Size(430, 932), isPad: () => false, isPhone: () => true, locale: () => "en_US" },
+  Alert: class { addTextField() {} addAction() {} addCancelAction() {} async presentAlert() { return -1; } async present() { return 0; } textFieldValue() { return ""; } },
+  args: { widgetParameter: C.param ?? null }, config: { runsInWidget: true, widgetFamily: C.family, runsInApp: false },
+  Script: { setWidget(w) { shown = w; }, complete() {} },
+  console: { log: (...a) => log.push(a.join(" ")), error: (...a) => log.push(a.join(" ")), warn: (...a) => log.push(a.join(" ")) },
+};
+Object.assign(globalThis, G);
+
+const code = fs.readFileSync(scriptFile, "utf8");
+let crash = null;
+try { await new (Object.getPrototypeOf(async function () {}).constructor)("console", code)(G.console); }
+catch (e) { crash = String(e && e.stack || e).split("\n").slice(0, 3).join(" | "); }
+
+const out = [`case ${C.name}: ${C.widget}, ${C.family}, Parameter ${JSON.stringify(C.param ?? "")}, at ${C.now}`];
+if (crash) out.push(`CRASH ${crash}`);
+out.push(...(shown ? dump(shown) : ["(no widget set)"]));
+for (const d of drawings) out.push(`drawing ${d.id}`, ...d.texts.map((t) => `  text "${t}"`));
+const norm = (u) => u.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, "<time>");   // times in a URL drift by seconds
+out.push("requests:", ...[...new Set(requests.map(norm))].sort().map((r) => `  ${r}`));
+if (unanswered.length) out.push("unanswered:", ...[...new Set(unanswered.map(norm))].sort().map((r) => `  ${r}`));
+process.stdout.write(out.join("\n") + "\n");
+fs.rmSync(tmp, { recursive: true, force: true });
+process.exit(0);

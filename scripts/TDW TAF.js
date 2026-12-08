@@ -1,3 +1,4 @@
+// Generated from src/widgets/taf.js by src/build.mjs. Edit the files in src/, then run: node src/build.mjs
 // TDW TAF — Home Screen widget for Scriptable, small or medium (Forecast option 3 · Timeline)
 // Medium adds wind and a longer timeline.
 // Colors the widget by the flight category right now — from the latest METAR

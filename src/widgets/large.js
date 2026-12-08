@@ -1,3 +1,36 @@
+// TDW Large — large Home Screen widget for Scriptable (iPad or iPhone)
+// One view of an airport: current conditions, runway headwind / crosswind,
+// density altitude, and the TAF timeline with warnings.
+// Built from the same code as TDW Runway and TDW TAF, so it behaves the same.
+// Tradewind (KTDW, backup KAMA) by default; any airport via the Parameter field.
+
+//@include {"file": "core/airport.js"}
+
+// ---------- Settings ----------
+const LARGE_REFRESH_MINUTES = 10;
+const LARGE_ROWS = 5;            // TAF timeline rows
+const OBS_MAX_AGE_MINUTES = 90;  // older METARs count as "not reporting"
+const MAX_CACHE_HOURS = 3;       // when offline, don't use a saved METAR older than this
+const FOG_SPREAD_C = 3;          // temp/dewpoint spread at or below this shows in orange
+const SHOW_GUSTS = true;
+const DA_ALERT_FT = 6000;
+const TEMPO_LOOKAHEAD_HRS = 12;
+const WIND_CHANGE_KT = 10;
+const WIND_DIR_CHANGE_DEG = 60;   // timeline row when the wind swings this much...
+const WIND_DIR_MIN_KT = 8;         // ...and both winds are at least this strong
+const METAR_OLD_MINUTES = 60;      // METAR age shows in orange past this
+const GUST_ALERT_KT = 20;
+const GUST_LOOKAHEAD_HRS = 24;
+
+//@include {"file": "widgets/taf.js", "from": "// ---------- Colors ----------", "to": "// ---------- Data ----------"}
+// Runway colors
+//@include {"file": "widgets/runway.js", "from": "const C = {", "to": "// ---------- Data ----------"}
+//@include {"file": "widgets/taf.js", "from": "// ---------- Data ----------", "to": "function buildWidget(taf, stale, obs) {"}
+// ---------- Runways ----------
+//@include {"file": "widgets/runway.js", "from": "function normalize(deg) {", "to": "function windText(m) {"}
+//@include {"file": "widgets/runway.js", "from": "function densityAltitude(m) {", "to": "// ---------- Widget ----------"}
+//@include {"file": "widgets/runway.js", "from": "// Medium: one line per runway", "to": "function buildWidget(metar, stale"}
+//@drop {"function": "widgetSize"}
 // ---------- Large widget ----------
 // How usable a report's wind is (as TDW Runway): 3 = complete (direction, VRB or calm), 2 = speed
 // but no direction, 1 = wind missing or invalid, 0 = no report

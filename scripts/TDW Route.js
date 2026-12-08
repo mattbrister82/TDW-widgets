@@ -1,3 +1,4 @@
+// Generated from src/widgets/route.js by src/build.mjs. Edit the files in src/, then run: node src/build.mjs
 // TDW Route — large Home Screen widget for Scriptable: weather along your route
 // Parameter: FROM [WAYPOINTS] TO ALTITUDE [departure], e.g. "T82 MTJ 14000", "TDW CDS SNL 9500",
 // "TDW SAF FL150 +2H", "TDW LBB 9500 7:30PM" (up to 4 waypoint airports; straight legs between).

@@ -1,3 +1,24 @@
+// TDW NOTAM — airport NOTAM widget for Scriptable (small, medium or large)
+// Shows the NOTAMs that matter most: airport and runway closures, taxiway closures, lighting,
+// fuel, navaid, weather-station and radio outages, procedure limits, and TFRs within 50 nm of the
+// airport. NOTAMs and TFR areas active now or starting within 24 hours are shown.
+// Small: the most important one. Medium: the top two or three. Large: one box per category.
+//
+// Sources: NOTAMs from the FAA NOTAM Search site (notams.aim.faa.gov; no official app interface,
+// so if the FAA changes it this widget says NOTAMs are unavailable, or shows the last complete
+// saved copy marked CACHED). TFRs from tfr.faa.gov: the list is downloaded every run; each TFR's
+// area details are saved and re-downloaded whenever the list shows the TFR changed (max 6 h). TFRs with no mapped area (nationwide notices, unmapped
+// ones) can't be placed and are listed on every size; nationwide notices, and unmapped ones listed in a
+// state more than 600 nm away (e.g. Washington DC rules seen from Texas), are listed only and
+// don't block green; other unmapped ones do.
+// Green only when NOTAMs were read completely just now AND every TFR was read and placed (or listed). Green
+// means no matching restrictions were found, not that the airport or airspace is clear.
+// Airport: Parameter code, or "NEAREST" = the nearest airport in your Airport Directory data
+// (TDW within 3 nm; labeled fallbacks: last saved location, nearest weather-reporting airport, TDW).
+// Times are the phone's local time. Checks the airport area only; not a route briefing.
+// ADVISORY ONLY. Always get a full briefing before flight.
+
+//@include {"file": "core/airport.js", "strip": ["reportAgeMin", "usableAge", "windRange", "rangeText", "rangeWorst", "rwyLabel", "pavedFirst", "windNote", "fillBackup", "nearestWith", "useMetarElevation", "ELEV_OVERRIDE_FT", "resolveNearest", "loadSite", "applyKnown", "applyRecord", "mergeParallels", "runwaysFrom", "surfaceKind", "groundElevFt", "AVOID_UNPAVED"], "replace": [["// ---------- Airport (the widget's Parameter field) ----------", "// ---------- Airport (the widget's Parameter field) ----------\n// Shared with the other TDW widgets, minus the weather/wind/elevation parts this widget doesn't use."]]}
 // ---------- Settings ----------
 const REFRESH_MINUTES = 30;
 const UPCOMING_HRS = 24;        // NOTAMs and TFRs starting within this many hours are shown (marked with their start)
@@ -638,6 +659,7 @@ async function airportIndex() {
   }
   return null;
 }
+let LOCATION_WHY = "";   // why the location fix failed, when it did
 async function resolveNearestAirport() {
   if (!NEAREST) return;
   const fm = FileManager.local();
@@ -645,12 +667,18 @@ async function resolveNearestAirport() {
   let loc = null;
   try {
     Location.setAccuracyToThreeKilometers();
-    const l = await withTimeout(Location.current(), Math.max(1, Math.min(8, remainingS() - 12)));
+    const l = await withTimeout(Location.current(), Math.max(1, Math.min(9, remainingS() - 12)));
     const la = num(l && l.latitude), lo = num(l && l.longitude);
     if (la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || (la === 0 && lo === 0)) throw new Error("bad fix");
     loc = { lat: l.latitude, lon: l.longitude };
     writeJson(fm, cache, { lat: loc.lat, lon: loc.lon, t: Date.now() });
   } catch (e) {
+    // Why there's no fix, shown on the widget: iOS's own message (e.g. permission denied), a bad
+    // position, or no answer in time
+    const msg = String(e && e.message || e || "");
+    LOCATION_WHY = /^timeout$/.test(msg) ? "no fix in 9 s" : /bad fix/.test(msg) ? "invalid position"
+      : `iOS: ${msg.replace(/\s+/g, " ").slice(0, 60) || "no reason given"}`;
+    console.log(`Location: ${msg}`);
     const s = readJson(fm, cache);
     const age = s ? Date.now() - num(s.t) : NaN, la = s ? num(s.lat) : null, lo = s ? num(s.lon) : null;
     if (age >= -300000 && age < 12 * 3600000 && la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180) {
@@ -659,10 +687,10 @@ async function resolveNearestAirport() {
     }
   }
   if (SEARCH_DONE) return;
-  if (!loc) { LABEL = "TDW (no GPS)"; NEAREST_NOTE = "No location: showing TDW"; return; }
+  if (!loc) { LABEL = "TDW (no GPS)"; NEAREST_NOTE = `No location (${LOCATION_WHY || "unknown"}): showing TDW`; return; }
   for (const h of HOME_BASES) {
     if (distNm(loc, h) <= 3) {
-      if (pick(h.station, null)) { NEAREST_NM = distNm(loc, h); if (LOCATION_OLD) NEAREST_NOTE = "Using last saved location (no GPS fix)"; }
+      if (pick(h.station, null)) { NEAREST_NM = distNm(loc, h); if (LOCATION_OLD) NEAREST_NOTE = `Using last saved location (${LOCATION_WHY || "no GPS fix"})`; }
       return;
     }
   }
@@ -674,7 +702,7 @@ async function resolveNearestAirport() {
       if (!pick(best, null)) return;
       NEAREST_NM = bd;
       if (bd > 3) LABEL += ` ${Math.round(bd)}nm`;
-      if (LOCATION_OLD) NEAREST_NOTE = "Using last saved location (no GPS fix)";
+      if (LOCATION_OLD) NEAREST_NOTE = `Using last saved location (${LOCATION_WHY || "no GPS fix"})`;
       return;
     }
   }

@@ -1,0 +1,117 @@
+case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/metar/?ids=KCDS; refresh +15 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "✈️ SR22T · F21"  {boldSystemFont 14; #FFFFFF; lines 1}
+    <spacer>
+    "CDS METAR 7:43 PM (17m)"  {systemFont 10; #FBBF77; lines 1}
+  <spacer 8>
+  [stack]
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+      [stack]  {layoutVertically()}
+        "Weight"  {systemFont 10; #94A3B8; lines 1}
+        "3,200 lb"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+      <spacer>
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+      [stack]  {layoutVertically()}
+        "Press alt"  {systemFont 10; #94A3B8; lines 1}
+        "1,932′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+      [stack]  {layoutVertically()}
+        "Temp"  {systemFont 10; #94A3B8; lines 1}
+        "4°C"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+      [stack]  {layoutVertically()}
+        "Wind"  {systemFont 10; #94A3B8; lines 1}
+        "200@14G24"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+      [stack]  {layoutVertically()}
+        "DA"  {systemFont 10; #94A3B8; lines 1}
+        "~1,136′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+  <spacer 8>
+  [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
+    [stack]  {centerAlignContent()}
+      "Rwy 17"  {heavySystemFont 17; #FFFFFF; lines 1}
+      "  best for wind"  {systemFont 10; #B9F5C9; lines 1}
+      <spacer>
+      "4,670′ · HW 13 · XW 5R G8 · downhill"  {systemFont 10; #E2E8F0; lines 1}
+    <spacer 6>
+    [stack]  {centerAlignContent()}
+      "🛫 Takeoff · ground roll"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "26%"  {boldSystemFont 12; #FBBF77; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size NaNx10}
+      [stack]  {bg #F59E0B; size NaNx10}
+      [stack]  {bg #F59E0B@0.25; size NaNx10}
+      <spacer>
+    <spacer 2>
+    [stack]  {size NaNx0}
+      "Roll 936′ × 1.25 = 1,170′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "3,500′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 4>
+    [stack]  {centerAlignContent()}
+      "🛫 Takeoff · over 50′"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "37%"  {boldSystemFont 12; #FBBF77; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size NaNx10}
+      [stack]  {bg #F59E0B; size NaNx10}
+      [stack]  {bg #F59E0B@0.55; size NaNx10}
+      [stack]  {bg #F59E0B@0.25; size NaNx10}
+      <spacer>
+    <spacer 2>
+    [stack]  {size NaNx0}
+      "Over 50′ 1,367′ × 1.25 = 1,708′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "2,962′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 4>
+    [stack]  {centerAlignContent()}
+      "🛬 Landing · over 50′"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "69%"  {boldSystemFont 12; #FBBF77; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size NaNx10}
+      [stack]  {bg #F59E0B; size NaNx10}
+      [stack]  {bg #F59E0B@0.55; size NaNx10}
+      [stack]  {bg #F59E0B@0.25; size NaNx10}
+      <spacer>
+    <spacer 2>
+    [stack]  {size NaNx0}
+      "Roll 1,317′ · 50′ 2,551′ × 1.25 = 3,189′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "1,481′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 4>
+    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left"  {systemFont 9; #94A3B8; lines 1}
+    <spacer 2>
+    "⚠️ 25 ft trees off departure end"  {systemFont 10; #FBBF77; lines 1}
+  <spacer 7>
+  [stack]
+    "Other ends (+1 more)"  {systemFont 10; #94A3B8; lines 1}
+    <spacer>
+    "TO · LDG  (🌱 grass)"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 2>
+  [stack]
+    "26 🌱 · 2,750′"  {systemFont 11; #E2E8F0; lines 1}
+    <spacer>
+    "HW 4 · XW 14L G23 XW>21   "  {systemFont 10; #F87171; lines 1}
+    "77%"  {semiboldSystemFont 11; #FBBF77; lines 1}
+    " · "  {systemFont 11; #94A3B8; lines 1}
+    "125%"  {semiboldSystemFont 11; #F87171; lines 1}
+  <spacer 2>
+  [stack]
+    "35 · 4,670′"  {systemFont 11; #E2E8F0; lines 1}
+    <spacer>
+    "TW 23 · XW 5L G8 TW>10   "  {systemFont 10; #F87171; lines 1}
+    "91%"  {semiboldSystemFont 11; #FBBF77; lines 1}
+    " · "  {systemFont 11; #94A3B8; lines 1}
+    "146%"  {semiboldSystemFont 11; #F87171; lines 1}
+  <spacer>
+  [stack]
+    "LDG at 3,600 lb · WX from CDS (22 nm) · 08: touch down beyond the paved runway (FAA) · TO weight interpolated: not a POH method"  {systemFont 10; #FBBF77; lines 3}
+    <spacer>
+    "TO over 50′ · A/C on · × 1.25 · times CST · advisory"  {systemFont 10; #94A3B8; lines 1}
+requests:
+  GET https://aviationweather.gov/api/data/metar?bbox=33.740,-101.807,35.740,-99.252&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=F21&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KCDS&format=json

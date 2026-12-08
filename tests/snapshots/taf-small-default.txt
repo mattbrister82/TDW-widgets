@@ -1,0 +1,37 @@
+case taf-small-default: TDW TAF, small, Parameter "", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#22A447,#146C2E); url https://aviationweather.gov/data/taf/?ids=KAMA; refresh +30 min; setPadding(12,13,12,13)}
+  [stack]  {centerAlignContent()}
+    "🌙 TDW TAF"  {boldSystemFont 10; #FFFFFF@0.82; lines 1}
+    <spacer>
+    "AMA 5:40 PM"  {semiboldSystemFont 9; #FFD9A8; lines 1}
+  <spacer 2>
+  [stack]  {layoutHorizontally() centerAlignContent()}
+    "VFR"  {heavySystemFont 28; #FFFFFF; lines 1}
+    <spacer>
+    [stack]  {layoutVertically()}
+      [stack]
+        <spacer>
+        "☁️ FEW060"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+      [stack]
+        <spacer>
+        "👁️ 6+ SM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+  <spacer 5>
+  [stack]  {bg #FFFFFF@0.22; layoutHorizontally() centerAlignContent() setPadding(2,7,2,7)}
+    "🟢 Now"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+    <spacer>
+    "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
+  <spacer 3>
+  [stack]  {bg #000000@0.14; layoutHorizontally() centerAlignContent() setPadding(2,7,2,7)}
+    "🟢 11 PM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+    <spacer>
+    "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
+  <spacer>
+  "⛈️ PROB30 TS 2 AM · +3 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+  <spacer 1>
+  "⚠️ AMA est. METAR 7:43 PM (17m, 7 nm)"  {systemFont 9; #FFD9A8; lines 1}
+  "to Sat 12 AM CST · not a briefing"  {systemFont 8; #FFFFFF@0.65; lines 1}
+requests:
+  GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KTDW&format=json
+  GET https://aviationweather.gov/api/data/taf?ids=KAMA&format=json
+  GET https://aviationweather.gov/api/data/taf?ids=KTDW&format=json

@@ -1,0 +1,14 @@
+name: Check widgets
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generated scripts match src/
+        run: node src/build.mjs --check
+      - name: Test cases match their snapshots
+        run: node tests/run.mjs

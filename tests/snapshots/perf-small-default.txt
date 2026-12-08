@@ -1,0 +1,25 @@
+case perf-small-default: TDW Perf, small, Parameter "", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/metar/?ids=KAMA; refresh +15 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "✈️ SR22T · TDW"  {boldSystemFont 12; #FFFFFF; lines 1}
+    <spacer>
+  <spacer 4>
+  "Rwy 17"  {heavySystemFont 20; #FFFFFF; lines 1}
+  "HW 12 · XW 6R G9"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 6>
+  [stack]
+    "🛫 Takeoff"  {semiboldSystemFont 12; #E2E8F0; lines 1}
+    <spacer>
+    "55%"  {boldSystemFont 14; #B9F5C9; lines 1}
+  <spacer 2>
+  [stack]
+    "🛬 Landing"  {semiboldSystemFont 12; #E2E8F0; lines 1}
+    <spacer>
+    "65%"  {boldSystemFont 14; #B9F5C9; lines 1}
+  <spacer 3>
+  "⚠️ AMA wx · wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  <spacer>
+  "AMA 7:43 PM (17m) · 3,600 lb · × 1.25"  {systemFont 10; #94A3B8; lines 1}
+requests:
+  GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KTDW&format=json

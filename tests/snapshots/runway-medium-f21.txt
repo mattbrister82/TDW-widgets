@@ -1,0 +1,63 @@
+case runway-medium-f21: TDW Runway, medium, Parameter "F21", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#334155); url https://aviationweather.gov/data/metar/?ids=KCDS; refresh +10 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "🛬 F21·CDS"  {boldSystemFont 10; #FBBF77; lines 1}
+    <spacer>
+    "🧭 200T@14G24kt"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+  <spacer 7>
+  [stack]  {layoutHorizontally()}
+    [stack]  {bg #FBBF77@0.22; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "17 ⚠️"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "HW 13"  {semiboldSystemFont 10; #FDE1C0; lines 1}
+        [stack]
+          <spacer>
+          "XW 5R G8"  {semiboldSystemFont 10; #FDE1C0; lines 1}
+    [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "35"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "TW 14 G23"  {semiboldSystemFont 10; #FBBF77; lines 1}
+        [stack]
+          <spacer>
+          "XW 5L G8"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+  <spacer 6>
+  [stack]  {layoutHorizontally()}
+    [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "08 🌱"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "TW 5 G9"  {semiboldSystemFont 10; #FBBF77; lines 1}
+        [stack]
+          <spacer>
+          "XW 14R G23"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+    [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "26 🌱"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "HW 4"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+        [stack]
+          <spacer>
+          "XW 14L G23"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+  <spacer>
+  [stack]  {centerAlignContent()}
+    "DA≈1,140′ CDS wx"  {semiboldSystemFont 10; #FBBF77; lines 1}
+    <spacer>
+    "CDS METAR 7:43 PM CST (17m)"  {systemFont 9; #FBBF77; lines 1}
+  <spacer 2>
+  "⚠️ CDS wx est. (22 nm)"  {systemFont 8; #FBBF77; lines 2}
+  <spacer 1>
+  "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+requests:
+  GET https://aviationweather.gov/api/data/metar?bbox=33.740,-101.807,35.740,-99.252&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=F21&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KCDS&format=json

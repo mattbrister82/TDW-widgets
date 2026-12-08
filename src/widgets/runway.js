@@ -1,0 +1,728 @@
+// TDW Runway — Home Screen widget for Scriptable (small or medium)
+// Wind alignment only: which runway end lines up best with the reported wind. It does not
+// show runway availability (NOTAMs), aircraft performance or approval for flight.
+// Small: the best-aligned runway end and the next one. Medium: the two best runways, both ends.
+// Paved runways are preferred: an unpaved one is never highlighted while a paved one exists
+// (AVOID_UNPAVED), but the widget says when an unpaved one lines up clearly better.
+// Green ⭐ = best alignment with reliable inputs. Amber ⚠️ = best alignment, but with a reason to
+// check: backup, cached or old weather, approximate runway headings (±5°, worked as a range),
+// an unreadable wind range, old runway data, a saved or fallback location, unknown surface,
+// or a possible tailwind. The reasons are listed on the bottom line.
+// Weather: the latest METAR from aviationweather.gov (wind is TRUE; runway headings are
+// magnetic, so the local variation is needed: without it no runway is ranked). Backup weather
+// comes from the nearest reporting airport within 60 nm when the airport has none.
+// Saved copies: weather up to 3 h (marked cached), airport records 30 days (older ones marked).
+// NEAREST: the nearest airport that REPORTS WEATHER (a current METAR with wind), not necessarily
+// the nearest airport; TDW when within 3 nm. (TDW NOTAM's NEAREST is the nearest airport.)
+// Airport Directory data over a year old, or undated, is marked; so are partly unreadable records.
+// Wind components are in knots.
+// Refresh: asks iOS for every 10 minutes; iOS decides when it actually refreshes.
+// Tradewind (KTDW) by default; any airport via the widget's Parameter field.
+
+//@include {"file": "core/airport.js"}
+
+// ---------- Settings ----------
+const MAX_AGE_MINUTES = 90;    // older reports count as "not reporting"
+const MAX_CACHE_HOURS = 3;     // when offline, don't show a saved report older than this
+// With gusts, also show the gust crosswind (e.g. "XW 4R G7"). false hides it only when it's under
+// 5 kt above the sustained crosswind; a gust tailwind always shows, and the warnings and amber
+// highlighting never depend on this setting.
+const SHOW_GUSTS = true;
+// Density altitude, from the METAR temperature and altimeter setting.
+const DA_ALERT_FT = 6000;     // DA shows in orange at or above this
+const REFRESH_MINUTES = 10;
+// Size shown when you run the script inside the Scriptable app: "small" or "medium".
+// On the Home Screen the widget picks its layout from the size you chose.
+const PREVIEW_SIZE = "small";
+// Whole run (location, airport, backup, METAR): new requests stop after this, so there's
+// always time to show what was found or a clear error (Scriptable ends widget runs at ~30 s)
+const RUN_BUDGET_S = 24;
+const T_START = Date.now();
+const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
+const reqTimeout = () => Math.max(2, Math.min(8, remainingS() - 2));
+// Stops waiting after s seconds (the request itself can't be cancelled in Scriptable: it may still
+// finish later, which RUN_DONE and the locks keep from changing anything). The timer is stopped as
+// soon as the work finishes, either way.
+const withTimeout = (p, s) => {
+  let tm = null;
+  return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])
+    .finally(() => { try { if (tm && tm.invalidate) tm.invalidate(); } catch (e) { /* already fired */ } });
+};
+let RUN_DONE = false;   // set once the widget's weather is final: a late answer saves nothing
+// Errors meant for the widget face (not a script fault)
+let SITE_TIMED_OUT = false;          // the airport lookup ran out of time (said so on the widget)
+const userErr = (msg) => Object.assign(new Error(msg), { user: true });
+
+// Parameter problems are shown, never quietly guessed around: two different elevations,
+// an elevation out of range, NEAREST together with an airport code, more than two codes,
+// or a word this widget doesn't know. Plain numbers (a weight for TDW Perf) and the
+// TDW Perf options are allowed, so one Parameter can be shared.
+const PARAM_ISSUE = (() => {
+  const ft = PARAM_TOKENS.filter((t) => /FT$/.test(t));
+  if (ft.some((t) => !/^\d{2,5}FT$/.test(t))) return `elevation not understood: ${ft.find((t) => !/^\d{2,5}FT$/.test(t))}`;
+  if (new Set(ft.map((t) => parseInt(t, 10))).size > 1) return "two different elevations";
+  if (ELEV_OVERRIDE_FT !== null && ELEV_OVERRIDE_FT > 15000) return "elevation over 15,000 ft";
+  const codes = PARAM_TOKENS.filter((c) => !RESERVED_WORDS.includes(c) && !/FT$/.test(c) && /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(c));
+  if (NEAREST && codes.length) return "NEAREST and an airport code";
+  if (codes.length > 2) return "more than two airport codes";
+  const odd = PARAM_TOKENS.find((t) => !RESERVED_WORDS.includes(t) && t !== "NIGHT" && !/FT$/.test(t) &&
+    !/^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(t) && !/^\d+(\.\d+)?$/.test(t));
+  return odd ? `not understood: ${odd}` : null;
+})();
+
+// ---------- Colors ----------
+const C = {
+  bgTop: new Color("#1E293B"),
+  bgBottom: new Color("#334155"),
+  label: new Color("#94A3B8"),
+  text: new Color("#E2E8F0"),
+  white: Color.white(),
+  bestBg: new Color("#34C759", 0.24),
+  bestText: new Color("#B9F5C9"),
+  cautionBg: new Color("#FBBF77", 0.22),   // best runway when the inputs aren't fully reliable
+  cautionText: new Color("#FDE1C0"),
+  rowBg: new Color("#FFFFFF", 0.08),
+  rowText: new Color("#CBD5E1"),
+  warn: new Color("#FBBF77"),
+};
+
+// ---------- Data ----------
+// Returns a usable METAR for one station, or null if it isn't reporting.
+// Only reports that name this station count; of those, the newest with a real report time
+// (none, unreadable or in the future = not usable). Wind is checked separately (windCheck).
+// Returns { m, answered, fail }: answered = the weather service replied (so "no report" is real,
+// not a timeout, no connection or no time left to ask). fail = why it didn't: "rate" (too many
+// requests, HTTP 429), "http" (another server error), "bad" (unreadable reply), "timeout", "net",
+// or "time" (no time left to ask).
+// AviationWeather.gov asks for a custom User-Agent (so it isn't filtered as unknown traffic). It answers
+// a valid request with no data with HTTP 204 and no body (no recent METAR), and allows about 100
+// requests a minute (more: HTTP 429).
+const AWC_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbrister82/TDW-widgets)";
+async function loadStation(id) {
+  if (!id) return { m: null, answered: false, fail: null };
+  if (remainingS() < 3) return { m: null, answered: false, fail: "time" };
+  try {
+    const req = new Request(`https://aviationweather.gov/api/data/metar?ids=${id}&format=json`);
+    req.timeoutInterval = reqTimeout();
+    req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
+    let body;
+    try { body = await req.load(); } catch (e) { return { m: null, answered: false, fail: /timed? ?out/i.test(String(e && e.message || e)) ? "timeout" : "net" }; }
+    const st = num(req.response && req.response.statusCode);
+    if (st === 204) return { m: null, answered: true, fail: null };        // answered: no recent report
+    if (st === 429) return { m: null, answered: false, fail: "rate" };
+    if (st === null || st < 200 || st > 299) return { m: null, answered: false, fail: "http" };
+    let data;
+    try { data = JSON.parse(body && typeof body.toRawString === "function" ? body.toRawString() : ""); } catch (e) { data = null; }
+    if (!Array.isArray(data)) return { m: null, answered: false, fail: "bad" };   // empty or broken 200 reply
+    const mine = data.filter((m) => m && typeof m === "object" && String(m.icaoId || "").toUpperCase() === id && usableAge(m, MAX_AGE_MINUTES))
+      .sort((a, b) => reportAgeMin(a) - reportAgeMin(b));
+    if (!mine.length) return { m: null, answered: true, fail: null };
+    mine[0]._source = id;
+    return { m: mine[0], answered: true, fail: null };
+  } catch (e) {
+    return { m: null, answered: false, fail: "bad" };
+  }
+}
+const FAIL_TEXT = { rate: "weather service busy (too many requests)", http: "weather service error",
+  bad: "unreadable reply from the weather service", timeout: "weather service timed out", net: "no connection", time: "ran out of time" };
+// How usable a report's wind is: 3 = complete (direction, VRB or calm), 2 = speed but no
+// direction, 1 = wind missing or invalid, 0 = no report
+function windQuality(m) {
+  if (!m) return 0;
+  const w = windCheck(m);
+  if (w.bad || w.none) return 1;
+  return w.spd > 0 && w.dir === null ? 2 : 3;
+}
+
+async function fetchMetar() {
+  const fm = FileManager.local();
+  const cache = fm.joinPath(fm.documentsDirectory(),
+    CUSTOM ? `runway-${STATION}-cache.json` : "tdw-runway-cache.json");
+
+  // Order: a complete live report (airport, then backup); a saved complete report; a live
+  // report with speed but no direction; a live report with missing or invalid wind (shown as
+  // such). Only complete reports are saved, so a bad one never replaces a good saved copy.
+  // A backup already known (typed in, or picked earlier) is asked at the same time when this
+  // airport hasn't answered within 3 s, so a slow connection doesn't spend the budget twice in a
+  // row; a complete report from this airport is always preferred. Each request waits on its own,
+  // so a backup that times out never loses this airport's report.
+  const ownP = loadStation(STATION);
+  let qt = null;
+  const quick = await Promise.race([ownP, new Promise((res) => { qt = Timer.schedule(3000, false, () => res(null)); })]);
+  try { if (qt && qt.invalidate) qt.invalidate(); } catch (e) { /* already fired */ }
+  const early = quick === null && BACKUP_STATION ? loadStation(BACKUP_STATION) : null;   // started now, used only if needed
+  const ownR = await ownP;
+  const own = ownR.m;
+  let answered = ownR.answered;
+  const fails = [ownR.fail];
+  let bk = null;
+  // No backup typed in: only now (the airport's own report isn't enough) is one looked up
+  if (windQuality(own) < 3 && !BACKUP_STATION && CUSTOM && !NEAREST && !SITE_TIMED_OUT && remainingS() > 8) {   // (airport lookup stays locked)
+    await withTimeout(fillBackup(false), Math.max(1, remainingS() - 6)).catch((e) => console.log(`Backup: ${e}`));
+    BACKUP_LOCKED = true;                // a backup lookup finishing later changes nothing
+  }
+  if (windQuality(own) < 3 && BACKUP_STATION) {
+    const r = await withTimeout(early || loadStation(BACKUP_STATION), Math.max(1, remainingS() - 1))
+      .catch(() => ({ m: null, answered: false, fail: "timeout" }));
+    bk = r.m && r.m._source === BACKUP_STATION ? r.m : null;
+    answered = answered || r.answered;
+    fails.push(r.fail);
+    // An automatic backup that answered with no current report at all: forgotten at once.
+    // One whose report has unusable wind: forgotten after 3 runs in a row. Either way the next run
+    // looks for another. A timeout, no connection, a busy or broken weather service, or no time
+    // left never counts against it.
+    if (r.answered && BACKUP_AUTO && AUTO_BACKUP.metar && !RUN_DONE) {
+      try {
+        const f = AUTO_BACKUP.metar, saved = readJson(fm, f);
+        const strikes = !bk ? 3 : windQuality(bk) < 3 ? (num(saved && saved.strikes) ?? 0) + 1 : 0;
+        if (strikes >= 3) { if (fm.fileExists(f)) fm.remove(f); }
+        else if (saved && (num(saved.strikes) ?? 0) !== strikes) { writeJson(fm, f, { ...saved, strikes }); }
+      } catch (e) { /* next time */ }
+    }
+  }
+  const full = [own, bk].find((m) => windQuality(m) === 3);
+  if (full) {
+    const rc = rangeChecked(full);
+    if (!(rc && (rc.bad || rc.odd)) && !RUN_DONE) writeJson(fm, cache, full);   // reduced-quality range: shown, not saved
+    return { metar: full, stale: false };
+  }
+  const partial = [own, bk].find((m) => windQuality(m) === 2) || [own, bk].find((m) => windQuality(m) === 1);
+  // Saved report: only from this airport or its current backup, complete wind, recent
+  const cached = readJson(fm, cache);
+  if (cached && [STATION, BACKUP_STATION].includes(cached._source) && String(cached.icaoId || "").toUpperCase() === cached._source &&
+      windQuality(cached) === 3 && !(rangeChecked(cached) && (rangeChecked(cached).bad || rangeChecked(cached).odd)) &&
+      usableAge(cached, MAX_CACHE_HOURS * 60)) {
+    // A newer live report with incomplete wind is never hidden: it's named on the widget (its time and
+    // what's missing, and its wind or gust when stronger than the saved report's), and the saved
+    // report is used whole, never mixed with it
+    const newer = partial && reportAgeMin(partial) < reportAgeMin(cached) ? partial : null;
+    return { metar: cached, stale: true, newer };
+  }
+  if (partial) return { metar: partial, stale: false };       // shown as "direction not reported" / invalid
+  // The weather service answered with nothing usable, or couldn't be reached (and why)
+  const why = fails.find((f) => f && f !== "time") || fails.find(Boolean);
+  throw userErr(answered ? `No current METAR from ${shortId(STATION)}${BACKUP_STATION ? ` or ${shortId(BACKUP_STATION)}` : ""}`
+    : why === "rate" ? "Weather service is limiting requests (too many). Try again in a few minutes"
+    : why === "http" ? "Weather service error. Try again later"
+    : why === "bad" ? "Weather service sent an unreadable reply"
+    : why === "timeout" || why === "time" ? "Weather service didn't answer in time (slow connection)"
+    : "Weather service not reachable (no connection)");
+}
+
+// The newer incomplete report beside a saved one, in a few words: "newer 9:53 PM: dir missing,
+// 25G35 kt" (its wind shown when it's stronger than the saved report's: a known worse wind isn't hidden)
+function newerText(newer, used) {
+  if (!newer) return "";
+  const df = new DateFormatter();
+  df.useShortTimeStyle();
+  const w = windCheck(newer), u = windCheck(used);
+  const what = w.none ? "wind missing" : w.bad ? "wind invalid" : "dir missing";
+  const peak = (x) => (x.none || x.bad ? 0 : Math.max(x.spd, x.gst || 0));
+  const stronger = !w.none && !w.bad && peak(w) > peak(u) ? `, ${w.spd}${w.gst ? `G${w.gst}` : ""} kt` : "";
+  return `newer ${df.string(obsDate(newer))}: ${what}${stronger}`;
+}
+
+function normalize(deg) {
+  // -> range -180..180
+  let d = ((deg % 360) + 360) % 360;
+  return d > 180 ? d - 360 : d;
+}
+
+// Rounded the cautious way: headwind down, tailwind and crosswind up, so rounding never
+// hides a tailwind (-0.3 kt shows as TW 1) or shrinks a crosswind.
+const EPS = 1e-6;
+function components(windMag, speed, rwyHdg) {
+  const angle = normalize(windMag - rwyHdg);
+  const rad = (angle * Math.PI) / 180;
+  const hw = speed * Math.cos(rad);
+  const xw = speed * Math.sin(rad);
+  return {
+    hwRaw: hw,                               // unrounded, for ranking
+    hw: hw >= -EPS ? Math.floor(hw + EPS) : -Math.ceil(-hw - EPS),
+    xw: Math.ceil(Math.abs(xw) - EPS),
+    side: xw >= 0 ? "R" : "L",
+  };
+}
+
+// Wind as reported, checked: { spd, gst, dir } where dir is degrees TRUE (1-360), "VRB"
+// (reported variable) or null (missing). bad = a reason the wind can't be used.
+function windCheck(m) {
+  const spd = num(m && m.wspd);
+  const gRaw = m ? m.wgst : null;
+  const gst = gRaw === null || gRaw === undefined || gRaw === "" ? 0 : num(gRaw);
+  if (spd === null) return { none: true };
+  if (spd < 0 || spd > 150) return { bad: "Wind speed invalid" };
+  if (gst === null || gst < 0 || gst > 200) return { bad: "Gust value invalid" };
+  if (gst > 0 && gst <= spd) return { bad: "Gust not above the wind speed" };
+  if (spd === 0 && gst > 0) return { bad: "Calm wind with gusts" };
+  const raw = m.wdir;
+  if (String(raw ?? "").trim().toUpperCase() === "VRB") return { spd, gst, dir: "VRB" };
+  const d = num(raw);
+  if (spd === 0) return { spd, gst, dir: d };               // calm: direction doesn't matter
+  if (raw === null || raw === undefined || String(raw).trim() === "") return { spd, gst, dir: null };   // missing, not VRB, not north
+  if (d === null || !Number.isInteger(d) || d < 1 || d > 360) return { bad: "Wind direction invalid" };
+  return { spd, gst, dir: d };
+}
+// Variable range from the raw METAR, checked: tens of degrees, 10-360, two different ends
+// METAR rules (FMH-1 / aviationweather.gov): the dndndnVdxdxdx group follows the wind when the
+// direction varies by 60° or more and the speed is over 6 kt, in tens of degrees TRUE, listed
+// clockwise (so it can cross north, e.g. 320V040). Checked here:
+//   bad:  unreadable (not tens of degrees, over 360, both ends equal, or a V group that isn't
+//         three digits each, e.g. "12V240"): the range is ignored, and flagged
+//   odd:  readable but not as the rules describe (span under 50°, i.e. 60° allowing for each
+//         end rounded to 10°; speed 6 kt or less; prevailing direction outside the range): used,
+//         widened to include the prevailing direction, and flagged
+function rangeChecked(m) {
+  const r = windRange(m);
+  if (!r) {
+    // A V group next to the wind that isn't the 3+3 digit form: malformed
+    const raw = String((m && m.rawOb) || "");
+    return /\b(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS)\s+\d{1,3}V\d{1,3}\b/.test(raw) ? { bad: true } : null;
+  }
+  const ok = (v) => v >= 0 && v <= 360 && v % 10 === 0;
+  if (!ok(r.from) || !ok(r.to)) return { bad: true };
+  const from = r.from || 360, to = r.to || 360;           // 000 = north = 360
+  if (from === to) return { bad: true };
+  const span = (((to - from) % 360) + 360) % 360;
+  const odd = [];
+  if (span < 50) odd.push("span");
+  const spd = num(m.wspd);
+  if (spd !== null && spd <= 6) odd.push("speed");
+  const d = num(m.wdir);
+  let f = from, t = to;
+  if (d !== null && d > 0) {
+    const inside = ((((d - from) % 360) + 360) % 360) <= span;
+    if (!inside) {                                          // widen the nearer end to include it
+      odd.push("prevailing");
+      const back = (((from - d) % 360) + 360) % 360, fwd = (((d - to) % 360) + 360) % 360;
+      if (back <= fwd) f = d; else t = d;
+    }
+  }
+  return { from: f, to: t, raw: r, odd: odd.length ? odd : null };
+}
+
+// Ranked by sustained-wind headwind (paved runways first: see AVOID_UNPAVED). With gusts, each end also gets the gust
+// crosswind and tailwind (gxw, gtw), since those are what to check against limits.
+// Modes other than "wind" carry msg (what to show) and, where a wind could come from any
+// direction, max (crosswind/tailwind could be up to this).
+function rankRunways(metar) {
+  const w = windCheck(metar);
+  if (w.none) return { mode: "nowind", list: [], msg: "Wind not reported" }; // never shown as calm
+  if (w.bad) return { mode: "badwind", list: [], msg: `${w.bad}: see METAR` };
+  const { spd, gst, dir } = w;
+  if (spd === 0) return { mode: "calm", list: [], msg: "Calm" };
+  const max = Math.max(spd, gst);
+  if (dir === "VRB") return { mode: "variable", list: [], max, msg: `Variable ${spd} kt` };
+  if (dir === null) return { mode: "nodir", list: [], max, msg: "Wind direction not reported" };
+  if (!SITE.runways.length && SITE.magVarUnknown && SITE.exact) return { mode: "novar", list: [], max, msg: "Runway winds unknown: no magnetic variation" };
+  if (!SITE.runways.length) return { mode: "norwy", list: [], msg: typeof SITE_TIMED_OUT !== "undefined" && SITE_TIMED_OUT ? `Airport data for ${LABEL} not loaded in time` : `No runway data for ${LABEL}` };
+  // Runway headings from the runway number are MAGNETIC; METAR wind is TRUE. Without the local
+  // variation the components could be 20° off, so no runway is ranked.
+  if (SITE.magVarUnknown) return { mode: "novar", list: [], max, msg: "Runway winds unknown: no magnetic variation" };
+  const windMag = dir - SITE.magVarEast;
+  // Variable direction (e.g. 120V240): the worst crosswind and tailwind anywhere in that
+  // range, at the gust speed (vxw, vtw), shown when worse than at the prevailing direction
+  // (which is always counted). A malformed range is ignored and flagged (rangeBad).
+  const range = rangeChecked(metar);
+  const rangeOk = range && !range.bad ? range : null;
+  // Headings worked out from the runway number: ±5° is ASSUMED (a runway number is its magnetic
+  // heading rounded to 10°), and the wind is treated as anywhere in that band. The real heading can
+  // be further off (variation drift since the runway was numbered, an out-of-date record), so the
+  // "≤" bounds are the worst case only within that assumption, not guaranteed limits; the best
+  // runway stays amber and the bottom line says "hdg est. (±5° assumed)".
+  const pad = SITE.hdgApprox ? 5 : 0;                // an estimate from the runway numbering, not a guarantee
+  // An unreadable range: the wind could have been anywhere, so the "≤" bounds use the full
+  // circle (the whole wind or gust); the prevailing-wind numbers stay shown for reference
+  const base = range && range.bad ? { from: dir, to: dir } : rangeOk || (pad ? { from: dir, to: dir } : null);
+  const baseSpan = range && range.bad ? 360 : base ? (((base.to - base.from) % 360) + 360) % 360 : 0;
+  // span: the real width (360°+ = full circle, never wrapped back to a narrow range)
+  const rangeMag = base && { from: base.from - SITE.magVarEast - pad, to: base.to - SITE.magVarEast + pad, span: baseSpan + 2 * pad };
+  const list = SITE.runways.map((r, i) => {
+    const c = components(windMag, spd, r.hdg);
+    c._i = i;                                    // own slot: same-named runways never overwrite each other
+    if (gst > spd) {                             // always worked out (cautions use it); SHOW_GUSTS: display only
+      const g = components(windMag, gst, r.hdg);
+      if (g.xw > c.xw) c.gxw = g.xw;
+      if (g.hwRaw < -EPS && -g.hw > Math.max(0, -c.hw)) c.gtw = -g.hw;
+    }
+    if (rangeMag) {
+      const w = rangeWorst(rangeMag, Math.max(spd, gst), r.hdg);
+      // Upper bounds ("≤"): rounded up, so 20.4 shows as ≤21, never ≤20
+      const vx = Math.ceil(w.xw - 1e-9), vt = Math.ceil(w.tw - 1e-9);
+      if (vx > Math.max(c.xw, c.gxw || 0)) c.vxw = vx;
+      if (vt > 0 && vt > Math.max(c.hw < 0 ? -c.hw : 0, c.gtw || 0)) c.vtw = vt;
+    }
+    return { ...r, ...c };
+  }).sort((a, b) => pavedFirst(a, b) || b.hwRaw - a.hwRaw || a.xw - b.xw); // unrounded headwind
+  // Paved preferred, but say so when an unpaved end has at least 5 kt more headwind
+  const ub = !list[0].surf ? list.find((r) => r.surf && r.hwRaw >= list[0].hwRaw + 5) : null;
+  // Ranking stays by headwind; but say so when another end (same surface preference) has at
+  // least 5 kt less worst-case tailwind (sustained, gust or in the range)
+  const worstTW = (r) => Math.max(r.hw < 0 ? -r.hw : 0, r.gtw || 0, r.vtw || 0);
+  const lessTW = list.find((r) => r !== list[0] && pavedFirst(r, list[0]) <= 0 && worstTW(r) <= worstTW(list[0]) - 5) || null;
+  return { mode: "wind", list, rangeBad: !!(range && range.bad), rangeOdd: !!(range && range.odd), unpavedBetter: ub || null, lessTW }; // every runway end, best first
+}
+
+// "180T@15G25": METAR wind direction is TRUE. Missing direction: "dir?"; invalid wind: "Wind ?"
+function windText(m) {
+  const w = windCheck(m);
+  if (w.none) return "Wind —";
+  if (w.bad) return "Wind ?";
+  if (w.spd === 0) return "Calm";
+  const dir = w.dir === "VRB" ? "VRB" : w.dir === null ? "dir?" : `${String(w.dir).padStart(3, "0")}T`;
+  return `${dir}@${w.spd}${w.gst ? `G${w.gst}` : ""}kt`;
+}
+
+// Density altitude in feet (nearest 10), or null when an input is missing or out of range.
+// Follows the NWS density-altitude formulas: station pressure estimated from the altimeter
+// setting and field elevation (standard-atmosphere approximation, not a measured pressure),
+// virtual temperature from the dewpoint, then the standard-atmosphere altitude with that
+// density. The feed gives the altimeter in hPa (no unit guessing: anything outside
+// 850-1100 hPa is rejected). Dewpoint missing: no humidity correction; present but
+// impossible (above the temperature): null.
+function densityAltitude(m) {
+  const t = num(m.temp), alt = num(m.altim), dRaw = num(m.dewp);
+  const dGiven = m.dewp !== null && m.dewp !== undefined && String(m.dewp).trim() !== "";
+  if (dGiven && dRaw === null) return null;                 // dewpoint present but unreadable: no DA
+  if (t === null || t < -60 || t > 60 || alt === null || alt < 850 || alt > 1100) return null;
+  if (typeof SITE.elevFt !== "number" || !Number.isFinite(SITE.elevFt) || SITE.elevFt < -1500 || SITE.elevFt > 15000) return null;
+  if (dRaw !== null && (dRaw > t + 0.5 || dRaw < -80)) return null;
+  const elevM = SITE.elevFt * 0.3048;
+  const p = alt * Math.pow((288 - 0.0065 * elevM) / 288, 5.2561); // station pressure, hPa
+  let T = t + 273.15;                                  // kelvin
+  const d = num(m.dewp);
+  if (d !== null) {                                    // humid air is lighter: virtual temperature
+    const e = 6.1078 * Math.pow(10, (7.5 * d) / (237.3 + d)); // vapor pressure, hPa
+    T = T / (1 - (e / p) * (1 - 0.622));
+  }
+  const ratio = p / 1013.25 / (T / 288.15);                 // air density relative to standard
+  if (!(p > 0) || !(ratio > 0)) return null;
+  const da = 145442.16 * (1 - Math.pow(ratio, 0.234969));
+  // Very cold, high-pressure days near sea level reach -5,000 ft and below: allowed down to -10,000
+  return isFinite(da) && da > -10000 && da < 25000 ? Math.round(da / 10) * 10 : null;
+}
+
+function obsDate(m) {
+  if (m.obsTime) return new Date(m.obsTime * 1000);
+  if (m.reportTime) return new Date(m.reportTime);
+  return new Date(NaN); // no time: never shown as "now"
+}
+
+// ---------- Widget ----------
+function widgetSize() {
+  const fam = config.runsInWidget ? config.widgetFamily : PREVIEW_SIZE;
+  return ["medium", "large", "extraLarge"].includes(fam) ? "medium" : "small";
+}
+
+// Medium: one line per runway, both ends side by side (17 | 35, 05 | 23).
+// Airports with more than two runways show the two best-aligned ones.
+// BEST_CAUTION: set by the widget when the weather or headings aren't fully reliable (backup or
+// cached weather, approximate headings): the best runway is then amber, not green.
+let BEST_CAUTION = false;
+function addGrid(w, list, maxLines = 2) {
+  const bySlot = {};
+  list.forEach((r) => (bySlot[r._i] = r));     // by position, so same-named runways stay separate
+  const bestI = list[0]._i;
+  const pairs = [];
+  for (let i = 0; i + 1 < SITE.runways.length; i += 2) pairs.push([i, i + 1]);
+  // More runways than lines: the best runway's pair always shows, then paved before
+  // unpaved, then most headwind (unrounded).
+  const rank = (pair) => Math.max(...pair.map((i) => bySlot[i].hwRaw));
+  const hasBest = (pair) => pair.includes(bestI);
+  const shown = pairs.length > maxLines
+    ? [...pairs].sort((a, b) => hasBest(b) - hasBest(a) || pavedFirst(bySlot[a[0]], bySlot[b[0]]) || rank(b) - rank(a)).slice(0, maxLines)
+    : pairs;
+  shown.forEach((pair, i) => {
+    if (i > 0) w.addSpacer(6);
+    const line = w.addStack();
+    line.layoutHorizontally();
+    line.spacing = 8;
+    for (const i of pair) addRow(line, bySlot[i], i === bestI);
+  });
+}
+
+function addRow(w, rwy, best) {
+  const row = w.addStack();
+  row.layoutHorizontally();
+  row.centerAlignContent();
+  row.setPadding(5, 8, 5, 8);
+  row.cornerRadius = 10;
+  // Best wind alignment (not a runway approval): green ⭐ only when the inputs are reliable;
+  // amber ⚠️ with backup/cached weather, approximate headings or a possible tailwind
+  const tailRisk = rwy.hw < 0 || rwy.gtw > 0 || rwy.vtw > 0;
+  const caution = best && (BEST_CAUTION || tailRisk || !!SITE.hdgApprox || !!SITE.recordOld || rwy.surf === "unknown");
+  row.backgroundColor = best ? (caution ? C.cautionBg : C.bestBg) : C.rowBg;
+  const name = row.addText(best ? `${rwyLabel(rwy)} ${caution ? "⚠️" : "⭐"}` : rwyLabel(rwy));
+  name.font = Font.heavySystemFont(20);
+  name.textColor = C.white;
+  name.lineLimit = 1;
+  name.minimumScaleFactor = 0.7;
+
+  row.addSpacer();
+
+  const col = row.addStack();
+  col.layoutVertically();
+  const sub = best ? (caution ? C.cautionText : C.bestText) : C.rowText;
+
+  const tail = rwy.hw < 0 || rwy.gtw || rwy.vtw;
+  let hwLabel = rwy.hw >= 0 ? `HW ${rwy.hw}` : `TW ${Math.abs(rwy.hw)}`;
+  // Gust tailwind: added after the sustained value (a headwind stays shown): "HW 3 · gust TW 5".
+  // Always shown, SHOW_GUSTS or not: a tailwind is never hidden by a display setting
+  if (rwy.gtw) hwLabel = rwy.hw < 0 ? `${hwLabel} G${rwy.gtw}` : `${hwLabel} · gust TW ${rwy.gtw}`;
+  if (rwy.vtw) hwLabel += ` TW≤${rwy.vtw}`; // tailwind possible within the variable range
+  const hwRow = col.addStack();
+  hwRow.addSpacer();
+  const hwT = hwRow.addText(hwLabel);
+  hwT.font = Font.semiboldSystemFont(10);
+  hwT.textColor = tail ? C.warn : sub;
+  hwT.lineLimit = 1;
+  hwT.minimumScaleFactor = 0.7;
+
+  let xwLabel = rwy.xw === 0 ? "XW 0" : `XW ${rwy.xw}${rwy.side}`;
+  // Gust crosswind: shown with SHOW_GUSTS, and always when it's 5 kt or more above the sustained one
+  if (rwy.gxw && (SHOW_GUSTS || rwy.gxw - rwy.xw >= 5)) xwLabel = `XW ${rwy.xw}${rwy.side} G${rwy.gxw}`;
+  if (rwy.vxw) xwLabel += ` ≤${rwy.vxw}`;    // up to this within the variable range
+  const xwRow = col.addStack();
+  xwRow.addSpacer();
+  const xwT = xwRow.addText(xwLabel);
+  xwT.font = Font.semiboldSystemFont(10);
+  xwT.textColor = sub;
+  xwT.lineLimit = 1;
+  xwT.minimumScaleFactor = 0.7;
+}
+
+function buildWidget(metar, stale, newer = null) {
+  const w = new ListWidget();
+  const g = new LinearGradient();
+  g.colors = [C.bgTop, C.bgBottom];
+  g.locations = [0, 1];
+  g.startPoint = new Point(0, 0);
+  g.endPoint = new Point(1, 1);
+  w.backgroundGradient = g;
+  w.setPadding(14, 14, 14, 14);
+  w.url = `https://aviationweather.gov/data/metar/?ids=${metar._source || STATION}`;
+  w.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60 * 1000);
+
+  // Header
+  const head = w.addStack();
+  head.centerAlignContent();
+  const usingBackup = metar._source && metar._source !== STATION;
+  const title = head.addText(usingBackup ? `🛬 ${LABEL}·${shortId(metar._source)}` : `🛬 ${LABEL}`);
+  title.font = Font.boldSystemFont(10);
+  title.textColor = usingBackup ? C.warn : C.label;
+  title.lineLimit = 1;
+  title.minimumScaleFactor = 0.6;   // long codes and backup names shrink rather than get cut
+  head.addSpacer();
+  const rq = rangeChecked(metar);
+  // Wind in kt. Small: without the "kt" (like the HW/XW figures), and allowed to shrink further, so the
+  // gust at the end is never cut off ("350T@16G2…")
+  const small = widgetSize() !== "medium";
+  const wTxt = small ? windText(metar).replace(/kt$/, "") : windText(metar);
+  const wind = head.addText(`🧭 ${wTxt}${rq && !rq.bad ? rangeText(metar) : rq ? " V?" : ""}`);
+  wind.font = Font.semiboldSystemFont(10);
+  wind.textColor = C.text;
+  wind.lineLimit = 1;
+  wind.minimumScaleFactor = small ? 0.5 : 0.7;
+
+  w.addSpacer(7);
+
+  const ranked = rankRunways(metar);
+  const list = ranked.list;
+  const usingBk = !!(metar._source && metar._source !== STATION);
+  const reasons = cautionReasons(metar, stale, ranked, newer);
+  BEST_CAUTION = reasons.length > 0;
+  if (ranked.mode === "nowind" || ranked.mode === "norwy" || ranked.mode === "badwind") {
+    const t = w.addText(ranked.msg);
+    t.font = Font.semiboldSystemFont(12);
+    t.textColor = C.warn;
+    t.lineLimit = 2;
+  } else if (ranked.mode !== "wind") {
+    // Calm, variable, direction missing or variation unknown: no runway is ranked. Where the
+    // wind could come from any direction, crosswind/tailwind could be up to the full wind/gust.
+    const t = w.addText(ranked.msg);
+    t.font = Font.heavySystemFont(ranked.mode === "novar" || ranked.mode === "nodir" ? 13 : 16);
+    t.textColor = ranked.mode === "calm" || ranked.mode === "variable" ? C.white : C.warn;
+    t.lineLimit = 2;
+    t.minimumScaleFactor = 0.8;
+    w.addSpacer(4);
+    const s = w.addText(ranked.max ? `No wind preference · XW/TW up to ${ranked.max} kt` : "No wind preference");
+    s.font = Font.semiboldSystemFont(11);
+    s.textColor = ranked.max && (ranked.max >= 10 || ranked.mode !== "variable") ? C.warn : C.rowText;
+    s.lineLimit = 1;
+    s.minimumScaleFactor = 0.7;
+  } else if (widgetSize() === "medium") {
+    addGrid(w, list);
+  } else {
+    addRow(w, list[0], true);
+    w.addSpacer(reasons.length ? 4 : 6);
+    addRow(w, list[1], false);
+  }
+
+  w.addSpacer();
+
+  // Footer: density altitude on the left, report time on the right
+  const foot = w.addStack();
+  foot.centerAlignContent();
+  const da = densityAltitude(metar);
+  let daNotes = [];
+  if (da !== null) {
+    // DA is always an estimate ("≈", from the METAR and field elevation). Extra tags:
+    // "elev≈" (approximate field elevation), "no dewpt" (no humidity correction), "(set)" = your FT
+    // Backup weather isn't tagged here: the header and the amber line already name it.
+    // Small widget: the tags move to the amber line, so this row never gets cut off.
+    const tags = [usingBk && widgetSize() === "medium" ? `${shortId(metar._source)} wx` : "", SITE.elevApprox ? "elev≈" : "", num(metar.dewp) === null ? "no dewpt" : "", SITE.elevSet ? "set elev" : ""].filter(Boolean);
+    if (widgetSize() !== "medium") daNotes = tags.filter(Boolean).map((t) => `DA ${t}`);
+    const daT = foot.addText(`DA≈${da.toLocaleString("en-US")}′${tags.length && widgetSize() === "medium" ? ` ${tags.join(",")}` : ""}`);
+    daT.minimumScaleFactor = 0.7;
+    daT.font = Font.semiboldSystemFont(10);
+    daT.textColor = da >= DA_ALERT_FT || usingBk ? C.warn : C.text;   // backup weather: amber at any value
+    daT.lineLimit = 1;
+    foot.addSpacer();
+  } else if (num(metar.temp) !== null) {
+    const daT = foot.addText("DA —");                     // inputs missing or out of range
+    daT.font = Font.semiboldSystemFont(10);
+    daT.textColor = C.label;
+    foot.addSpacer();
+  }
+  const df = new DateFormatter();
+  df.useShortTimeStyle();
+  const medium = widgetSize() === "medium";
+  // The report's own observation time (never the widget's refresh time): "Obs" when there's room
+  const label = stale ? "⚠️ Cached " : (medium || da === null ? "Obs " : "");
+  // Medium: "AMA METAR 8:53 PM" (airport named when it's a backup); small keeps "8:53 PM · AMA"
+  const srcName = metar._source && metar._source !== STATION ? `${shortId(metar._source)} ` : "";
+  // Report age next to its time: "8:53 PM (12m)"; orange past an hour
+  const ageM = Math.max(0, Math.round(reportAgeMin(metar)));
+  const age = isFinite(ageM) ? ` (${ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`})` : "";
+  // Small: no station name here (it's in the header and the amber line)
+  const zf = new DateFormatter(); zf.dateFormat = "zzz";      // the phone's time zone, e.g. "CST" (medium: room for it)
+  const ft = foot.addText(medium ? `${stale ? "⚠️ Cached " : ""}${srcName}METAR ${df.string(obsDate(metar))} ${zf.string(new Date())}${age}`
+    : `${label}${df.string(obsDate(metar))}${age}`);
+  ft.lineLimit = 1;
+  ft.minimumScaleFactor = 0.7;
+  ft.font = Font.systemFont(9);
+  ft.textColor = stale || usingBk || ageM > 60 ? C.warn : C.label;
+
+  addAdvisory(w, [...reasons, ...daNotes], ranked.unpavedBetter);
+  return w;
+}
+
+// Why the best runway is amber, in a few words each (shown on the bottom line, both sizes).
+// Backup weather is an estimate of conditions here: its distance from this airport is shown.
+function cautionReasons(metar, stale, ranked, newer = null) {
+  // Collected with a priority (lower = shown first): where the weather comes from and how old
+  // it is, then whether runways could be compared at all, then tailwind, then data quality
+  const out = [];
+  const r = { push: (t, p = 5) => out.push({ t, p }) };
+  if (metar._source && metar._source !== STATION) {
+    const ml = num(metar.lat), mo = num(metar.lon), sl = num(SITE.lat), so = num(SITE.lon);
+    const pos = (a, b) => a !== null && b !== null && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
+    const nm = pos(ml, mo) && pos(sl, so) ? Math.round(distNm({ lat: sl, lon: so }, { lat: ml, lon: mo })) : null;
+    r.push(`${shortId(metar._source)} wx est.${nm !== null ? ` (${nm} nm)` : " (dist?)"}`, 0);
+  }
+  // Cached weather; a newer live report with incomplete wind is named with it, never hidden
+  if (stale) r.push(newer ? `cached wx; ${newerText(newer, metar)}` : "cached wx", 0);
+  if (reportAgeMin(metar) > 60) r.push("report >1 h", 1.5);
+  const rw = SITE.runways && SITE.runways.length > 0;     // no runways: those notes add nothing
+  if (rw && SITE.magVarUnknown) r.push("var?", 1);
+  if (rw && SITE.hdgApprox) r.push("hdg est. (±5° assumed)");
+  if (ranked && ranked.rangeBad) r.push("wind range unreadable: ≤ = full wind", 3);
+  if (ranked && ranked.rangeOdd) r.push("wind range irregular");
+  if (SITE.recordOld) r.push("old rwy data");
+  if (SITE.dataOld) r.push("airport data old/undated");
+  if (SITE.rwyPartial) r.push("some rwy records unusable");
+  if (LOCATION_OLD) r.push("saved location", 1.5);
+  if (NEAREST && /^TDW \(/.test(LABEL)) r.push("airport fallback", 0);
+  if (NEAREST && LOCATION_ROUGH) r.push(`location ±${(LOCATION_ROUGH / 1000).toFixed(1)} km`, 1.5);
+  if (SITE.knownUnchecked) r.push("rwy data unverified", 5);
+  const b = ranked && ranked.list && ranked.list[0];
+  if (b && b.surf === "unknown") r.push("surface?");
+  // Possible tailwind on the best runway: reported, in gusts, or within the variable range
+  const tw = b ? Math.max(b.hw < 0 ? -b.hw : 0, b.gtw || 0, b.vtw || 0) : 0;   // worst case shown
+  if (tw > 0) r.push(b.hw < 0 && tw === -b.hw ? `TW ${tw} kt` : `TW up to ${tw} kt`, 1);   // right after the weather source
+  if (ranked && ranked.lessTW) r.push(`${rwyLabel(ranked.lessTW)} less TW`, 2);
+  if (SITE.notCompared && SITE.notCompared.length) r.push(`${SITE.notCompared.join(",")} not compared`, 1);
+  return out.sort((a, b) => a.p - b.p).map((x) => x.t);          // stable: same priority keeps its order
+}
+
+// Bottom line on both sizes: the caution reasons (amber, up to 2 lines), an unpaved runway that
+// lines up better, and always the reminder that this is wind alignment only
+// Most important first: weather source and age, then data limits, then tailwinds. Small widget:
+// one line (iOS shrinks it to fit, then ends it with "…"); medium: up to two.
+function addAdvisory(w, reasons = [], unpaved = null) {
+  const all = [...reasons];
+  if (unpaved) all.push(`${rwyLabel(unpaved)} aligns better`);
+  // Only as many as fit: 2 on small, 4 on medium. The count of the rest goes first ("⚠️+3 ·"), so
+  // a line that iOS cuts at the end ("…") never loses it
+  const max = widgetSize() === "medium" ? 4 : 2;
+  const parts = all.slice(0, max);
+  const more = all.length - parts.length;
+  if (parts.length) {
+    w.addSpacer(2);
+    const c = w.addText(`⚠️${more ? `+${more} more ·` : ""} ${parts.join(" · ")}`);
+    c.font = Font.systemFont(8);
+    c.textColor = C.warn;
+    c.lineLimit = widgetSize() === "medium" ? 2 : 1;
+    c.minimumScaleFactor = 0.6;
+  }
+  w.addSpacer(1);
+  const a = w.addText("Wind alignment only · check NOTAMs");   // always its own line
+  a.font = Font.systemFont(8);
+  a.textColor = C.label;
+  a.lineLimit = 1;
+  a.minimumScaleFactor = 0.7;
+}
+
+function errorWidget(msg) {
+  const w = new ListWidget();
+  w.backgroundColor = C.bgTop;
+  const t = w.addText(`🛬 ${LABEL} RUNWAY`);
+  t.font = Font.boldSystemFont(11);
+  t.textColor = C.label;
+  w.addSpacer(8);
+  const e = w.addText(`⚠️ ${msg}`);
+  e.font = Font.systemFont(11);
+  e.textColor = C.warn;
+  e.lineLimit = 4;
+  w.addSpacer();
+  addAdvisory(w);
+  w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
+  return w;
+}
+
+// ---------- Run ----------
+// Each step is limited to the time left; what's missing is said plainly:
+// no weather, invalid weather (shown on the widget), no runway data, no variation
+// (shown on the widget), Parameter problems, or an unexpected script error.
+let widget;
+try {
+  if (PARAM_ISSUE) throw userErr(`Parameter: ${PARAM_ISSUE}`);
+  // Every request in the shared airport code follows this run's budget too
+  NET_OK = () => remainingS() > 4;
+  NET_TIMEOUT = reqTimeout;
+  await withTimeout(resolveNearest(false), Math.max(1, Math.min(10, remainingS() - 12))).catch((e) => {
+    console.log(`Nearest: ${e}`);
+    if (NEAREST && !STATION_LOCKED) LABEL = "TDW (location timed out)";
+  });
+  STATION_LOCKED = true;               // a NEAREST search finishing later changes nothing
+  // Airport record, then backup: a lookup still running when the widget moves on can't change
+  // the airport or backup afterwards (SITE_LOCKED)
+  await withTimeout(loadSite(), Math.max(1, remainingS() - 8)).catch((e) => { console.log(`Airport: ${e}`); SITE_LOCKED = true; SITE_TIMED_OUT = true; });
+  SITE_LOCKED = true;                  // backup (if needed) is looked up in fetchMetar
+  const { metar, stale, newer } = await fetchMetar();
+  RUN_DONE = true;                     // weather final: a backup request still running saves nothing
+  useMetarElevation(metar);
+  widget = buildWidget(metar, stale, newer);
+} catch (e) {
+  console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
+  widget = errorWidget(e && e.user ? e.message : `Script error: ${String(e && e.message || e).slice(0, 80)}`);
+}
+
+if (config.runsInWidget) {
+  Script.setWidget(widget);
+} else if (widgetSize() === "medium") {
+  await widget.presentMedium();
+} else {
+  await widget.presentSmall();
+}
+Script.complete();

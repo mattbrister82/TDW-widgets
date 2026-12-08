@@ -1,3 +1,4 @@
+// Generated from src/widgets/large.js by src/build.mjs. Edit the files in src/, then run: node src/build.mjs
 // TDW Large — large Home Screen widget for Scriptable (iPad or iPhone)
 // One view of an airport: current conditions, runway headwind / crosswind,
 // density altitude, and the TAF timeline with warnings.
