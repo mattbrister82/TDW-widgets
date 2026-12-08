@@ -16,7 +16,7 @@ class Request {
 }
 const W = "widgets/perf.js";
 const C = loadCore(["core/airport.js",
-  { file: W, from: "// ---------- Settings ----------", to: "// ---------- SR22T POH tables" },
+  { file: W, from: "// ---------- Settings ----------", to: "// ---------- SR22T AFM performance tables" },
   { file: W, from: "// ---------- Weather ----------", to: "async function fetchMetar() {" }],
   ["loadMetar", "ANSWERED", "WX_FAIL", "RECENT"], { Request, Date: fixedDate(NOW * 1000), DateFormatter, Color,
     args: { widgetParameter: "" }, config: { runsInWidget: false } });

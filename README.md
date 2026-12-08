@@ -46,8 +46,9 @@ Blank = Tradewind (KTDW, weather backup KAMA).
 - A field elevation: `2102FT`.
 - TDW Perf also takes a weight in pounds (`3200`; blank = 3,600 lb, shown as assumed), `WET` (wet
   grass corrections; paved runways keep dry numbers, flagged), `NOAC` (A/C off for takeoff), `ROLL`
-  (judge takeoff on ground roll instead of over 50 ft, except where an obstacle is recorded) and
-  `NIGHT` (night runway limits recorded for an airport).
+  (judge takeoff on ground roll instead of over 50 ft, except where an obstacle is recorded),
+  `NIGHT` (night runway limits recorded for an airport) and `FLAP50` (landing flaps 50% instead of
+  100%: used for the comparison and colors, the other setting shown for reference).
 
 These four accept each other's options, so one Parameter can be shared between them.
 
@@ -76,8 +77,13 @@ app, it asks for the route.
 - VFR doesn't mean safe; no hazard shown doesn't mean none exists; best wind alignment doesn't mean
   the runway is open or suitable (check NOTAMs).
 - Backup weather comes from another airport and is an estimate for yours.
-- TDW Perf follows the SR22T POH tables with stated corrections and assumptions; it doesn't establish
-  that a takeoff or landing is safe. Confirm with the POH.
+- TDW Perf follows the SR22T AFM tables (P/N 44767-001 Rev 1) with stated corrections and assumptions;
+  it doesn't establish that a takeoff or landing is safe. Green means only that the factored distance
+  fits the runway distance used, under those assumptions. It covers normal, ice-free operation only;
+  weights between 2,900 and 3,600 lb are an estimate; backup and cached weather are never green; the
+  50 ft figure isn't obstacle clearance; runway length is used where no declared distances are
+  published. Over 3,600 lb, a field above 10,000 ft or below −40 °C (AFM limitations) it shows no
+  numbers. Confirm with the AFM.
 - TDW Route: icing from the model is a rough estimate (cloud at 0 to −16 °C), not the FAA icing
   forecast; turbulence comes only from advisories and PIREPs; terrain is sampled along the
   centerline with no obstacles; climb and cruise numbers are planning estimates; the altitude

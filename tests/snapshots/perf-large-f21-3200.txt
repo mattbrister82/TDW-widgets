@@ -3,7 +3,7 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
   [stack]  {centerAlignContent()}
     "✈️ SR22T · F21"  {boldSystemFont 14; #FFFFFF; lines 1}
     <spacer>
-    "CDS METAR 7:43 PM (17m)"  {systemFont 10; #FBBF77; lines 1}
+    "CDS est. METAR 7:43 PM (17m)"  {systemFont 10; #FBBF77; lines 1}
   <spacer 8>
   [stack]
     [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
@@ -67,7 +67,7 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
       "2,962′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 4>
     [stack]  {centerAlignContent()}
-      "🛬 Landing · over 50′"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      "🛬 Landing · over 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
       "69%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
@@ -82,7 +82,7 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
       <spacer>
       "1,481′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 4>
-    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left"  {systemFont 9; #94A3B8; lines 1}
+    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left · no-ice data"  {systemFont 9; #94A3B8; lines 1}
     <spacer 2>
     "⚠️ 25 ft trees off departure end"  {systemFont 10; #FBBF77; lines 1}
   <spacer 7>
@@ -103,14 +103,14 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
     "35 · 4,670′"  {systemFont 11; #E2E8F0; lines 1}
     <spacer>
     "TW 23 · XW 5L G8 TW>10   "  {systemFont 10; #F87171; lines 1}
-    "91%"  {semiboldSystemFont 11; #FBBF77; lines 1}
+    "101%"  {semiboldSystemFont 11; #F87171; lines 1}
     " · "  {systemFont 11; #94A3B8; lines 1}
     "146%"  {semiboldSystemFont 11; #F87171; lines 1}
   <spacer>
   [stack]
-    "LDG at 3,600 lb · WX from CDS (22 nm) · 08: touch down beyond the paved runway (FAA) · TO weight interpolated: not a POH method"  {systemFont 10; #FBBF77; lines 3}
+    "TO 3,200 lb interpolated: estimate, not an AFM method · 3,600 lb: TO 54% · WX est. from CDS (22 nm) · LDG tables at 3,600 lb · 08: touch down beyond the paved runway (FAA)"  {systemFont 10; #FBBF77; lines 3}
     <spacer>
-    "TO over 50′ · A/C on · × 1.25 · times CST · advisory"  {systemFont 10; #94A3B8; lines 1}
+    "TO over 50′ · A/C on · LDG flaps 100 · × 1.25 margin · times CST · advisory"  {systemFont 10; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=33.740,-101.807,35.740,-99.252&format=json
   GET https://aviationweather.gov/api/data/metar?ids=F21&format=json

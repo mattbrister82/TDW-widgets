@@ -4,7 +4,7 @@ case perf-large-default-metar-429: TDW Perf, large, Parameter "", at 2026-12-04T
   <spacer 8>
   "⚠️ Weather service busy (too many requests). Try again in a minute."  {systemFont 12; #FBBF77; lines 4}
   <spacer>
-  "Advisory only · use the POH and official airport data"  {systemFont 9; #94A3B8; lines 1}
+  "Advisory only · use the AFM and official airport data"  {systemFont 9; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KTDW&format=json

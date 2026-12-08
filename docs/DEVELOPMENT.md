@@ -111,6 +111,22 @@ The POH tables, interpolation, weight blending, slope, grass, wet, A/C and safet
 corrections, and the tailwind and crosswind limits are aircraft-specific and are not changed
 without an independent source.
 
+### SR22T performance data (checked December 2026)
+- Source: Cirrus SR22T AFM P/N 44767-001, **Revision 1, 15 Jan 2025**. The performance pages used
+  (5-21, 5-23, 5-61, 5-63) and the correction notes (5-20, 5-22, 5-60, 5-62) are the Original Issue,
+  01 Aug 2023, unchanged in Rev 1. Limitations: 2-4 (tailwind 10 kt, Original Issue), 2-10 (max
+  takeoff weight 3,600 lb), 2-16 (Rev 1: max airport elevation 10,000 ft MSL, min takeoff temperature
+  −40 °C). 5-3: below the lowest chart temperature, use the lowest temperature shown.
+- All 528 entries were compared with the AFM: no differences. `tests/unit/fixtures/afm-sr22t-tables.json`
+  is a separate copy from the AFM; `tests/unit/perf-afm.test.mjs` compares the two and checks the
+  corrections and the worked example (3,600 lb, 4,000 ft, 20 °C).
+- Not available when checked: temporary revisions and Section 9 supplements. Check the aircraft's own.
+- Widget choices, not AFM methods (documented in `perf.js`): straight-line interpolation between
+  table rows, columns and the two takeoff weights (between weights: an estimate, never green); the SL
+  row below sea level; the order corrections are combined in (penalties on the larger of table and
+  wind-corrected roll, credits on the table roll, A/C increment scaled up with a tailwind); headwind
+  plus slope credit capped at 20%; the 1.25 margin; the 21 kt crosswind planning threshold.
+
 ## Adding a widget
 1. Read `src/core/` and `src/BUILD.md`; reuse what fits.
 2. Put genuinely new shared code in `src/core/`; keep widget-only code in the template.
