@@ -154,25 +154,27 @@ const surfNote = (e) => (e.paved ? (WET ? " · wet: dry data only" : "") : e.noD
   : WET ? " · wet grass" : ` · ${e.surf}`);
 
 // ---------- Weather ----------
-// This station's newest report with usable time, temperature, altimeter and wind, or null.
+//@include {"file": "core/net.js"}
+
 // ANSWERED[id]: the weather service replied (so "nothing usable" is real, not a lost connection).
+// WX_FAIL[id]: why a request got no answer (rate, http, bad, timeout, net; see awcList).
 const ANSWERED = {};
+const WX_FAIL = {};
+let WX_HTTP = null;   // status of a failed request (HTTP error), for the message
+const RECENT = {};    // RECENT[id]: a recent report came back (usable or not)
+// This station's newest report with usable time, temperature, altimeter and wind, or null.
 async function loadMetar(id) {
   if (!id || !NET_OK()) return null;
-  try {
-    const req = new Request(`https://aviationweather.gov/api/data/metar?ids=${id}&format=json`);
-    req.timeoutInterval = NET_TIMEOUT();
-    const data = await req.loadJSON();
-    if (!Array.isArray(data)) return null;
-    ANSWERED[id] = true;
-    const mine = data.filter((m) => m && typeof m === "object" && String(m.icaoId || "").toUpperCase() === id &&
-      usableAge(m, OBS_MAX_AGE_MINUTES) && perfInputsOk(m)).sort((a, b) => reportAgeMin(a) - reportAgeMin(b));
-    if (!mine.length) return null;
-    mine[0]._source = id;
-    return mine[0];
-  } catch (e) {
-    return null;
-  }
+  const r = await awcList(`https://aviationweather.gov/api/data/metar?ids=${id}&format=json`);
+  if (r.fail) { WX_FAIL[id] = r.fail; if (r.fail === "http") WX_HTTP = r.status; return null; }
+  ANSWERED[id] = true;   // HTTP 204 (no recent METAR) is an answer with nothing in it
+  const recent = r.list.filter((m) => m && typeof m === "object" && String(m.icaoId || "").toUpperCase() === id &&
+    usableAge(m, OBS_MAX_AGE_MINUTES));
+  if (recent.length) RECENT[id] = true;
+  const mine = recent.filter((m) => perfInputsOk(m)).sort((a, b) => reportAgeMin(a) - reportAgeMin(b));
+  if (!mine.length) return null;
+  mine[0]._source = id;
+  return mine[0];
 }
 
 // Temperature, altimeter and wind all present and sensible (missing wind is never "calm").
@@ -871,8 +873,14 @@ try {
       ? `${LABEL} isn't in the airport data. Check the code, or add weather and elevation, e.g. "${shortId(STATION)} KAMA 3585FT".`
       : `${LABEL} isn't in the online airport data. Run the Airport Directory script once to add offline airport data.`);
   }
-  if (!met) throw new Error(!asked ? (remainingS() <= 4 ? "Ran out of time before the weather service answered (slow connection)."
+  // Why no request was answered: the first failure that wasn't a lost connection or timeout says more
+  const fails = Object.values(WX_FAIL), why = ["rate", "http", "bad"].find((f) => fails.includes(f));
+  if (!met) throw new Error(!asked ? (why === "rate" ? "Weather service busy (too many requests). Try again in a minute."
+      : why === "http" ? `Weather service error${WX_HTTP ? ` (HTTP ${WX_HTTP})` : ""}. Try again later.`
+      : why === "bad" ? "Weather service sent an unreadable reply."
+      : remainingS() <= 4 ? "Ran out of time before the weather service answered (slow connection)."
       : "Weather service not reachable (no connection).")
+    : !Object.keys(RECENT).length ? `No recent METAR for ${LABEL}${BACKUP_STATION ? ` or ${shortId(BACKUP_STATION)}` : ""}. Add a backup airport, e.g. "${shortId(STATION)} KCDS".`
     : `No usable weather for ${LABEL}${BACKUP_STATION ? ` or ${shortId(BACKUP_STATION)}` : ""} (missing or invalid temperature, altimeter or wind). Add a backup airport, e.g. "${shortId(STATION)} KCDS".`);
   useMetarElevation(met.m); // known airports keep their exact elevation (or your FT override)
   const elevFt = SITE.elevFt;

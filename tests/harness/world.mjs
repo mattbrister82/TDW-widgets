@@ -113,6 +113,7 @@ export function makeWorld(nowMs, o = {}) {
         return list.filter((s) => !skip.includes(s[0])).map(fn);
       };
       const listOr204 = (a) => (a.length ? json(a) : { status: 204, text: "" });
+      if (p.endsWith("/metar") && o.metarStatus) return { status: o.metarStatus, text: o.metarStatus === 204 ? "" : "{\"error\":\"x\"}" };
       if (p.endsWith("/metar")) return listOr204(pick(metar));
       if (p.endsWith("/taf")) return listOr204(pick(taf, NO_TAF));
       if (p.endsWith("/airport")) return json(ids.map(find).filter(Boolean).map(airport));

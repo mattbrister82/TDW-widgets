@@ -1,0 +1,10 @@
+case perf-large-default-metar-500: TDW Perf, large, Parameter "", at 2026-12-04T02:00:30Z
+[widget]  {bg #1E293B; refresh +5 min}
+  "✈️ SR22T · TDW"  {boldSystemFont 12; #94A3B8; lines 1}
+  <spacer 8>
+  "⚠️ Weather service error (HTTP 500). Try again later."  {systemFont 12; #FBBF77; lines 4}
+  <spacer>
+  "Advisory only · use the POH and official airport data"  {systemFont 9; #94A3B8; lines 1}
+requests:
+  GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KTDW&format=json

@@ -21,7 +21,7 @@ generated; edit them directly in `scripts/`.
 | `src/core/wind-range.js` | METAR variable wind range and its worst case (included inside `core/airport.js`) | Runway, TAF, Large, Perf |
 | `src/core/wind.js` | Runway wind components (cautious rounding), wind checks, variable-range checks, runway ranking | Runway, Large |
 | `src/core/density-altitude.js` | Density altitude (station pressure, virtual temperature) | Runway, Large |
-| `src/core/net.js` | aviationweather.gov requests: User-Agent, HTTP 204 (no data), 429 (rate limit), errors, timeouts (included inside `core/weather-data.js`) | TAF, Large, Route |
+| `src/core/net.js` | aviationweather.gov requests: User-Agent, HTTP 204 (no data), 429 (rate limit), errors, timeouts (included inside `core/weather-data.js`; Perf includes it directly) | TAF, Large, Route, Perf |
 | `src/core/weather-data.js` | METAR and TAF downloads, saved TAFs, backups, METAR interpretation (category, sky, incomplete reports) | TAF, Large, Route |
 | `src/core/weather.js` | Visibility, ceiling and category rules; TAF groups (FM, BECMG, TEMPO, PROB), gaps, timeline, gusts, wind shear, hazards and warnings | TAF, Large, Route |
 | `src/core/weather-text.js` | Ceiling, visibility, wind and time text; day/night icon | TAF, Large, Route |
