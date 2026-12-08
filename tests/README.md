@@ -28,7 +28,10 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
 - `harness/world.mjs` answers every request the widgets make with made-up weather computed from
   the clock: METARs, TAFs (with TEMPO, PROB30, FM, wind shear and BECMG groups), airport records,
   terrain, model winds and clouds, G-AIRMETs, PIREPs, LAMP/MOS, NWS sky cover, NOTAMs and TFRs
-  (`fixtures/notam-tdw.json`). None of it is real weather.
+  (`fixtures/notam-tdw.json`). None of it is real weather. Case options can set the temperature at
+  every station (`temp`) or add a newer report with no temperature (`newerIncomplete`).
+- `unit/fixtures/afm-sr22t-tables.json`: the SR22T AFM performance tables, taken from the AFM
+  (not from the widget), for `unit/perf-afm.test.mjs`.
 - `snapshots/` holds the expected output of each case. A difference shows exactly which line
   changed; whether it's intended or a regression has to be decided by reading it.
 
