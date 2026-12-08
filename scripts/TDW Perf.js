@@ -251,16 +251,33 @@ const KNOWN_AIRPORTS = {
       // FAA: "Housing and school surrounds Rwy 23 end" (the NE end) = off the departure end taking off on 05
       obsTO: [true, false], obsNote: ["houses & school off departure end", null] },
   ] },
-  F21: { lat: 34.7396, lon: -100.5297, elevFt: 2102, magVarEast: 8, runways: [
-    { ids: ["17", "35"], hdg: [173, 353], len: 4670, lda: [4670, 4670], elev: [2102.0, 2070.0], paved: true },
-    { ids: ["08", "26"], hdg: [82, 262], len: 2750, lda: [2750, 2750], elev: [null, null], paved: false, surf: "grass" },
+  // Memphis Muni. Checked against the FAA record (AirNav, FAA information effective 25 Dec 2025):
+  // 17/35 4,670 x 75 asphalt, 173/353 magnetic = 181/001 true (var 8E), ends 2,102 / 2,070 ft;
+  // 08/26 2,750 x 70 turf, 082/262 magnetic, end elevations not published. Obstructions (FAA): rwy 35
+  // end 25 ft trees 800 ft out (24:1); rwy 26 end 22 ft trees 70 ft out, 60 ft right (3:1); rwy 08
+  // end 8 ft road 100 ft out (12:1). FAA remark: landing rwy 08, plan touchdown beyond the paved runway.
+  F21: { lat: 34.7396, lon: -100.5297, elevFt: 2102, magVarEast: 8,
+    checked: "2026-12-07", checkNote: "FAA record via AirNav (eff. 25 Dec 2025): position, elevation, var 8E, both runways' length, width, surface, headings and 17/35 end elevations match",
+    note: "08: touch down beyond the paved runway (FAA)",
+    runways: [
+    { ids: ["17", "35"], hdg: [173, 353], len: 4670, lda: [4670, 4670], elev: [2102.0, 2070.0], paved: true,
+      obsTO: [true, false], obsNote: ["25 ft trees off departure end", null] },
+    { ids: ["08", "26"], hdg: [82, 262], len: 2750, lda: [2750, 2750], elev: [null, null], paved: false, surf: "grass",
+      obsTO: [true, true], obsNote: ["22 ft trees close off departure end", "8 ft road off departure end"] },
   ] },
-  // River Falls, Amarillo. FAA: 17/35 runs true N-S (180/360), var 5°E. Rwy 17's
-  // displaced threshold is listed as 151 ft and as 415 ft; 415 is used (landing 17: 5,600 ft).
-  // At night 17/35 is limited to 5,000 ft (not modeled).
-  H81: { lat: 35.0814, lon: -101.7558, elevFt: 3585, magVarEast: 5, note: "17/35: 5,000 ft at night (use NIGHT)", runways: [
-    { ids: ["17", "35"], hdg: [175, 355], len: 6015, lda: [5600, 6015], elev: [3585.0, 3570.0], paved: true, nightLen: 5000 },
-    { ids: ["04", "22"], hdg: [39, 219], len: 3200, lda: [3200, 3200], elev: [3575.0, 3580.0], paved: false, surf: "grass" },
+  // River Falls, Amarillo. Checked against the FAA record (AirNav, FAA information effective 21 Mar
+  // 2024): 17/35 6,015 x 60 asphalt, ends at the same longitude = true N-S (180/360); FAA var 08E, so
+  // 172/352 magnetic; ends 3,585 / 3,570 ft. 04/22 3,200 x 70 turf, ends 3,575 / 3,580 ft, 044/224
+  // true from the end coordinates = 036/216 magnetic. Rwy 17's displaced threshold: FAA runway data
+  // 151 ft, FAA remark "marked at 415 ft, not lighted"; 415 is used (landing 17: 5,600 ft). FAA remark:
+  // day length 6,015 ft, night length 5,000 ft. Obstructions at the rwy 17 end (FAA): 15 ft road
+  // 210 ft out and 8 ft fence 180 ft out, 135 ft either side. Private ownership.
+  H81: { lat: 35.0814, lon: -101.7558, elevFt: 3585, magVarEast: 8, note: "17/35: 5,000 ft at night (use NIGHT)",
+    checked: "2026-12-07", checkNote: "FAA record via AirNav (eff. 21 Mar 2024) and FAA remarks: position, elevation, both runways' length, width, surface and end elevations, night length 5,000 ft match; var 8E (was 5E here: same true headings)",
+    runways: [
+    { ids: ["17", "35"], hdg: [172, 352], len: 6015, lda: [5600, 6015], elev: [3585.0, 3570.0], paved: true, nightLen: 5000,
+      obsTO: [false, true], obsNote: [null, "road & fence off departure end"] },
+    { ids: ["04", "22"], hdg: [36, 216], len: 3200, lda: [3200, 3200], elev: [3575.0, 3580.0], paved: false, surf: "grass" },
   ] },
   KAPA: { lat: 39.57, lon: -104.85, elevFt: 5885, magVarEast: 8,
     checked: "2026-12-03", checkNote: "aviationweather.gov airport feed: elevation 1794 m (5,886 ft), 17L/R true 178°, 10 true 111° match",
