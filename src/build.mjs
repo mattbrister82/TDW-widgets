@@ -15,14 +15,28 @@
 //   //@drop {"function": "widgetSize"}
 //       remove that zero-argument top-level function everywhere in the finished script
 // The output is deterministic (no dates or random values) and starts with one line saying it was
-// generated. Top-level names declared twice with const/let/class fail the build.
+// generated.
+//
+// The build stops with an error, and writes nothing for that widget, when a transformation can't
+// be done exactly: a missing source file or include loop; a "from" text found zero or more than
+// one time; a "to" text not found after it; a "replace" text not found exactly once; a "strip" or
+// "drop" name not found exactly once; a directive left over; a top-level name declared twice
+// (function, const, let, var or class); or a generated script that doesn't parse as JavaScript.
+// The parse check compiles each script as the body of an async function, the way Scriptable runs
+// it (top-level await allowed), with Node's engine (V8). Scriptable runs JavaScriptCore, which can
+// differ on very new syntax, so a phone check is still the final word. It checks syntax only:
+// a name used but never defined is found by the snapshot tests (tests/run.mjs), not here.
+// --check also builds every widget twice (the output must be identical) and parses the two
+// scripts that aren't built (Airport Directory, Update TDW Widgets).
 
 import fs from "fs";
 import path from "path";
+import vm from "vm";
 import { fileURLToPath } from "url";
 
-const SRC = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.dirname(SRC);
+// TDW_BUILD_SRC: another source folder (used only by the build's own tests)
+const SRC = process.env.TDW_BUILD_SRC || path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const OUT = path.join(ROOT, "scripts");
 
 // Generated scripts and their templates
@@ -34,10 +48,15 @@ export const WIDGETS = {
   "TDW Route": "widgets/route.js",
   "TDW NOTAM": "widgets/notam.js",
 };
+// Scripts in scripts/ that aren't built from src/ (parsed by --check all the same)
+export const STANDALONE = ["Airport Directory", "Update TDW Widgets"];
 export const GENERATED_LINE = (tpl) =>
   `// Generated from src/${tpl} by src/build.mjs. Edit the files in src/, then run: node src/build.mjs\n`;
 
 const DIRECTIVE = /^\/\/@(include|drop) (\{.*\})[ \t]*$/;
+
+// How many times text occurs in s (non-overlapping)
+const count = (s, t) => (t ? s.split(t).length - 1 : 0);
 
 function read(rel) {
   const p = path.join(SRC, rel);
@@ -49,6 +68,8 @@ function read(rel) {
 function strip(src, name) {
   const lines = src.split("\n");
   const start = new RegExp(`^(async )?function ${name}\\(|^const ${name} = `);
+  const n = lines.filter((l) => start.test(l)).length;
+  if (n > 1) throw new Error(`strip: ${name} found ${n} times`);
   for (let i = 0; i < lines.length; i++) {
     if (!start.test(lines[i])) continue;
     const l = lines[i];
@@ -69,6 +90,8 @@ function strip(src, name) {
 function slice(text, from, to, where) {
   const i = text.indexOf(from);
   if (i < 0) throw new Error(`${where}: "from" text not found: ${from}`);
+  const n = count(text, from);
+  if (n > 1) throw new Error(`${where}: "from" text found ${n} times (must be once): ${from}`);
   if (to === undefined) return text.slice(i);
   const j = text.indexOf(to, i);
   if (j < 0) throw new Error(`${where}: "to" text not found: ${to}`);
@@ -97,7 +120,8 @@ function expand(rel, drops, stack = []) {
     if (opt.from !== undefined) part = slice(part, opt.from, opt.to, `src/${rel} including ${opt.file}`);
     for (const n of opt.strip || []) part = strip(part, n);
     for (const [a, b] of opt.replace || []) {
-      if (!part.includes(a)) throw new Error(`src/${rel}: replace text not found in ${opt.file}: ${a}`);
+      const n = count(part, a);
+      if (n !== 1) throw new Error(`src/${rel}: replace text found ${n} times in ${opt.file} (must be once): ${a}`);
       part = part.replace(a, () => b);
     }
     out += part;
@@ -125,19 +149,37 @@ export function expandFile(rel) {
   return code;
 }
 
+// Syntax check: the script compiled (not run) as the body of an async function, as Scriptable runs it
+export function parseError(code) {
+  try { new vm.Script(`(async function () {\n${code}\n})`, { filename: "widget.js" }); return null; }
+  catch (e) {
+    const at = /widget\.js:(\d+)/.exec(String(e.stack || ""));
+    return `${e.message}${at ? ` (line ${Number(at[1]) - 1})` : ""}`;
+  }
+}
+
 export function build(name) {
   const tpl = WIDGETS[name];
+  if (!tpl) throw new Error(`no widget named ${name}`);
+  return buildTemplate(tpl, name);
+}
+
+export function buildTemplate(tpl, name = tpl) {
   const drops = [];
   let code = expand(tpl, drops);
   for (const f of drops) {
     const re = new RegExp(`\\nfunction ${f}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, "g");
-    if (!re.test(code)) throw new Error(`${name}: drop ${f}: not found`);
+    const n = (code.match(re) || []).length;
+    if (n !== 1) throw new Error(`${name}: drop ${f}: found ${n} times (must be once)`);
     code = code.replace(re, "\n");
   }
   if (/^\/\/@/m.test(code)) throw new Error(`${name}: a directive was left unexpanded`);
   const dup = duplicates(code);
   if (dup.length) throw new Error(`${name}: declared more than once: ${dup.join(", ")}`);
-  return GENERATED_LINE(tpl) + code;
+  const out = GENERATED_LINE(tpl) + code;
+  const err = parseError(out);
+  if (err) throw new Error(`${name}: the generated script isn't valid JavaScript: ${err}`);
+  return out;
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -150,10 +192,16 @@ if (isMain) {
     const file = path.join(OUT, `${name}.js`);
     const cur = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
     if (check) {
+      if (build(name) !== code) { console.error(`✗ ${name}: two builds differ (the build isn't deterministic)`); bad++; continue; }
       if (cur !== code) { console.error(`✗ scripts/${name}.js differs from what src/ builds (edit src/ and run node src/build.mjs)`); bad++; }
       else console.log(`✓ ${name}`);
     } else if (cur !== code) { fs.writeFileSync(file, code); console.log(`wrote scripts/${name}.js (${code.split("\n").length} lines)`); }
     else console.log(`unchanged scripts/${name}.js`);
+  }
+  if (check) for (const name of STANDALONE) {
+    const file = path.join(OUT, `${name}.js`);
+    const err = fs.existsSync(file) ? parseError(fs.readFileSync(file, "utf8")) : "missing";
+    if (err) { console.error(`✗ scripts/${name}.js: ${err}`); bad++; } else console.log(`✓ ${name} (parses)`);
   }
   if (bad) process.exit(1);
 }

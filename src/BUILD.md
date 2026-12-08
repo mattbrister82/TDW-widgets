@@ -49,5 +49,11 @@ inside `core/airport.js`; they move when a stage is allowed to reorder code.
 
 - Never edit a generated script in `scripts/` by hand: the next build overwrites it, and
   `--check` (run by GitHub on every push) reports it.
+- The build stops with a clear error, writing nothing for that widget, when a step can't be done
+  exactly: a marker ("from", "replace", "strip", "drop") not found exactly once, a missing file, an
+  include loop, a name declared twice, a leftover directive, or a generated script that doesn't
+  parse as JavaScript. `--check` also builds each widget twice (must be identical) and parses
+  `Airport Directory.js` and `Update TDW Widgets.js`, which aren't built. The full list is at the
+  top of `src/build.mjs`; the build's own tests are `tests/unit/build.test.mjs`.
 - A change in `src/core/` can change several widgets.
   Run `node tests/run.mjs` and explain every snapshot difference before committing.
