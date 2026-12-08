@@ -117,6 +117,14 @@ function duplicates(code) {
   return [...new Set(dup)];
 }
 
+// One source file with its includes expanded (for the unit tests, which load core files directly)
+export function expandFile(rel) {
+  const drops = [];
+  const code = expand(rel, drops);
+  if (drops.length) throw new Error(`${rel}: //@drop is only for widget templates`);
+  return code;
+}
+
 export function build(name) {
   const tpl = WIDGETS[name];
   const drops = [];

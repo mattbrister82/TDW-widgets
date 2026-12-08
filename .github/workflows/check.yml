@@ -10,5 +10,7 @@ jobs:
           node-version: 22
       - name: Generated scripts match src/
         run: node src/build.mjs --check
+      - name: Unit tests
+        run: node --test tests/unit/*.test.mjs
       - name: Test cases match their snapshots
         run: node tests/run.mjs

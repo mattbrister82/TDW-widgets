@@ -4,6 +4,7 @@ Offline tests for the TDW widgets. They need only Node.js (version 18 or later);
 installed and nothing goes over the network.
 
 ```
+node --test tests/unit/*.test.mjs   # unit tests of src/core (wind, density altitude)
 node tests/run.mjs                  # all cases, compared with tests/snapshots/
 node tests/run.mjs route            # only cases whose name contains "route"
 node tests/run.mjs --ref main       # run the scripts from another commit against the same snapshots

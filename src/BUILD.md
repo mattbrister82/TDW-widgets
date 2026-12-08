@@ -6,6 +6,7 @@ The six widget scripts in `scripts/` are **generated**. Their first line says so
 ```
 node src/build.mjs            # writes scripts/
 node src/build.mjs --check    # changes nothing; fails if scripts/ differs from what src/ builds
+node --test tests/unit/*.test.mjs   # unit tests of the shared code
 node tests/run.mjs            # runs every test case and compares with tests/snapshots/
 ```
 
@@ -17,6 +18,9 @@ generated; edit them directly in `scripts/`.
 | File | What it is | Used by |
 | --- | --- | --- |
 | `src/core/airport.js` | Airport and Parameter code: NEAREST, backups, airport records, Airport Directory data | Runway, TAF, Large, Perf; NOTAM (a trimmed part) |
+| `src/core/wind-range.js` | METAR variable wind range and its worst case (included inside `core/airport.js`) | Runway, TAF, Large, Perf |
+| `src/core/wind.js` | Runway wind components (cautious rounding), wind checks, variable-range checks, runway ranking | Runway, Large |
+| `src/core/density-altitude.js` | Density altitude (station pressure, virtual temperature) | Runway, Large |
 | `src/widgets/runway.js` | TDW Runway | also supplies Large's runway functions and grid |
 | `src/widgets/taf.js` | TDW TAF | also supplies the METAR/TAF code in Large and Route |
 | `src/widgets/large.js` | TDW Large's own code, plus the parts it takes from TAF and Runway | |
@@ -28,6 +32,10 @@ generated; edit them directly in `scripts/`.
 A widget file is plain JavaScript plus `//@include` and `//@drop` lines that say which code goes
 where; `src/build.mjs` explains them. The build refuses to finish if a top-level name is declared
 twice.
+
+Core files sit exactly where their code sat in the widgets, so moving code into `src/core/` changes
+no generated script. Small helpers (`num`, `readJson`, `writeJson`, `distNm`, `shortId`) are still
+inside `core/airport.js`; they move when a stage is allowed to reorder code.
 
 ## Rules
 
