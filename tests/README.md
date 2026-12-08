@@ -4,11 +4,19 @@ Offline tests for the TDW widgets. They need only Node.js (version 18 or later);
 installed and nothing goes over the network.
 
 ```
-node --test tests/unit/*.test.mjs   # unit tests of src/core (wind, density altitude, METAR/TAF, requests, report times, airport lookups, NOTAM)
+node --test tests/unit/*.test.mjs   # unit tests: src/core, Perf's METAR request, NOTAM, the build, this runner
 node tests/run.mjs                  # all cases, compared with tests/snapshots/
 node tests/run.mjs route            # only cases whose name contains "route"
 node tests/run.mjs --ref main       # run the scripts from another commit against the same snapshots
 node tests/run.mjs --update         # save the current output as the snapshots (review the diff first)
+```
+
+A case that fails to run (the harness exits with an error or is stopped after 60 s, the output
+isn't a complete record, the widget script crashes, or no widget is set) fails the run and is
+never saved as a snapshot, even with `--update`. A filter that matches no case is an error. The
+exit code is 1 whenever a case fails or differs, so GitHub marks the check failed.
+
+```
 ```
 
 ## How it works

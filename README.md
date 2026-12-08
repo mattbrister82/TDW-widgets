@@ -1,35 +1,103 @@
 # TDW Widgets
 
-Scriptable widgets for flying out of Tradewind (KTDW), Amarillo, and other airports.
+[Scriptable](https://scriptable.app) widgets for iPhone and iPad, made for flying an SR22T out of
+Tradewind (KTDW), Amarillo, and usable at other US airports. They're supplemental awareness and
+preliminary planning tools, **not a weather briefing, not a substitute for the POH, and not
+approval to fly**.
 
-| Script | What it is |
-|---|---|
-| **TDW Runway** | Wind components by runway (small, medium) |
-| **TDW TAF** | Flight category, TAF timeline and warnings (small, medium) |
-| **TDW Large** | Runways, conditions and TAF in one large widget |
-| **TDW Perf** | SR22T takeoff and landing distances from the POH tables |
-| **Airport Directory** | Saves offline airport data (OurAirports) in the "Airport Data" folder for the widgets. Run in the app; rerun every few months |
-| **Update TDW Widgets** | Installs the latest versions of all of the above |
+## The widgets
 
-## Updating
+| Script | What it shows | Sizes | Refresh asked for |
+|---|---|---|---|
+| **TDW Runway** | Headwind and crosswind for each runway end from the latest METAR, best wind alignment highlighted, density altitude | small, medium | 10 min |
+| **TDW TAF** | Flight category now (METAR, else TAF), TAF timeline, warnings (thunderstorms, freezing precipitation, snow, wind shear, worse TEMPO/PROB, strong gusts) | small, medium | 30 min |
+| **TDW Large** | Runway, TAF and conditions in one view, with density altitude, altimeter and temperature/dewpoint | large | 10 min |
+| **TDW Perf** | SR22T takeoff and landing distances on every runway end from the POH tables, with a 1.25 safety factor, against the runway available | small, medium, large | 15 min |
+| **TDW Route** | Weather along a route: cross-section with terrain, your estimated profile, model clouds and icing estimate, freezing level, G-AIRMETs, SIGMETs, CWAs, PIREPs, winds aloft; TAF strip and METAR/LAMP/GFS MOS/NWS rows; time en route | large | 30 min |
+| **TDW NOTAM** | Priority NOTAMs (closures, lighting, fuel, navaid, weather-station and radio outages, procedures) and TFRs within 50 nm | small, medium, large | 30 min |
+| **Airport Directory** | Not a widget: run it in the app to save offline airport data (OurAirports) in the "Airport Data" iCloud folder. Rerun every few months | | |
+| **Update TDW Widgets** | Not a widget: installs the latest versions of all of the above | | |
 
-Open Scriptable and run **Update TDW Widgets** (tap ▶︎). It downloads the newest scripts from
-this repository and saves them over the old ones, keeping each script's icon and color. With
-iCloud on for Scriptable, your other devices get them too.
+iOS decides when a widget actually refreshes; the times above are requests.
 
-First time: create a new script in Scriptable named **Update TDW Widgets**, paste in
-[`scripts/Update TDW Widgets.js`](scripts/Update%20TDW%20Widgets.js), and run it.
+## Installing and updating
 
-## Widget Parameter
+First time: in Scriptable, create a script named **Update TDW Widgets**, paste in
+[`scripts/Update TDW Widgets.js`](scripts/Update%20TDW%20Widgets.js) and run it (▶︎). It downloads
+every script listed in `manifest.json` from this repository's `main` branch.
 
-Blank = Tradewind (KTDW, backup KAMA). Or an airport code (`AMA`, `F21`, `KAPA`), optionally
-a backup code (`HRX AMA`), `NEAREST`, a field elevation (`2102FT`). TDW Perf also takes a weight
-(`3200`) and `OBS` (judge takeoff over a 50 ft obstacle).
+To update: run **Update TDW Widgets** again. It saves the new versions over the old ones, keeping
+each script's icon and color, and shows the version number. With iCloud on for Scriptable, your
+other devices get them too. Widgets pick up new code at their next refresh.
 
-Advisory only: not a substitute for an official weather briefing or the POH.
+Then add a Scriptable widget to the Home Screen, choose the script, and (optionally) type a
+Parameter. Run **Airport Directory** once: the widgets look airports up there first (offline), and TDW NOTAM's
+NEAREST uses it to find the nearest airport.
 
-## Layout
+## Parameters
 
-- `scripts/` — the scripts as installed in Scriptable
-- `manifest.json` — the scripts the updater installs, and the version
-- `src/` — shared pieces the scripts are built from (see `src/BUILD.md`)
+Blank = Tradewind (KTDW, weather backup KAMA).
+
+**TDW Runway, TAF, Large and Perf**
+- An airport code: `AMA`, `KLBB`, `F21` (3-letter US codes get a K added).
+- A second code is the weather backup: `HHF AMA`. Without one, an airport with no weather of its
+  own uses the nearest reporting airport within 60 nm (separately for METAR and TAF).
+- `NEAREST` (or `NEAR`, `HERE`): the nearest airport reporting a current METAR (TDW within 3 nm).
+- A field elevation: `2102FT`.
+- TDW Perf also takes a weight in pounds (`3200`; blank = 3,600 lb, shown as assumed), `WET` (wet
+  grass corrections; paved runways keep dry numbers, flagged), `NOAC` (A/C off for takeoff), `ROLL`
+  (judge takeoff on ground roll instead of over 50 ft, except where an obstacle is recorded) and
+  `NIGHT` (night runway limits recorded for an airport).
+
+These four accept each other's options, so one Parameter can be shared between them.
+
+**TDW Route**: `FROM [up to 4 waypoint airports] TO ALTITUDE [departure]`, e.g. `T82 MTJ 14000`,
+`TDW CDS SNL 9500`, `TDW SAF FL150 +2H`, `TDW LBB 9500 7:30PM`. Altitude 1,000–25,000 ft (12,000
+if left out, shown as assumed); departure `+2H`, `+90M` or a clock time, up to 36 h ahead. Run in the
+app, it asks for the route.
+
+**TDW NOTAM**: an airport code, or `NEAREST` = the nearest airport in your Airport Directory data.
+
+## Data sources
+
+- aviationweather.gov: METARs, TAFs, airport records, G-AIRMETs, SIGMETs, CWAs, PIREPs
+- Open-Meteo: weather model (clouds, temperatures, winds by level) and 90 m terrain elevation
+- Iowa Environmental Mesonet: LAMP and GFS MOS
+- api.weather.gov: sky cover from the NWS forecast grid
+- FAA NOTAM Search (notams.aim.faa.gov) and tfr.faa.gov: NOTAMs and TFRs
+- OurAirports (via Airport Directory): offline airport data; a few airports (TDW, F21, H81, APA) have
+  records in the code, each with the date and source it was last checked against
+
+## Limitations
+
+- **Not a briefing.** The widgets summarize some products; they don't include everything a
+  briefing does, and a source can be unavailable, late or wrong. Each widget says when it uses
+  backup, cached, incomplete or estimated data; read those labels.
+- VFR doesn't mean safe; no hazard shown doesn't mean none exists; best wind alignment doesn't mean
+  the runway is open or suitable (check NOTAMs).
+- Backup weather comes from another airport and is an estimate for yours.
+- TDW Perf follows the SR22T POH tables with stated corrections and assumptions; it doesn't establish
+  that a takeoff or landing is safe. Confirm with the POH.
+- TDW Route: icing from the model is a rough estimate (cloud at 0 to −16 °C), not the FAA icing
+  forecast; turbulence comes only from advisories and PIREPs; terrain is sampled along the
+  centerline with no obstacles; climb and cruise numbers are planning estimates; the altitude
+  comparison uses model winds only.
+- TDW NOTAM uses the FAA NOTAM Search website, which has no official app interface: if it changes,
+  the widget says NOTAMs are unavailable. TFRs without a mapped area can't be placed.
+- iOS controls refresh timing, and a widget run is limited to about 30 seconds, so a slow
+  connection can leave a widget with partial or saved data (labeled).
+
+## For developers
+
+- Edit `src/core/` (shared code) and `src/widgets/` (one template per widget). The widget scripts in
+  `scripts/` are generated by `node src/build.mjs` and must not be edited by hand (except
+  `Airport Directory.js` and `Update TDW Widgets.js`, which aren't generated). See `src/BUILD.md`.
+- Checks, also run by GitHub on every push:
+  ```
+  node src/build.mjs --check
+  node --test tests/unit/*.test.mjs
+  node tests/run.mjs
+  ```
+  See `tests/README.md`.
+- Workflow, versions (`manifest.json`, `YYYY-MM-DD #N`), releases and rollback:
+  `docs/DEVELOPMENT.md`. Standing instructions for Claude Code: `CLAUDE.md`.
