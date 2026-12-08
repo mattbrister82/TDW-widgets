@@ -1,0 +1,68 @@
+// aviationweather.gov requests (src/core/net.js) and how the METAR/TAF loaders use the answers.
+// The service answers "no data" with HTTP 204 and an empty body, and "too many requests" with 429
+// (as the code's comments describe); every other failure must be told apart from "no data".
+import test from "node:test";
+import assert from "node:assert/strict";
+import { loadCore, fixedDate, DateFormatter, Color } from "./load-core.mjs";
+
+const NOW = Date.UTC(2026, 11, 4, 18) / 1000;
+let reply = null, seen = [];
+class Request {
+  constructor(url) { this.url = url; this.headers = {}; this.response = null; }
+  async load() {
+    seen.push(this);
+    if (reply.throws) throw new Error(reply.throws);
+    this.response = { statusCode: reply.status };
+    return { toRawString: () => reply.body ?? "" };
+  }
+}
+const C = loadCore([
+  "core/airport.js",
+  { file: "widgets/taf.js", from: "// ---------- Settings ----------", to: "// ---------- Data ----------" },
+  "core/weather-data.js", "core/weather.js",
+], ["awcList", "loadTaf", "loadMetar", "ANSWERED", "WX_FAIL"], { Request, Date: fixedDate(NOW * 1000), DateFormatter, Color });
+const plain = (o) => JSON.parse(JSON.stringify(o));
+const ask = async (r) => { reply = r; seen = []; return plain(await C.awcList("https://aviationweather.gov/api/data/metar?ids=KAMA&format=json")); };
+
+test("sends the User-Agent aviationweather.gov asks for", async () => {
+  await ask({ status: 200, body: "[]" });
+  assert.match(seen[0].headers["User-Agent"], /TDW-Widgets/);
+});
+test("204: an answer with nothing in it (an empty list), not a failure", async () => {
+  assert.deepEqual(await ask({ status: 204, body: "" }), { list: [] });
+});
+test("429: rate limited", async () => { assert.deepEqual(await ask({ status: 429 }), { fail: "rate" }); });
+test("500: a service error", async () => { assert.deepEqual(await ask({ status: 500 }), { fail: "http", status: 500 }); });
+test("timeout and no connection are told apart", async () => {
+  assert.deepEqual(await ask({ throws: "The request timed out." }), { fail: "timeout" });
+  assert.deepEqual(await ask({ throws: "The Internet connection appears to be offline." }), { fail: "net" });
+});
+test("an empty or broken 200 answer is unreadable, never \"no data\"", async () => {
+  assert.deepEqual(await ask({ status: 200, body: "" }), { fail: "bad" });
+  assert.deepEqual(await ask({ status: 200, body: "{not json" }), { fail: "bad" });
+  assert.deepEqual(await ask({ status: 200, body: "{\"a\":1}" }), { fail: "bad" });
+});
+
+test("METAR: only the station asked for counts; its newest recent report", async () => {
+  reply = { status: 200, body: JSON.stringify([
+    { icaoId: "KLBB", obsTime: NOW - 300 },
+    { icaoId: "KAMA", obsTime: NOW - 3000 },
+    { icaoId: "KAMA", obsTime: NOW - 600 },
+    { icaoId: "KAMA", obsTime: NOW - 6 * 3600 },   // too old
+  ]) };
+  const m = plain(await C.loadMetar("KAMA"));
+  assert.equal(m.icaoId, "KAMA"); assert.equal(m.obsTime, NOW - 600); assert.equal(m._source, "KAMA");
+});
+test("METAR: 204 = answered, nothing there; a failure is recorded with its reason", async () => {
+  reply = { status: 204 };
+  assert.equal(await C.loadMetar("KTDW"), null);
+  assert.equal(C.ANSWERED["metar:KTDW"], true);
+  reply = { status: 429 };
+  assert.equal(await C.loadMetar("KXYZ"), null);
+  assert.equal(C.ANSWERED["metar:KXYZ"], undefined); assert.equal(C.WX_FAIL["metar:KXYZ"], "rate");
+});
+test("TAF: another station's TAF in the answer is never used", async () => {
+  reply = { status: 200, body: JSON.stringify([{ icaoId: "KLBB", validTimeFrom: NOW - 3600, validTimeTo: NOW + 20 * 3600,
+    fcsts: [{ timeFrom: NOW - 3600, timeTo: NOW + 20 * 3600 }] }]) };
+  assert.equal(await C.loadTaf("KAMA"), null);
+});
