@@ -40,11 +40,9 @@ const GUST_LOOKAHEAD_HRS = 24;
 // ---------- Widget ----------
 //@include {"file": "core/taf-display.js"}
 
-// Works with a TAF and a METAR, a TAF only (no current METAR), or a METAR only (no TAF).
 // ---------- Runways ----------
 //@include {"file": "core/wind.js", "from": "function normalize(deg) {"}
 
-// "180T@15G25": METAR wind direction is TRUE. Missing direction: "dir?"; invalid wind: "Wind ?"
 //@include {"file": "core/density-altitude.js", "from": "function densityAltitude(m) {"}
 
 //@include {"file": "core/obs-date.js"}

@@ -62,6 +62,9 @@ let BACKUP_TAF_STATION = BACKUP_STATION;                               // TAF ba
 // NET_OK() false = start no new request (or iCloud download); NET_TIMEOUT() = seconds for one.
 let NET_OK = () => true;
 let NET_TIMEOUT = () => 8;
+// aviationweather.gov asks every app for its own User-Agent (requests without one can be filtered
+// out as unknown traffic). Sent with every aviationweather.gov request (here and core/net.js).
+const AWC_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbrister82/TDW-widgets)";
 // SITE_LOCKED: set when a widget stops waiting for the airport lookup; a lookup that
 // finishes later then changes nothing (SITE, the backups)
 let SITE_LOCKED = false;
@@ -102,6 +105,7 @@ async function stationsNear(loc, kind) {
       if (!NET_OK()) return [];
       const req = new Request(`https://aviationweather.gov/api/data/${kind}?bbox=${box}&format=json`);
       req.timeoutInterval = NET_TIMEOUT();
+      req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
       const data = await req.loadJSON();
       const list = (Array.isArray(data) ? data : [])
         .filter((x) => x && /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null &&

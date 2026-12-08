@@ -352,6 +352,9 @@ function timeline(taf, now, cur, count = 3, withWind = false) {
   return rows;
 }
 
+// When the TAF's forecast starts: now, or later if it isn't in effect yet.
+const tafStart = (taf, now) => Math.max(now, taf.validTimeFrom || 0);
+
 // First gust at or above GUST_ALERT_KT, now or within GUST_LOOKAHEAD_HRS,
 // in the main forecast or in a TEMPO/PROB group.
 function gustAhead(taf, now, until = Infinity) {

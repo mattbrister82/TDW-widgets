@@ -1,7 +1,6 @@
-// AviationWeather.gov asks for a custom User-Agent (so it isn't filtered as unknown traffic). It answers a
+// Sends the User-Agent aviationweather.gov asks for (AWC_AGENT, in core/airport.js). It answers a
 // valid request with no data with HTTP 204 and no body (no TAF or recent METAR right now), and allows
 // about 100 requests a minute (more: HTTP 429). Returns { list } (204: an empty list) or { fail: kind }.
-const AWC_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbrister82/TDW-widgets)";
 async function awcList(url) {
   const req = new Request(url);
   req.timeoutInterval = NET_TIMEOUT();

@@ -33,9 +33,6 @@ function addTimelineRow(stack, row, withWind) {
   }
 }
 
-// When the TAF's forecast starts: now, or later if it isn't in effect yet.
-const tafStart = (taf, now) => Math.max(now, taf.validTimeFrom || 0);
-
 // Timeline rows from the TAF, with the "Now" row taken from the METAR if there is one.
 // cur = the forecast at tafStart. If the TAF hasn't started yet, its rows begin at
 // its start time (not labeled "Now"), after a "Now" row from the METAR if there is one.

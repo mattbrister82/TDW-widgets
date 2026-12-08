@@ -105,6 +105,9 @@ function rangeWorst(range, speed, hdg) {
 // NET_OK() false = start no new request (or iCloud download); NET_TIMEOUT() = seconds for one.
 let NET_OK = () => true;
 let NET_TIMEOUT = () => 8;
+// aviationweather.gov asks every app for its own User-Agent (requests without one can be filtered
+// out as unknown traffic). Sent with every aviationweather.gov request (here and core/net.js).
+const AWC_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbrister82/TDW-widgets)";
 // SITE_LOCKED: set when a widget stops waiting for the airport lookup; a lookup that
 // finishes later then changes nothing (SITE, the backups)
 let SITE_LOCKED = false;
@@ -149,12 +152,15 @@ async function stationsNear(loc, kind) {
       if (!NET_OK()) return [];
       const req = new Request(`https://aviationweather.gov/api/data/${kind}?bbox=${box}&format=json`);
       req.timeoutInterval = NET_TIMEOUT();
+      req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
       const data = await req.loadJSON();
       const list = (Array.isArray(data) ? data : [])
         .filter((x) => x && /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null &&
           Math.abs(num(x.lat)) <= 90 && Math.abs(num(x.lon)) <= 180 &&
           // METAR search: only stations with a current report (90 min) that includes a wind speed
-          (kind !== "metar" || (usableAge(x, 90) && num(x.wspd) !== null && num(x.wspd) >= 0)))
+          (kind !== "metar" || (usableAge(x, 90) && num(x.wspd) !== null && num(x.wspd) >= 0)) &&
+          // TAF search: only TAFs still valid (validTimeTo, as in the TAF data, when given)
+          (kind !== "taf" || x.validTimeTo === undefined || (num(x.validTimeTo) ?? 0) > Date.now() / 1000))
         .map((x) => ({ id: x.icaoId, lat: num(x.lat), lon: num(x.lon), d: distNm(loc, { lat: num(x.lat), lon: num(x.lon) }) }))
         .sort((a, b) => a.d - b.d);
       const seen = new Set();
@@ -522,23 +528,24 @@ async function loadSite(needElev = true) {
   const saved = readJson(fm, cache);
   const age = saved ? Date.now() - (num(saved._fetchedAt) ?? NaN) : NaN;   // no date / a future date: not current
   const current = age >= 0 && age < 30 * 86400000;
-  if (current && isThis(saved)) a = saved;
+  // A record is usable: the right airport, a real position, a runway list (saved copies too)
+  const usableRec = (r) => isThis(r) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
+    Math.abs(num(r.lon)) <= 180 && !(num(r.lat) === 0 && num(r.lon) === 0) && Array.isArray(r.runways);
+  if (current && usableRec(saved)) a = saved;
   if (!a) {
     try {
       if (!NET_OK()) throw new Error("no time");
       const req = new Request(`https://aviationweather.gov/api/data/airport?ids=${STATION}&format=json`);
       req.timeoutInterval = NET_TIMEOUT();
+      req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
       const data = await req.loadJSON();
       if (Array.isArray(data)) {
-        // Saved only when usable (right airport, real position, a runway list); a damaged answer
-        // never replaces a good saved copy
-        const usableRec = (r) => isThis(r) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
-          Math.abs(num(r.lon)) <= 180 && !(num(r.lat) === 0 && num(r.lon) === 0) && Array.isArray(r.runways);
+        // Saved only when usable; a damaged answer never replaces a good saved copy
         a = data.find(usableRec) || null;
         if (a) { a._fetchedAt = Date.now(); writeJson(fm, cache, a); }
       }
     } catch (e) { /* use the saved copy below, if any */ }
-    if (!a && isThis(saved)) { a = saved; old = !current; }
+    if (!a && usableRec(saved)) { a = saved; old = !current; }
   }
   if (SITE_LOCKED) return;
   SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, runways: [], exact: false,
@@ -727,10 +734,9 @@ const ANSWERED = {};
 // WX_FAIL["taf:KAMA"] / ["metar:KAMA"]: why a request got no answer this run: "rate" (too many
 // requests, HTTP 429), "http" (another server error), "bad" (unreadable reply), "timeout", "net"
 const WX_FAIL = {};
-// AviationWeather.gov asks for a custom User-Agent (so it isn't filtered as unknown traffic). It answers a
+// Sends the User-Agent aviationweather.gov asks for (AWC_AGENT, in core/airport.js). It answers a
 // valid request with no data with HTTP 204 and no body (no TAF or recent METAR right now), and allows
 // about 100 requests a minute (more: HTTP 429). Returns { list } (204: an empty list) or { fail: kind }.
-const AWC_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbrister82/TDW-widgets)";
 async function awcList(url) {
   const req = new Request(url);
   req.timeoutInterval = NET_TIMEOUT();
@@ -1371,6 +1377,9 @@ function timeline(taf, now, cur, count = 3, withWind = false) {
   return rows;
 }
 
+// When the TAF's forecast starts: now, or later if it isn't in effect yet.
+const tafStart = (taf, now) => Math.max(now, taf.validTimeFrom || 0);
+
 // First gust at or above GUST_ALERT_KT, now or within GUST_LOOKAHEAD_HRS,
 // in the main forecast or in a TEMPO/PROB group.
 function gustAhead(taf, now, until = Infinity) {
@@ -1708,9 +1717,6 @@ function addTimelineRow(stack, row, withWind) {
   }
 }
 
-// When the TAF's forecast starts: now, or later if it isn't in effect yet.
-const tafStart = (taf, now) => Math.max(now, taf.validTimeFrom || 0);
-
 // Timeline rows from the TAF, with the "Now" row taken from the METAR if there is one.
 // cur = the forecast at tafStart. If the TAF hasn't started yet, its rows begin at
 // its start time (not labeled "Now"), after a "Now" row from the METAR if there is one.
@@ -1802,8 +1808,6 @@ function addIssuedLine(stack, taf, stale) {
 function zoneText() { const df = new DateFormatter(); df.dateFormat = "zzz"; return df.string(new Date()); }
 // "180T@15kt": the TAF/METAR wind is TRUE, in knots (the compact timeline rows leave these off)
 const windLabel = (p) => { const t = windText(p); return /^\d{3}@/.test(t) ? t.replace(/^(\d{3})@/, "$1T@") + "kt" : /@/.test(t) ? `${t}kt` : t; };
-
-// Works with a TAF and a METAR, a TAF only (no current METAR), or a METAR only (no TAF).
 
 // ---------- Route settings ----------
 // Aircraft profile (SR22T, rough planning numbers: change to match how you fly). The climb and

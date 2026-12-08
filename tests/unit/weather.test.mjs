@@ -12,7 +12,6 @@ const C = loadCore([
   { file: "widgets/taf.js", from: "// ---------- Settings ----------", to: "// ---------- Data ----------" },
   "core/weather-data.js", "core/weather.js", "core/weather-text.js",
   // tafStart is used by the warnings but still sits in TDW TAF's display code (moves to core in Stage 3)
-  { file: "core/taf-display.js", from: "// When the TAF's forecast starts", to: "// Timeline rows from the TAF" },
 ], ["category", "obsOf", "parseVis", "visQual", "skyKnown", "prevailingAt", "temporaryAhead", "collectWarnings",
   "observedWarnings", "cleanGroups", "tafUsable", "timeline", "awcList", "loadTaf", "loadMetar", "ANSWERED", "WX_FAIL"],
 { Date: fixedDate(NOW * 1000), DateFormatter, Color });

@@ -81,10 +81,9 @@ const PARAM_ISSUE = (() => {
 // not a timeout, no connection or no time left to ask). fail = why it didn't: "rate" (too many
 // requests, HTTP 429), "http" (another server error), "bad" (unreadable reply), "timeout", "net",
 // or "time" (no time left to ask).
-// AviationWeather.gov asks for a custom User-Agent (so it isn't filtered as unknown traffic). It answers
+// Sends the User-Agent aviationweather.gov asks for (AWC_AGENT, in core/airport.js). It answers
 // a valid request with no data with HTTP 204 and no body (no recent METAR), and allows about 100
 // requests a minute (more: HTTP 429).
-const AWC_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbrister82/TDW-widgets)";
 async function loadStation(id) {
   if (!id) return { m: null, answered: false, fail: null };
   if (remainingS() < 3) return { m: null, answered: false, fail: "time" };

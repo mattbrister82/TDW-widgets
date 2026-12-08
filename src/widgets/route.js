@@ -20,10 +20,22 @@
 // weather, terrain or the cruising-altitude rules for each leg.
 // ADVISORY ONLY: not a briefing. Get a full weather briefing before flight.
 
-//@include {"file": "widgets/route-airport-legacy.js"}
+//@include {"file": "core/airport.js"}
 
-//@include {"file": "widgets/taf.js", "from": "// ---------- Colors ----------", "to": "// ---------- Data ----------"}
-//@include {"file": "widgets/taf.js", "from": "// ---------- Data ----------", "to": "function buildWidget(taf, stale, obs) {"}
+// ---------- Colors ----------
+//@include {"file": "core/taf-colors.js"}
+
+// ---------- Data ----------
+//@include {"file": "core/weather-data.js"}
+
+// ---------- Parsing ----------
+//@include {"file": "core/weather.js"}
+
+// ---------- Text ----------
+//@include {"file": "core/weather-text.js"}
+
+// ---------- Widget ----------
+//@include {"file": "core/taf-display.js"}
 //@drop {"function": "widgetSize"}
 
 // ---------- Route settings ----------

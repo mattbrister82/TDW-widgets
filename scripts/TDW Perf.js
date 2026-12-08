@@ -94,6 +94,9 @@ function rangeWorst(range, speed, hdg) {
 // NET_OK() false = start no new request (or iCloud download); NET_TIMEOUT() = seconds for one.
 let NET_OK = () => true;
 let NET_TIMEOUT = () => 8;
+// aviationweather.gov asks every app for its own User-Agent (requests without one can be filtered
+// out as unknown traffic). Sent with every aviationweather.gov request (here and core/net.js).
+const AWC_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbrister82/TDW-widgets)";
 // SITE_LOCKED: set when a widget stops waiting for the airport lookup; a lookup that
 // finishes later then changes nothing (SITE, the backups)
 let SITE_LOCKED = false;
@@ -138,6 +141,7 @@ async function stationsNear(loc, kind) {
       if (!NET_OK()) return [];
       const req = new Request(`https://aviationweather.gov/api/data/${kind}?bbox=${box}&format=json`);
       req.timeoutInterval = NET_TIMEOUT();
+      req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
       const data = await req.loadJSON();
       const list = (Array.isArray(data) ? data : [])
         .filter((x) => x && /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null &&
@@ -522,6 +526,7 @@ async function loadSite(needElev = true) {
       if (!NET_OK()) throw new Error("no time");
       const req = new Request(`https://aviationweather.gov/api/data/airport?ids=${STATION}&format=json`);
       req.timeoutInterval = NET_TIMEOUT();
+      req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
       const data = await req.loadJSON();
       if (Array.isArray(data)) {
         // Saved only when usable; a damaged answer never replaces a good saved copy
@@ -834,10 +839,9 @@ const surfNote = (e) => (e.paved ? (WET ? " · wet: dry data only" : "") : e.noD
   : WET ? " · wet grass" : ` · ${e.surf}`);
 
 // ---------- Weather ----------
-// AviationWeather.gov asks for a custom User-Agent (so it isn't filtered as unknown traffic). It answers a
+// Sends the User-Agent aviationweather.gov asks for (AWC_AGENT, in core/airport.js). It answers a
 // valid request with no data with HTTP 204 and no body (no TAF or recent METAR right now), and allows
 // about 100 requests a minute (more: HTTP 429). Returns { list } (204: an empty list) or { fail: kind }.
-const AWC_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbrister82/TDW-widgets)";
 async function awcList(url) {
   const req = new Request(url);
   req.timeoutInterval = NET_TIMEOUT();

@@ -1,10 +1,10 @@
-// Report times (src/core/obs-date.js) and when a TAF's forecast starts (tafStart, src/core/taf-display.js).
+// Report times (src/core/obs-date.js) and when a TAF's forecast starts (tafStart, src/core/weather.js).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadCore } from "./load-core.mjs";
 
 const C = loadCore(["core/obs-date.js",
-  { file: "core/taf-display.js", from: "// When the TAF's forecast starts", to: "// Timeline rows from the TAF" }],
+  { file: "core/weather.js", from: "// When the TAF's forecast starts", to: "// First gust at or above" }],
   ["obsDate", "tafStart"], {});
 
 test("obsDate: observation time (seconds) first, then the report time, else an invalid date", () => {
