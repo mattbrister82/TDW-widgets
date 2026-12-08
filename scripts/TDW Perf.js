@@ -1,14 +1,21 @@
 // Generated from src/widgets/perf.js by src/build.mjs. Edit the files in src/, then run: node src/build.mjs
 // TDW Perf — SR22T takeoff and landing distance widget for Scriptable
-// Uses the latest METAR and your SR22T POH tables (Section 5) to work out the
+// Uses the latest METAR and the SR22T AFM performance tables (Section 5) to work out the
 // takeoff and landing distance on every runway end, picks the best runway for
 // the wind, and shows how much of each runway you'd need with a safety factor.
+// Source: Cirrus SR22T AFM P/N 44767-001, Revision 1 (15 Jan 2025). The aircraft: 2025 SR22T
+// G7, 3,600 lb max gross, TSIO-550-K, air conditioning installed. Temporary revisions and
+// Section 9 supplements were not available when this was checked: check yours.
 //
 // Parameter field: airport code and/or weight, e.g. "KAPA 3200", "3200", "LBB".
 // Blank = Tradewind (TDW) at 3,600 lb. Large widget shows everything; medium
 // and small show the best runway.
 //
-// ADVISORY ONLY. Always confirm with the POH before flight.
+// Scope: normal, ice-free takeoff (flaps 50%) and landing (flaps 100%, or 50% with FLAP50).
+// The AFM's flaps-up and ice-accumulation landing data aren't used, and nothing here can tell
+// whether the airplane is free of ice. Green means only that the factored distance fits the
+// runway distance under the stated assumptions: never that a runway is safe or approved.
+// ADVISORY ONLY. Always confirm with the AFM before flight.
 
 // ---------- Airport (the widget's Parameter field) ----------
 // Leave Parameter blank for Tradewind (TDW). Or type an airport code, e.g.
@@ -34,7 +41,7 @@ const TDW = {
 const PARAM_TOKENS = String((typeof args !== "undefined" && args.widgetParameter) || "")
   .toUpperCase().split(/[\s,]+/).filter(Boolean);
 const NEAREST = PARAM_TOKENS.some((t) => ["NEAREST", "NEAR", "HERE"].includes(t));
-const RESERVED_WORDS = ["NEAREST", "NEAR", "HERE", "OBS", "WET", "NOAC", "ROLL"]; // never airport codes (OBS, WET, NOAC, ROLL: TDW Perf options; NIGHT is 5 letters)
+const RESERVED_WORDS = ["NEAREST", "NEAR", "HERE", "OBS", "WET", "NOAC", "ROLL", "FLAP50"]; // never airport codes (OBS, WET, NOAC, ROLL, FLAP50: TDW Perf options; NIGHT is 5 letters)
 const PARAM_CODES = NEAREST ? [] : PARAM_TOKENS.filter((c) => !RESERVED_WORDS.includes(c) && !/^\d+FT$/.test(c) && /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(c))
   .map((c) => (/^[A-Z]{3}$/.test(c) ? "K" + c : c));
 // These can change at run time when NEAREST is used (see resolveNearest).
@@ -698,11 +705,18 @@ function useMetarElevation(m) {
 
 
 // ---------- Settings ----------
-const SAFETY_FACTOR = 1.25;     // distances x this, compared with the runway
+// Planning choices (yours, not AFM requirements)
+const SAFETY_FACTOR = 1.25;     // distances x this, compared with the runway: a chosen margin, not an AFM factor
 const CAUTION_PCT = 70;         // orange at or above this share of the runway
-const XW_LIMIT_KT = 21;         // crosswind planning threshold: 21 kt = SR22T max demonstrated (POH: not limiting)
-const TW_LIMIT_KT = 10;         // SR22T limitation, AFM P/N 44767-001 p. 2-4: max tailwind for takeoff and landing 10 kt
+const XW_LIMIT_KT = 21;         // crosswind planning threshold: 21 kt = demonstrated crosswind, not an AFM limitation
+const MAX_CREDIT = 0.20;        // headwind and downhill credits together never cut a distance by more than 20%
+                                // (the AFM gives no limit; a planning guard against unrealistic credits)
 const DEFAULT_WEIGHT_LB = 3600; // used when Parameter has no weight
+// SR22T operating limitations (AFM P/N 44767-001 Rev 1, Section 2). Beyond one: no performance numbers.
+const MAX_TAKEOFF_WEIGHT_LB = 3600;   // AFM 2-10: maximum takeoff weight
+const MAX_AIRPORT_ELEV_FT = 10000;    // AFM 2-16: maximum airport elevation (field elevation, not pressure altitude)
+const MIN_TAKEOFF_TEMP_C = -40;       // AFM 2-16: minimum takeoff temperature
+const TW_LIMIT_KT = 10;               // AFM 2-4: maximum tailwind for takeoff and landing
 // Air conditioner assumed ON for takeoff (POH: +100 ft roll, +150 ft over 50 ft).
 // Put "NOAC" in Parameter for takeoff with it off.
 const AC_ON = !PARAM_TOKENS.includes("NOAC");
@@ -711,6 +725,9 @@ const AC_ON = !PARAM_TOKENS.includes("NOAC");
 const WET = PARAM_TOKENS.includes("WET");
 // "NIGHT" in Parameter applies night-only runway limits recorded for an airport (H81 17/35: 5,000 ft).
 const NIGHT = PARAM_TOKENS.includes("NIGHT");
+// Landing flaps: 100% (AFM 5-61) unless "FLAP50" is in Parameter (AFM 5-63). The setting chosen is
+// used for the runway comparison, margins, ranking and colors; the other is shown for reference.
+const LDG_FLAPS = PARAM_TOKENS.includes("FLAP50") ? 50 : 100;
 const OBS_MAX_AGE_MINUTES = 90; // older METARs count as "not reporting"
 const MAX_CACHE_HOURS = 3;      // offline: don't use a saved METAR older than this
 const REFRESH_MINUTES = 15;
@@ -725,7 +742,7 @@ const OBS_ALL = !ROLL_ONLY;
 // Weight from the Parameter field: a 4-digit number, e.g. "KAPA 3200" or "3200".
 // A number that isn't a weight (e.g. "0000", "900", "36000") is an error, never the default.
 // Every Parameter word must be understood: an airport code, a field elevation (2100FT),
-// one weight, or an option (WET, NOAC, ROLL, NIGHT, NEAREST). Anything else ("3200.5",
+// one weight, or an option (WET, NOAC, ROLL, NIGHT, FLAP50, NEAREST). Anything else ("3200.5",
 // "-3200", two weights) stops the widget with an error, never a silent default weight.
 let WEIGHT_BAD = null;
 const PARAM_OK = (t) => RESERVED_WORDS.includes(t) || t === "NIGHT" || /^\d{2,5}FT$/.test(t) ||
@@ -740,9 +757,14 @@ const WEIGHT_PARAM = (() => {
   return v;
 })();
 
-// ---------- SR22T POH tables (Section 5, P/N 44767-001, 01 Aug 2023) ----------
-// Rows: pressure altitude SL..10,000 ft by 1,000. Columns: 0..50 °C by 10.
-// Each entry: [ground roll, total over 50 ft]. Verify against your POH.
+// ---------- SR22T AFM performance tables ----------
+// AFM P/N 44767-001 Revision 1 (15 Jan 2025). These pages are unchanged in Revision 1: each is the
+// Original Issue, 01 Aug 2023 (pages 5-21, 5-23, 5-61, 5-63). All 528 entries (ISA columns not
+// used) were compared with the AFM on 7 Dec 2026: no differences. tests/unit/fixtures/afm-tables.json
+// holds a separate copy taken from the AFM, and the unit tests compare the two.
+// Rows: pressure altitude SL..10,000 ft by 1,000. Columns: OAT 0..50 °C by 10 (actual temperature,
+// not ISA: the ISA column isn't used). Distances in feet; conditions per page (dry, level, paved,
+// zero wind; takeoff flaps 50% with A/C off).
 const TABLE_PA = [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000];
 const TABLE_T = [0, 10, 20, 30, 40, 50];
 const POH = {
@@ -768,9 +790,13 @@ const POH = {
   },
 };
 
-// Bilinear interpolation in a table. Below 0 °C uses the 0 °C column;
-// outside the table (PA > 10,000 ft or > 50 °C) is clamped and flagged.
+// Bilinear interpolation in a table (straight-line between rows and columns: common practice; the
+// AFM doesn't describe interpolation). Below 0 °C: the 0 °C column, as the AFM says (5-3: "use the
+// lowest temperature shown ... more conservative"). Pressure altitude below sea level: the SL row
+// (this widget's choice: the SL distances are the longer ones). Above 10,000 ft or 50 °C nothing is
+// extrapolated: evaluate() reports those as outside the tables.
 function lookup(tab, pa, t) {
+  if (!Number.isFinite(pa) || !Number.isFinite(t)) return NaN;   // never a number from missing inputs
   const p = Math.min(Math.max(pa, 0), 10000), tc = Math.min(Math.max(t, 0), 50);
   const i = Math.min(Math.floor(p / 1000), 9), fp = (p - TABLE_PA[i]) / 1000;
   const j = Math.min(Math.floor(tc / 10), 4), ft = (tc - TABLE_T[j]) / 10;
@@ -876,6 +902,11 @@ async function loadMetar(id) {
   const mine = recent.filter((m) => perfInputsOk(m)).sort((a, b) => reportAgeMin(a) - reportAgeMin(b));
   if (!mine.length) return null;
   mine[0]._source = id;
+  // A newer report from this station that can't be used (missing temperature, altimeter or wind):
+  // the older one is used, labeled, and never green
+  const newer = recent.filter((m) => !perfInputsOk(m) && reportAgeMin(m) < reportAgeMin(mine[0]))
+    .sort((a, b) => reportAgeMin(a) - reportAgeMin(b))[0];
+  if (newer) mine[0]._newer = { obsTime: newer.obsTime, reportTime: newer.reportTime, _source: id };
   return mine[0];
 }
 
@@ -904,7 +935,7 @@ async function fetchMetar() {
   const m = (await loadMetar(STATION)) || (await loadMetar(BACKUP_STATION));
   if (m) {
     if (!RUN_DONE) writeJson(fm, cache, m);          // a late answer never overwrites a newer save
-    return { m, stale: false };
+    return { m, stale: false, newer: m._newer || null };
   }
   return cachedMetar();
 }
@@ -929,6 +960,8 @@ function obsDate(m) {
   if (m.reportTime) return new Date(m.reportTime);
   return new Date(0);
 }
+// A report's time, e.g. "9:53 PM"
+function clock(m) { const df = new DateFormatter(); df.useShortTimeStyle(); return df.string(obsDate(m)); }
 
 // Pressure altitude (ft) from the altimeter setting and field elevation.
 function pressureAltitude(m, elevFt) {
@@ -969,8 +1002,9 @@ function windOn(m, hdg, magVar, hdgApprox = false) {
   };
   // Variable direction (e.g. 120V240): use the worst case anywhere in the range: least
   // headwind credit, most tailwind, most crosswind (gxw is what the crosswind limit checks).
-  // Heading taken from the runway number: a runway number is the magnetic heading rounded to
-  // the nearest 10°, so it's within about ±5°; the wind is treated as anywhere in that band.
+  // Heading taken from the runway number: a runway number is usually the magnetic heading rounded
+  // to the nearest 10°, so the wind is treated as anywhere in a ±5° band. That band is an
+  // assumption, not a guaranteed bound (numbers can lag variation changes), so these ends are never green.
   const pad = hdgApprox ? 5 : 0; // unknown variation is blocked before this (see Run)
   // A variable range must be tens of degrees, 0-360, two different ends; a V group that can't be
   // read that way (e.g. "12V240") means the wind could be anywhere: full circle, never a fixed wind
@@ -993,7 +1027,11 @@ function windOn(m, hdg, magVar, hdgApprox = false) {
   return w;
 }
 
-// Takeoff weight factor between the 2,900 and 3,600 lb tables (straight line).
+// Takeoff weight factor between the 2,900 and 3,600 lb tables (straight line). The AFM gives
+// the two tables only and no method between them, so this is an ESTIMATE (shown as one on every
+// size, never green, with the 3,600 lb figure as a reference). Below 2,900 lb the 2,900 lb table is
+// used as it is (the lightest data available).
+const WT_INTERP = (w) => w > 2900 && w < 3600;
 function weightBlend(w) {
   return Math.min(Math.max((w - 2900) / 700, 0), 1);
 }
@@ -1006,23 +1044,43 @@ function slopePct(pa, up) {
   return a[1] + ((b[1] - a[1]) * (p - a[0])) / (b[0] - a[0]);
 }
 
+// Corrections (AFM 5-20/5-22 takeoff, 5-60/5-62 landing). The AFM lists each factor but not how
+// to combine them, so this widget uses a conservative order, documented here (not an AFM method):
+// 1. table distance (and weight estimate); 2. wind factor on roll and total (headwind credit from
+// the sustained wind only, tailwind penalty from the worst of wind, gust and variable range);
+// 3. slope and grass as a share of ground roll, added to both roll and total. Penalties (grass,
+// uphill takeoff, downhill landing) use the larger of the table and wind-corrected roll; credits
+// (downhill takeoff, uphill landing) use the table roll; 4. headwind and slope credits together cut
+// at most MAX_CREDIT; 5. takeoff A/C on: +100 ft roll, +150 ft total (scaled up with a tailwind).
+// creditCapped: the cap was applied.
+function corrected(roll0, total0, windF, penaltyShare, creditShare) {
+  const rollW = roll0 * windF;
+  const pen = Math.max(roll0, rollW) * penaltyShare, cred = roll0 * creditShare;
+  let roll = rollW + pen - cred, total = total0 * windF + pen - cred;
+  const tw = Math.max(1, windF);                         // the distance with every penalty, no credit
+  const minRoll = (roll0 * tw + pen) * (1 - MAX_CREDIT), minTotal = (total0 * tw + pen) * (1 - MAX_CREDIT);
+  const capped = roll < minRoll - 1e-9 || total < minTotal - 1e-9;
+  return { roll: Math.max(roll, minRoll), total: Math.max(total, minTotal), capped };
+}
+
 function takeoff(pa, t, weight, end, w) {
   const f = weightBlend(weight);
   const mix = (k) => lookup(POH.to2900[k], pa, t) + f * (lookup(POH.to3600[k], pa, t) - lookup(POH.to2900[k], pa, t));
   const roll0 = mix("roll"), total0 = mix("total");
-  const wind = w.tw > 0 ? 1 + (0.10 * w.tw) / 2 : 1 - (0.10 * w.hw) / 12;
-  let extra = 0;
-  if (end.slope > 0) extra += roll0 * (slopePct(pa, true) / 100) * end.slope;
-  if (end.slope < 0) extra -= roll0 * (slopePct(pa, false) / 100) * -end.slope;
-  if (!end.paved) extra += roll0 * (WET ? 0.30 : 0.15); // grass only (unknown surfaces get no numbers): dry +15%, wet +30%
-  let roll = roll0 * wind + extra, total = total0 * wind + extra;
-  if (AC_ON) { roll += 100; total += 150; }
+  const wind = w.tw > 0 ? 1 + (0.10 * w.tw) / 2 : 1 - (0.10 * w.hw) / 12;   // 10% per 2 kt tailwind / 12 kt headwind
+  let pen = 0, cred = 0;
+  if (end.slope > 0) pen += (slopePct(pa, true) / 100) * end.slope;
+  if (end.slope < 0) cred += (slopePct(pa, false) / 100) * -end.slope;
+  if (!end.paved) pen += WET ? 0.30 : 0.15; // grass only (unknown surfaces get no numbers): dry +15%, wet +30%
+  const c = corrected(roll0, total0, wind, pen, cred);
+  let roll = c.roll, total = c.total;
+  if (AC_ON) { roll += 100 * Math.max(1, wind); total += 150 * Math.max(1, wind); }
   const obs = OBS_ALL || end.obsTO;            // judge on the 50 ft figure?
   const basis = obs ? total : roll;
   const okN = (x) => Number.isFinite(x) && x > 0;     // never zero, negative or non-finite
   if (!okN(roll) || !okN(total) || !okN(end.tora)) return { roll: NaN, total: NaN, basis: obs ? "obs" : "roll", need: NaN, pct: Infinity, obsNeed: NaN, obsPct: Infinity, rollNeed: NaN, rollPct: Infinity };
   return {
-    roll, total, basis: obs ? "obs" : "roll",
+    roll, total, basis: obs ? "obs" : "roll", capped: c.capped,
     need: basis * SAFETY_FACTOR, pct: (basis * SAFETY_FACTOR / end.tora) * 100,
     obsNeed: total * SAFETY_FACTOR, obsPct: (total * SAFETY_FACTOR / end.tora) * 100,
     rollNeed: roll * SAFETY_FACTOR, rollPct: (roll * SAFETY_FACTOR / end.tora) * 100,
@@ -1032,41 +1090,44 @@ function takeoff(pa, t, weight, end, w) {
 // True when takeoff is judged on ground roll but the 50 ft figure wouldn't fit.
 const obsWarn = (to) => to.basis === "roll" && to.obsPct > 100;
 
+// Landing tables are for 3,600 lb only (no weight correction is applied for lighter weights)
 function landing(pa, t, end, w, table) {
   const roll0 = lookup(table.roll, pa, t), total0 = lookup(table.total, pa, t);
-  const wind = w.tw > 0 ? 1 + (0.10 * w.tw) / 2 : 1 - (0.10 * w.hw) / 13;
-  let extra = 0;
-  if (end.slope > 0) extra -= roll0 * 0.09 * end.slope;
-  if (end.slope < 0) extra += roll0 * 0.27 * -end.slope;
-  if (!end.paved) extra += roll0 * (WET ? 0.60 : 0.20); // grass: dry +20%, wet +60%
-  const roll = roll0 * wind + extra, total = total0 * wind + extra;
+  const wind = w.tw > 0 ? 1 + (0.10 * w.tw) / 2 : 1 - (0.10 * w.hw) / 13;   // 10% per 2 kt tailwind / 13 kt headwind
+  let pen = 0, cred = 0;
+  if (end.slope > 0) cred += 0.09 * end.slope;           // uphill: -9% of ground roll per 1%
+  if (end.slope < 0) pen += 0.27 * -end.slope;           // downhill: +27% per 1%
+  if (!end.paved) pen += WET ? 0.60 : 0.20; // grass: dry +20%, wet +60%
+  const { roll, total, capped } = corrected(roll0, total0, wind, pen, cred);
   if (!(Number.isFinite(total) && total > 0 && roll > 0 && end.lda > 0)) return { roll: NaN, total: NaN, need: NaN, pct: Infinity };
-  return { roll, total, need: total * SAFETY_FACTOR, pct: (total * SAFETY_FACTOR / end.lda) * 100 };
+  return { roll, total, capped, need: total * SAFETY_FACTOR, pct: (total * SAFETY_FACTOR / end.lda) * 100 };
 }
 
 function evaluate(m, elevFt, magVar, weight) {
   const pa = pressureAltitude(m, elevFt);
   const t = num(m.temp);
   const flags = [];
-  if (t < 0) flags.push("below 0°C: 0°C column used (no colder data)");
-  if (pa < 0) flags.push("press alt below SL: SL row used (no lower data)");
-  if (weight < 2900) flags.push("below 2,900 lb: 2,900 lb table used");
+  if (t < 0) flags.push("below 0°C: 0°C column used (AFM 5-3)");
+  if (pa < 0) flags.push("press alt below SL: SL row used");
+  if (weight < 2900) flags.push("below 2,900 lb: 2,900 lb takeoff table used");
   // Above the tables (PA over 10,000 ft or over 50°C): no numbers at all, never clamped
   const outside = !Number.isFinite(pa) || !Number.isFinite(t) || t > 50 || pa > 10000;
   const ends = runwayEnds().map((e) => {
     const w = windOn(m, e.hdg, magVar, e.hdgApprox || !SITE.known);
     const to = takeoff(pa, t, weight, e, w);
-    const l100 = landing(pa, t, e, w, POH.ldg100);
-    const l50 = landing(pa, t, e, w, POH.ldg50);
+    const ldg = landing(pa, t, e, w, LDG_FLAPS === 50 ? POH.ldg50 : POH.ldg100);      // the chosen flap setting
+    const ldgAlt = landing(pa, t, e, w, LDG_FLAPS === 50 ? POH.ldg100 : POH.ldg50);   // the other, for reference
+    const toRef = WT_INTERP(weight) ? takeoff(pa, t, 3600, e, w) : null;               // 3,600 lb reference
     const xwOk = w.gxw <= XW_LIMIT_KT;
-    const twOk = w.tw <= TW_LIMIT_KT;                 // POH limitation (gusts and variable winds included)
+    const twOk = w.tw <= TW_LIMIT_KT;                 // AFM limitation (checked with gusts and variable winds included)
     const noData = e.surf === "dirt" || e.surf === "gravel" || e.surf === "unknown"; // POH: grass corrections only; unknown could be anything
     // Any distance that isn't a real positive number: a calculation problem, not a short runway
-    const invalid = !noData && ![to.roll, to.total, to.need, l100.total, l100.need].every((v) => Number.isFinite(v) && v > 0);
-    const fits = !noData && !invalid && to.pct <= 100 && l100.pct <= 100;
+    const invalid = !noData && ![to.roll, to.total, to.need, ldg.total, ldg.need].every((v) => Number.isFinite(v) && v > 0);
+    const fits = !noData && !invalid && to.pct <= 100 && ldg.pct <= 100;
     // WET on pavement: the POH has no wet-pavement data, so these dry numbers are reference only
     const wetRef = WET && e.paved;
-    return { ...e, w, to, l100, l50, xwOk, twOk, noData, invalid, wetRef, fits, worst: Math.max(to.pct, l100.pct) };
+    return { ...e, w, to, ldg, ldgAlt, toRef, xwOk, twOk, noData, invalid, wetRef, fits, worst: Math.max(to.pct, ldg.pct),
+      creditCapped: !!(to.capped || ldg.capped) };
   });
   // Best for wind: usable ends (fit + within crosswind limit), most headwind,
   // least tailwind; ties within 3 kt go to more margin.
@@ -1120,6 +1181,7 @@ function evaluate(m, elevFt, magVar, weight) {
   const grassFits = AVOID_UNPAVED && anyPaved && !usable.length && ends.some((e) => !e.paved && e.fits && e.xwOk && e.twOk);
   // WET with only paved runways: the dry numbers are shown as reference, never as qualifying
   const wetOnly = WET && !usable.length && pickable.some((e) => e.wetRef && e.fits && e.xwOk && e.twOk);
+  if (ends.some((e) => e.creditCapped)) flags.push(`wind/slope credit capped at ${Math.round(MAX_CREDIT * 100)}%`);
   return { pa, t, da: densityAltitude(m, elevFt), ends, best, margin, differs, anyUsable: usable.length > 0, grassFits, wetOnly, flags, outside };
 }
 
@@ -1130,12 +1192,19 @@ const COL = {
   green: new Color("#34C759"), greenT: new Color("#B9F5C9"), orange: new Color("#F59E0B"),
   orangeT: new Color("#FBBF77"), red: new Color("#EF4444"), redT: new Color("#F87171"),
 };
-// capped = the numbers carry a reservation (cached weather, wet pavement with dry data, unknown
-// surface): never shown green, at best orange.
+// capped = the numbers carry a reservation: never shown green, at best orange. Reasons: backup
+// weather (any distance, KAMA for KTDW too), cached weather, a newer report skipped as incomplete,
+// wet pavement with dry data, takeoff weight between the tables (estimate), runway data that isn't a
+// checked built-in record (feed or Airport Directory data: no verified declared distances), an
+// approximate field elevation, runways not compared, approximate heading or unknown slope.
+// Built-in records (KNOWN_AIRPORTS) were checked against FAA data; with no declared distances
+// published, runway length is used (AIM 4-3-6) and LDA is runway length less a displaced threshold.
 let CAP_ALL = false;
 let WX_NM = null; // distance to the weather station when it's another airport
-const capOf = (e) => CAP_ALL || (WET && e && e.paved) || !SITE.known || !!SITE.elevApprox ||
-  !!(SITE.notCompared && SITE.notCompared.length) ||
+let WEIGHT_USED = DEFAULT_WEIGHT_LB;
+const rwyVerified = () => !!SITE.known && !SITE.known.offline && !SITE.knownUnchecked;
+const capOf = (e) => CAP_ALL || (WET && e && e.paved) || !rwyVerified() || !!SITE.elevApprox ||
+  WT_INTERP(WEIGHT_USED) || !!(SITE.notCompared && SITE.notCompared.length) ||
   (e && (e.hdgApprox || !e.slopeKnown));   // runway geometry incomplete
 const pctColor = (p, capped) => (p > 100 ? COL.redT : p >= CAUTION_PCT || capped ? COL.orangeT : COL.greenT);
 const barColor = (p, capped) => (p > 100 ? COL.red : p >= CAUTION_PCT || capped ? COL.orange : COL.green);
@@ -1199,14 +1268,12 @@ function windText(e) {
 function header(w, ctx, size) {
   const h = w.addStack();
   h.centerAlignContent();
-  const wt = size === "medium" ? ` · ${ctx.weight.toLocaleString("en-US")} lb` : "";
+  const wt = size === "medium" ? ` · ${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " (assumed)" : ""}` : "";
   txt(h, `✈️ SR22T · ${LABEL}${wt}`, size === "small" ? 12 : 14, "bold", ctx.weight > 3600 && wt ? COL.redT : COL.white);
   h.addSpacer();
   // "AMA METAR 10:12 PM" (airport named when it's not this one), "⚠️ Cached AMA METAR …" offline
-  const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} ` : "";
-  const df = new DateFormatter();
-  df.useShortTimeStyle();
-  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${df.string(obsDate(ctx.m))} (${ageText(ctx.m)})`, 10, "", ctx.stale || src ? COL.orangeT : COL.label);
+  const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} est. ` : "";
+  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)})`, 10, "", ctx.stale || src ? COL.orangeT : COL.label);
 }
 
 function chips(w, ctx) {
@@ -1232,8 +1299,9 @@ function chips(w, ctx) {
   const spd = Number(ctx.m.wspd) || 0;
   const wdir = ctx.m.wdir === "VRB" || isNaN(Number(ctx.m.wdir)) ? "VRB" : String(Number(ctx.m.wdir)).padStart(3, "0");
   chip("Wind", spd === 0 ? "Calm" : `${wdir}@${spd}${ctx.m.wgst ? "G" + ctx.m.wgst : ""}${rangeText(ctx.m)}`);
-  // Density altitude ("~" = estimated: backup weather or approximate field elevation); orange at 6,000 ft and up
-  const daApprox = SITE.elevApprox || ctx.m._source !== STATION;
+  // Density altitude: supplemental only (the tables use pressure altitude and OAT). "~" = estimated:
+  // backup or cached weather, approximate field elevation, or no dewpoint (no humidity correction)
+  const daApprox = SITE.elevApprox || ctx.m._source !== STATION || ctx.stale || num(ctx.m.dewp) === null;
   const da = ctx.ev.da;
   chip("DA", Number.isFinite(da) ? `${daApprox ? "~" : ""}${ft(da)}` : "—", Number.isFinite(da) && da >= 6000 ? COL.orangeT : COL.white);
 }
@@ -1244,12 +1312,12 @@ function whyNone(ev) {
   // "NO RUNWAY · TW > 10 kt · too short"
   const cands = ev.ends.filter((x) => x.paved).length ? ev.ends.filter((x) => x.paved) : ev.ends;
   const why = [];
-  if (cands.some((x) => !x.twOk)) why.push(`TW > ${TW_LIMIT_KT} kt`);
-  if (cands.some((x) => !x.xwOk)) why.push(`XW > ${XW_LIMIT_KT} kt (demo)`);
+  if (cands.some((x) => !x.twOk)) why.push(`TW > ${TW_LIMIT_KT} kt (AFM limit)`);
+  if (cands.some((x) => !x.xwOk)) why.push(`XW > ${XW_LIMIT_KT} kt (demo, planning)`);
   if (cands.some((x) => x.invalid)) why.push("calculation error");
   if (cands.some((x) => !x.noData && !x.invalid && !x.fits)) why.push("too short");
-  if (cands.some((x) => x.wetRef)) why.push("wet pavement: no POH data");
-  if (cands.some((x) => x.noData)) why.push("no POH data");
+  if (cands.some((x) => x.wetRef)) why.push("wet pavement: no AFM data");
+  if (cands.some((x) => x.noData)) why.push("no AFM data");
   if (ev.grassFits) return "NO PAVED RUNWAY FITS";
   if (ev.wetOnly) return "WET: DRY DATA, REFERENCE ONLY";
   return why.length ? `NO RUNWAY · ${why.join(" · ")}` : "NO RUNWAY QUALIFIES";
@@ -1310,39 +1378,45 @@ function bestCard(w, ctx, compact) {
       `Roll ${ft(to.roll)} ${sf} = ${ft(to.rollNeed)}`, leftText(e.tora, to.rollNeed));
     line("🛫", "Takeoff · over 50′", { roll: to.roll, total: to.total, need: to.obsNeed, pct: to.obsPct, basis: "obs" }, e.tora,
       `Over 50′ ${ft(to.total)} ${sf} = ${ft(to.obsNeed)}`, leftText(e.tora, to.obsNeed));
-    line("🛬", "Landing · over 50′", e.l100, e.lda, `Roll ${ft(e.l100.roll)} · 50′ ${ft(e.l100.total)} ${sf} = ${ft(e.l100.need)}`, leftText(e.lda, e.l100.need));
-    txt(card, "Bar: solid = ground roll · mid = to 50′ · faint = ×" + SAFETY_FACTOR + " margin · empty = runway left", 9, "", COL.label);
+    line("🛬", `Landing · over 50′ · flaps ${LDG_FLAPS}%`, e.ldg, e.lda, `Roll ${ft(e.ldg.roll)} · 50′ ${ft(e.ldg.total)} ${sf} = ${ft(e.ldg.need)}`, leftText(e.lda, e.ldg.need));
+    txt(card, "Bar: solid = ground roll · mid = to 50′ · faint = ×" + SAFETY_FACTOR + " margin · empty = runway left · no-ice data", 9, "", COL.label);
     card.addSpacer(2);
     if (rollFitsObsNot) {
       txt(card, "Ground roll fits, but the factored 50′ takeoff distance exceeds the runway.", 10, "semi", COL.redT);
     } else if (e.obsNote) {
       txt(card, `⚠️ ${e.obsNote}`, 10, "", COL.orangeT);
     } else {
-      txt(card, `Flaps 50%: from 50′ ${ft(e.l50.total)} · ${pctText(e.l50.pct)}`, 10, "", COL.label);
+      txt(card, `Flaps ${LDG_FLAPS === 50 ? 100 : 50}%: from 50′ ${ft(e.ldgAlt.total)} · ${pctText(e.ldgAlt.pct)} (reference)`, 10, "", COL.label);
     }
     return;
   }
   // Medium: takeoff (on the planning basis) and landing, then the most important note
-  line("🛫", to.basis === "obs" ? "Takeoff · over 50′" : "Takeoff · ground roll", to, e.tora,
-    `${to.basis === "obs" ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} · need ${ft(to.need)}`);
-  line("🛬", "Landing · over 50′", e.l100, e.lda, `From 50′ ${ft(e.l100.total)} · need ${ft(e.l100.need)}`);
+  line("🛫", `${to.basis === "obs" ? "Takeoff · over 50′" : "Takeoff · ground roll"} · A/C ${AC_ON ? "on" : "off"}`, to, e.tora,
+    `${to.basis === "obs" ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} · need ${ft(to.need)} (×${SAFETY_FACTOR})`);
+  line("🛬", `Landing · over 50′ · flaps ${LDG_FLAPS}%`, e.ldg, e.lda, `From 50′ ${ft(e.ldg.total)} · need ${ft(e.ldg.need)} (×${SAFETY_FACTOR}) · advisory`);
   const notes = keyNotes(ctx);
   if (to.basis === "roll" && to.obsPct > 100) txt(card, `⚠️ 50′ takeoff ${pctText(to.obsPct)} · doesn't fit`, 10, "semi", COL.redT);
   else if (notes.length) txt(card, `⚠️ ${notes.slice(0, 3).join(" · ")}${notes.length > 3 ? ` · +${notes.length - 3} more` : ""}`, 10, "semi", COL.orangeT);
   else if (ctx.ev.differs) txt(card, ctx.ev.differs.text, 10, "", ctx.ev.differs.warn ? COL.orangeT : COL.label);
-  else txt(card, `Flaps 50%: from 50′ ${ft(e.l50.total)} · ${pctText(e.l50.pct)}`, 10, "", COL.label);
+  else txt(card, `Flaps ${LDG_FLAPS === 50 ? 100 : 50}%: from 50′ ${ft(e.ldgAlt.total)} · ${pctText(e.ldgAlt.pct)} (reference)`, 10, "", COL.label);
 }
 
 // Short warnings for the small and medium widgets, most important first
 function keyNotes(ctx) {
   const b = ctx.ev.best, n = [];
+  if (ctx.m._source !== STATION) n.push(`${shortId(ctx.m._source)} wx est.`);
   if (ctx.stale) n.push("cached wx");
+  if (ctx.newer) n.push("newer METAR incomplete");
+  if (WT_INTERP(ctx.weight)) n.push("wt interp est.");
+  if (ctx.weight < 2900) n.push("2,900 lb TO table");
+  if (ctx.ev.t < 0) n.push("<0°C: 0°C column");
+  if (ctx.ev.pa < 0) n.push("PA<SL: SL row");
   if (WET && b && b.paved) n.push("WET: dry data only");
-  if (!SITE.known) n.push("rwy data approx");
+  if (!rwyVerified()) n.push("rwy data approx");
   if (SITE.notCompared && SITE.notCompared.length) n.push(`${SITE.notCompared.join(",")} not evaluated`);
   else if (b && !b.slopeKnown) n.push("slope unknown");
   if (SITE.known && SITE.known.note) n.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits" : SITE.known.note.replace(" (use NIGHT)", ""));
-  if (ctx.m._source !== STATION) n.push(`${shortId(ctx.m._source)} wx`);
+  if (b && b.creditCapped) n.push("credit capped");
   if (ctx.defaultWeight) n.push("wt assumed");
   if (!AC_ON) n.push("A/C off");
   return n;
@@ -1359,7 +1433,7 @@ function marginLine(w, ctx) {
   txt(s, `More margin: ${rwyName(a)}`, 12, "semi", COL.white);
   txt(s, `  ${ft(a.tora)}${surfNote(a)} · ${windText(a)}`, 10, "", COL.label);
   s.addSpacer();
-  txt(s, `${pctText(a.to.pct)} · ${pctText(a.l100.pct)}`, 12, "bold", pctColor(a.worst, capOf(a)));
+  txt(s, `${pctText(a.to.pct)} · ${pctText(a.ldg.pct)}`, 12, "bold", pctColor(a.worst, capOf(a)));
 }
 
 function otherEnds(w, ctx, max) {
@@ -1389,7 +1463,7 @@ function otherEnds(w, ctx, max) {
     txt(r, pctText(e.to.pct) + (obsWarn(e.to) ? "⚠️" : e.to.basis === "obs" && ROLL_ONLY ? "ᵒ" : ""), 11, "semi",
       obsWarn(e.to) ? COL.redT : pctColor(e.to.pct, capE));
     txt(r, " · ", 11, "", COL.label);
-    txt(r, pctText(e.l100.pct), 11, "semi", pctColor(e.l100.pct, capE));
+    txt(r, pctText(e.ldg.pct), 11, "semi", pctColor(e.ldg.pct, capE));
   }
 }
 
@@ -1399,25 +1473,34 @@ function footer(w, ctx) {
   notes.push(...ctx.ev.flags);
   const b = ctx.ev.best;
   if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
-  if (ctx.weight < 3600) notes.push("LDG at 3,600 lb");
-  if (ctx.m._source !== STATION) notes.push(`WX from ${shortId(ctx.m._source)}${WX_NM !== null ? ` (${Math.round(WX_NM)} nm)` : ""}`);
+  if (ctx.m._source !== STATION) notes.unshift(`WX est. from ${shortId(ctx.m._source)}${WX_NM !== null ? ` (${Math.round(WX_NM)} nm)` : " (dist?)"}`);
+  if (ctx.newer) notes.unshift(`newer ${shortId(ctx.newer._source || ctx.m._source)} METAR ${clock(ctx.newer)} incomplete: ${clock(ctx.m)} used`);
+  if (WT_INTERP(ctx.weight)) {
+    const r = b && b.toRef;
+    notes.unshift(`TO ${ctx.weight.toLocaleString("en-US")} lb interpolated: estimate, not an AFM method` +
+      (r && Number.isFinite(r.pct) ? ` · 3,600 lb: TO ${pctText(r.pct)}` : ""));
+  }
+  if (ctx.weight < 3600) notes.push("LDG tables at 3,600 lb");
   if (WET) notes.push(b && b.paved ? "DRY DATA ONLY — WET PERFORMANCE UNKNOWN" : "WET grass");
   if (ctx.stale) notes.push("cached wx");
   if (SITE.known && SITE.known.note) notes.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits applied" : SITE.known.note);
   if (!SITE.known) notes.push("rwy data approx: no slope or displaced thresholds");
+  else if (!rwyVerified()) notes.push(SITE.known.offline ? "rwy data from Airport Directory: not verified" : "rwy record not checked recently");
   else if (b && !b.slopeKnown) notes.push("slope unknown (level used)");
   if (SITE.notCompared && SITE.notCompared.length) notes.push(`rwy ${SITE.notCompared.join(", ")} not evaluated (magnetic heading only)`);
-  if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx (from runway number)");
+  if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx (from runway number, ±5° assumed)");
   if (ctx.ev.ends.some((e) => e.w.rangeBad)) notes.push("wind range unreadable: any direction assumed");
-  if (ctx.weight > 2900 && ctx.weight < 3600) notes.push("TO weight interpolated: not a POH method");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);
   const f = w.addStack();
-  // DA is in the chip row at the top
-  const nt = txt(f, notes.length ? notes.join(" · ") : "", 10, "", COL.orangeT);
+  // DA is in the chip row at the top. At most MAX_NOTES notes, then a count, so a note is never
+  // lost off the end of a line (most important first)
+  const MAX_NOTES = 6;
+  const shown = notes.length > MAX_NOTES ? [...notes.slice(0, MAX_NOTES - 1), `+${notes.length - MAX_NOTES + 1} more`] : notes;
+  const nt = txt(f, shown.join(" · "), 10, "", COL.orangeT);
   nt.lineLimit = 3; // warnings wrap rather than get cut off
   f.addSpacer();
   const zf = new DateFormatter(); zf.dateFormat = "zzz";
-  txt(f, `${ROLL_ONLY ? "TO roll" : "TO over 50′"} · ${AC_ON ? "A/C on" : "A/C off"} · × ${SAFETY_FACTOR} · times ${zf.string(new Date())} · advisory`, 10, "", COL.label);
+  txt(f, `${ROLL_ONLY ? "TO roll" : "TO over 50′"} · ${AC_ON ? "A/C on" : "A/C off"} · LDG flaps ${LDG_FLAPS} · × ${SAFETY_FACTOR} margin · times ${zf.string(new Date())} · advisory`, 10, "", COL.label);
 }
 
 function build(ctx) {
@@ -1440,7 +1523,7 @@ function build(ctx) {
     w.addSpacer(4);
     txt(w, ctx.blockWhy, 10, "", COL.text);
     w.addSpacer();
-    txt(w, "Advisory only · use the POH and official airport data", 9, "", COL.label);
+    txt(w, "Advisory only · use the AFM and official airport data", 9, "", COL.label);
     return w;
   }
   if (!ctx.ev.best) {
@@ -1449,7 +1532,7 @@ function build(ctx) {
     const nd = ctx.ev.ends.length && ctx.ev.ends.every((e) => e.noData);
     txt(w, nd ? `NO POH DATA · ${LABEL} runways are dirt, gravel or unknown surface` : `No runway data for ${LABEL}`, 13, "semi", COL.orangeT);
     w.addSpacer();
-    txt(w, "Advisory only · use the POH and official airport data", 9, "", COL.label);
+    txt(w, "Advisory only · use the AFM and official airport data", 9, "", COL.label);
     return w;
   }
 
@@ -1468,7 +1551,7 @@ function build(ctx) {
     };
     row("🛫 Takeoff", e.to);
     w.addSpacer(2);
-    row("🛬 Landing", e.l100);
+    row(`🛬 Landing F${LDG_FLAPS}`, e.ldg);
     if (!ctx.ev.anyUsable) {
       w.addSpacer(3);
       txt(w, `⚠️ ${whyNone(ctx.ev)}`, 10, "semi", COL.redT);
@@ -1481,11 +1564,12 @@ function build(ctx) {
       txt(w, `⚠️ ${kn.slice(0, 2).join(" · ")}${kn.length > 2 ? ` · +${kn.length - 2} more` : ""}`, 10, "semi", COL.orangeT);
     }
     w.addSpacer();
-    const df = new DateFormatter();
-    df.useShortTimeStyle();
-    const wx = `${ctx.m._source !== STATION ? shortId(ctx.m._source) + " " : ""}${df.string(obsDate(ctx.m))} (${ageText(ctx.m)}) · `;
-    txt(w, `${ctx.stale ? "⚠️ cached · " : ""}${wx}${ROLL_ONLY ? "ROLL · " : ""}${ctx.weight.toLocaleString("en-US")} lb · × ${SAFETY_FACTOR}`, 10, "",
-      ctx.weight > 3600 || ctx.stale ? COL.orangeT : COL.label);
+    const wx = `${ctx.m._source !== STATION ? shortId(ctx.m._source) + " est. " : ""}${clock(ctx.m)} (${ageText(ctx.m)}) · `;
+    // Weather source and age, then the assumptions: weight (assumed or entered), A/C, takeoff
+    // basis, margin. Two lines allowed so the end is never cut off
+    const bl = txt(w, `${ctx.stale ? "⚠️ cached · " : ""}${wx}${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " asm" : ""} · A/C ${AC_ON ? "on" : "off"} · ${ROLL_ONLY ? "ROLL" : "TO 50′"} · × ${SAFETY_FACTOR}`, 9, "",
+      ctx.weight > 3600 || ctx.stale || ctx.m._source !== STATION ? COL.orangeT : COL.label);
+    bl.lineLimit = 2;
     return w;
   }
 
@@ -1521,7 +1605,7 @@ function errorWidget(msg) {
   const t = txt(w, `⚠️ ${msg}`, 12, "", COL.orangeT);
   t.lineLimit = 4;
   w.addSpacer();
-  txt(w, "Advisory only · use the POH and official airport data", 9, "", COL.label);
+  txt(w, "Advisory only · use the AFM and official airport data", 9, "", COL.label);
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   return w;
 }
@@ -1596,18 +1680,26 @@ try {
   const okPos = (la, lo) => num(la) !== null && num(lo) !== null && Math.abs(num(la)) <= 90 && Math.abs(num(lo)) <= 180 && !(num(la) === 0 && num(lo) === 0);
   WX_NM = src && okPos(met.m.lat, met.m.lon) && okPos(SITE.lat, SITE.lon)
     ? distNm({ lat: num(SITE.lat), lon: num(SITE.lon) }, { lat: num(met.m.lat), lon: num(met.m.lon) }) : null;
-  CAP_ALL = met.stale || (src && (WX_NM === null || WX_NM > 10));
+  // Never green with backup weather (any distance: it's an estimate for this airport), cached
+  // weather, or when a newer report from the station used was skipped as incomplete
+  CAP_ALL = met.stale || src || !!met.newer;
   const raw = WEIGHT_PARAM || DEFAULT_WEIGHT_LB;
+  WEIGHT_USED = raw;
   const weightNote = "";   // weight notes are in the flags and footer
   const ev = evaluate(met.m, elevFt, magVar, raw);
+  // Aircraft limitations first (AFM Section 2), each checked on its own; then the table range
+  // (a data boundary, not a limitation)
   let block = null, blockWhy = "";
-  if (raw > 3600) { block = "OVER MAX GROSS"; blockWhy = `${raw.toLocaleString("en-US")} lb · max 3,600 lb · no performance data`; }
+  const t0 = num(met.m.temp);
+  if (raw > MAX_TAKEOFF_WEIGHT_LB) { block = "OVER MAX TAKEOFF WEIGHT"; blockWhy = `${raw.toLocaleString("en-US")} lb · AFM limit 3,600 lb (2-10) · no performance numbers`; }
+  else if (elevFt > MAX_AIRPORT_ELEV_FT) { block = "ABOVE MAX AIRPORT ELEVATION"; blockWhy = `${LABEL} ${ft(elevFt)} MSL · AFM limit 10,000 ft (2-16) · no performance numbers`; }
+  else if (t0 !== null && t0 < MIN_TAKEOFF_TEMP_C) { block = "BELOW MIN TAKEOFF TEMP"; blockWhy = `${t0}°C · AFM limit −40°C (2-16) · no performance numbers`; }
   else if (SITE.magVarUnknown && !((num(met.m.wspd) ?? 1) === 0 && !(num(met.m.wgst) > 0))) {
     // Runway headings are magnetic, the wind true, and the difference here is unknown:
     // no headwind, tailwind or crosswind can be trusted (calm wind is the exception)
     block = "RUNWAY WIND UNKNOWN"; blockWhy = `Magnetic variation unknown for ${LABEL}: its runway headings can't be compared with the wind`;
-  } else if (ev.outside) { block = "OUTSIDE POH DATA"; blockWhy = `Press alt ${ft(ev.pa)} · ${Math.round(ev.t)}°C · tables end at 10,000 ft / 50°C`; }
-  widget = build({ m: met.m, stale: met.stale, ev, weight: raw, weightNote, elevFt, block, blockWhy, defaultWeight: !WEIGHT_PARAM });
+  } else if (ev.outside) { block = "OUTSIDE AFM TABLES"; blockWhy = `Press alt ${ft(ev.pa)} · ${Math.round(ev.t)}°C · tables cover SL–10,000 ft press alt, up to 50°C (table range, not a limitation) · no numbers`; }
+  widget = build({ m: met.m, stale: met.stale, newer: met.newer || null, ev, weight: raw, weightNote, elevFt, block, blockWhy, defaultWeight: !WEIGHT_PARAM });
 } catch (e) {
   console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
   widget = errorWidget(e.message || "No data");
