@@ -30,7 +30,7 @@ tafColors=between(taf,"// ---------- Colors ----------","// ---------- Data ----
 rwyColors=between(rwy,"const C = {","// ---------- Data ----------")
 tafData=between(taf,"// ---------- Data ----------","function buildWidget(taf, stale, obs) {")
 rwyFns=between(rwy,"function normalize(deg) {","function windText(m) {")+between(rwy,"function densityAltitude(m) {","// ---------- Widget ----------")
-grid=between(rwy,"// Medium: one line per runway","function buildWidget(metar, stale) {")
+grid=between(rwy,"// Medium: one line per runway","function buildWidget(metar, stale")
 out=head+tafColors+"// Runway colors\n"+rwyColors+tafData+"// ---------- Runways ----------\n"+rwyFns+grid+tail
 import re as _re
 out=_re.sub(r"\nfunction widgetSize\(\) \{\n.*?\n\}\n", "\n", out, flags=_re.S)  # unused in Large (PREVIEW_SIZE is TAF-only)
