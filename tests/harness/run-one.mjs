@@ -8,8 +8,10 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import crypto from "crypto";
+import { pathToFileURL } from "url";
 import { makeWorld } from "./world.mjs";
-import { CASES } from "../cases.mjs";
+// TDW_TEST_CASES: another cases file (used only by the runner's own tests)
+const { CASES } = await import(process.env.TDW_TEST_CASES ? pathToFileURL(process.env.TDW_TEST_CASES).href : "../cases.mjs");
 
 const [, , scriptFile, caseName] = process.argv;
 const C = CASES.find((c) => c.name === caseName);
