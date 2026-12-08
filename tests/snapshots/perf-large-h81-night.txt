@@ -3,7 +3,7 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
   [stack]  {centerAlignContent()}
     "✈️ SR22T · H81"  {boldSystemFont 14; #FFFFFF; lines 1}
     <spacer>
-    "AMA METAR 7:43 PM (17m)"  {systemFont 10; #FBBF77; lines 1}
+    "AMA est. METAR 7:43 PM (17m)"  {systemFont 10; #FBBF77; lines 1}
   <spacer 8>
   [stack]
     [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
@@ -28,7 +28,7 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
         "DA"  {systemFont 10; #94A3B8; lines 1}
         "~2,982′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
   <spacer 8>
-  [stack]  {bg #34C759@0.14; layoutVertically() setPadding(8,10,8,10)}
+  [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
       "Rwy 17"  {heavySystemFont 17; #FFFFFF; lines 1}
       "  best for wind"  {systemFont 10; #B9F5C9; lines 1}
@@ -38,11 +38,11 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · ground roll"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "41%"  {boldSystemFont 12; #B9F5C9; lines 1}
+      "41%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size NaNx10}
-      [stack]  {bg #34C759; size NaNx10}
-      [stack]  {bg #34C759@0.25; size NaNx10}
+      [stack]  {bg #F59E0B; size NaNx10}
+      [stack]  {bg #F59E0B@0.25; size NaNx10}
       <spacer>
     <spacer 2>
     [stack]  {size NaNx0}
@@ -53,12 +53,12 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · over 50′"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "56%"  {boldSystemFont 12; #B9F5C9; lines 1}
+      "56%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size NaNx10}
-      [stack]  {bg #34C759; size NaNx10}
-      [stack]  {bg #34C759@0.55; size NaNx10}
-      [stack]  {bg #34C759@0.25; size NaNx10}
+      [stack]  {bg #F59E0B; size NaNx10}
+      [stack]  {bg #F59E0B@0.55; size NaNx10}
+      [stack]  {bg #F59E0B@0.25; size NaNx10}
       <spacer>
     <spacer 2>
     [stack]  {size NaNx0}
@@ -67,14 +67,14 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
       "2,229′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 4>
     [stack]  {centerAlignContent()}
-      "🛬 Landing · over 50′"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      "🛬 Landing · over 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "63%"  {boldSystemFont 12; #B9F5C9; lines 1}
+      "63%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size NaNx10}
-      [stack]  {bg #34C759; size NaNx10}
-      [stack]  {bg #34C759@0.55; size NaNx10}
-      [stack]  {bg #34C759@0.25; size NaNx10}
+      [stack]  {bg #F59E0B; size NaNx10}
+      [stack]  {bg #F59E0B@0.55; size NaNx10}
+      [stack]  {bg #F59E0B@0.25; size NaNx10}
       <spacer>
     <spacer 2>
     [stack]  {size NaNx0}
@@ -82,9 +82,9 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
       <spacer>
       "1,867′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 4>
-    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left"  {systemFont 9; #94A3B8; lines 1}
+    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left · no-ice data"  {systemFont 9; #94A3B8; lines 1}
     <spacer 2>
-    "Flaps 50%: from 50′ 2,741′ · 69%"  {systemFont 10; #94A3B8; lines 1}
+    "Flaps 50%: from 50′ 2,741′ · 69% (reference)"  {systemFont 10; #94A3B8; lines 1}
   <spacer 7>
   [stack]
     "Other ends (+1 more)"  {systemFont 10; #94A3B8; lines 1}
@@ -103,14 +103,14 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
     "35 · 5,000′"  {systemFont 11; #E2E8F0; lines 1}
     <spacer>
     "TW 23 · XW 5L G9 TW>10   "  {systemFont 10; #F87171; lines 1}
-    "133%"  {semiboldSystemFont 11; #F87171; lines 1}
+    "141%"  {semiboldSystemFont 11; #F87171; lines 1}
     " · "  {systemFont 11; #94A3B8; lines 1}
     "143%"  {semiboldSystemFont 11; #F87171; lines 1}
   <spacer>
   [stack]
-    "weight not entered: 3,600 lb assumed · WX from AMA (9 nm) · NIGHT limits applied"  {systemFont 10; #FBBF77; lines 3}
+    "WX est. from AMA (9 nm) · weight not entered: 3,600 lb assumed · NIGHT limits applied"  {systemFont 10; #FBBF77; lines 3}
     <spacer>
-    "TO over 50′ · A/C on · × 1.25 · times CST · advisory"  {systemFont 10; #94A3B8; lines 1}
+    "TO over 50′ · A/C on · LDG flaps 100 · × 1.25 margin · times CST · advisory"  {systemFont 10; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=34.081,-103.039,36.081,-100.473&format=json
   GET https://aviationweather.gov/api/data/metar?ids=H81&format=json

@@ -1,0 +1,15 @@
+case perf-medium-kapa-minus41: TDW Perf, medium, Parameter "KAPA", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/metar/?ids=KAPA; refresh +15 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "✈️ SR22T · APA · 3,600 lb (assumed)"  {boldSystemFont 14; #FFFFFF; lines 1}
+    <spacer>
+    "METAR 7:43 PM (17m)"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 8>
+  "BELOW MIN TAKEOFF TEMP"  {heavySystemFont 15; #F87171; lines 1}
+  <spacer 4>
+  "-41°C · AFM limit −40°C (2-16) · no performance numbers"  {systemFont 10; #E2E8F0; lines 1}
+  <spacer>
+  "Advisory only · use the AFM and official airport data"  {systemFont 9; #94A3B8; lines 1}
+requests:
+  GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KAPA&format=json

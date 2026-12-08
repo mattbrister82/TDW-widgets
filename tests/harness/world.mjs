@@ -35,7 +35,7 @@ export function makeWorld(nowMs, o = {}) {
     const vis = c === "IFR" ? "2" : "10+";
     const g = wind.gst ? `G${wind.gst}` : "";
     return { icaoId: id, lat: la, lon: lo, elev: Math.round(el / 3.28084), obsTime: NOW - 17 * 60, reportTime: iso(NOW - 17 * 60),
-      temp: 4, dewp: -3, altim: 1019.6, wdir: wind.dir, wspd: wind.spd, wgst: wind.gst || null, visib: vis, clouds: sky,
+      temp: o.temp ?? 4, dewp: o.temp !== undefined ? Math.min(-3, o.temp) : -3, altim: 1019.6, wdir: wind.dir, wspd: wind.spd, wgst: wind.gst || null, visib: vis, clouds: sky,
       fltCat: c, wxString: c === "IFR" ? "BR" : null,
       rawOb: `${id} ${new Date((NOW - 1020) * 1000).toISOString().slice(8, 10)}0253Z AUTO ${String(wind.dir).padStart(3, "0")}${wind.spd}${g}KT ${vis === "2" ? "2SM BR" : "10SM"} ${sky.map((s) => `${s.cover}${String(s.base / 100).padStart(3, "0")}`).join(" ")} 04/M03 A3011 RMK AO2` };
   };
@@ -114,7 +114,9 @@ export function makeWorld(nowMs, o = {}) {
       };
       const listOr204 = (a) => (a.length ? json(a) : { status: 204, text: "" });
       if (p.endsWith("/metar") && o.metarStatus) return { status: o.metarStatus, text: o.metarStatus === 204 ? "" : "{\"error\":\"x\"}" };
-      if (p.endsWith("/metar")) return listOr204(pick(metar));
+      // opts.newerIncomplete: each station also has a newer report (5 min old) with no temperature
+      if (p.endsWith("/metar")) return listOr204(pick(metar).flatMap((m) => (o.newerIncomplete
+        ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));
       if (p.endsWith("/taf")) return listOr204(pick(taf, NO_TAF));
       if (p.endsWith("/airport")) return json(ids.map(find).filter(Boolean).map(airport));
       if (p.endsWith("/gairmet")) { const f = Number(q.get("fore") || 0) / 3; return json((gair[q.get("hazard")] || []).filter((g) => g.validTime === vtime(f))); }
