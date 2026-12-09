@@ -1,0 +1,11 @@
+case runway-medium-tx99-dir2-ambiguous: TDW Runway, medium, Parameter "TX99", at 2026-12-04T02:00:30Z
+[widget]  {bg #1E293B; refresh +5 min}
+  "🛬 TX99 RUNWAY"  {boldSystemFont 11; #94A3B8}
+  <spacer 8>
+  "⚠️ No current METAR from TX99"  {systemFont 11; #FBBF77; lines 4}
+  <spacer>
+  <spacer 1>
+  "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+requests:
+  GET https://aviationweather.gov/api/data/airport?ids=TX99&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=TX99&format=json

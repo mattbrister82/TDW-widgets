@@ -26,8 +26,8 @@
 // it (top-level await allowed), with Node's engine (V8). Scriptable runs JavaScriptCore, which can
 // differ on very new syntax, so a phone check is still the final word. It checks syntax only:
 // a name used but never defined is found by the snapshot tests (tests/run.mjs), not here.
-// --check also builds every widget twice (the output must be identical) and parses the two
-// scripts that aren't built (Airport Directory, Update TDW Widgets).
+// --check also builds every widget twice (the output must be identical) and parses the script
+// that isn't built (Update TDW Widgets).
 
 import fs from "fs";
 import path from "path";
@@ -47,9 +47,10 @@ export const WIDGETS = {
   "TDW Perf": "widgets/perf.js",
   "TDW Route": "widgets/route.js",
   "TDW NOTAM": "widgets/notam.js",
+  "Airport Directory": "widgets/directory.js",
 };
 // Scripts in scripts/ that aren't built from src/ (parsed by --check all the same)
-export const STANDALONE = ["Airport Directory", "Update TDW Widgets"];
+export const STANDALONE = ["Update TDW Widgets"];
 export const GENERATED_LINE = (tpl) =>
   `// Generated from src/${tpl} by src/build.mjs. Edit the files in src/, then run: node src/build.mjs\n`;
 

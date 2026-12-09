@@ -1227,7 +1227,9 @@ try {
   try { const fm0 = FileManager.local(); for (const n of ["lamp", "mos"]) { const p0 = cachePath(n); if (fm0.fileExists(p0)) fm0.remove(p0); } } catch (e) { /* next time */ }
   const aps = await withTimeout(Promise.all(P.codes.map((c) => airportInfo(c).catch(() => null))), Math.max(1, remainingS() - 16)).catch(() => P.codes.map(() => null));
   const missing = P.codes.filter((c, i) => !aps[i]).map(disp);
-  if (missing.length) throw Object.assign(new Error(`Couldn't find ${missing.join(", ")} (check the code; offline data from the Airport Directory script helps)`), { user: true });
+  const amb = P.codes.filter((c, i) => !aps[i]).map((c) => [c, OFFLINE_AMBIGUOUS[c] || OFFLINE_AMBIGUOUS[c.replace(/^K(?=[A-Z]{3}$)/, "")]]).find((x) => x[1]);
+  if (missing.length) throw Object.assign(new Error(amb ? `${disp(amb[0])}: code used by several airports in the airport data (${amb[1].slice(0, 3).join(", ")}): use the ICAO or FAA code`
+    : `Couldn't find ${missing.join(", ")} (check the code; offline data from the Airport Directory script helps)`), { user: true });
   const A = aps[0], B = aps[aps.length - 1];
   // Legs between the airports (a straight line when there are no waypoints); s = nm from the start
   const legs = [];

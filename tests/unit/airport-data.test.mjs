@@ -1,0 +1,233 @@
+// Airport Directory data (src/core/airport-data.js, airport-import.js, the reader in airport.js and
+// the install in widgets/directory.js): import validation, record format, identifier collisions,
+// headings, surfaces, displaced thresholds, versioned install and recovery, reading old and new
+// data, partial iCloud sync. Synthetic CSV and an in-memory file system: no network, no real data.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { loadCore } from "./load-core.mjs";
+// Values from the sandbox compared as plain data (deepEqual is strict about the realm)
+const same = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, m);
+
+// ---- Synthetic OurAirports files ----
+const AP_HEAD = "id,ident,type,name,latitude_deg,longitude_deg,elevation_ft,continent,iso_country,iso_region,municipality,scheduled_service,icao_code,iata_code,gps_code,local_code,home_link,wikipedia_link,keywords";
+const RW_HEAD = "id,airport_ref,airport_ident,length_ft,width_ft,surface,lighted,closed,le_ident,le_latitude_deg,le_longitude_deg,le_elevation_ft,le_heading_degT,le_displaced_threshold_ft,he_ident,he_latitude_deg,he_longitude_deg,he_elevation_ft,he_heading_degT,he_displaced_threshold_ft";
+const apRow = (o) => [1, o.ident, o.type || "small_airport", `"${o.name || "Test, Field"}"`, o.lat ?? 35, o.lon ?? -100, o.elev ?? 3000, "NA", o.country || "US", "US-TX", "X", "no",
+  o.icao ?? "", "", o.gps ?? "", o.local ?? "", "", "", ""].join(",");
+const rwRow = (o) => [1, 1, o.ap, o.len ?? 5000, 75, o.surf ?? "ASPH", 1, o.closed ?? 0, o.le ?? "17", o.lela ?? "", o.lelo ?? "", o.lee ?? "", o.leh ?? "", o.led ?? "",
+  o.he ?? "35", o.hela ?? "", o.helo ?? "", o.hee ?? "", o.heh ?? "", o.hed ?? ""].join(",");
+// Filler: whole-world-sized files (the importer refuses partial ones): non-US airports with a runway each
+const FILL_AP = Array.from({ length: 41000 }, (_, i) => apRow({ ident: `ZZ${i}`, country: "CA", lat: 50, lon: -100 })).join("\n");
+const FILL_RW = Array.from({ length: 26000 }, (_, i) => rwRow({ ap: `ZZ${i}` })).join("\n");
+// 1,200 plain US airports (the importer also wants a believable US count)
+const US_AP = Array.from({ length: 1200 }, (_, i) => apRow({ ident: `US${i}`, lat: 30 + i / 100, lon: -100 })).join("\n");
+const US_RW = Array.from({ length: 1200 }, (_, i) => rwRow({ ap: `US${i}` })).join("\n");
+const files = (aps, rws) => [
+  `${AP_HEAD}\n${FILL_AP}\n${US_AP}\n${aps.map(apRow).join("\n")}\n`,
+  `${RW_HEAD}\n${FILL_RW}\n${US_RW}\n${rws.map(rwRow).join("\n")}\n`];
+
+const I = loadCore(["core/airport-data.js", "core/airport-import.js"], ["buildAirportData", "parseCsvStrict", "surfaceKind"],
+  { NET_OK: () => true });
+const OPTS = { countries: ["US"], types: ["small_airport", "medium_airport", "large_airport"], gen: "20261208T230000Z", now: Date.UTC(2026, 11, 8, 23) };
+const build = (aps, rws, extra = {}) => I.buildAirportData(...files(aps, rws), { ...OPTS, ...extra });
+const rec = (b, code) => (b.shards[code.slice(-1)] || {})[code];
+
+test("valid airport and runway: schema 2 record, true headings, published and unknown displaced thresholds", () => {
+  const b = build([{ ident: "KABC", gps: "KABC", local: "ABC", lat: 35.5, lon: -101.5, elev: 3600 }],
+    [{ ap: "KABC", len: 6000, leh: "172.4", heh: "352.4", led: "300", hed: "", lee: "3600.5", hee: "3590" }]);
+  assert.equal(b.ok, true, b.problems.join("; "));
+  const r = rec(b, "KABC");
+  same(r.slice(0, 3), [35.5, -101.5, 3600]); assert.equal(r[4], "KABC");
+  const w = r[3][0];
+  same(w.slice(0, 7), ["17", "35", 172.4, 352.4, 6000, 5700, 6000]);   // heading precision kept
+  assert.equal(w[9], null); assert.equal(w[10], 0);
+  assert.equal(w[11], 300); assert.equal(w[12], null);                           // blank threshold: unknown, not 0
+  assert.equal(w[13], "data");
+  assert.equal(rec(b, "ABC")[4], "KABC");                                        // local code finds the same airport
+  assert.equal(b.manifest.schema, 2); assert.equal(b.manifest.gen, OPTS.gen);
+  assert.match(b.manifest.source, /not FAA-verified/);
+});
+
+test("download checks: truncated, damaged, missing columns, BOM, too few records, mismatched files, big drop", () => {
+  const [a, r] = files([], []);
+  assert.equal(I.buildAirportData(a.slice(0, a.length - 40), r, OPTS).ok, false);           // cut mid-record
+  assert.ok(I.buildAirportData(a + '1,"open', r, OPTS).problems.some((p) => /quoted field/.test(p)));
+  assert.ok(I.buildAirportData(a.replace("latitude_deg", "lat"), r, OPTS).problems.some((p) => /missing columns latitude_deg/.test(p)));
+  const bom = I.buildAirportData("\uFEFF" + a, r, OPTS); assert.equal(bom.ok, true, bom.problems.join("; "));   // byte order mark
+  assert.ok(I.buildAirportData(`${AP_HEAD}\n${US_AP}\n`, r, OPTS).problems.some((p) => /only 1200 records/.test(p)));
+  const r2 = r.replace(/,ZZ(\d+),/g, ",QQ$1,");                                              // runways name unknown airports
+  assert.ok(I.buildAirportData(a, r2, OPTS).problems.some((p) => /don't match/.test(p)));
+  assert.ok(build([], [], { prev: { airports: 5000 } }).problems.some((p) => /only 1200 airports \(the data in use has 5000\)/.test(p)));
+  const p = I.parseCsvStrict('a,b\n"x ""q"", y",2\n');
+  same(p.rows[0], ['x "q", y', "2"]);                                            // quotes and escapes
+});
+
+test("invalid coordinates, elevations and runway values are rejected or left unknown, and logged", () => {
+  const b = build([{ ident: "KBAD", lat: 95, lon: -100 }, { ident: "KZER", lat: 0, lon: 0 }, { ident: "KELV", elev: 99999 }, { ident: "KRWY" }],
+    [{ ap: "KELV" }, { ap: "KRWY", len: 0 }, { ap: "KRWY", le: "18", he: "35" }, { ap: "KRWY", le: "09", he: "27", led: "-5", hed: "9000", len: 4000, lee: "70000" }]);
+  assert.equal(b.ok, true);
+  assert.equal(rec(b, "KBAD") ?? null, null); assert.equal(rec(b, "KZER") ?? null, null);
+  assert.equal(rec(b, "KELV")[2], null);
+  const w = rec(b, "KRWY")[3];
+  assert.equal(w.length, 1);                                                                 // zero length, 18/35: rejected
+  assert.equal(w[0][11], null); assert.equal(w[0][12], null); assert.equal(w[0][7], null);  // -5, 9000 >= length, 70000 ft
+  const rj = b.manifest.validation.rejected;
+  for (const k of ["airport: invalid coordinates", "airport: invalid elevation (left unknown)", "runway: missing, zero, negative or impossible length",
+    "runway: invalid or non-reciprocal identifiers", "runway: invalid displaced threshold (left unknown)", "runway: invalid end elevation (left unknown)"]) assert.ok(rj[k] >= 1, k);
+});
+
+test("identifier collisions: ident outranks other codes; a tie is ambiguous, never a pick", () => {
+  const b = build([{ ident: "KONE", local: "XYZ" }, { ident: "XYZ", lat: 40 }, { ident: "KTWO", gps: "TX99" }, { ident: "KTRE", gps: "TX99" }],
+    [{ ap: "KONE" }, { ap: "XYZ" }, { ap: "KTWO" }, { ap: "KTRE" }]);
+  assert.equal(rec(b, "XYZ")[4], "XYZ");                      // the airport whose ident it is
+  same(rec(b, "TX99"), { amb: ["KTRE", "KTWO"] }); // two GPS codes the same
+  assert.equal(b.manifest.ambiguousCodes, 1);
+  const d = build([{ ident: "KDUP" }, { ident: "KDUP", lat: 41 }], [{ ap: "KDUP" }]);
+  assert.equal(rec(d, "KDUP") ?? null, null);                 // contradictory duplicate idents: neither
+});
+
+test("headings: published, reciprocal of one, end coordinates, runway number (magnetic, approx); bad pairs not used", () => {
+  const b = build([{ ident: "KH1" }, { ident: "KH2" }, { ident: "KH3" }, { ident: "KH4" }, { ident: "KH5" }], [
+    { ap: "KH1", heh: "353" },                                                          // only one end published
+    { ap: "KH2", leh: "170", heh: "300" },                                              // not reciprocal
+    { ap: "KH3", lela: "35", lelo: "-100", hela: "35.0137", helo: "-100", len: 5000 },  // ends 5,000 ft apart, due north
+    { ap: "KH4", lela: "35", lelo: "-100", hela: "35", helo: "-100" },                  // coincident ends
+    { ap: "KH5", le: "1", he: "19" }]);
+  const h = (c) => rec(b, c)[3][0];
+  same([h("KH1")[2], h("KH1")[3], h("KH1")[13]], [173, 353, "recip"]);
+  same([h("KH2")[2], h("KH2")[13], h("KH2")[10]], [170, "number", 1]);  // dropped, no coords: number
+  assert.ok(Math.abs(h("KH3")[2] - 0) < 0.5 || Math.abs(h("KH3")[2] - 360) < 0.5); assert.equal(h("KH3")[13], "coords");
+  assert.equal(h("KH4")[13], "number");
+  same(h("KH5").slice(0, 2), ["01", "19"]);                               // "1" padded
+});
+
+test("surfaces: recognized paved only; unknown and mixed never paved; water, closed runways and closed airports left out", () => {
+  const S = I.surfaceKind;
+  assert.equal(S("ASPH"), null); assert.equal(S("CONC-TRTD"), null); assert.equal(S("ASPH-G"), null);
+  assert.equal(S("ASPH-TURF"), "grass"); assert.equal(S("CONC-GRVL"), "gravel"); assert.equal(S("ASPH-DIRT"), "dirt");
+  assert.equal(S(""), "unknown"); assert.equal(S("PER"), "unknown"); assert.equal(S("BIT"), "unknown"); assert.equal(S("XYZ"), "unknown");
+  assert.equal(S("WATER"), "water");
+  const b = build([{ ident: "KS1" }, { ident: "KS2", type: "closed" }],
+    [{ ap: "KS1", surf: "TURF-DIRT" }, { ap: "KS1", le: "09", he: "27", surf: "WATER" }, { ap: "KS1", le: "04", he: "22", closed: 1 }, { ap: "KS2" }]);
+  assert.equal(rec(b, "KS1")[3].length, 1); assert.equal(rec(b, "KS1")[3][0][9], "dirt");
+  assert.equal(rec(b, "KS2") ?? null, null);
+});
+
+test("duplicate runway records: identical kept once, contradictory dropped", () => {
+  const b = build([{ ident: "KD1" }, { ident: "KD2" }], [{ ap: "KD1" }, { ap: "KD1" }, { ap: "KD2", len: 5000 }, { ap: "KD2", len: 6000 }]);
+  assert.equal(rec(b, "KD1")[3].length, 1);
+  assert.equal(rec(b, "KD2")[3].length, 0);
+});
+
+// ---- Reader and install, on an in-memory file system ----
+function memFS({ icloudPending = [], failWrite = null } = {}) {
+  const files = new Map(), dirs = new Set(["/docs"]);
+  let writes = 0;
+  return {
+    files, dirs,
+    documentsDirectory: () => "/docs", joinPath: (a, b) => `${a}/${b}`,
+    fileExists: (p) => files.has(p) || dirs.has(p), isDirectory: (p) => dirs.has(p),
+    readString: (p) => { if (!files.has(p)) throw new Error("no file"); return files.get(p); },
+    writeString: (p, t) => { writes++; if (failWrite && failWrite(p, writes)) throw new Error("disk full"); files.set(p, t); },
+    createDirectory: (p) => dirs.add(p),
+    remove: (p) => { dirs.delete(p); for (const k of [...files.keys()]) if (k === p || k.startsWith(p + "/")) files.delete(k); for (const d of [...dirs]) if (d.startsWith(p + "/")) dirs.delete(d); },
+    listContents: (p) => [...new Set([...files.keys(), ...dirs].filter((k) => k.startsWith(p + "/")).map((k) => k.slice(p.length + 1).split("/")[0]))],
+    isFileStoredIniCloud: () => icloudPending.length > 0, isFileDownloaded: (p) => !icloudPending.some((x) => p.endsWith(x)),
+    downloadFileFromiCloud: async () => { throw new Error("offline"); },
+  };
+}
+const put = (fm, path, obj) => { const parts = path.split("/"); for (let i = 2; i < parts.length; i++) fm.dirs.add(parts.slice(0, i).join("/")); fm.files.set(path, typeof obj === "string" ? obj : JSON.stringify(obj)); };
+const RW = (lda1 = 4800) => [["17", "35", 172, 352, 5000, lda1, 5000, 3600, 3590, null, 0, lda1 === 5000 ? null : 5000 - lda1, null, "data"]];
+const gen = (fm, g, recs, extra = {}) => {
+  const shards = {};
+  for (const [k, r] of Object.entries(recs)) (shards[k.slice(-1)] = shards[k.slice(-1)] || {})[k] = r;
+  for (const [c, s] of Object.entries(shards)) put(fm, `/docs/Airport Data/gen-${g}/${c}.json`, s);
+  put(fm, `/docs/Airport Data/gen-${g}/manifest.json`, { schema: 2, gen: g, downloaded: "2026-12-01T00:00:00Z", airports: 1,
+    files: Object.fromEntries(Object.entries(shards).map(([c, s]) => [c, Object.keys(s).length])), ...extra });
+};
+function reader(fm, netOk = true) {
+  return loadCore(["core/airport.js"], ["loadOffline", "OFFLINE_AMBIGUOUS"],
+    { FileManager: { iCloud: () => fm, local: () => memFS() }, args: { widgetParameter: "" }, Request: class {}, Date });
+}
+const R = (fm) => { const r = reader(fm); return { look: (id) => r.loadOffline(id), amb: r.OFFLINE_AMBIGUOUS }; };
+
+test("reader: current generation, with LDA flagged unknown when no threshold was given", async () => {
+  const fm = memFS();
+  gen(fm, "20261201T000000Z", { KAAA: [35, -100, 3000, RW(4800), "KAAA"], KBBB: [36, -100, 3000, RW(5000), "KBBB"] });
+  put(fm, "/docs/Airport Data/current.json", { schema: 2, gen: "20261201T000000Z", previous: null });
+  const r = R(fm);
+  const a = await r.look("KAAA"), b = await r.look("KBBB");
+  assert.equal(a.gen, "20261201T000000Z"); assert.equal(a.schema, 2); assert.equal(a.ident, "KAAA");
+  same(a.runways[0].ldaUnknown, [false, true]);   // 17: 200 ft published; 35: not given
+  same(b.runways[0].ldaUnknown, [true, true]);
+  assert.equal(a.updated, Date.parse("2026-12-01T00:00:00Z"));
+});
+
+test("reader: partial sync, damaged file or missing pointer fall back to a complete generation; never to older data for a removed airport", async () => {
+  const fm = memFS({ icloudPending: ["gen-20261208T000000Z/A.json"] });
+  gen(fm, "20261201T000000Z", { KAAA: [35, -100, 3000, RW(), "KAAA"], KOLD: [37, -100, 3000, RW(), "KOLD"] });
+  gen(fm, "20261208T000000Z", { KAAA: [35.1, -100, 3000, RW(), "KAAA"], KBBB: [36, -100, 3000, RW(), "KBBB"] });
+  put(fm, "/docs/Airport Data/current.json", { schema: 2, gen: "20261208T000000Z", previous: "20261201T000000Z" });
+  let r = R(fm);
+  // A.json of the new generation not downloaded yet (and no time to): the previous generation's
+  assert.equal((await r.look("KAAA")).lat, 35);
+  assert.equal((await r.look("KBBB")).lat, 36);               // B.json synced: the new generation
+  assert.equal(await r.look("KOLD"), null);                   // gone from the new, complete data: not brought back
+  // Damaged file in the new generation: the previous one
+  const fm2 = memFS();
+  gen(fm2, "20261201T000000Z", { KAAA: [35, -100, 3000, RW(), "KAAA"] });
+  gen(fm2, "20261208T000000Z", { KAAA: [35.1, -100, 3000, RW(), "KAAA"] });
+  fm2.files.set("/docs/Airport Data/gen-20261208T000000Z/A.json", '{"KAAA": [35.1, -1');
+  put(fm2, "/docs/Airport Data/current.json", { schema: 2, gen: "20261208T000000Z", previous: "20261201T000000Z" });
+  assert.equal((await R(fm2).look("KAAA")).lat, 35);
+  // Pointer damaged: the newest generations by name
+  fm2.files.set("/docs/Airport Data/current.json", "{");
+  fm2.files.set("/docs/Airport Data/gen-20261208T000000Z/A.json", JSON.stringify({ KAAA: [35.1, -100, 3000, RW(), "KAAA"] }));
+  assert.equal((await R(fm2).look("KAAA")).lat, 35.1);
+});
+
+test("reader: schema 1 data still read (and preferred over nothing); ambiguous codes return no airport", async () => {
+  const fm = memFS();
+  put(fm, "/docs/Airport Data/A.json", { KAAA: [35, -100, 3000, [["17", "35", 172, 352, 5000, 4800, 5000, 3600, 3590, null, 0]]] });
+  put(fm, "/docs/Airport Data/info.json", { updated: "2026-06-01T00:00:00Z", airports: 1 });
+  const a = await R(fm).look("KAAA");
+  assert.equal(a.schema, 1); same(a.runways[0].ldaUnknown, [false, true]);
+  // Schema 2 written next to it: read first; the schema 1 files stay
+  gen(fm, "20261208T000000Z", { KAAA: [35.2, -100, 3000, RW(), "KAAA"], TX99: { amb: ["KTRE", "KTWO"] } });
+  put(fm, "/docs/Airport Data/current.json", { schema: 2, gen: "20261208T000000Z", previous: null });
+  const r = R(fm);
+  assert.equal((await r.look("KAAA")).lat, 35.2);
+  assert.equal(await r.look("TX99"), null);
+  same([...r.amb.TX99], ["KTRE", "KTWO"]);
+});
+
+// ---- Install (widgets/directory.js) ----
+const D = (fm) => loadCore(["core/airport-data.js", "core/airport-import.js",
+  { file: "widgets/directory.js", from: "// Writes a generation", to: "async function run()", raw: true }], ["install"], { NET_OK: () => true });
+const built = (g) => ({ shards: { A: { KAAA: [35, -100, 3000, RW(), "KAAA"] }, B: { KBBB: [36, -100, 3000, RW(), "KBBB"] } },
+  manifest: { schema: 2, gen: g, files: { A: 1, B: 1 }, airports: 2 } });
+
+test("install: new generation written and checked before the switch; previous kept, older removed, schema 1 untouched", async () => {
+  const fm = memFS();
+  put(fm, "/docs/Airport Data/A.json", { KAAA: [35, -100, 3000, []] });             // schema 1 files
+  const inst = D(fm).install;
+  await inst(fm, built("20261201T000000Z"));
+  await inst(fm, built("20261205T000000Z"));
+  await inst(fm, built("20261208T000000Z"));
+  const ptr = JSON.parse(fm.files.get("/docs/Airport Data/current.json"));
+  assert.equal(ptr.gen, "20261208T000000Z"); assert.equal(ptr.previous, "20261205T000000Z");
+  assert.ok(fm.files.has("/docs/Airport Data/gen-20261205T000000Z/A.json"));
+  assert.ok(!fm.dirs.has("/docs/Airport Data/gen-20261201T000000Z"));
+  assert.ok(fm.files.has("/docs/Airport Data/A.json"));
+  assert.equal((await R(fm).look("KBBB")).gen, "20261208T000000Z");
+});
+
+test("install: a failed write leaves the data in use untouched and says so", async () => {
+  const fm = memFS();
+  await D(fm).install(fm, built("20261201T000000Z"));
+  const failing = memFS({ failWrite: (p) => p.endsWith("gen-20261208T000000Z/B.json") });
+  for (const [k, v] of fm.files) failing.files.set(k, v); for (const d of fm.dirs) failing.dirs.add(d);
+  await assert.rejects(D(failing).install(failing, built("20261208T000000Z")), (e) => e.stage === "write");
+  assert.equal(JSON.parse(failing.files.get("/docs/Airport Data/current.json")).gen, "20261201T000000Z");
+  assert.ok(!failing.dirs.has("/docs/Airport Data/gen-20261208T000000Z"));          // partial copy removed
+  assert.equal((await R(failing).look("KAAA")).gen, "20261201T000000Z");
+});

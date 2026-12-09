@@ -1,0 +1,10 @@
+case route-large-tdw-tx99-9500-dir2-ambiguous: TDW Route, large, Parameter "TDW TX99 9500", at 2026-12-04T02:00:30Z
+[widget]  {bg #111827; refresh +10 min}
+  "✈️ TDW Route"  {boldSystemFont 13; #94A3B8; lines 1}
+  <spacer 8>
+  "⚠️ TX99: code used by several airports in the airport data (KTRE, KTWO): use the ICAO or FAA code"  {systemFont 12; #FBBF77; lines 4}
+  <spacer>
+  "Parameter: FROM [VIA ...] TO ALTITUDE [time] [IFR], e.g. "T82 MTJ 14000", "TDW CDS SNL 9500" or "TDW SNL 9000 IFR""  {systemFont 9; #94A3B8; lines 2}
+  "Advisory only · get a full briefing"  {systemFont 9; #64748B; lines 1}
+requests:
+  GET https://aviationweather.gov/api/data/airport?ids=TX99&format=json
