@@ -2855,13 +2855,14 @@ function buildRoute(ctx) {
   else if (ws && ws.noWind && ctx.model) rtxt(w, `* No model winds on ${Math.round((ws.noWind / ws.segs) * 100)}% of the route: no-wind time used there`, 9, "", R.warn);
   // Fuel estimate (AFM tables; no reserve or alternate checked)
   const fu = ctx.fuel;
-  const r1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
   // Compared with full tanks only (your actual fuel isn't known): over the usable fuel, or less than
   // a 45-minute reserve at the 75% flow left, is flagged
   const res45 = (CRUISE_GPH * 45) / 60;
   // Two lines allowed (iPhone width): never cut off
-  if (fu) rtxt(w, `⛽ ~${Math.ceil(fu.total)} gal${fu.est ? "*" : ""} at ${CRUISE_POWER_PCT}% (${CRUISE_GPH} gph): taxi ${r1(fu.taxi)} · climb ${r1(fu.climb)} · cruise+desc ${r1(fu.cruise)}` +
-    (fu.total > USABLE_GAL ? ` · MORE THAN ${USABLE_GAL} USABLE` : fu.total + res45 > USABLE_GAL ? ` · under 45 min reserve even from full tanks` : ` · AFM est., checked vs full tanks only`),
+  // Owner's choice: total only (taxi, climb and cruise/descent parts not shown); the full-tank
+  // warnings are added only when they apply
+  if (fu) rtxt(w, `⛽ ~${Math.ceil(fu.total)} gal${fu.est ? "*" : ""} at ${CRUISE_POWER_PCT}% (${CRUISE_GPH} gph)` +
+    (fu.total > USABLE_GAL ? ` · MORE THAN ${USABLE_GAL} USABLE` : fu.total + res45 > USABLE_GAL ? ` · under 45 min reserve even from full tanks` : ""),
     10, "semi", fu.total > USABLE_GAL ? R.red : fu.total + res45 > USABLE_GAL ? R.warn : R.text, 2);
   else rtxt(w, "⛽ Fuel: can't compute (wind ≥ airspeed in part)", 10, "semi", R.warn);
   // Oxygen (14 CFR 91.211; altitudes here are MSL, close to but not the cabin pressure altitude)
