@@ -9,7 +9,7 @@ case route-large-tdw-cds-snl-9500: TDW Route, large, Parameter "TDW CDS SNL 9500
   <image drawing #1: 787 calls, sha1 ad4b9e1f6345>  {size 300x188.38}
   <spacer 3>
   "9,500: TW 26 kt avg · OAT -8/-7°C · 0°C 5,300–6,000"  {semiboldSystemFont 10; #E2E8F0; lines 1}
-  "⛽ ~25 gal: taxi 1.5 · climb 2.1 · cruise+desc 20.5 (75%, 16.4 gph) · AFM est., no wind/temp margin"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+  "⛽ ~25 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "⏱ Wind only: 17,500 ft 4 min faster · ICE AIRMET, model icing est. 40 nm, O2 required"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 47 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near OKC (+1 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
