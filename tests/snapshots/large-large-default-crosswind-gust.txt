@@ -133,7 +133,6 @@ case large-large-default-crosswind-gust: TDW Large, large, Parameter "", at 2026
     <spacer>
   <spacer 2>
   [stack]
-    <spacer>
     "⚠️ AMA est. METAR 7:43 PM (17m, 7 nm)"  {systemFont 10; #FFD9A8; lines 1}
   <spacer 2>
   "Wind alignment only · Check NOTAMs · Not a briefing"  {systemFont 9; #94A3B8; lines 1}

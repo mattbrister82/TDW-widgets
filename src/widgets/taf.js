@@ -221,7 +221,10 @@ function buildMedium(w, ctx) {
   left.addSpacer();
   if (addWarningLines(left, warnings, 2)) left.addSpacer(1);
   if (taf && !started) addLine(left, `TAF starts ${dayTimeText(taf.validTimeFrom)}`, Font.semiboldSystemFont(9), WARN);
-  addMetarAge(left, obs);
+  // Narrow column: a backup report's line ("⚠️ AMA est. METAR 9:53 PM (40m, 6 nm)") wraps to a
+  // second line rather than losing the age and distance
+  const ma = addMetarAge(left, obs);
+  if (ma) ma.lineLimit = 2;
 
   // Right column: timeline with wind (4 rows, leaving room for the advisory)
   const right = body.addStack();

@@ -1804,8 +1804,7 @@ function addWarningLines(stack, warnings, max, minScale = 0.75) {
 function addMetarAge(stack, obs, size = 9, minScale = 0.75) {
   if (!obs || !obs.time) {
     const why = missingWhy("metar");   // the service had no recent report, or couldn't be reached
-    addLine(stack, why ? `⚠️ METAR not received · ${why}` : "⚠️ No recent METAR", Font.semiboldSystemFont(size), WARN);
-    return;
+    return addLine(stack, why ? `⚠️ METAR not received · ${why}` : "⚠️ No recent METAR", Font.semiboldSystemFont(size), WARN);
   }
   const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
   const old = ageM > METAR_OLD_MINUTES;
@@ -1820,6 +1819,7 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75) {
   const t = addLine(stack, `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} est. ` : ""}METAR ${df.string(obs.time)} (${age}${nm !== null ? `, ${nm} nm` : ""})`,
     Font.systemFont(size), old || other ? WARN : FAINT);
   t.minimumScaleFactor = minScale;   // small: shrinks further rather than cut off the age at the end
+  return t;                          // the caller may allow a second line
 }
 
 // "Issued 5:20 PM · KAMA", or "⚠️ Cached 5:20 PM · KAMA" when offline.
@@ -2008,7 +2008,10 @@ function buildMedium(w, ctx) {
   left.addSpacer();
   if (addWarningLines(left, warnings, 2)) left.addSpacer(1);
   if (taf && !started) addLine(left, `TAF starts ${dayTimeText(taf.validTimeFrom)}`, Font.semiboldSystemFont(9), WARN);
-  addMetarAge(left, obs);
+  // Narrow column: a backup report's line ("⚠️ AMA est. METAR 9:53 PM (40m, 6 nm)") wraps to a
+  // second line rather than losing the age and distance
+  const ma = addMetarAge(left, obs);
+  if (ma) ma.lineLimit = 2;
 
   // Right column: timeline with wind (4 rows, leaving room for the advisory)
   const right = body.addStack();
