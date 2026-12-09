@@ -9,7 +9,7 @@ case route-large-tdw-snl-10500: TDW Route, large, Parameter "TDW SNL 10500", at 
   <image drawing #1: 963 calls, sha1 4fdb534bcb22>  {size 300x188.38}
   <spacer 3>
   "10,500: TW 30 kt avg · OAT -10/-10°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
-  "⛽ ~22 gal: taxi 1.5 · climb 2.5 · cruise+desc 18.0 (75%, 16.4 gph) · AFM est., no wind/temp margin"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+  "⛽ ~22 gal at 75% (16.4 gph): taxi 1.5 · climb 2.5 · cruise+desc 18.0 · AFM est., checked vs full tanks only"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "⏱ Wind only: no altitude 6,500–16,500 saves 3 min or more"  {systemFont 10; #94A3B8; lines 1}
   "🛩️ PIREP MOD ICE 8,000 near CSM · 40 min ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
