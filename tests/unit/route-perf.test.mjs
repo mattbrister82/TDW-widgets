@@ -88,3 +88,11 @@ test("chart width fills the large widget: phones unchanged, iPads by their short
   assert.equal(C.chartWidth(810, 1080, true), 296);
   assert.equal(C.chartWidth(744, 1133, true), 281);
 });
+
+test("footer source warning: saved, partly saved and missing named once; data credit is separate", () => {
+  const C = loadCore([{ file: W, from: "// Footer warning for sources", to: "// ---------- Run ----------", raw: true }], ["sourceNote"], {});
+  assert.equal(C.sourceNote({ model: "live", taf: "live" }), "");
+  // MOS split by area: one box saved, one missing -> said once, not under both headings
+  assert.equal(C.sourceNote({ "mos-1": "cached", "mos-2": "failed", model: "live" }), "⚠️ GFS MOS: part saved copy, part didn't load. ");
+  assert.equal(C.sourceNote({ "mos-1": "cached", lamp: "failed", "taf-2": "failed" }), "⚠️ saved copy: GFS MOS · didn't load: LAMP, TAF (part of the strip). ");
+});
