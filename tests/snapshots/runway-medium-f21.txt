@@ -49,14 +49,13 @@ case runway-medium-f21: TDW Runway, medium, Parameter "F21", at 2026-12-04T02:00
           <spacer>
           "XW 14L G23"  {semiboldSystemFont 10; #CBD5E1; lines 1}
   <spacer>
-  [stack]  {centerAlignContent()}
-    "DA≈1,140′ CDS wx"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  [stack]  {bottomAlignContent()}
+    [stack]  {layoutVertically()}
+      "DA≈1,140′ CDS wx"  {semiboldSystemFont 10; #FBBF77; lines 1}
+      <spacer 1>
+      "⚠️ CDS est. METAR 7:43 PM (17m, 22 nm)"  {systemFont 9; #FBBF77; lines 1}
     <spacer>
-    "CDS METAR 7:43 PM CST (17m)"  {systemFont 9; #FBBF77; lines 1}
-  <spacer 2>
-  "⚠️ CDS wx est. (22 nm)"  {systemFont 8; #FBBF77; lines 2}
-  <spacer 1>
-  "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+    "Wind alignment only · check NOTAMs · CST"  {systemFont 8; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=33.740,-101.807,35.740,-99.252&format=json
   GET https://aviationweather.gov/api/data/metar?ids=F21&format=json

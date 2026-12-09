@@ -49,14 +49,15 @@ case runway-medium-klbb: TDW Runway, medium, Parameter "KLBB", at 2026-12-04T02:
           <spacer>
           "XW 13L G23"  {semiboldSystemFont 10; #CBD5E1; lines 1}
   <spacer>
-  [stack]  {centerAlignContent()}
-    "DA≈2,600′"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+  [stack]  {bottomAlignContent()}
+    [stack]  {layoutVertically()}
+      "DA≈2,600′"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+      <spacer 1>
+      "METAR 7:43 PM (17m)"  {systemFont 9; #94A3B8; lines 1}
+      <spacer 1>
+      "⚠️ hdg est. (±5° assumed)"  {systemFont 8; #FBBF77; lines 2}
     <spacer>
-    "METAR 7:43 PM CST (17m)"  {systemFont 9; #94A3B8; lines 1}
-  <spacer 2>
-  "⚠️ hdg est. (±5° assumed)"  {systemFont 8; #FBBF77; lines 2}
-  <spacer 1>
-  "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+    "Wind alignment only · check NOTAMs · CST"  {systemFont 8; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/airport?ids=KLBB&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KLBB&format=json

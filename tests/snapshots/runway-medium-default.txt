@@ -49,14 +49,13 @@ case runway-medium-default: TDW Runway, medium, Parameter "", at 2026-12-04T02:0
           <spacer>
           "XW 9L G15"  {semiboldSystemFont 10; #CBD5E1; lines 1}
   <spacer>
-  [stack]  {centerAlignContent()}
-    "DA≈3,060′ AMA wx"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  [stack]  {bottomAlignContent()}
+    [stack]  {layoutVertically()}
+      "DA≈3,060′ AMA wx"  {semiboldSystemFont 10; #FBBF77; lines 1}
+      <spacer 1>
+      "⚠️ AMA est. METAR 7:43 PM (17m, 7 nm)"  {systemFont 9; #FBBF77; lines 1}
     <spacer>
-    "AMA METAR 7:43 PM CST (17m)"  {systemFont 9; #FBBF77; lines 1}
-  <spacer 2>
-  "⚠️ AMA wx est. (7 nm)"  {systemFont 8; #FBBF77; lines 2}
-  <spacer 1>
-  "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+    "Wind alignment only · check NOTAMs · CST"  {systemFont 8; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KTDW&format=json
