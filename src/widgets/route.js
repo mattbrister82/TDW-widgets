@@ -1125,11 +1125,10 @@ function buildRoute(ctx) {
   w.addSpacer();
   // Sources and the advisory
   const src = Object.entries(SOURCES).filter(([, v]) => v !== "live");
-  const NAMES = { stations: "METAR/TAF", cwa: "CWA", pirep: "PIREP", gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model", lamp: "LAMP", mos: "GFS MOS", nws: "NWS" };
-  const grp = (st) => [...new Set(src.filter(([, v]) => v === st).map(([k]) => NAMES[k.replace(/-.*$/, "")] || k))];
-  const srcNote = src.length ? `⚠️ ${[grp("cached").length ? `saved copy: ${grp("cached").join(", ")}` : "", grp("failed").length ? `didn't load: ${grp("failed").join(", ")}${grp("failed").some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}` : ""].filter(Boolean).join(" · ")} · ` : "";
+  const srcNote = sourceNote(SOURCES);
   if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
-  rtxt(w, `${srcNote}Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · ${zone()} · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
+  // The data sources always used (a credit, not a status): labelled so they never read as part of the warning
+  rtxt(w, `${srcNote}Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · ${zone()} · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
   return w;
 }
 
@@ -1144,6 +1143,19 @@ function routeError(msg) {
   rtxt(w, "Advisory only · get a full briefing", 9, "", R.faint);
   w.refreshAfterDate = new Date(Date.now() + 10 * 60000);
   return w;
+}
+
+// Footer warning for sources that weren't live: "" when all were. A source can be split by area
+// (several MOS or TAF requests): partly saved copy, partly missing, said once.
+function sourceNote(sources) {
+  const src = Object.entries(sources).filter(([, v]) => v !== "live");
+  const NAMES = { stations: "METAR/TAF", cwa: "CWA", pirep: "PIREP", gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model", lamp: "LAMP", mos: "GFS MOS", nws: "NWS" };
+  const grp = (st) => [...new Set(src.filter(([, v]) => v === st).map(([k]) => NAMES[k.replace(/-.*$/, "")] || k))];
+  const cached = grp("cached"), failed = grp("failed"), both = cached.filter((n) => failed.includes(n));
+  const onlyC = cached.filter((n) => !both.includes(n)), onlyF = failed.filter((n) => !both.includes(n));
+  return src.length ? `⚠️ ${[onlyC.length ? `saved copy: ${onlyC.join(", ")}` : "",
+    both.length ? `${both.join(", ")}: part saved copy, part didn't load` : "",
+    onlyF.length ? `didn't load: ${onlyF.join(", ")}` : ""].filter(Boolean).join(" · ")}${failed.some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}. ` : "";
 }
 
 // ---------- Run ----------

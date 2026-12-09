@@ -16,7 +16,7 @@ case route-large-tdw-snl-10500: TDW Route, large, Parameter "TDW SNL 10500", at 
   "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 Model icing est. on your path · 182 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
-  "Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · CST · not a briefing"  {systemFont 8; #64748B; lines 2}
+  "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · CST · not a briefing"  {systemFont 8; #64748B; lines 2}
 drawing #1: 963 calls, sha1 4fdb534bcb22
   text "SFC"
   text "5k"
