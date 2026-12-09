@@ -8,7 +8,7 @@ import { cycleFor, parseCycle, cycleInfo } from "../../tools/nasr/cycle.mjs";
 const BASE_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "STATE_CODE", "ARPT_ID", "CITY", "ARPT_NAME", "ICAO_ID", "LAT_DECIMAL",
   "LONG_DECIMAL", "ELEV", "MAG_VARN", "MAG_HEMIS", "MAG_VARN_YEAR", "ARPT_STATUS"];
 const RWY_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "ARPT_ID", "RWY_ID", "RWY_LEN", "RWY_WIDTH", "SURFACE_TYPE_CODE", "COND"];
-const END_H = ["EFF_DATE", "SITE_NO", "ARPT_ID", "RWY_ID", "RWY_END_ID", "TRUE_ALIGNMENT", "LAT_DECIMAL", "LONG_DECIMAL",
+const END_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "ARPT_ID", "RWY_ID", "RWY_END_ID", "TRUE_ALIGNMENT", "LAT_DECIMAL", "LONG_DECIMAL",
   "RWY_END_ELEV", "DISPLACED_THR_LEN", "TKOF_RUN_AVBL", "TKOF_DIST_AVBL", "ACLT_STOP_DIST_AVBL", "LNDG_DIST_AVBL"];
 const EFF = "2026/11/26";
 const csv = (h, rows) => [h.join(","), ...rows.map((o) => h.map((c) => {
@@ -18,13 +18,15 @@ const csv = (h, rows) => [h.join(","), ...rows.map((o) => h.map((c) => {
 const base = (o) => ({ EFF_DATE: EFF, SITE_TYPE_CODE: "A", STATE_CODE: "TX", CITY: "TEST", ARPT_NAME: "TEST FIELD", ICAO_ID: "",
   LAT_DECIMAL: 35, LONG_DECIMAL: -101, ELEV: 3000, MAG_VARN: 8, MAG_HEMIS: "E", MAG_VARN_YEAR: 2020, ARPT_STATUS: "O", ...o });
 const rwy = (o) => ({ EFF_DATE: EFF, SITE_TYPE_CODE: "A", RWY_ID: "17/35", RWY_LEN: 5000, RWY_WIDTH: 75, SURFACE_TYPE_CODE: "ASPH", COND: "G", ...o });
-const end = (o) => ({ EFF_DATE: EFF, RWY_ID: "17/35", TRUE_ALIGNMENT: 180, LAT_DECIMAL: 35, LONG_DECIMAL: -101, RWY_END_ELEV: 3000, ...o });
+const end = (o) => ({ EFF_DATE: EFF, SITE_TYPE_CODE: "A", RWY_ID: "17/35", TRUE_ALIGNMENT: 180, LAT_DECIMAL: 35, LONG_DECIMAL: -101, RWY_END_ELEV: 3000, ...o });
 const SMALL = { airports: 1, runways: 1, ends: 1 };
 // A test airport: one runway, both ends
+// (the facility type goes on all three files: SITE_NO and SITE_TYPE_CODE together name a facility)
 function airport(site, id, extra = {}) {
+  const T = { SITE_TYPE_CODE: (extra.b && extra.b.SITE_TYPE_CODE) || "A" };
   return { b: [base({ SITE_NO: site, ARPT_ID: id, ...extra.b })],
-    r: [rwy({ SITE_NO: site, ARPT_ID: id, ...extra.r })],
-    e: [end({ SITE_NO: site, ARPT_ID: id, RWY_END_ID: "17", ...extra.e17 }), end({ SITE_NO: site, ARPT_ID: id, RWY_END_ID: "35", TRUE_ALIGNMENT: 0, ...extra.e35 })] };
+    r: [rwy({ SITE_NO: site, ARPT_ID: id, ...T, ...extra.r })],
+    e: [end({ SITE_NO: site, ARPT_ID: id, RWY_END_ID: "17", ...T, ...extra.e17 }), end({ SITE_NO: site, ARPT_ID: id, RWY_END_ID: "35", TRUE_ALIGNMENT: 0, ...T, ...extra.e35 })] };
 }
 function files(list) {
   return { base: csv(BASE_H, list.flatMap((x) => x.b)), rwy: csv(RWY_H, list.flatMap((x) => x.r)), end: csv(END_H, list.flatMap((x) => x.e)) };
@@ -132,13 +134,15 @@ test("refused: missing file, missing column, truncated file, broken references, 
   assert.equal(r.ok, false); assert.match(r.report.problems.join(), /1 runway ends point at no runway/);
 
   r = convertNasr(good);
-  assert.equal(r.ok, false); assert.match(r.report.problems.join(), /only 1 open airports \(expected over 10000\)/);
+  assert.equal(r.ok, false); assert.match(r.report.problems.join(), /only 1 open airports \(expected over 11500\)/);
   assert.match(reportMarkdown(r.report, false), /REFUSED/);
 });
 
 test("refused: the same airport twice, or two effective dates in one file", () => {
   const d = files([airport("1.A", "TST"), airport("2.A", "TST")]);
   assert.match(convertNasr(d, { minimums: SMALL }).report.problems.join(), /airport TST appears twice/);
+  const f = files([airport("1.A", "AAA"), airport("1.A", "BBB")]);
+  assert.match(convertNasr(f, { minimums: SMALL }).report.problems.join(), /facility 1\.A\|A appears twice/);
   const e = files([airport("1.A", "AAA"), airport("2.A", "BBB", { b: { EFF_DATE: "2026/12/24" } })]);
   assert.match(convertNasr(e, { minimums: SMALL }).report.problems.join(), /2 different EFF_DATE values/);
 });
@@ -160,4 +164,28 @@ test("built-in airports compared with the data: agreements and differences liste
 
 test("every required column is checked", () => {
   for (const k of ["base", "rwy", "end"]) assert.ok(REQUIRED[k].length >= 5);
+});
+
+test("one SITE_NO, two facility types (as in the real data): both read, runways on the right one", () => {
+  const heli = airport("23747.31", "HHH", { b: { SITE_TYPE_CODE: "H" }, r: { RWY_ID: "H1" }, e17: { RWY_ID: "H1", RWY_END_ID: "H1" }, e35: { RWY_ID: "H1", RWY_END_ID: "H1" } });
+  const r = convertNasr(files([airport("23747.31", "AAA", { r: { RWY_LEN: 4000 } }), heli]), { minimums: SMALL });
+  assert.equal(r.ok, true, JSON.stringify(r.report.problems));
+  assert.deepEqual(Object.keys(r.data.airports), ["AAA"]);
+  assert.equal(r.data.airports.AAA.runways.length, 1);
+  assert.equal(r.data.airports.AAA.runways[0].len, 4000);
+  assert.equal(r.report.counts.rwyOrphans + r.report.counts.endOrphans, 0);
+});
+
+test("differences of 5 ft or less are listed apart as rounding; larger ones stay in conflicts", () => {
+  const r = convertNasr(files([airport("1.A", "AAA", { e17: { TKOF_RUN_AVBL: 5002 } }), airport("2.A", "BBB", { e17: { TKOF_RUN_AVBL: 5300 } })]), { minimums: SMALL });
+  assert.equal(r.report.roundingConflicts.length, 1);
+  assert.match(r.report.roundingConflicts[0], /^AAA 17: TORA 5002/);
+  assert.ok(r.report.conflicts.some((c) => /^BBB 17: TORA 5300/.test(c)));
+  assert.equal(r.data.airports.AAA.runways[0].ends[0].tora, 5002, "kept as given");
+});
+
+test("runway ids that aren't numbered pairs are listed by kind in the report", () => {
+  const r = convertNasr(files([airport("1.A", "AAA"), airport("2.A", "BBB", { r: { RWY_ID: "N/S" }, e17: { RWY_ID: "N/S", RWY_END_ID: "N" }, e35: { RWY_ID: "N/S", RWY_END_ID: "S" } })]), { minimums: SMALL });
+  assert.deepEqual(r.report.oddRunwayIds, ["N/S (1)"]);
+  assert.match(reportMarkdown(r.report, r.ok), /Runway ids left out/);
 });
