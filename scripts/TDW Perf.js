@@ -811,8 +811,13 @@ function lookup(tab, pa, t) {
 // script), which has the same details (true headings, displaced thresholds,
 // end elevations when known), else from the online airport feed (approximate).
 
-// One entry per runway END: id, hdg, takeoff run, landing distance, slope % in the
-// direction of travel (+ uphill), paved, slopeKnown.
+// One entry per runway END: id, hdg, TORA, TODA, LDA, slope % in the direction of travel (+ uphill),
+// paved, slopeKnown. Declared distances (optional tora/toda arrays in a record, like lda) are used
+// when published; none of the built-in airports publishes any (FAA Chart Supplement, checked Dec
+// 2026), so, as AIM 4-3-6 says, TORA = TODA = runway length and LDA = length less a displaced
+// threshold. Ground roll is compared with TORA, the 50 ft takeoff distance with TODA (never more
+// than TORA + the published clearway: here equal to TORA), landing with LDA. ASDA isn't used: the
+// AFM has no accelerate-stop data.
 function runwayEnds() {
   const ends = [];
   const add = (r) => {
@@ -821,7 +826,9 @@ function runwayEnds() {
       // Slope only from two real end elevations, and only when believable (under 3%)
       const known = e0 !== null && e1 !== null && Math.abs(((e1 - e0) / r.len) * 100) < 3;
       const nl = NIGHT && r.nightLen ? r.nightLen : Infinity; // night limit, when asked for
-      ends.push({ id: r.ids[k], hdg: r.hdg[k], tora: Math.min(r.len, nl), lda: Math.min(r.lda[k], nl), nightLimited: nl < Infinity,
+      const tora = Math.min(Array.isArray(r.tora) ? r.tora[k] : r.len, nl), toda = Math.min(Array.isArray(r.toda) ? r.toda[k] : tora, nl);
+      ends.push({ id: r.ids[k], hdg: r.hdg[k], tora, toda: Math.max(toda, tora), lda: Math.min(r.lda[k], nl), nightLimited: nl < Infinity,
+        declared: Array.isArray(r.tora) || Array.isArray(r.toda),
         slope: known ? ((e1 - e0) / r.len) * 100 : 0, slopeKnown: known, paved: r.paved,
         surf: r.paved ? null : (r.surf || "unknown"),          // never assumed grass or paved
         obsTO: !!(r.obsTO && r.obsTO[k]), obsNote: (r.obsNote && r.obsNote[k]) || null, hdgApprox: !!r.hdgApprox });
@@ -831,8 +838,10 @@ function runwayEnds() {
     // Only well-formed runways (reciprocal ends, headings, a real length and landing distances);
     // magnetic-only headings are not evaluated (listed in the footer)
     const lenOk = (v) => num(v) !== null && num(v) >= 500 && num(v) <= 20000;
+    const pairOk = (a, max) => a === undefined || (Array.isArray(a) && a.length === 2 && a.every((v) => lenOk(v) && (max === null || num(v) <= max)));
     SITE.known.runways.filter((r) => !r.hdgMag && rwyRecordOk(r) && lenOk(r.len) && Array.isArray(r.lda) &&
-      r.lda.every((v) => lenOk(v) && num(v) <= num(r.len))).forEach((r) => add({ ...r, len: num(r.len), lda: r.lda.map(num),
+      r.lda.every((v) => lenOk(v) && num(v) <= num(r.len)) && pairOk(r.tora, num(r.len)) && pairOk(r.toda, null))
+      .forEach((r) => add({ ...r, len: num(r.len), lda: r.lda.map(num), tora: r.tora && r.tora.map(num), toda: r.toda && r.toda.map(num),
         elev: Array.isArray(r.elev) ? r.elev.map((v) => (num(v) !== null && num(v) > -1500 && num(v) < 15000 ? num(v) : null)) : [null, null] }));
     return ends;
   }
@@ -1053,6 +1062,20 @@ function slopePct(pa, up) {
 // (downhill takeoff, uphill landing) use the table roll; 4. headwind and slope credits together cut
 // at most MAX_CREDIT; 5. takeoff A/C on: +100 ft roll, +150 ft total (scaled up with a tailwind).
 // creditCapped: the cap was applied.
+// Basis and limits (see also docs/DEVELOPMENT.md, "SR22T performance data"):
+// - Each factor is the AFM's own (5-20, 5-22, 5-60, 5-62); what isn't from the AFM is how they are
+//   combined. The AFM applies the slope and grass factors to "ground roll" and the wind factors to
+//   the distances; it gives no rule for several at once, so penalties are applied to the larger
+//   roll (never smaller than the AFM's own single factor would give) and credits to the table roll.
+// - MAX_CREDIT (20%) is a planning guard, not from the AFM: a headwind and downhill slope together
+//   could otherwise shorten a distance by more than any single AFM factor allows (e.g. 30 kt headwind
+//   + 2% downhill: 39%). Values above it are not validated by any data; the cap is applied, flagged
+//   ("credit capped") and never makes a distance shorter.
+// - Not covered by any AFM data, so not modelled: gust factors beyond the tailwind check, runway
+//   contamination, wet pavement (dry data only, flagged), pilot technique, aircraft condition.
+//   The ×1.25 margin is the owner's planning margin, not an AFM factor.
+// - Needs Cirrus confirmation if exact figures matter: the order of combination, the A/C increment
+//   with tailwind, and whether the A/C takeoff increments apply before or after the wind factor.
 function corrected(roll0, total0, windF, penaltyShare, creditShare) {
   const rollW = roll0 * windF;
   const pen = Math.max(roll0, rollW) * penaltyShare, cred = roll0 * creditShare;
@@ -1076,19 +1099,26 @@ function takeoff(pa, t, weight, end, w) {
   let roll = c.roll, total = c.total;
   if (AC_ON) { roll += 100 * Math.max(1, wind); total += 150 * Math.max(1, wind); }
   const obs = OBS_ALL || end.obsTO;            // judge on the 50 ft figure?
-  const basis = obs ? total : roll;
-  const okN = (x) => Number.isFinite(x) && x > 0;     // never zero, negative or non-finite
-  if (!okN(roll) || !okN(total) || !okN(end.tora)) return { roll: NaN, total: NaN, basis: obs ? "obs" : "roll", need: NaN, pct: Infinity, obsNeed: NaN, obsPct: Infinity, rollNeed: NaN, rollPct: Infinity };
+  // Every input and result must be a finite positive number (distances, runway lengths, percentages);
+  // anything else is a calculation problem, never a short runway or a fit
+  const okN = (x) => Number.isFinite(x) && x > 0;
+  const toda = Number.isFinite(end.toda) ? end.toda : end.tora;
+  const bad = { roll: NaN, total: NaN, basis: obs ? "obs" : "roll", need: NaN, pct: Infinity, obsNeed: NaN, obsPct: Infinity, rollNeed: NaN, rollPct: Infinity, invalid: true };
+  if (!okN(roll) || !okN(total) || !okN(end.tora) || !okN(toda)) return bad;
+  const rollNeed = roll * SAFETY_FACTOR, obsNeed = total * SAFETY_FACTOR;
+  const rollPct = (rollNeed / end.tora) * 100, obsPct = (obsNeed / toda) * 100;     // roll vs TORA, 50 ft vs TODA
+  if (![rollNeed, obsNeed, rollPct, obsPct].every(okN)) return bad;
   return {
     roll, total, basis: obs ? "obs" : "roll", capped: c.capped,
-    need: basis * SAFETY_FACTOR, pct: (basis * SAFETY_FACTOR / end.tora) * 100,
-    obsNeed: total * SAFETY_FACTOR, obsPct: (total * SAFETY_FACTOR / end.tora) * 100,
-    rollNeed: roll * SAFETY_FACTOR, rollPct: (roll * SAFETY_FACTOR / end.tora) * 100,
+    need: obs ? obsNeed : rollNeed, pct: obs ? obsPct : rollPct, obsNeed, obsPct, rollNeed, rollPct,
   };
 }
 
-// True when takeoff is judged on ground roll but the 50 ft figure wouldn't fit.
-const obsWarn = (to) => to.basis === "roll" && to.obsPct > 100;
+// ROLL mode (takeoff judged on ground roll) never hides the 50 ft distance: obsWarn = the factored
+// 50 ft distance exceeds TODA (red, named on every size); obsTight = it's at or above CAUTION_PCT
+// (never green, named on every size). Neither can be removed by choosing ROLL.
+const obsWarn = (to) => to.basis === "roll" && !(to.obsPct <= 100);
+const obsTight = (to) => to.basis === "roll" && !(to.obsPct < CAUTION_PCT);
 
 // Landing tables are for 3,600 lb only (no weight correction is applied for lighter weights)
 function landing(pa, t, end, w, table) {
@@ -1099,8 +1129,28 @@ function landing(pa, t, end, w, table) {
   if (end.slope < 0) pen += 0.27 * -end.slope;           // downhill: +27% per 1%
   if (!end.paved) pen += WET ? 0.60 : 0.20; // grass: dry +20%, wet +60%
   const { roll, total, capped } = corrected(roll0, total0, wind, pen, cred);
-  if (!(Number.isFinite(total) && total > 0 && roll > 0 && end.lda > 0)) return { roll: NaN, total: NaN, need: NaN, pct: Infinity };
-  return { roll, total, capped, need: total * SAFETY_FACTOR, pct: (total * SAFETY_FACTOR / end.lda) * 100 };
+  const okN = (x) => Number.isFinite(x) && x > 0;
+  const need = total * SAFETY_FACTOR, pct = (need / end.lda) * 100;
+  if (![roll, total, end.lda, need, pct].every(okN)) return { roll: NaN, total: NaN, need: NaN, pct: Infinity, invalid: true };
+  return { roll, total, capped, need, pct };
+}
+
+// Ranking. usable = fits, within the tailwind limit and crosswind threshold, not wet-pavement
+// reference. With none usable, the fallback shown (red, "no runway") is the best-aligned end that
+// has valid numbers: an end with no AFM data or an invalid calculation is never ranked or shown as best.
+// Ranked by the selected landing flap setting (ldg), through fits and worst.
+function rankEnds(ends, outside) {
+  const anyPaved = ends.some((e) => e.paved);
+  const withData = ends.filter((e) => !e.noData);  // dirt/gravel: never picked, never shown with numbers
+  const pickable = AVOID_UNPAVED && anyPaved ? ends.filter((e) => e.paved) : withData;
+  const usable = outside ? [] : pickable.filter((e) => e.fits && e.xwOk && e.twOk && !e.wetRef);
+  const pool = usable.length ? usable : pickable.filter((e) => !e.noData && !e.invalid && Number.isFinite(e.worst));
+  const score = (e) => (e.w.tw > 0 ? -e.w.tw * 3 : e.w.hw);
+  // Among the ends within 3 kt of the best wind score, the one with the most margin
+  // (a fixed rule, the same whatever order the runways come in)
+  const top = pool.length ? Math.max(...pool.map(score)) : 0;
+  const best = pool.filter((e) => score(e) >= top - 3).sort((a, b) => a.worst - b.worst || score(b) - score(a))[0] || null;
+  return { anyPaved, pickable, usable, best, score };
 }
 
 function evaluate(m, elevFt, magVar, weight) {
@@ -1122,27 +1172,21 @@ function evaluate(m, elevFt, magVar, weight) {
     const twOk = w.tw <= TW_LIMIT_KT;                 // AFM limitation (checked with gusts and variable winds included)
     const noData = e.surf === "dirt" || e.surf === "gravel" || e.surf === "unknown"; // POH: grass corrections only; unknown could be anything
     // Any distance that isn't a real positive number: a calculation problem, not a short runway
-    const invalid = !noData && ![to.roll, to.total, to.need, ldg.total, ldg.need].every((v) => Number.isFinite(v) && v > 0);
+    const okN = (v) => Number.isFinite(v) && v > 0;
+    const invalid = !noData && (!!(to.invalid || ldg.invalid) || ![e.tora, e.toda, e.lda, to.roll, to.total, to.need, to.pct, to.obsPct,
+      ldg.roll, ldg.total, ldg.need, ldg.pct].every(okN));
     const fits = !noData && !invalid && to.pct <= 100 && ldg.pct <= 100;
     // WET on pavement: the POH has no wet-pavement data, so these dry numbers are reference only
     const wetRef = WET && e.paved;
     return { ...e, w, to, ldg, ldgAlt, toRef, xwOk, twOk, noData, invalid, wetRef, fits, worst: Math.max(to.pct, ldg.pct),
+      obsTight: !invalid && obsTight(to),
       creditCapped: !!(to.capped || ldg.capped) };
   });
   // Best for wind: usable ends (fit + within crosswind limit), most headwind,
   // least tailwind; ties within 3 kt go to more margin.
   // Grass/dirt/gravel ends are never picked while a paved runway exists (AVOID_UNPAVED);
   // they still appear under "Other ends" with their numbers.
-  const anyPaved = ends.some((e) => e.paved);
-  const withData = ends.filter((e) => !e.noData);  // dirt/gravel: never picked, never shown with numbers
-  const pickable = AVOID_UNPAVED && anyPaved ? ends.filter((e) => e.paved) : withData;
-  const usable = outside ? [] : pickable.filter((e) => e.fits && e.xwOk && e.twOk && !e.wetRef);
-  const pool = usable.length ? usable : pickable;
-  const score = (e) => (e.w.tw > 0 ? -e.w.tw * 3 : e.w.hw);
-  // Among the ends within 3 kt of the best wind score, the one with the most margin
-  // (a fixed rule, the same whatever order the runways come in)
-  const top = pool.length ? Math.max(...pool.map(score)) : 0;
-  const best = pool.filter((e) => score(e) >= top - 3).sort((a, b) => a.worst - b.worst || score(b) - score(a))[0];
+  const { anyPaved, pickable, usable, best } = rankEnds(ends, outside);
   // More margin: a usable end clearly better than the best one, when that one is tight
   let margin = null;
   if (best && best.worst >= CAUTION_PCT) {
@@ -1158,9 +1202,9 @@ function evaluate(m, elevFt, magVar, weight) {
       const a = (((((dirNum - magVar - e.hdg) % 360) + 540) % 360) - 180) * Math.PI / 180;
       return { hw: spd * Math.cos(a), xw: Math.abs(spd * Math.sin(a)) };    // unrounded, as TDW Runway ranks
     };
-    const pick = [...pickable].map((e) => ({ e, c: comp(e) }))
+    const pick = pickable.filter((e) => !e.invalid && !e.noData).map((e) => ({ e, c: comp(e) }))
       .sort((a, b) => b.c.hw - a.c.hw || a.c.xw - b.c.xw)[0];
-    const w = pick.e;
+    const w = pick ? pick.e : best;
     const cw = comp(w), cb = comp(best);
     const tie = Math.abs(cw.hw - cb.hw) < 0.5 && Math.abs(cw.xw - cb.xw) < 0.5; // within half a knot: nothing to explain
     if (w.hdg !== best.hdg && !tie) {
@@ -1182,7 +1226,9 @@ function evaluate(m, elevFt, magVar, weight) {
   // WET with only paved runways: the dry numbers are shown as reference, never as qualifying
   const wetOnly = WET && !usable.length && pickable.some((e) => e.wetRef && e.fits && e.xwOk && e.twOk);
   if (ends.some((e) => e.creditCapped)) flags.push(`wind/slope credit capped at ${Math.round(MAX_CREDIT * 100)}%`);
-  return { pa, t, da: densityAltitude(m, elevFt), ends, best, margin, differs, anyUsable: usable.length > 0, grassFits, wetOnly, flags, outside };
+  // No end with valid numbers (every calculation invalid): said so, never "no runway data"
+  const allInvalid = !best && ends.length > 0 && ends.some((e) => e.invalid);
+  return { pa, t, da: densityAltitude(m, elevFt), ends, best, margin, differs, anyUsable: usable.length > 0, grassFits, wetOnly, flags, outside, allInvalid };
 }
 
 // ---------- Widget ----------
@@ -1205,7 +1251,8 @@ let WEIGHT_USED = DEFAULT_WEIGHT_LB;
 const rwyVerified = () => !!SITE.known && !SITE.known.offline && !SITE.knownUnchecked;
 const capOf = (e) => CAP_ALL || (WET && e && e.paved) || !rwyVerified() || !!SITE.elevApprox ||
   WT_INTERP(WEIGHT_USED) || !!(SITE.notCompared && SITE.notCompared.length) ||
-  (e && (e.hdgApprox || !e.slopeKnown));   // runway geometry incomplete
+  (e && (e.hdgApprox || !e.slopeKnown)) ||   // runway geometry incomplete
+  !!(e && e.obsTight);                       // ROLL: the 50 ft takeoff distance is tight or doesn't fit
 const pctColor = (p, capped) => (p > 100 ? COL.redT : p >= CAUTION_PCT || capped ? COL.orangeT : COL.greenT);
 const barColor = (p, capped) => (p > 100 ? COL.red : p >= CAUTION_PCT || capped ? COL.orange : COL.green);
 // Distances and percentages rounded UP (never shown shorter than calculated)
@@ -1341,7 +1388,10 @@ function bestCard(w, ctx, compact) {
   txt(top, note, 10, "", pctColor(ctx.ev.anyUsable ? e.worst : 101));
   top.addSpacer();
   const slope = e.slopeKnown && Math.abs(e.slope) >= 0.2 ? (e.slope > 0 ? " · uphill" : " · downhill") : "";
-  txt(top, `${ft(e.tora)}${e.lda < e.tora ? ` (${ft(e.lda)} LDG)` : ""}${surfNote(e)} · ${windText(e)}${slope}`, 10, "", e.xwOk ? COL.text : COL.redT);
+  // TORA / TODA / LDA named (TODA only when declared longer than TORA)
+  const dist = e.lda < e.tora || e.toda > e.tora
+    ? `TORA ${ft(e.tora)}${e.toda > e.tora ? ` · TODA ${ft(e.toda)}` : ""} · LDA ${ft(e.lda)}` : `TORA/LDA ${ft(e.tora)}`;
+  txt(top, `${dist}${surfNote(e)} · ${windText(e)}${slope}`, 10, "", e.xwOk ? COL.text : COL.redT);
   card.addSpacer(6);
 
   // Bar width: the large widget's inner width (screen minus margins and padding), at most 316
@@ -1376,8 +1426,8 @@ function bestCard(w, ctx, compact) {
     // Large: takeoff ground roll, takeoff over 50 ft, landing, each with its own bar
     line("🛫", `Takeoff · ground roll${to.basis === "roll" ? "" : ""}`, { roll: to.roll, total: to.roll, need: to.rollNeed, pct: to.rollPct, basis: "roll" }, e.tora,
       `Roll ${ft(to.roll)} ${sf} = ${ft(to.rollNeed)}`, leftText(e.tora, to.rollNeed));
-    line("🛫", "Takeoff · over 50′", { roll: to.roll, total: to.total, need: to.obsNeed, pct: to.obsPct, basis: "obs" }, e.tora,
-      `Over 50′ ${ft(to.total)} ${sf} = ${ft(to.obsNeed)}`, leftText(e.tora, to.obsNeed));
+    line("🛫", "Takeoff · over 50′", { roll: to.roll, total: to.total, need: to.obsNeed, pct: to.obsPct, basis: "obs" }, e.toda,
+      `Over 50′ ${ft(to.total)} ${sf} = ${ft(to.obsNeed)}`, leftText(e.toda, to.obsNeed));
     line("🛬", `Landing · over 50′ · flaps ${LDG_FLAPS}%`, e.ldg, e.lda, `Roll ${ft(e.ldg.roll)} · 50′ ${ft(e.ldg.total)} ${sf} = ${ft(e.ldg.need)}`, leftText(e.lda, e.ldg.need));
     txt(card, "Bar: solid = ground roll · mid = to 50′ · faint = ×" + SAFETY_FACTOR + " margin · empty = runway left · no-ice data", 9, "", COL.label);
     card.addSpacer(2);
@@ -1391,9 +1441,9 @@ function bestCard(w, ctx, compact) {
     return;
   }
   // Medium: takeoff (on the planning basis) and landing, then the most important note
-  line("🛫", `${to.basis === "obs" ? "Takeoff · over 50′" : "Takeoff · ground roll"} · A/C ${AC_ON ? "on" : "off"}`, to, e.tora,
+  line("🛫", `${to.basis === "obs" ? "Takeoff · over 50′" : "Takeoff · ground roll"} · A/C ${AC_ON ? "on" : "off"}`, to, to.basis === "obs" ? e.toda : e.tora,
     `${to.basis === "obs" ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} · need ${ft(to.need)} (×${SAFETY_FACTOR})`);
-  line("🛬", `Landing · over 50′ · flaps ${LDG_FLAPS}%`, e.ldg, e.lda, `From 50′ ${ft(e.ldg.total)} · need ${ft(e.ldg.need)} (×${SAFETY_FACTOR}) · advisory`);
+  line("🛬", `Landing · over 50′ · flaps ${LDG_FLAPS}%`, e.ldg, e.lda, `From 50′ ${ft(e.ldg.total)} · need ${ft(e.ldg.need)} (×${SAFETY_FACTOR}) · ice-free · advisory`);
   const notes = keyNotes(ctx);
   if (to.basis === "roll" && to.obsPct > 100) txt(card, `⚠️ 50′ takeoff ${pctText(to.obsPct)} · doesn't fit`, 10, "semi", COL.redT);
   else if (notes.length) txt(card, `⚠️ ${notes.slice(0, 3).join(" · ")}${notes.length > 3 ? ` · +${notes.length - 3} more` : ""}`, 10, "semi", COL.orangeT);
@@ -1404,6 +1454,7 @@ function bestCard(w, ctx, compact) {
 // Short warnings for the small and medium widgets, most important first
 function keyNotes(ctx) {
   const b = ctx.ev.best, n = [];
+  if (b && b.obsTight && !obsWarn(b.to)) n.push(`50′ TO ${pctText(b.to.obsPct)}`);   // ROLL: the 50 ft distance is tight
   if (ctx.m._source !== STATION) n.push(`${shortId(ctx.m._source)} wx est.`);
   if (ctx.stale) n.push("cached wx");
   if (ctx.newer) n.push("newer METAR incomplete");
@@ -1452,7 +1503,7 @@ function otherEnds(w, ctx, max) {
   for (const e of others) {
     w.addSpacer(2);
     const r = w.addStack();
-    const lenNote = e.lda < e.tora ? ` (${ft(e.lda)} LDG)` : "";
+    const lenNote = e.lda < e.tora ? ` (LDA ${ft(e.lda)})` : "";
     txt(r, `${rwyName(e)} · ${ft(e.tora)}${lenNote}`, 11, "", COL.text);
     r.addSpacer();
     const lim = !e.twOk ? ` TW>${TW_LIMIT_KT}` : !e.xwOk ? ` XW>${XW_LIMIT_KT}` : "";
@@ -1526,16 +1577,17 @@ function build(ctx) {
     w.addSpacer(4);
     txt(w, ctx.blockWhy, 10, "", COL.text);
     w.addSpacer();
-    txt(w, "Advisory only · use the AFM and official airport data", 9, "", COL.label);
+    txt(w, "Advisory only · normal, ice-free AFM data · use the AFM and official airport data", 9, "", COL.label);
     return w;
   }
   if (!ctx.ev.best) {
     header(w, ctx, size);
     w.addSpacer(8);
     const nd = ctx.ev.ends.length && ctx.ev.ends.every((e) => e.noData);
-    txt(w, nd ? `NO POH DATA · ${LABEL} runways are dirt, gravel or unknown surface` : `No runway data for ${LABEL}`, 13, "semi", COL.orangeT);
+    txt(w, ctx.ev.allInvalid ? `CALCULATION ERROR · no valid performance numbers for ${LABEL}`
+      : nd ? `NO AFM DATA · ${LABEL} runways are dirt, gravel or unknown surface` : `No runway data for ${LABEL}`, 13, "semi", ctx.ev.allInvalid ? COL.redT : COL.orangeT);
     w.addSpacer();
-    txt(w, "Advisory only · use the AFM and official airport data", 9, "", COL.label);
+    txt(w, "Advisory only · normal, ice-free AFM data · use the AFM and official airport data", 9, "", COL.label);
     return w;
   }
 
@@ -1557,7 +1609,8 @@ function build(ctx) {
     row(`🛬 Landing F${LDG_FLAPS}`, e.ldg);
     if (!ctx.ev.anyUsable) {
       w.addSpacer(3);
-      txt(w, `⚠️ ${whyNone(ctx.ev)}`, 10, "semi", COL.redT);
+      const t = txt(w, `⚠️ ${whyNone(ctx.ev)}${obsWarn(e.to) ? ` · 50′ TO ${pctText(e.to.obsPct)}` : ""}`, 10, "semi", COL.redT);
+      t.lineLimit = 2;
     } else if (obsWarn(e.to)) {
       w.addSpacer(3);
       txt(w, `⚠️ 50′ obstacle ${pctText(e.to.obsPct)}`, 10, "semi", COL.redT);
@@ -1570,7 +1623,7 @@ function build(ctx) {
     const wx = `${ctx.m._source !== STATION ? shortId(ctx.m._source) + " est. " : ""}${clock(ctx.m)} (${ageText(ctx.m)}) · `;
     // Weather source and age, then the assumptions: weight (assumed or entered), A/C, takeoff
     // basis, margin. Two lines allowed so the end is never cut off
-    const bl = txt(w, `${ctx.stale ? "⚠️ cached · " : ""}${wx}${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " asm" : ""} · A/C ${AC_ON ? "on" : "off"} · ${ROLL_ONLY ? "ROLL" : "TO 50′"} · × ${SAFETY_FACTOR}`, 9, "",
+    const bl = txt(w, `${ctx.stale ? "⚠️ cached · " : ""}${wx}${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " asm" : ""} · A/C ${AC_ON ? "on" : "off"} · ${ROLL_ONLY ? "ROLL" : "TO 50′"} · × ${SAFETY_FACTOR} · ice-free`, 9, "",
       ctx.weight > 3600 || ctx.stale || ctx.m._source !== STATION ? COL.orangeT : COL.label);
     bl.lineLimit = 2;
     return w;
@@ -1608,7 +1661,7 @@ function errorWidget(msg) {
   const t = txt(w, `⚠️ ${msg}`, 12, "", COL.orangeT);
   t.lineLimit = 4;
   w.addSpacer();
-  txt(w, "Advisory only · use the AFM and official airport data", 9, "", COL.label);
+  txt(w, "Advisory only · normal, ice-free AFM data · use the AFM and official airport data", 9, "", COL.label);
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   return w;
 }
