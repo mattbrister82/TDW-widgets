@@ -33,7 +33,7 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
       "Rwy 17"  {heavySystemFont 17; #FFFFFF; lines 1}
       "  best for wind"  {systemFont 10; #B9F5C9; lines 1}
       <spacer>
-      "4,670′ · HW 13 · XW 5R G8 · downhill"  {systemFont 10; #E2E8F0; lines 1}
+      "TORA/LDA 4,670′ · HW 13 · XW 5R G8 · downhill"  {systemFont 10; #E2E8F0; lines 1}
     <spacer 6>
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · ground roll"  {semiboldSystemFont 11; #FFFFFF; lines 1}

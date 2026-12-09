@@ -11,10 +11,10 @@ case runway-small-default: TDW Runway, small, Parameter "", at 2026-12-04T02:00:
     [stack]  {layoutVertically()}
       [stack]
         <spacer>
-        "HW 12"  {semiboldSystemFont 10; #FDE1C0; lines 1}
+        "HW 13"  {semiboldSystemFont 10; #FDE1C0; lines 1}
       [stack]
         <spacer>
-        "XW 6R G9"  {semiboldSystemFont 10; #FDE1C0; lines 1}
+        "XW 5R G9"  {semiboldSystemFont 10; #FDE1C0; lines 1}
   <spacer 4>
   [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
     "23"  {heavySystemFont 20; #FFFFFF; lines 1}

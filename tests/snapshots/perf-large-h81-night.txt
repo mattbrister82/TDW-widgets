@@ -33,7 +33,7 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
       "Rwy 17"  {heavySystemFont 17; #FFFFFF; lines 1}
       "  best for wind"  {systemFont 10; #B9F5C9; lines 1}
       <spacer>
-      "5,000′ · HW 13 · XW 5R G9 · downhill"  {systemFont 10; #E2E8F0; lines 1}
+      "TORA/LDA 5,000′ · HW 13 · XW 5R G9 · downhill"  {systemFont 10; #E2E8F0; lines 1}
     <spacer 6>
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · ground roll"  {semiboldSystemFont 11; #FFFFFF; lines 1}

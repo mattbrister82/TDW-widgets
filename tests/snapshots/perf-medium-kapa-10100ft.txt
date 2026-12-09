@@ -9,7 +9,7 @@ case perf-medium-kapa-10100ft: TDW Perf, medium, Parameter "KAPA 10100FT", at 20
   <spacer 4>
   "APA 10,100′ MSL · AFM limit 10,000 ft (2-16) · no performance numbers"  {systemFont 10; #E2E8F0; lines 1}
   <spacer>
-  "Advisory only · use the AFM and official airport data"  {systemFont 9; #94A3B8; lines 1}
+  "Advisory only · normal, ice-free AFM data · use the AFM and official airport data"  {systemFont 9; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KAPA&format=json

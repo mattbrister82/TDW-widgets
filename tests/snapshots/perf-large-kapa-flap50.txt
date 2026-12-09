@@ -33,7 +33,7 @@ case perf-large-kapa-flap50: TDW Perf, large, Parameter "KAPA FLAP50", at 2026-1
       "Rwy 17L"  {heavySystemFont 17; #FFFFFF; lines 1}
       "  best for wind"  {systemFont 10; #B9F5C9; lines 1}
       <spacer>
-      "10,001′ · HW 12 · XW 6R G9 · uphill"  {systemFont 10; #E2E8F0; lines 1}
+      "TORA/LDA 10,001′ · HW 12 · XW 6R G9 · uphill"  {systemFont 10; #E2E8F0; lines 1}
     <spacer 6>
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · ground roll"  {semiboldSystemFont 11; #FFFFFF; lines 1}

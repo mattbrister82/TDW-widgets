@@ -18,12 +18,12 @@
 const TDW = {
   station: "KTDW", backup: "KAMA", lat: 35.17, lon: -101.83,
   elevFt: 3649,      // Tradewind field elevation
-  magVarEast: 6,     // METAR wind is TRUE, runway numbers are MAGNETIC
-  runways: [         // exact magnetic headings
+  magVarEast: 8,     // METAR wind is TRUE, runway numbers are MAGNETIC (FAA: 08E)
+  runways: [         // exact magnetic headings (FAA)
     { id: "17", hdg: 172 },
     { id: "35", hdg: 352 },
-    { id: "05", hdg: 50 },
-    { id: "23", hdg: 230 },
+    { id: "05", hdg: 48 },
+    { id: "23", hdg: 228 },
   ],
 };
 const PARAM_TOKENS = String((typeof args !== "undefined" && args.widgetParameter) || "")
@@ -242,14 +242,23 @@ async function resolveNearest(needTaf) {
 const KNOWN_AIRPORTS = {
   // checked: date this record was compared with an independent source, and what was found.
   // Records with no check (or one over KNOWN_CHECK_MAX_DAYS old) are marked "rwy data unverified".
-  KTDW: { lat: 35.17, lon: -101.83, elevFt: 3649, magVarEast: 6,
-    checked: "2026-12-03", checkNote: "aviationweather.gov airport feed: elevation 1112 m (3,648 ft) and 05/23 true 56° match; 17/35 listed 180° true vs 178° here",
+  // Tradewind. Checked against the FAA Chart Supplement (South Central, 29 Oct 2026) and the FAA record
+  // via AirNav (FAA information effective 26 Nov 2026): variation 08E; 17/35 5,098 x 60 asphalt,
+  // 172/352 magnetic = 180/360 true, displaced thresholds 290 ft (17) and 289 ft (35), ends 3,648.5 /
+  // 3,639.2 ft; 05/23 3,000 x 60 asphalt, 048/228 magnetic = 056/236 true, ends 3,642.6 / 3,626.9 ft
+  // (0.5% up to the SW). No declared distances published. Obstacles (Chart Supplement, by runway end):
+  // tree at rwy 17, trees at rwy 35, fence at rwy 05, pole at rwy 23; FAA remark: housing and school
+  // surround the rwy 23 end. Was 6E with 050/230 here: 17/35 came out 178 true (2° off).
+  KTDW: { lat: 35.17, lon: -101.83, elevFt: 3649, magVarEast: 8,
+    checked: "2026-12-08", checkNote: "FAA Chart Supplement (29 Oct 2026) and FAA record via AirNav (eff. 26 Nov 2026): var 8E, headings, lengths, displaced thresholds, end elevations match; no declared distances",
     runways: [
     // FAA: displaced thresholds 290 ft (17) and 289 ft (35): landing 4,808 / 4,809 ft
-    { ids: ["17", "35"], hdg: [172, 352], len: 5098, lda: [4808, 4809], elev: [3648.5, 3639.2], paved: true },
-    { ids: ["05", "23"], hdg: [50, 230], len: 3000, lda: [3000, 3000], elev: [3642.6, 3626.9], paved: true,
-      // FAA: "Housing and school surrounds Rwy 23 end" (the NE end) = off the departure end taking off on 05
-      obsTO: [true, false], obsNote: ["houses & school off departure end", null] },
+    // Obstacles off the departure end both ways (trees at the 35 end, a tree at the 17 end)
+    { ids: ["17", "35"], hdg: [172, 352], len: 5098, lda: [4808, 4809], elev: [3648.5, 3639.2], paved: true,
+      obsTO: [true, true] },
+    { ids: ["05", "23"], hdg: [48, 228], len: 3000, lda: [3000, 3000], elev: [3642.6, 3626.9], paved: true,
+      // Off the departure end from 05: pole, housing and school (rwy 23 end); from 23: fence (rwy 05 end)
+      obsTO: [true, true], obsNote: ["houses & school off departure end", null] },
   ] },
   // Memphis Muni. Checked against the FAA record (AirNav, FAA information effective 25 Dec 2025):
   // 17/35 4,670 x 75 asphalt, 173/353 magnetic = 181/001 true (var 8E), ends 2,102 / 2,070 ft;
@@ -280,7 +289,9 @@ const KNOWN_AIRPORTS = {
     { ids: ["04", "22"], hdg: [36, 216], len: 3200, lda: [3200, 3200], elev: [3575.0, 3580.0], paved: false, surf: "grass" },
   ] },
   KAPA: { lat: 39.57, lon: -104.85, elevFt: 5885, magVarEast: 8,
-    checked: "2026-12-03", checkNote: "aviationweather.gov airport feed: elevation 1794 m (5,886 ft), 17L/R true 178°, 10 true 111° match",
+    // FAA (via AirNav/SkyVector, FAA data effective 29 Oct 2026; FAA Flight Deck page): rwy 10
+    // threshold displaced 400 ft (landing 10: 4,400 ft); no declared distances published
+    checked: "2026-12-08", checkNote: "FAA record via AirNav/SkyVector (eff. 29 Oct 2026): lengths, 10/28 111/291 true, 400 ft displaced threshold on rwy 10 match; no declared distances",
     runways: [
     { ids: ["17L", "35R"], hdg: [170, 350], len: 10001, lda: [10001, 10001], elev: [5793.0, 5884.9], paved: true },
     { ids: ["17R", "35L"], hdg: [170, 350], len: 7001, lda: [7001, 7001], elev: [5803.7, 5868.7], paved: true },

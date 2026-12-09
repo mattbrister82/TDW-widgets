@@ -30,7 +30,7 @@ case large-large-default-crosswind-gust: TDW Large, large, Parameter "", at 2026
       [stack]  {layoutVertically()}
         [stack]
           <spacer>
-          "TW 1 G2"  {semiboldSystemFont 10; #FBBF77; lines 1}
+          "HW 0"  {semiboldSystemFont 10; #CBD5E1; lines 1}
         [stack]
           <spacer>
           "XW 20R G35"  {semiboldSystemFont 10; #CBD5E1; lines 1}
