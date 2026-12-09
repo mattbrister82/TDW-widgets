@@ -1,0 +1,63 @@
+# FAA airport data (NASR), stage 1: download the FAA's APT CSV files for the current 28-day cycle,
+# check them, convert them (tools/nasr/convert.mjs) and keep the result and its report as a job
+# artifact for 35 days. Nothing is published for the phone yet and nothing in the repository
+# changes: stage 2 (after the first runs have been looked at) adds that. See
+# docs/airport-data-faa-proposal.md.
+name: FAA airport data (NASR)
+on:
+  schedule:
+    - cron: "17 13 * * 4"          # Thursdays 13:17 UTC (cycles start on Thursdays)
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "Cycle date, YYYY-MM-DD (blank = the cycle in effect today)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  nasr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Work out the cycle
+        id: cycle
+        env:
+          CYCLE_INPUT: ${{ inputs.cycle }}
+        run: node tools/nasr/cycle.mjs "$CYCLE_INPUT" | tee -a "$GITHUB_OUTPUT"
+      - name: Download the FAA APT CSV files
+        env:
+          URL: ${{ steps.cycle.outputs.url }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --retry-delay 20 --max-time 600 \
+            --user-agent "TDW-Widgets/1.0 (github.com/mattbrister82/TDW-widgets; NASR job)" \
+            --output apt.zip "$URL"
+          ls -l apt.zip
+          sha256sum apt.zip | tee apt.zip.sha256
+      - name: Unzip
+        run: |
+          mkdir -p nasr
+          unzip -q -o apt.zip -d nasr
+          find nasr -type f -printf "%s\t%p\n" | sort -k2
+      - name: Check and convert
+        env:
+          CYCLE: ${{ steps.cycle.outputs.cycle }}
+        run: node tools/nasr/convert.mjs nasr out --cycle "$CYCLE"
+      - name: Report in the job summary
+        if: always()
+        run: |
+          if [ -f out/report.md ]; then cat out/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f apt.zip.sha256 ]; then { echo; echo "Download SHA-256: \`$(cut -d' ' -f1 apt.zip.sha256)\`"; } >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f apt.zip.sha256 ]; then cp apt.zip.sha256 out/ 2>/dev/null || true; fi
+      - name: Keep the result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nasr-airports-${{ steps.cycle.outputs.cycle }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 35
