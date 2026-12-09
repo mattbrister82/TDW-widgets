@@ -29,10 +29,10 @@ case runway-small-nearest: TDW Runway, small, Parameter "NEAREST", at 2026-12-04
   <spacer>
   [stack]  {centerAlignContent()}
     "DA≈3,010′"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 4>
     <spacer>
-    "7:43 PM (17m)"  {systemFont 9; #94A3B8; lines 1}
-  <spacer 2>
-  "⚠️ hdg est. (±5° assumed)"  {systemFont 8; #FBBF77; lines 1}
+    "⚠️ hdg est. (±5° assumed)"  {systemFont 8; #FBBF77; lines 1}
+  "METAR 7:43 PM (17m)"  {systemFont 9; #94A3B8; lines 1}
   <spacer 1>
   "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
 requests:

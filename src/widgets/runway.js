@@ -305,51 +305,58 @@ function buildWidget(metar, stale, newer = null) {
   // bottom right: "Wind alignment only · check NOTAMs")
   if (widgetSize() === "medium") { mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk); return w; }
 
-  // Footer: density altitude on the left, report time on the right
-  const foot = w.addStack();
-  foot.centerAlignContent();
+  // Small: DA (other cautions to its right), then the METAR line as TDW TAF small shows it
+  // ("⚠️ AMA 10:53 PM (7m, 6 nm)", "METAR 10:53 PM (7m)"), then the reminder
+  smallFooter(w, metar, stale, reasons, ranked, usingBk);
+  return w;
+}
+
+// Small footer, matching TDW TAF small (owner's choice, Option B): line 1 DA≈… with any other
+// caution notes on its right (amber); line 2 the METAR line in TDW TAF small's short wording;
+// line 3 "Wind alignment only · check NOTAMs". The weather-source, cached and age notes are in the
+// METAR line, so they aren't repeated. Same three lines as before: never taller.
+function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
+  const row = w.addStack();
+  row.centerAlignContent();
   const da = densityAltitude(metar);
-  let daNotes = [];
-  if (da !== null) {
-    // DA is always an estimate ("≈", from the METAR and field elevation). Extra tags:
-    // "elev≈" (approximate field elevation), "no dewpt" (no humidity correction), "(set)" = your FT
-    // Backup weather isn't tagged here: the header and the amber line already name it.
-    // Small widget: the tags move to the amber line, so this row never gets cut off.
-    const tags = [usingBk && widgetSize() === "medium" ? `${shortId(metar._source)} wx` : "", SITE.elevApprox ? "elev≈" : "", num(metar.dewp) === null ? "no dewpt" : "", SITE.elevSet ? "set elev" : ""].filter(Boolean);
-    if (widgetSize() !== "medium") daNotes = tags.filter(Boolean).map((t) => `DA ${t}`);
-    const daT = foot.addText(`DA≈${da.toLocaleString("en-US")}′${tags.length && widgetSize() === "medium" ? ` ${tags.join(",")}` : ""}`);
-    daT.minimumScaleFactor = 0.7;
-    daT.font = Font.semiboldSystemFont(10);
-    daT.textColor = da >= DA_ALERT_FT || usingBk ? C.warn : C.text;   // backup weather: amber at any value
-    daT.lineLimit = 1;
-    foot.addSpacer();
-  } else if (num(metar.temp) !== null) {
-    const daT = foot.addText("DA —");                     // inputs missing or out of range
-    daT.font = Font.semiboldSystemFont(10);
-    daT.textColor = C.label;
-    foot.addSpacer();
+  const tags = [SITE.elevApprox ? "elev≈" : "", num(metar.dewp) === null ? "no dewpt" : "", SITE.elevSet ? "set elev" : ""].filter(Boolean);
+  const daT = row.addText(da !== null ? `DA≈${da.toLocaleString("en-US")}′` : num(metar.temp) !== null ? "DA —" : "");
+  daT.font = Font.semiboldSystemFont(10);
+  daT.textColor = da === null ? C.label : da >= DA_ALERT_FT || usingBk ? C.warn : C.text;
+  daT.lineLimit = 1;
+  daT.minimumScaleFactor = 0.7;
+  const rest = [...reasons.filter((t) => !/^\S+ wx est\./.test(t) && t !== "report >1 h" && t !== "cached wx").map((t) => t.replace(/^cached wx; /, "")),
+    ...tags.map((t) => `DA ${t}`), ...(ranked.unpavedBetter ? [`${rwyLabel(ranked.unpavedBetter)} aligns better`] : [])];
+  row.addSpacer(4);
+  if (rest.length) {
+    row.addSpacer();
+    const c = row.addText(`⚠️${rest.length > 1 ? `+${rest.length - 1} ` : " "}${rest[0]}`);   // the most important, and how many more
+    c.font = Font.systemFont(8);
+    c.textColor = C.warn;
+    c.lineLimit = 1;
+    c.minimumScaleFactor = 0.6;
   }
+  // METAR line: TDW TAF small's wording
   const df = new DateFormatter();
   df.useShortTimeStyle();
-  const medium = widgetSize() === "medium";
-  // The report's own observation time (never the widget's refresh time): "Obs" when there's room
-  const label = stale ? "⚠️ Cached " : (medium || da === null ? "Obs " : "");
-  // Medium: "AMA METAR 8:53 PM" (airport named when it's a backup); small keeps "8:53 PM · AMA"
-  const srcName = metar._source && metar._source !== STATION ? `${shortId(metar._source)} ` : "";
-  // Report age next to its time: "8:53 PM (12m)"; orange past an hour
   const ageM = Math.max(0, Math.round(reportAgeMin(metar)));
-  const age = isFinite(ageM) ? ` (${ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`})` : "";
-  // Small: no station name here (it's in the header and the amber line)
-  const zf = new DateFormatter(); zf.dateFormat = "zzz";      // the phone's time zone, e.g. "CST" (medium: room for it)
-  const ft = foot.addText(medium ? `${stale ? "⚠️ Cached " : ""}${srcName}METAR ${df.string(obsDate(metar))} ${zf.string(new Date())}${age}`
-    : `${label}${df.string(obsDate(metar))}${age}`);
-  ft.lineLimit = 1;
-  ft.minimumScaleFactor = 0.7;
-  ft.font = Font.systemFont(9);
-  ft.textColor = stale || usingBk || ageM > 60 ? C.warn : C.label;
-
-  addAdvisory(w, [...reasons, ...daNotes], ranked.unpavedBetter);
-  return w;
+  const old = !isFinite(ageM) || ageM > 60;
+  const ml = num(metar.lat), mo = num(metar.lon), sl = num(SITE.lat), so = num(SITE.lon);
+  const pos = (a, b) => a !== null && b !== null && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
+  const nm = usingBk && pos(ml, mo) && pos(sl, so) ? Math.round(distNm({ lat: sl, lon: so }, { lat: ml, lon: mo })) : null;
+  const age = isFinite(ageM) ? (ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`) : "?";
+  const warn = stale || usingBk || old;
+  const mt = w.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} ` : "METAR "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`);
+  mt.font = Font.systemFont(9);
+  mt.textColor = warn ? C.warn : C.label;
+  mt.lineLimit = 1;
+  mt.minimumScaleFactor = 0.75;
+  w.addSpacer(1);
+  const a = w.addText("Wind alignment only · check NOTAMs");
+  a.font = Font.systemFont(8);
+  a.textColor = C.label;
+  a.lineLimit = 1;
+  a.minimumScaleFactor = 0.7;
 }
 
 // Medium footer, matching TDW TAF medium so the same things are in the same place:

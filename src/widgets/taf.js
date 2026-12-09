@@ -181,7 +181,7 @@ function buildSmall(w, ctx) {
     addLine(w, until, Font.systemFont(9), taf ? FAINT : WARN);
   }
   w.addSpacer(1);
-  addMetarAge(w, obs, 9, 0.6);
+  addMetarAge(w, obs, 9, 0.75, false, true);   // short wording, the same line as TDW Runway small
   addBottomLine(w, ctx, true);
 }
 
