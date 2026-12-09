@@ -55,8 +55,17 @@ These four accept each other's options, so one Parameter can be shared between t
 
 **TDW Route**: `FROM [up to 4 waypoint airports] TO ALTITUDE [departure]`, e.g. `T82 MTJ 14000`,
 `TDW CDS SNL 9500`, `TDW SAF FL150 +2H`, `TDW LBB 9500 7:30PM`. Altitude 1,000–25,000 ft (12,000
-if left out, shown as assumed); departure `+2H`, `+90M` or a clock time, up to 36 h ahead. Run in the
+if left out, shown as assumed); departure `+2H`, `+90M` or a clock time, up to 36 h ahead. Add `IFR`
+(e.g. `TDW SNL 9000 IFR`) to check the altitude against the IFR rule instead of VFR. Run in the
 app, it asks for the route.
+
+Cruising altitude for the direction of flight, by magnetic course per leg (000–179 eastbound,
+180–359 westbound), shown only when the altitude doesn't fit or the course is too close to call:
+VFR (14 CFR 91.159, above 3,000 ft AGL) odd thousands + 500 eastbound, even + 500 westbound, and no
+VFR at 18,000 and above; IFR (91.179, uncontrolled airspace; ATC assigns in controlled) odd
+thousands eastbound, even westbound, flight levels from 18,000. Variation comes from the airport
+records; where none is known, a course within 20° of 000/180 isn't judged. The "Wind only"
+comparison tries altitudes that fit the rule when the direction is clear.
 
 **TDW NOTAM**: an airport code, or `NEAREST` = the nearest airport in your Airport Directory data.
 
