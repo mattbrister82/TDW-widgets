@@ -75,3 +75,16 @@ test("phase speeds: 120 KIAS climb as TAS, AFM cruise with the model temperature
   near(R.climbTas(0), 120, 1e-9);
   assert.ok(R.climbTas(10000) > 137 && R.climbTas(10000) < 140);
 });
+
+test("chart width fills the large widget: phones unchanged, iPads by their shorter side", () => {
+  const C = loadCore([{ file: W, from: "// ---------- Drawing ----------", to: "const CW = ", raw: true }], ["chartWidth"], {});
+  assert.equal(C.chartWidth(430, 932, false), 336);
+  assert.equal(C.chartWidth(393, 852, false), 312);
+  assert.equal(C.chartWidth(375, 667, false), 300);
+  assert.equal(C.chartWidth(1024, 1366, true), 355);   // 12.9/13-inch, portrait
+  assert.equal(C.chartWidth(1366, 1024, true), 355);   // and landscape
+  assert.equal(C.chartWidth(834, 1194, true), 318);
+  assert.equal(C.chartWidth(820, 1180, true), 318);
+  assert.equal(C.chartWidth(810, 1080, true), 296);
+  assert.equal(C.chartWidth(744, 1133, true), 281);
+});
