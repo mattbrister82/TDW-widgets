@@ -7,7 +7,8 @@ approves every merge and release. The reasoning behind these rules is in `docs/D
 
 ## Architecture
 - Edit only `src/core/` (shared code) and `src/widgets/` (one template per widget). Everything in
-  `scripts/` except `Airport Directory.js` and `Update TDW Widgets.js` is generated: never edit it by hand.
+  `scripts/` except `Update TDW Widgets.js` is generated (Airport Directory too, from
+  `src/widgets/directory.js`): never edit it by hand.
 - Shared behaviour belongs in `src/core/`. Don't copy shared code into a widget; a widget keeps its
   own version only for a documented reason (see "Intentional differences" in `docs/DEVELOPMENT.md`).
 - Keep SR22T performance math (POH tables, corrections, limitations) in `src/widgets/perf.js`,

@@ -305,7 +305,7 @@ const KNOWN_AIRPORTS = {
   // end 25 ft trees 800 ft out (24:1); rwy 26 end 22 ft trees 70 ft out, 60 ft right (3:1); rwy 08
   // end 8 ft road 100 ft out (12:1). FAA remark: landing rwy 08, plan touchdown beyond the paved runway.
   F21: { lat: 34.7396, lon: -100.5297, elevFt: 2102, magVarEast: 8,
-    checked: "2026-12-07", checkNote: "FAA record via AirNav (eff. 25 Dec 2025): position, elevation, var 8E, both runways' length, width, surface, headings and 17/35 end elevations match",
+    checked: "2026-12-08", checkNote: "FAA record via AirNav (eff. 26 Nov 2026): position, elevation, var 8E, both runways' length, width, surface, headings, 17/35 end elevations and obstacles match; no displaced thresholds or declared distances",
     note: "08: touch down beyond the paved runway (FAA)",
     runways: [
     { ids: ["17", "35"], hdg: [173, 353], len: 4670, lda: [4670, 4670], elev: [2102.0, 2070.0], paved: true,
@@ -321,7 +321,10 @@ const KNOWN_AIRPORTS = {
   // day length 6,015 ft, night length 5,000 ft. Obstructions at the rwy 17 end (FAA): 15 ft road
   // 210 ft out and 8 ft fence 180 ft out, 135 ft either side. Private ownership.
   H81: { lat: 35.0814, lon: -101.7558, elevFt: 3585, magVarEast: 8, note: "17/35: 5,000 ft at night (use NIGHT)",
-    checked: "2026-12-07", checkNote: "FAA record via AirNav (eff. 21 Mar 2024) and FAA remarks: position, elevation, both runways' length, width, surface and end elevations, night length 5,000 ft match; var 8E (was 5E here: same true headings)",
+    // FAA conflict, recorded (8 Dec 2026, FAA data eff. 26 Nov 2026 via AirNav): the RWY 17 displaced
+    // threshold field says 151 ft, the FAA remark says "RWY 17 DSPLCD THR MKD AT 415 FT". The larger
+    // (415 ft: landing 5,600 ft) is used, the cautious one, until the Chart Supplement settles it.
+    checked: "2026-12-08", checkNote: "FAA record via AirNav (eff. 26 Nov 2026): position, elevation, var 8E, both runways' length, width, surface and end elevations, night length 5,000 ft, obstacles match; RWY 17 displaced threshold conflict in FAA data (151 ft field vs 415 ft remark): 415 ft used; no declared distances",
     runways: [
     { ids: ["17", "35"], hdg: [172, 352], len: 6015, lda: [5600, 6015], elev: [3585.0, 3570.0], paved: true, nightLen: 5000,
       obsTO: [false, true], obsNote: [null, "road & fence off departure end"] },

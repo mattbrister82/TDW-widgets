@@ -16,8 +16,9 @@ widget keeps its own version of shared code on purpose.
   from" line, and must never be edited by hand. The build stops, writing nothing for that widget,
   when it can't do a step exactly (see the comment at the top of `src/build.mjs`), and it checks that
   every generated script parses.
-- `scripts/Airport Directory.js` and `scripts/Update TDW Widgets.js` are not generated: edit them
-  in `scripts/` directly. `node src/build.mjs --check` parses them too.
+- `scripts/Update TDW Widgets.js` is not generated: edit it in `scripts/` directly.
+  `node src/build.mjs --check` parses it too. `scripts/Airport Directory.js` is generated from
+  `src/widgets/directory.js` (December 2026), so it shares the data rules with the widgets.
 - `manifest.json`: the scripts Update TDW Widgets installs, and the version shown.
 - `tests/`: unit tests, the Scriptable stand-in, the cases and their snapshots (`tests/README.md`).
 - `.github/workflows/check.yml`: runs the build check, unit tests and snapshots on every push.
@@ -159,6 +160,40 @@ without an independent source.
 - Declared distances are never repaired: TODA shorter than TORA, or a declared value missing from
   its pair, zero, negative, not finite or out of range, makes those ends invalid (`distErr`): no
   numbers, named in the footer and warnings, never ranked. No tora/toda at all is the normal case.
+
+## Airport data (Airport Directory), December 2026
+
+- Source: OurAirports (public domain, community-maintained, **not FAA-verified**). Built-in records
+  (`KNOWN_AIRPORTS` in `core/airport.js`) are the only FAA-checked ones; each has its check date,
+  source and FAA effective date. A move to FAA NASR is proposed, not built:
+  `docs/airport-data-faa-proposal.md`.
+- Format and layout: the comment at the top of `src/core/airport-data.js` (schema 2: a generation
+  folder per download, `current.json` naming the current and previous generation; schema 1 files
+  at the top of "Airport Data" left in place for scripts not yet updated).
+- Import rules (`src/core/airport-import.js`): both files from one source; HTTP status, columns,
+  complete records, counts, relationships and a 10% drop limit checked before anything is written.
+  Blank displaced thresholds are unknown (never 0); TDW Perf then names "LDA = length". Headings
+  are published true, the reciprocal of one published end, the bearing between valid end
+  coordinates, or the runway number (magnetic, approximate), never a mix within a pair. A code two
+  airports share at the same rank is stored as ambiguous and never resolved by picking one.
+  Rejections are counted and sampled in each generation's `manifest.json`.
+- Install (`src/widgets/directory.js`): write the generation, read every file back, write its
+  manifest, then switch `current.json`; keep the previous generation; remove only older ones.
+- Reader (`loadOffline`, TDW NOTAM's NEAREST index): current generation, else the previous one when
+  a file is missing, not yet synced by iCloud or damaged, else schema 1. A complete generation that
+  lacks a code ends the search (an airport removed from newer data never comes back from older
+  data). One lookup never mixes generations.
+- Directory data never shows green in TDW Perf (unverified runway data).
+
+### Built-in airport check, 8 December 2026 (FAA data effective 26 Nov 2026, via AirNav)
+- KTDW, KAPA: checked against the FAA Chart Supplement and FAA record (see their comments).
+- F21: position, elevation, variation, both runways (dimensions, surface, headings, 17/35 end
+  elevations) and obstacles match; no displaced thresholds or declared distances published.
+- H81: matches, except a conflict inside the FAA data: the RWY 17 displaced threshold field reads
+  151 ft while the FAA remark reads "RWY 17 DSPLCD THR MKD AT 415 FT". 415 ft (landing 5,600 ft,
+  the cautious value) is kept until the Chart Supplement settles it.
+- KAMA (not a built-in record; used as backup weather and for distances): FAA lists declared
+  distances equal to the runway lengths (4/22 13,502 ft, 13/31 7,901 ft).
 
 ## Adding a widget
 1. Read `src/core/` and `src/BUILD.md`; reuse what fits.
