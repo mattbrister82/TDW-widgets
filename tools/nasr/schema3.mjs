@@ -94,7 +94,12 @@ export function declared(len, e) {
   const before = [tora, toda, asda, lda].join();
   tora = Math.min(tora, len, toda);
   lda = Math.min(lda, Math.max(0, len - dthr));
-  if ([tora, toda, asda, lda].join() !== before) src = "fix";
+  if ([tora, toda, asda, lda].join() !== before) {
+    // Stricter rule (owner, 9 Dec 2026, the X10 case): figures that contradict each other are all
+    // suspect, so no distance of that end is longer than the runway (TODA and ASDA included)
+    src = "fix";
+    toda = Math.min(toda, len); asda = Math.min(asda, len); tora = Math.min(tora, toda);
+  }
   return { d: [tora, toda, asda, lda], src, dthr };
 }
 

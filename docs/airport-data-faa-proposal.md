@@ -1,13 +1,16 @@
 # Proposal: FAA NASR as the primary source for US airport data
 
-Status: **approved 9 Dec 2026; stages 1 and 2 built.**
+Status: **approved 9 Dec 2026; stages 1 and 2 built; stage 3 built (pull request, 9 Dec 2026).**
 - Stage 1 (`tools/nasr/convert.mjs`, `.github/workflows/nasr-airports.yml`): download, check and
   convert the FAA files. First real runs 9 Dec 2026 (cycle 2026-11-26): every expected column
   present; 12,742 open airports, 14,766 runways, 29,532 ends; TDW, F21, APA agree with the built-in
   records, H81 differs only on the known rwy 17 threshold (151 vs 415 ft).
 - Stage 2 (`tools/nasr/schema3.mjs`): the schema 3 set with the owner's rules (below), published
   as a GitHub release `airport-data-<cycle>` only on a hand-started run with "publish" on.
-- Stage 3 (the phone: Airport Directory downloads the set; the widgets read schema 3): not built.
+- Stage 3 (the phone: Airport Directory downloads the set; the widgets read schema 3): built, with
+  the owner's stricter conflict rule (9 Dec 2026): when an end's FAA figures contradict each other,
+  no distance is longer than the runway (TODA and ASDA too). Applied in `tools/nasr/schema3.mjs` and
+  in the phone reader (`faaDeclared` in `src/core/airport-data.js`).
 
 ## Rules decided by the owner (9 Dec 2026)
 1. The FAA data contradicting itself (TORA longer than the runway, LDA longer than the runway less

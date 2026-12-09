@@ -44,7 +44,7 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
   in-memory file system. `unit/directory-run.test.mjs` runs the whole built Airport Directory script
   with stand-ins (synthetic downloads, a temporary folder): update, re-run, refused downloads.
 - `files` (a case option) puts files in the simulated documents folder before a run, e.g. Airport
-  Directory data in the schema 2 or schema 1 layout for the `*-dir1` / `*-dir2` cases (made up).
+  Directory data in the schema 3, 2 or schema 1 layout for the `*-dir3` / `*-dir2` / `*-dir1` cases (made up).
 - `snapshots/` holds the expected output of each case. A difference shows exactly which line
   changed; whether it's intended or a regression has to be decided by reading it.
 

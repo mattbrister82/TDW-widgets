@@ -1,10 +1,12 @@
 // ---------- Airport data (Airport Directory) ----------
 // Shared by the Airport Directory script (which builds the data) and every widget (which reads it),
-// so both use the same rules. Advisory only: built from OurAirports, not a certified navigation
-// database; it never replaces official airport information or NOTAMs.
+// so both use the same rules. Advisory only: built from the FAA's NASR data (prepared by this repo's
+// GitHub job, tools/nasr/) and OurAirports, not a certified navigation database; it never replaces
+// official airport information or NOTAMs.
 //
-// Layout (schema 2), in Scriptable's documents folder (iCloud when on, else this device):
-//   Airport Data/current.json         {schema: 2, gen, previous}: the generation to read, written last
+// Layout (schema 2 and 3: the same folders), in Scriptable's documents folder (iCloud when on, else
+// this device):
+//   Airport Data/current.json         {schema, gen, previous}: the generation to read, written last
 //   Airport Data/gen-<gen>/manifest.json   what was built: dates, source, counts, validation
 //   Airport Data/gen-<gen>/<c>.json   records by the last character of the code (A-Z, 0-9)
 // Schema 1 (before December 2026): the shards and info.json directly in "Airport Data" (or the
@@ -22,9 +24,22 @@
 //     MAGNETIC and approximate; approx = 1)
 // A code that several airports claim at the same rank is stored as {amb: [idents]}: never an
 // arbitrary pick. Rank: OurAirports ident, then ICAO, then GPS, then local code.
+//
+// Schema 3 (December 2026): the same folders and shards; FAA records added (core/airport-faa.js).
+// Record from the FAA: [lat, lon, elevation, runways, FAA id, magVarEast or null, "faa", cycle]
+// (OurAirports records stay as in schema 2). FAA runway: indices 0-13 as schema 2, then
+//   14,15 declared distances per end [TORA, TODA, ASDA, LDA] after the owner's rules (9 Dec 2026)
+//   16,17 their source per end: "pub" published, "part" partly published, "len" none published
+//         (AIM 4-3-6: runway length, LDA less the displaced threshold), "fix" the FAA data
+//         contradicts itself (the shorter distance used; never longer than the runway)
+//   18    the FAA surface code
+// End ids may be compass names (N/S, NE/SW ...). Heading source "number" (runway number x 10,
+// magnetic) is turned into a true heading with the airport's variation when the FAA gives one
+// (still approximate); "none" (a compass-named runway with no heading) is listed, never compared.
 
 const AIRPORT_DATA_DIR = "Airport Data";
-const AIRPORT_DATA_SCHEMA = 2;
+const AIRPORT_DATA_SCHEMA = 3;            // what Airport Directory writes; readers take 2 and 3
+const AIRPORT_DATA_SCHEMAS = [2, 3];
 
 // A finite number, or null. Only real numbers and plain decimal text ("12", "-3.5", " 7 ")
 // count; arrays ([5]), objects, booleans, blanks, hex, exponents and other text don't.
@@ -85,7 +100,7 @@ async function airportDataSources(fm) {
   for (const g of gens) {
     const dir = fm.joinPath(base, `gen-${g}`);
     const meta = await dataJson(fm, fm.joinPath(dir, "manifest.json"));
-    if (meta && meta.schema === AIRPORT_DATA_SCHEMA && meta.gen === g && meta.files && typeof meta.files === "object") out.push({ dir, gen: g, schema: 2, meta });
+    if (meta && AIRPORT_DATA_SCHEMAS.includes(meta.schema) && meta.gen === g && meta.files && typeof meta.files === "object") out.push({ dir, gen: g, schema: meta.schema, meta });
   }
   for (const folder of [AIRPORT_DATA_DIR, "Airport Directory"]) {
     const dir = fm.joinPath(docs, folder);
@@ -94,7 +109,27 @@ async function airportDataSources(fm) {
   return out;
 }
 // When the data was downloaded (ms), or NaN
-const dataUpdated = (src) => Date.parse(src.meta ? (src.schema === 2 ? src.meta.downloaded : src.meta.updated) : "");
+const dataUpdated = (src) => Date.parse(src.meta ? (src.schema >= 2 ? src.meta.downloaded : src.meta.updated) : "");
+
+// Compass-named runway ends (N/S, NE/SW, WNW/ESE): a reciprocal pair, else not a compass runway
+const COMPASS16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+function compassPairOk(a, b) {
+  const i = COMPASS16.indexOf(String(a || "").trim().toUpperCase()), j = COMPASS16.indexOf(String(b || "").trim().toUpperCase());
+  return i >= 0 && j >= 0 && (i + 8) % 16 === j;
+}
+// An FAA end's declared distances, as the widgets may use them: [TORA, TODA, ASDA, LDA] or null.
+// The stricter rule (owner, 9 Dec 2026) is applied here too, whatever the data says: an end whose
+// FAA figures contradict each other ("fix") never gets a distance longer than the runway (TODA and
+// ASDA included), nor an LDA longer than the runway less its displaced threshold.
+function faaDeclared(d, src, len, dthr) {
+  if (!Array.isArray(d) || d.length !== 4 || !["pub", "part", "len", "fix"].includes(src)) return null;
+  const v = d.map(num), L = num(len), t = num(dthr) ?? 0;
+  if (L === null || L <= 0 || v.some((x) => x === null || x <= 0 || x > 30000)) return null;
+  let [tora, toda, asda, lda] = v;
+  if (src === "fix") { tora = Math.min(tora, L); toda = Math.min(toda, L); asda = Math.min(asda, L); lda = Math.min(lda, Math.max(0, L - t)); }
+  tora = Math.min(tora, toda);                 // never a takeoff run longer than the takeoff distance
+  return [tora, toda, asda, lda];
+}
 
 // A record as the widgets use it (KNOWN_AIRPORTS-style), or null if damaged
 function offlineRecord(rec, src) {
@@ -102,19 +137,39 @@ function offlineRecord(rec, src) {
   const [lat, lon, elevFt, rwys] = rec;
   if (!latLonOk(num(lat), num(lon)) || !Array.isArray(rwys)) return null;
   const pad = (i) => typeof i === "string" ? i.trim().toUpperCase().replace(/^(\d)(?![\d])/, "0$1") : i;   // "7" -> "07"
+  const faa = rec[6] === "faa", magVar = faa ? num(rec[5]) : null;
   const all = rwys.filter((r) => Array.isArray(r)).map((r) => {
-    const v2 = r.length >= 14;
+    const v2 = r.length >= 14, v3 = faa && r.length >= 19;
+    // FAA: runway number x 10 (magnetic) made true with the airport's variation (still approximate)
+    let hdg = [r[2], r[3]], hdgMag = !!r[10], hsrc = v2 ? r[13] : r[10] ? "number" : "data or coords";
+    if (v3 && r[13] === "number" && magVar !== null && Math.abs(magVar) <= 30 && num(r[2]) !== null && num(r[3]) !== null) {
+      hdg = [r[2], r[3]].map((h) => Math.round(((num(h) + magVar) % 360 + 360) % 360));
+      hdgMag = false; hsrc = "number+var";
+    }
+    // Declared distances (FAA): only when published in some form; "len" (none published) leaves them
+    // out, so a widget uses the runway length as AIM 4-3-6 says, and knows they weren't published
+    const dd = v3 ? [faaDeclared(r[14], r[16], r[4], r[11]), faaDeclared(r[15], r[17], r[4], r[12])] : null;
+    const pub = !!(dd && dd[0] && dd[1] && (r[16] !== "len" || r[17] !== "len"));
+    // Published figures that can't be read: never replaced by the runway length (no numbers)
+    const bad = v3 && dd && [0, 1].some((k) => !dd[k] && r[16 + k] !== "len");
+    const noHdg = v3 && r[13] === "none";
     return {
-      ids: [pad(r[0]), pad(r[1])], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
+      ids: [pad(r[0]), pad(r[1])], hdg: noHdg ? [null, null] : hdg, len: r[4],
+      lda: dd && dd[0] && dd[1] ? [dd[0][3], dd[1][3]] : [r[5], r[6]], elev: [r[7], r[8]],
       // Paved only for the directory's explicit null (a recognized paved code); a missing or
       // damaged field (undefined, "", anything else) is "unknown"
       paved: r.length >= 10 && r[9] === null,
       surf: r.length >= 10 && r[9] === null ? null : ["grass", "dirt", "gravel", "unknown", "water"].includes(r[9]) ? r[9] : (typeof r[9] === "string" && surfaceKind(r[9])) || "unknown",
-      hdgApprox: !!r[10], hdgMag: !!r[10],
+      hdgApprox: !!r[10], hdgMag,
       // Landing distance known only when the displaced threshold was given (schema 2: a number,
-      // 0 included); schema 1 can't tell a blank from 0, so a full-length landing distance is unknown
-      ldaUnknown: v2 ? [num(r[11]) === null, num(r[12]) === null] : [num(r[5]) === num(r[4]), num(r[6]) === num(r[4])],
-      hdgSource: v2 ? r[13] : r[10] ? "number" : "data or coords",
+      // 0 included); schema 1 can't tell a blank from 0, so a full-length landing distance is unknown.
+      // FAA: a blank threshold is none (owner's rule 3), so the landing distance is known.
+      ldaUnknown: v3 ? [false, false] : v2 ? [num(r[11]) === null, num(r[12]) === null] : [num(r[5]) === num(r[4]), num(r[6]) === num(r[4])],
+      hdgSource: hsrc,
+      ...(pub ? { tora: [dd[0][0], dd[1][0]], toda: [dd[0][1], dd[1][1]] } : {}),
+      ...(v3 ? { declSrc: [r[16], r[17]], faa: true } : {}),
+      ...(noHdg ? { noHdg: true } : {}),
+      ...(bad ? { distErr: "FAA declared distances unreadable" } : {}),
     };
   });
   const list = all.filter(rwyRecordOk);
@@ -122,5 +177,6 @@ function offlineRecord(rec, src) {
   const ef = num(elevFt);
   return { lat: num(lat), lon: num(lon), elevFt: elevOk(ef) ? ef : null, magVarEast: 0, offline: true,
     runways: list, dropped: rwys.length - list.length, updated: dataUpdated(src),
-    ident: typeof rec[4] === "string" ? rec[4] : null, gen: src.gen, schema: src.schema };
+    ident: typeof rec[4] === "string" ? rec[4] : null, gen: src.gen, schema: src.schema,
+    source: faa ? "faa" : "oa", faaCycle: faa && typeof rec[7] === "string" ? rec[7] : null };
 }

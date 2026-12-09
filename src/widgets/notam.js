@@ -642,7 +642,7 @@ async function airportIndex() {
         const idx = readJson(lf, idxP);
         if (idx && idx.v === CACHE_SCHEMA && idx.updated === stamp && Array.isArray(idx.a) && idx.a.length &&
             idx.a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180)) return idx.a;
-        const files = src.schema === 2 ? Object.keys(src.meta.files).map((c) => `${c}.json`)
+        const files = src.schema >= 2 ? Object.keys(src.meta.files).map((c) => `${c}.json`)
           : fm.listContents(src.dir).filter((f) => /^[A-Z0-9]\.json$/.test(f));
         // Build: one entry per airport (the same airport appears under several codes)
         const seen = new Map();

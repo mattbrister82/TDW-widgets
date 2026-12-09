@@ -186,7 +186,8 @@ function buildAirportData(apText, rwText, opts) {
   if (num(prev.runways) && runways < prev.runways * (1 - MAX_DROP)) problems.push(`only ${runways} runways (the data in use has ${prev.runways})`);
   if (count < 1000) problems.push(`only ${count} airports for ${opts.countries.join(", ")}`);
   const manifest = {
-    schema: AIRPORT_DATA_SCHEMA, gen: opts.gen, downloaded: new Date(opts.now).toISOString(),
+    // The OurAirports part, records in the schema 2 format (Airport Directory merges it)
+    schema: 2, gen: opts.gen, downloaded: new Date(opts.now).toISOString(),
     source: "OurAirports (ourairports.com, public domain): not FAA-verified", sourceUrl: opts.sourceUrl || null,
     sourceModified: opts.sourceModified || null, countries: opts.countries, types: opts.types,
     airports: count, runways, closedRunwaysSkipped: closed, ambiguousCodes: ambiguous,

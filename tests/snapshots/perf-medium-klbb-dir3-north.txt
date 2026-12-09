@@ -1,0 +1,45 @@
+case perf-medium-klbb-dir3-north: TDW Perf, medium, Parameter "KLBB", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/metar/?ids=KLBB; refresh +15 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "✈️ SR22T · LBB · Rwy 35 · 3,600 lb (assumed)"  {boldSystemFont 14; #FFFFFF; lines 1}
+    <spacer>
+    "METAR 7:43 PM (17m)"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 8>
+  [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
+    [stack]  {centerAlignContent()}
+      "🛫 Takeoff · over 50′ · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "46%"  {boldSystemFont 12; #FBBF77; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size NaNx8}
+      [stack]  {bg #F59E0B; size NaNx8}
+      [stack]  {bg #F59E0B@0.55; size NaNx8}
+      [stack]  {bg #F59E0B@0.25; size NaNx8}
+      <spacer>
+    <spacer 1>
+    [stack]  {size NaNx0}
+      "Over 50′ 2,189′ ×1.25 = 2,736′ of TODA 6,000′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "3,264′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 3>
+    [stack]  {centerAlignContent()}
+      "🛬 Landing · flaps 100% · ice-free · advisory"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "50%"  {boldSystemFont 12; #FBBF77; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size NaNx8}
+      [stack]  {bg #F59E0B; size NaNx8}
+      [stack]  {bg #F59E0B@0.55; size NaNx8}
+      [stack]  {bg #F59E0B@0.25; size NaNx8}
+      <spacer>
+    <spacer 1>
+    [stack]  {size NaNx0}
+      "From 50′ 2,370′ ×1.25 = 2,963′ of LDA 6,000′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "3,037′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 3>
+    "HW 14 · XW 3L ≤4 · ⚠️ FAA data conflict · rwy data approx · NE/SW not evaluated · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  <spacer>
+requests:
+  GET https://aviationweather.gov/api/data/metar?bbox=32.660,-103.082,34.660,-100.558&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KLBB&format=json
