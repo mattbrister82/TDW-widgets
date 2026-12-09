@@ -1,10 +1,26 @@
 # Proposal: FAA NASR as the primary source for US airport data
 
-Status: **approved 9 Dec 2026; stage 1 built** (the GitHub job and its checks: `tools/nasr/`,
-`.github/workflows/nasr-airports.yml`). Stage 1 downloads, checks and converts the FAA files and
-keeps the result as a job artifact with a report; nothing is published for the phone yet. Stages 2
-(schema 3 and publishing) and 3 (the phone side) wait until the first real runs have been looked at.
-Written December 2026 after the Airport Directory reliability work (schema 2, versioned install).
+Status: **approved 9 Dec 2026; stages 1 and 2 built.**
+- Stage 1 (`tools/nasr/convert.mjs`, `.github/workflows/nasr-airports.yml`): download, check and
+  convert the FAA files. First real runs 9 Dec 2026 (cycle 2026-11-26): every expected column
+  present; 12,742 open airports, 14,766 runways, 29,532 ends; TDW, F21, APA agree with the built-in
+  records, H81 differs only on the known rwy 17 threshold (151 vs 415 ft).
+- Stage 2 (`tools/nasr/schema3.mjs`): the schema 3 set with the owner's rules (below), published
+  as a GitHub release `airport-data-<cycle>` only on a hand-started run with "publish" on.
+- Stage 3 (the phone: Airport Directory downloads the set; the widgets read schema 3): not built.
+
+## Rules decided by the owner (9 Dec 2026)
+1. The FAA data contradicting itself (TORA longer than the runway, LDA longer than the runway less
+   the displaced threshold, TODA shorter than TORA): the shorter distance is used, marked "fix".
+2. Declared distances not published: TORA = TODA = ASDA = the runway length, LDA = the length less
+   any displaced threshold, as FAA InFO 26004 states from AIM 4-3-6. Marked "len" (the widgets will
+   say the distances come from the runway length).
+3. A blank displaced threshold is none: in the first real data only 7 of 29,532 ends gave 0.
+4. Runways named by compass direction (N/S, E/W, NE/SW, NW/SE: 584 in the first data) are kept
+   with the FAA true heading or the end positions; with neither, without a heading (never in a wind
+   comparison). Water lanes (18W/36W) and other names stay out.
+5. Published by the GitHub job as release files; Airport Directory (stage 3) downloads them and
+   keeps OurAirports as the fallback.
 
 ## Why
 OurAirports (today's source) is community-maintained and not FAA-verified. It has no declared
