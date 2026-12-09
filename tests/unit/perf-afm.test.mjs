@@ -19,7 +19,7 @@ const NOAC = load("NOAC");
 const F50 = load("FLAP50");
 
 const CALM = { hw: 0, tw: 0, xw: 0, gxw: 0 };
-const end = (o = {}) => ({ slope: 0, paved: true, tora: 20000, lda: 20000, obsTO: false, ...o });
+const end = (o = {}) => ({ slope: 0, paved: true, tora: 20000, toda: 20000, lda: 20000, obsTO: false, ...o });
 const up = (v) => Math.ceil(v - 1e-9);
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
 

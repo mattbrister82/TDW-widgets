@@ -82,11 +82,14 @@ app, it asks for the route.
   it doesn't establish that a takeoff or landing is safe. Green means only that the factored distance
   fits the runway distance used, under those assumptions. It covers normal, ice-free operation only;
   weights between 2,900 and 3,600 lb are an estimate; backup and cached weather are never green; the
-  50 ft figure isn't obstacle clearance. Ground roll is compared with TORA, the 50 ft takeoff with
-  TODA and landing with LDA; where no declared distances are published (all built-in airports, as
-  checked December 2026) TORA = TODA = runway length and LDA = length less any displaced threshold.
-  A distance that can't be worked out (not a finite, positive number) is a calculation error, never
-  a fit and never the suggested runway. Over 3,600 lb, a field above 10,000 ft or below −40 °C (AFM limitations) it shows no
+  50 ft figure isn't obstacle clearance. The way corrections are combined is a planning estimate, not
+  a method from Cirrus. Ground roll is compared with TORA and the 50 ft takeoff with TODA, and both
+  must fit (a longer TODA never makes up for a short TORA); landing is compared with LDA. Where no
+  declared distances are published (all built-in airports, as checked December 2026) TORA = TODA =
+  runway length and LDA = length less any displaced threshold. Declared distances that are
+  inconsistent (TODA shorter than TORA) or invalid are rejected and named, never adjusted. A distance
+  that can't be worked out (not a finite, positive number) is a calculation error, never a fit and
+  never the suggested runway. Over 3,600 lb, a field above 10,000 ft or below −40 °C (AFM limitations) it shows no
   numbers. Confirm with the AFM.
 - TDW Route: icing from the model is a rough estimate (cloud at 0 to −16 °C), not the FAA icing
   forecast; turbulence comes only from advisories and PIREPs; terrain is sampled along the

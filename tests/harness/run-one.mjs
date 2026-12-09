@@ -163,7 +163,14 @@ const G = {
 };
 Object.assign(globalThis, G);
 
-const code = fs.readFileSync(scriptFile, "utf8");
+let code = fs.readFileSync(scriptFile, "utf8");
+// knownPatch: test-only JavaScript run just after the built-in airport records are defined (e.g. to
+// give KAPA a runway with declared distances). Never part of a widget; fails loudly if the anchor moves.
+if (C.knownPatch) {
+  const anchor = "\nconst AVOID_UNPAVED = true;";
+  if (!code.includes(anchor)) throw new Error("knownPatch: anchor not found in the script");
+  code = code.replace(anchor, `\n${C.knownPatch}${anchor}`);
+}
 let crash = null;
 try { await new (Object.getPrototypeOf(async function () {}).constructor)("console", code)(G.console); }
 catch (e) { crash = String(e && e.stack || e).split("\n").slice(0, 3).join(" | "); }

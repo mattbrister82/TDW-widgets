@@ -1,0 +1,33 @@
+case perf-medium-kapa-decl-toda-under-tora: TDW Perf, medium, Parameter "KAPA", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/metar/?ids=KAPA; refresh +15 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "✈️ SR22T · APA · 3,600 lb (assumed)"  {boldSystemFont 14; #FFFFFF; lines 1}
+    <spacer>
+    "METAR 7:43 PM (17m)"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 8>
+  [stack]  {bg #EF4444@0.14; layoutVertically() setPadding(8,10,8,10)}
+    [stack]  {centerAlignContent()}
+      "Rwy 35"  {heavySystemFont 15; #FFFFFF; lines 1}
+      "  NO RUNWAY · TW > 10 kt (AFM limit) · declared distance error · too short"  {systemFont 10; #F87171; lines 1}
+      <spacer>
+      "TORA 5,000′ · LDA 9,000′ · TW 23 · XW 6L G9"  {systemFont 10; #E2E8F0; lines 1}
+    <spacer 6>
+    [stack]  {centerAlignContent()}
+      "🛫 Takeoff · over 50′ · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "153%"  {boldSystemFont 12; #F87171; lines 1}
+    <spacer 2>
+    "Over 50′ 6,081′ · need 7,601′ (×1.25)"  {systemFont 10; #E2E8F0; lines 1}
+    <spacer 3>
+    [stack]  {centerAlignContent()}
+      "🛬 Landing · over 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "85%"  {boldSystemFont 12; #FBBF77; lines 1}
+    <spacer 2>
+    "From 50′ 6,056′ · need 7,570′ (×1.25) · ice-free · advisory"  {systemFont 10; #E2E8F0; lines 1}
+    <spacer 3>
+    "⚠️ rwy 17 decl. dist error · wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  <spacer>
+requests:
+  GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KAPA&format=json

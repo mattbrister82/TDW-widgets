@@ -133,6 +133,7 @@ without an independent source.
   the in-between estimate, which is never green.
 
 ### Combined corrections: basis and limits
+- The combination is a planning estimate, not a manufacturer-approved method.
 - From the AFM: the tables (dry, level, paved, zero wind, A/C off for takeoff) and the separate
   correction notes (headwind/tailwind, slope, grass/wet, A/C on). The AFM gives each correction on
   its own and doesn't say how to combine them.
@@ -151,6 +152,13 @@ without an independent source.
 - Runway distances: see `runwayEnds` in `perf.js`. TORA, TODA and LDA come from the record when it
   has them; otherwise TORA = TODA = length (AIM 4-3-6) and LDA from the displaced threshold. ASDA is
   not used (no accelerate-stop data in the AFM).
+- Takeoff on the 50 ft basis: factored ground roll ≤ TORA and factored 50 ft distance ≤ TODA, each
+  on its own. The takeoff percentage is the worse of the two (`limit` says which); fits, ranking,
+  margins, colors and the "more margin" choice all use it. ROLL basis: ground roll vs TORA, with the
+  50 ft distance still checked against TODA (never green at 70%, red over 100%).
+- Declared distances are never repaired: TODA shorter than TORA, or a declared value missing from
+  its pair, zero, negative, not finite or out of range, makes those ends invalid (`distErr`): no
+  numbers, named in the footer and warnings, never ranked. No tora/toda at all is the normal case.
 
 ## Adding a widget
 1. Read `src/core/` and `src/BUILD.md`; reuse what fits.
