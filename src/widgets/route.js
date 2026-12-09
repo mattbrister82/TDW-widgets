@@ -762,6 +762,16 @@ function stationCat(st, ms) {
 }
 
 // ---------- Drawing ----------
+// Width (pt) to show the chart at: the large widget's width less 24 pt padding. Scriptable doesn't
+// report a widget's size, so it's taken from the screen (Apple's large widget sizes): phones 336 on
+// the biggest, 312 on 6.1-inch, 300 smaller. iPads by their shorter side (orientation doesn't
+// matter): 12.9/13-inch 379 pt widget -> 355; 11-inch and Air 342 -> 318; 10.2-inch 320 -> 296;
+// smaller and mini 305 -> 281.
+function chartWidth(sw, sh, pad) {
+  if (!pad) return sw >= 428 ? 336 : sw >= 390 ? 312 : 300;
+  const s = Math.min(sw, sh);
+  return s >= 1024 ? 355 : s >= 820 ? 318 : s >= 810 ? 296 : 281;
+}
 const CW = 680, CH = 427;                        // canvas (shown at about half size)
 const SX0 = 46, SX1 = CW - 8, SY0 = 26, SY1 = 268; // cross-section box
 const STRIP_Y = 278, STRIP_H = 30;
@@ -1061,11 +1071,9 @@ function buildRoute(ctx) {
   rtxt(h, ctx.wstat && ctx.wstat.noProgress ? "ETE ?" : `ETE ${hm(ctx.eteMin)}${ctx.wstat && ctx.wstat.noWind ? "*" : ""}`, 11, "semi", ctx.wstat && (ctx.wstat.noProgress || ctx.wstat.noWind) ? R.warn : R.text);
   w.addSpacer(2);
   const img = drawRoute(ctx);
-  const sw = typeof Device !== "undefined" && Device.screenSize ? Device.screenSize().width : 390;
+  const ss = typeof Device !== "undefined" && Device.screenSize ? Device.screenSize() : null;
   const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
-  // Large widget content width (widget minus padding): about 336 pt on the biggest phones, 314 on
-  // 6.1-inch ones, 305 on smaller; iPads vary, so the narrow size is used there
-  const iw = pad ? 300 : sw >= 428 ? 336 : sw >= 390 ? 312 : 300;
+  const iw = chartWidth(ss ? ss.width : 390, ss ? ss.height : 844, pad);
   const wi = w.addImage(img);
   wi.imageSize = new Size(iw, (iw * CH) / CW);
   w.addSpacer(3);
