@@ -599,9 +599,10 @@ function widgetSize() {
 }
 
 // A bar: solid = ground roll, mid = rest of total over 50 ft, faint = safety margin.
-function bar(stack, r, len, width) {
+// h: bar height (large 10, medium 8)
+function bar(stack, r, len, width, h = 10) {
   const b = stack.addStack();
-  b.size = new Size(width, 10);
+  b.size = new Size(width, h);
   b.cornerRadius = 4;
   b.backgroundColor = COL.card;
   const c = barColor(r.pct, r.capped);
@@ -609,7 +610,7 @@ function bar(stack, r, len, width) {
     const w = Math.max(0, Math.min(width, frac * width));
     if (w < 1) return 0;
     const s = b.addStack();
-    s.size = new Size(w, 10);
+    s.size = new Size(w, h);
     s.backgroundColor = new Color(c.hex, alpha);
     return w;
   };
@@ -634,7 +635,9 @@ function header(w, ctx, size) {
   const h = w.addStack();
   h.centerAlignContent();
   const wt = size === "medium" ? ` · ${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " (assumed)" : ""}` : "";
-  txt(h, `✈️ SR22T · ${LABEL}${wt}`, size === "small" ? 12 : 14, "bold", ctx.weight > 3600 && wt ? COL.redT : COL.white);
+  // Medium (layout C): the best runway in the header, so the card has room for the two bars
+  const rw = size === "medium" && ctx.ev && ctx.ev.best && !ctx.block ? ` · Rwy ${rwyName(ctx.ev.best)}` : "";
+  txt(h, `✈️ SR22T · ${LABEL}${rw}${wt}`, size === "small" ? 12 : 14, "bold", ctx.weight > 3600 && wt ? COL.redT : COL.white);
   h.addSpacer();
   // "AMA METAR 10:12 PM" (airport named when it's not this one), "⚠️ Cached AMA METAR …" offline
   const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} est. ` : "";
@@ -698,9 +701,11 @@ function bestCard(w, ctx, compact) {
   const tone = ctx.ev.wetOnly ? COL.orange : !ctx.ev.anyUsable || e.worst > 100 || !e.xwOk ? COL.red : e.worst >= CAUTION_PCT || capOf(e) ? COL.orange : COL.green;
   card.backgroundColor = new Color(tone.hex, 0.14);
 
-  const top = card.addStack();
+  // Medium (layout C): no top row (runway in the header, wind on the note line), so both bars fit
+  const top = compact ? null : card.addStack();
+  if (top) {
   top.centerAlignContent();
-  txt(top, `Rwy ${rwyName(e)}`, compact ? 15 : 17, "heavy", COL.white);
+  txt(top, `Rwy ${rwyName(e)}`, 17, "heavy", COL.white);
   // No usable runway: say why (distance, or gust crosswind over XW_LIMIT_KT)
   const note = !ctx.ev.anyUsable ? `  ${whyNone(ctx.ev)}`
     : e.worst >= CAUTION_PCT ? "  best for wind · tight" : "  best for wind";
@@ -712,11 +717,13 @@ function bestCard(w, ctx, compact) {
     ? `TORA ${ft(e.tora)}${e.toda !== e.tora ? ` · TODA ${ft(e.toda)}` : ""} · LDA ${ft(e.lda)}` : `TORA/LDA ${ft(e.tora)}`;
   txt(top, `${dist}${surfNote(e)} · ${windText(e)}${slope}`, 10, "", e.xwOk ? COL.text : COL.redT);
   card.addSpacer(6);
+  }
 
   // Bar width: the large widget's inner width (screen minus margins and padding), at most 316
   const sw = (typeof Device !== "undefined" && Device.screenSize) ? Device.screenSize().width : 430;
   const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
-  const width = compact ? 150 : Math.max(220, Math.min(316, (pad ? 400 : sw) - 84));
+  // Medium: the medium widget's inner width (about 290 on most iPhones; iPads vary, so narrower)
+  const width = compact ? (pad ? 250 : Math.max(220, Math.min(290, sw - 100))) : Math.max(220, Math.min(316, (pad ? 400 : sw) - 84));
   const cap = capOf(e) || !ctx.ev.anyUsable; // a non-qualifying runway's numbers are never green
   const line = (icon, name, r, len, detail, left = "") => {
     const l = card.addStack();
@@ -725,18 +732,15 @@ function bestCard(w, ctx, compact) {
     l.addSpacer();
     txt(l, pctText(r.pct), 12, "bold", pctColor(r.pct, cap));
     card.addSpacer(2);
-    if (!compact) {
-      bar(card, { ...r, capped: cap }, len, width);
-      card.addSpacer(2);
+    {
+      bar(card, { ...r, capped: cap }, len, width, compact ? 8 : 10);
+      card.addSpacer(compact ? 1 : 2);
       // Detail under the bar, with the runway left (or short) at the bar's right end
       const d = card.addStack();
       d.size = new Size(width, 0);
       txt(d, detail, 10, "", r.pct > 100 ? COL.redT : COL.text);
       if (left) { d.addSpacer(); txt(d, left, 10, "semi", r.pct > 100 ? COL.redT : COL.text); }
-      card.addSpacer(4);
-    } else {
-      txt(card, detail, 10, "", COL.text);
-      card.addSpacer(3);
+      card.addSpacer(compact ? 3 : 4);
     }
   };
   const to = e.to, sf = `× ${SAFETY_FACTOR}`;
@@ -764,15 +768,24 @@ function bestCard(w, ctx, compact) {
   }
   // Medium: takeoff (on the planning basis) and landing, then the most important note
   // The limiting takeoff distance: over 50 ft vs TODA, or the ground roll vs TORA when that is worse
+  // Medium (layout C): each check with its bar, the distance it needs out of the runway distance it's
+  // judged against (TORA, TODA or LDA, named), and what's left or short
   const lim = to.limit === "obs";
-  line("🛫", `${lim ? "Takeoff · over 50′" : "Takeoff · ground roll"} · A/C ${AC_ON ? "on" : "off"}`, { ...to, basis: lim ? "obs" : "roll" }, lim ? e.toda : e.tora,
-    `${lim ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} · need ${ft(to.need)} (×${SAFETY_FACTOR})`);
-  line("🛬", `Landing · over 50′ · flaps ${LDG_FLAPS}%`, e.ldg, e.lda, `From 50′ ${ft(e.ldg.total)} · need ${ft(e.ldg.need)} (×${SAFETY_FACTOR}) · ice-free · advisory`);
+  const toLen = lim ? e.toda : e.tora;
+  line("🛫", `${lim ? "Takeoff · over 50′" : "Takeoff · ground roll"} · A/C ${AC_ON ? "on" : "off"}`, { ...to, basis: lim ? "obs" : "roll" }, toLen,
+    `${lim ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} ×${SAFETY_FACTOR} = ${ft(to.need)} of ${lim ? "TODA" : "TORA"} ${ft(toLen)}`, leftText(toLen, to.need));
+  line("🛬", `Landing · flaps ${LDG_FLAPS}% · ice-free · advisory`, e.ldg, e.lda,
+    `From 50′ ${ft(e.ldg.total)} ×${SAFETY_FACTOR} = ${ft(e.ldg.need)} of LDA ${ft(e.lda)}`, leftText(e.lda, e.ldg.need));
+  // Note line: wind first (as the large card's top row gives it), then the most important note
+  const slopeM = e.slopeKnown && Math.abs(e.slope) >= 0.2 ? (e.slope > 0 ? " · uphill" : " · downhill") : "";
+  const wind = `${windText(e)}${surfNote(e)}${slopeM}`;
   const notes = keyNotes(ctx);
-  if (to.basis === "roll" && to.obsPct > 100) txt(card, `⚠️ 50′ takeoff ${pctText(to.obsPct)} · doesn't fit`, 10, "semi", COL.redT);
-  else if (notes.length) txt(card, `⚠️ ${notes.slice(0, 3).join(" · ")}${notes.length > 3 ? ` · +${notes.length - 3} more` : ""}`, 10, "semi", COL.orangeT);
-  else if (ctx.ev.differs) txt(card, ctx.ev.differs.text, 10, "", ctx.ev.differs.warn ? COL.orangeT : COL.label);
-  else txt(card, `Flaps ${LDG_FLAPS === 50 ? 100 : 50}%: from 50′ ${ft(e.ldgAlt.total)} · ${pctText(e.ldgAlt.pct)} (reference)`, 10, "", COL.label);
+  if (!ctx.ev.anyUsable) txt(card, `⚠️ ${whyNone(ctx.ev)} · ${wind}`, 10, "semi", COL.redT).lineLimit = 2;   // never cut: room left by the top row
+  else if (!e.xwOk) txt(card, `⚠️ ${wind} · XW > ${XW_LIMIT_KT} kt`, 10, "semi", COL.redT);
+  else if (to.basis === "roll" && to.obsPct > 100) txt(card, `⚠️ 50′ takeoff ${pctText(to.obsPct)} · doesn't fit · ${wind}`, 10, "semi", COL.redT);
+  else if (notes.length) txt(card, `${wind} · ⚠️ ${notes.slice(0, 3).join(" · ")}${notes.length > 3 ? ` · +${notes.length - 3} more` : ""}`, 10, "semi", COL.orangeT);
+  else if (ctx.ev.differs) txt(card, `${wind} · ${ctx.ev.differs.text}`, 10, "", ctx.ev.differs.warn ? COL.orangeT : COL.label);
+  else txt(card, `${wind} · flaps ${LDG_FLAPS === 50 ? 100 : 50}%: ${pctText(e.ldgAlt.pct)} (ref.)`, 10, "", COL.label);
 }
 
 // Short warnings for the small and medium widgets, most important first

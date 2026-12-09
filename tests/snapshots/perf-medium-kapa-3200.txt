@@ -1,32 +1,44 @@
 case perf-medium-kapa-3200: TDW Perf, medium, Parameter "KAPA 3200", at 2026-12-04T02:00:30Z
 [widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/metar/?ids=KAPA; refresh +15 min; setPadding(14,14,14,14)}
   [stack]  {centerAlignContent()}
-    "✈️ SR22T · APA · 3,200 lb"  {boldSystemFont 14; #FFFFFF; lines 1}
+    "✈️ SR22T · APA · Rwy 17L · 3,200 lb"  {boldSystemFont 14; #FFFFFF; lines 1}
     <spacer>
     "METAR 7:43 PM (17m)"  {systemFont 10; #94A3B8; lines 1}
   <spacer 8>
   [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
-      "Rwy 17L"  {heavySystemFont 15; #FFFFFF; lines 1}
-      "  best for wind"  {systemFont 10; #B9F5C9; lines 1}
-      <spacer>
-      "TORA/LDA 10,001′ · HW 12 · XW 6R G9 · uphill"  {systemFont 10; #E2E8F0; lines 1}
-    <spacer 6>
-    [stack]  {centerAlignContent()}
       "🛫 Takeoff · over 50′ · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
       "27%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    "Over 50′ 2,136′ · need 2,670′ (×1.25)"  {systemFont 10; #E2E8F0; lines 1}
+    [stack]  {bg #FFFFFF@0.08; size NaNx8}
+      [stack]  {bg #F59E0B; size NaNx8}
+      [stack]  {bg #F59E0B@0.55; size NaNx8}
+      [stack]  {bg #F59E0B@0.25; size NaNx8}
+      <spacer>
+    <spacer 1>
+    [stack]  {size NaNx0}
+      "Over 50′ 2,136′ ×1.25 = 2,670′ of TODA 10,001′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "7,331′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
     [stack]  {centerAlignContent()}
-      "🛬 Landing · over 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      "🛬 Landing · flaps 100% · ice-free · advisory"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
       "31%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    "From 50′ 2,465′ · need 3,081′ (×1.25) · ice-free · advisory"  {systemFont 10; #E2E8F0; lines 1}
+    [stack]  {bg #FFFFFF@0.08; size NaNx8}
+      [stack]  {bg #F59E0B; size NaNx8}
+      [stack]  {bg #F59E0B@0.55; size NaNx8}
+      [stack]  {bg #F59E0B@0.25; size NaNx8}
+      <spacer>
+    <spacer 1>
+    [stack]  {size NaNx0}
+      "From 50′ 2,465′ ×1.25 = 3,081′ of LDA 10,001′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "6,920′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
-    "⚠️ wt interp est."  {semiboldSystemFont 10; #FBBF77; lines 1}
+    "HW 12 · XW 6R G9 · uphill · ⚠️ wt interp est."  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
