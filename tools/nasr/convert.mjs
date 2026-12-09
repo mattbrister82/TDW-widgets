@@ -49,13 +49,16 @@ export const FILES = { base: "APT_BASE.csv", rwy: "APT_RWY.csv", end: "APT_RWY_E
 export const REQUIRED = {
   base: ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "STATE_CODE", "ARPT_ID", "ARPT_NAME", "ICAO_ID", "LAT_DECIMAL", "LONG_DECIMAL",
     "ELEV", "MAG_VARN", "MAG_HEMIS", "MAG_VARN_YEAR", "ARPT_STATUS"],
-  rwy: ["SITE_NO", "RWY_ID", "RWY_LEN", "RWY_WIDTH", "SURFACE_TYPE_CODE"],
-  end: ["SITE_NO", "RWY_ID", "RWY_END_ID", "TRUE_ALIGNMENT", "LAT_DECIMAL", "LONG_DECIMAL", "RWY_END_ELEV", "DISPLACED_THR_LEN",
+  rwy: ["SITE_NO", "SITE_TYPE_CODE", "RWY_ID", "RWY_LEN", "RWY_WIDTH", "SURFACE_TYPE_CODE"],
+  end: ["SITE_NO", "SITE_TYPE_CODE", "RWY_ID", "RWY_END_ID", "TRUE_ALIGNMENT", "LAT_DECIMAL", "LONG_DECIMAL", "RWY_END_ELEV", "DISPLACED_THR_LEN",
     "TKOF_RUN_AVBL", "TKOF_DIST_AVBL", "ACLT_STOP_DIST_AVBL", "LNDG_DIST_AVBL"],
 };
-// Planning guards, not FAA figures: the US has well over these many open airports, runways and
-// ends. Far fewer means a partial file. To be adjusted to the real counts after the first runs.
-export const MINIMUMS = { airports: 10000, runways: 12000, ends: 24000 };
+// First real run (cycle 2026-11-26): 12,742 open airports, 14,766 runways, 29,532 ends. The minimums
+// are about 90% of those, so a file missing a tenth or more is refused.
+export const MINIMUMS = { airports: 11500, runways: 13300, ends: 26500 };
+// A declared distance or LDA this close to the runway length counts as rounding in the FAA data
+// (most first-run conflicts were 1-3 ft); still recorded, but listed apart from the larger ones
+const ROUNDING_FT = 5;
 const MAX_BROKEN_REFS = 0.005;   // over 0.5% of runways or ends pointing at nothing: refused
 
 const blank = (v) => v === undefined || v === null || String(v).trim() === "";
@@ -71,7 +74,8 @@ export function convertNasr(texts, opts = {}) {
   const mins = { ...MINIMUMS, ...(opts.minimums || {}) };
   const problems = [], conflicts = [], dropped = {}, headers = {};
   const drop = (why) => { dropped[why] = (dropped[why] || 0) + 1; };
-  const conflict = (id, what) => { conflicts.push(`${id}: ${what}`); };
+  const small = [];   // within ROUNDING_FT: listed apart
+  const conflict = (id, what, diff = Infinity) => { (Math.abs(diff) <= ROUNDING_FT ? small : conflicts).push(`${id}: ${what}`); };
   const p = {};
   for (const k of ["base", "rwy", "end"]) {
     const t = texts[k];
@@ -84,7 +88,7 @@ export function convertNasr(texts, opts = {}) {
     if (p[k].lastBad || !p[k].endsClean) problems.push(`${FILES[k]}: last record incomplete`);
     if (p[k].bad > Math.max(5, p[k].rows.length * 0.001)) problems.push(`${FILES[k]}: ${p[k].bad} malformed records`);
   }
-  const report = { problems, conflicts, dropped, headers, counts: {}, fill: {}, known: [] };
+  const report = { problems, conflicts, roundingConflicts: [], dropped, headers, counts: {}, fill: {}, known: [], oddRunwayIds: [] };
   if (problems.length) return { ok: false, report };
   const col = (k) => Object.fromEntries(p[k].header.map((h, i) => [h, i]));
   const B = col("base"), R = col("rwy"), E = col("end");
@@ -93,8 +97,10 @@ export function convertNasr(texts, opts = {}) {
   const airports = {}, bySite = new Map(), seenSite = new Set();
   const effs = new Set();
   for (const r of p.base.rows) {
-    const site = r[B.SITE_NO].trim();
-    if (seenSite.has(site)) { problems.push(`${FILES.base}: SITE_NO ${site} appears twice`); continue; }
+    // A facility is SITE_NO and SITE_TYPE_CODE together: the FAA reuses a SITE_NO for different
+    // facility types at one place (first real run: 23747.31 twice)
+    const site = `${r[B.SITE_NO].trim()}|${r[B.SITE_TYPE_CODE].trim()}`;
+    if (seenSite.has(site)) { problems.push(`${FILES.base}: facility ${site} appears twice`); continue; }
     seenSite.add(site);
     effs.add(r[B.EFF_DATE].trim());
     if (r[B.SITE_TYPE_CODE].trim() !== "A") { drop("not an airport (heliport, seaplane base ...)"); continue; }
@@ -120,17 +126,22 @@ export function convertNasr(texts, opts = {}) {
   }
 
   // Runways: numbered pairs only (17/35, 17L/35R); helipads and water lanes left out, counted
-  const rwyByKey = new Map(), allRwyKeys = new Set();
+  const rwyByKey = new Map(), allRwyKeys = new Set(), odd = new Map();
   let rwyOrphans = 0;
   for (const r of p.rwy.rows) {
-    const site = r[R.SITE_NO].trim();
+    const site = `${r[R.SITE_NO].trim()}|${r[R.SITE_TYPE_CODE].trim()}`;
     const rid = r[R.RWY_ID].trim().toUpperCase();
     allRwyKeys.add(`${site}|${rid}`);
     if (!seenSite.has(site)) { rwyOrphans++; continue; }
     const a = bySite.get(site);
     if (!a) continue;                                       // facility left out above
     const ends = rid.split("/");
-    if (ends.length !== 2 || !S.rwyIdsOk(ends[0], ends[1])) { drop(`runway id not a numbered pair (${/^H/.test(rid) ? "helipad" : "other"})`); continue; }
+    if (ends.length !== 2 || !S.rwyIdsOk(ends[0], ends[1])) {
+      const kind = /^H/.test(rid) ? "helipad" : "other";
+      drop(`runway id not a numbered pair (${kind})`);
+      if (kind === "other") odd.set(rid, (odd.get(rid) || 0) + 1);   // listed in the report: what they are
+      continue;
+    }
     const code = r[R.SURFACE_TYPE_CODE].trim().toUpperCase();
     const surf = S.surfaceKind(code);
     if (surf === "water") { drop("water runway"); continue; }
@@ -146,7 +157,7 @@ export function convertNasr(texts, opts = {}) {
   const fill = { hdgT: 0, elev: 0, dthr: 0, dthrZero: 0, tora: 0, toda: 0, asda: 0, lda: 0 };
   let endCount = 0;
   for (const r of p.end.rows) {
-    const site = r[E.SITE_NO].trim(), rid = r[E.RWY_ID].trim().toUpperCase();
+    const site = `${r[E.SITE_NO].trim()}|${r[E.SITE_TYPE_CODE].trim()}`, rid = r[E.RWY_ID].trim().toUpperCase();
     // An end whose runway isn't in APT_RWY at all: a broken reference. One whose runway was left out
     // (helipad, water, closed airport ...): left out with it
     if (!allRwyKeys.has(`${site}|${rid}`)) { endOrphans++; continue; }
@@ -164,9 +175,9 @@ export function convertNasr(texts, opts = {}) {
       toda: g("TKOF_DIST_AVBL", 1, 30000, "TODA"), asda: g("ACLT_STOP_DIST_AVBL", 1, 30000, "ASDA"), lda: g("LNDG_DIST_AVBL", 1, 30000, "LDA") };
     // Consistency with the runway (recorded, never corrected)
     if (end.dthr !== null && end.dthr >= rw.len) conflict(label, `displaced threshold ${end.dthr} ft not shorter than the runway (${rw.len} ft)`);
-    if (end.tora !== null && end.tora > rw.len) conflict(label, `TORA ${end.tora} ft longer than the runway (${rw.len} ft)`);
-    if (end.lda !== null && end.lda > rw.len) conflict(label, `LDA ${end.lda} ft longer than the runway (${rw.len} ft)`);
-    if (end.lda !== null && end.dthr !== null && end.lda > rw.len - end.dthr) conflict(label, `LDA ${end.lda} ft longer than runway less displaced threshold (${rw.len - end.dthr} ft)`);
+    if (end.tora !== null && end.tora > rw.len) conflict(label, `TORA ${end.tora} ft longer than the runway (${rw.len} ft)`, end.tora - rw.len);
+    if (end.lda !== null && end.lda > rw.len) conflict(label, `LDA ${end.lda} ft longer than the runway (${rw.len} ft)`, end.lda - rw.len);
+    if (end.lda !== null && end.dthr !== null && end.lda > rw.len - end.dthr) conflict(label, `LDA ${end.lda} ft longer than runway less displaced threshold (${rw.len - end.dthr} ft)`, end.lda - (rw.len - end.dthr));
     if (end.toda !== null && end.tora !== null && end.toda < end.tora) conflict(label, `TODA ${end.toda} ft shorter than TORA ${end.tora} ft`);
     rw.ends.push(end);
     endCount++;
@@ -191,6 +202,8 @@ export function convertNasr(texts, opts = {}) {
     airports: apCount, runways: rwys, ends: endCount, runwaysMissingAnEnd: halfRwys, rwyOrphans, endOrphans };
   report.fill = Object.fromEntries(Object.entries(fill).map(([k, v]) => [k, { n: v, pct: endCount ? Math.round((v / endCount) * 1000) / 10 : 0 }]));
   report.effective = [...effs][0] || null;
+  report.roundingConflicts = small;
+  report.oddRunwayIds = [...odd].sort((a, b) => b[1] - a[1]).map(([id, n]) => `${id} (${n})`);
   report.known = compareKnown(airports);
   if (problems.length) return { ok: false, report };
   const data = { format: "tdw-nasr-1", cycle: opts.cycle || null, effective: report.effective,
@@ -235,7 +248,9 @@ export function reportMarkdown(r, ok) {
   if (Object.keys(r.dropped).length) L.push("## Left out", ...Object.entries(r.dropped).map(([k, v]) => `- ${k}: ${v}`), "");
   if (Object.keys(r.fill).length) L.push("## Runway-end fields filled in", ...Object.entries(r.fill).map(([k, v]) => `- ${k}: ${v.n} (${v.pct}%)`), "");
   if (r.known.length) L.push("## Built-in airports compared", ...r.known.map((k) => `- ${k.id}: ${!k.found ? "not in the data" : k.diffs.length ? k.diffs.join("; ") : "agrees"}`), "");
-  L.push(`## Conflicts (${r.conflicts.length}, kept as given)`, ...r.conflicts.slice(0, 100).map((x) => `- ${x}`), r.conflicts.length > 100 ? `- … ${r.conflicts.length - 100} more in report.json` : "", "");
+  if (r.oddRunwayIds && r.oddRunwayIds.length) L.push(`## Runway ids left out (not a numbered pair): ${r.oddRunwayIds.length} kinds`, r.oddRunwayIds.slice(0, 40).join(" · "), "");
+  L.push(`## Conflicts over ${ROUNDING_FT} ft (${r.conflicts.length}, kept as given)`, ...r.conflicts.slice(0, 100).map((x) => `- ${x}`), r.conflicts.length > 100 ? `- … ${r.conflicts.length - 100} more in report.json` : "", "");
+  if (r.roundingConflicts && r.roundingConflicts.length) L.push(`## Conflicts within ${ROUNDING_FT} ft (rounding, kept as given): ${r.roundingConflicts.length}`, "Listed in report.json.", "");
   L.push("## Headers found", ...Object.entries(r.headers).map(([f, h]) => `- ${f}: ${h.join(", ")}`));
   return L.join("\n") + "\n";
 }

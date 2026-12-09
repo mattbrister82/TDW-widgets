@@ -16,8 +16,8 @@ cycle date). Never runs on the phone.
 What it checks: every required column present (the report lists every header found, which is how
 the column names, taken from public copies of the FAA tables, get verified); no truncated or
 damaged file; one effective date; no airport twice; runways and ends that point at nothing (over
-0.5% refuses the data); counts over planning minimums (10,000 open airports, 12,000 runways, 24,000
-ends: guesses, to be set from the first real runs). Values are range-checked; blanks stay null
+0.5% refuses the data); counts over minimums (11,500 open airports, 13,300 runways, 26,500
+ends: about 90% of the first real run's 12,742 / 14,766 / 29,532). Values are range-checked; blanks stay null
 (never 0 or the runway length); conflicts (LDA longer than the runway, TODA shorter than TORA, ...)
 are recorded and kept as given. The built-in airports (TDW, F21, H81, APA) are compared with the
 data in every report.
