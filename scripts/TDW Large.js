@@ -1799,7 +1799,9 @@ function addWarningLines(stack, warnings, max, minScale = 0.75) {
 // METAR report time, e.g. "METAR 11:31 PM", with the reporting airport when it's
 // a backup ("AMA METAR 11:31 PM"). Orange when over METAR_OLD_MINUTES old at the
 // last refresh, or "⚠️ No recent METAR" when there isn't one.
-function addMetarAge(stack, obs, size = 9, minScale = 0.75) {
+// split: another airport's report on two lines, broken after "METAR" ("⚠️ AMA est. METAR" /
+// "9:53 PM (59m, 6 nm)"), the same in TDW TAF and TDW Runway medium. Unknown distance: "dist?".
+function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false) {
   if (!obs || !obs.time) {
     const why = missingWhy("metar");   // the service had no recent report, or couldn't be reached
     return addLine(stack, why ? `⚠️ METAR not received · ${why}` : "⚠️ No recent METAR", Font.semiboldSystemFont(size), WARN);
@@ -1814,8 +1816,9 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75) {
   const df = new DateFormatter();
   df.useShortTimeStyle();
   const age = ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`;
-  const t = addLine(stack, `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} est. ` : ""}METAR ${df.string(obs.time)} (${age}${nm !== null ? `, ${nm} nm` : ""})`,
+  const t = addLine(stack, `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} est. ` : ""}METAR${split && other ? "\n" : " "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`,
     Font.systemFont(size), old || other ? WARN : FAINT);
+  if (split && other) t.lineLimit = 2;
   t.minimumScaleFactor = minScale;   // small: shrinks further rather than cut off the age at the end
   return t;                          // the caller may allow a second line
 }

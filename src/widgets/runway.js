@@ -381,11 +381,12 @@ function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
   const nm = usingBk && pos(ml, mo) && pos(sl, so) ? Math.round(distNm({ lat: sl, lon: so }, { lat: ml, lon: mo })) : null;
   const age = isFinite(ageM) ? (ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`) : "?";
   const warn = stale || usingBk || old;
-  const mt = L.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} est. ` : ""}METAR ${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`);
+  // Backup weather: two lines split after "METAR", exactly as TDW TAF medium shows it
+  const mt = L.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} est. ` : ""}METAR${usingBk ? "\n" : " "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`);
   mt.font = Font.systemFont(9);
   mt.textColor = warn ? C.warn : C.label;
-  mt.lineLimit = 1;
-  mt.minimumScaleFactor = 0.7;
+  mt.lineLimit = usingBk ? 2 : 1;
+  mt.minimumScaleFactor = 0.75;
   // Other caution notes (the weather-source, cached and age notes are in the METAR line above)
   const rest = reasons.filter((t) => !/^\S+ wx est\./.test(t) && t !== "report >1 h" && t !== "cached wx")
     .map((t) => t.replace(/^cached wx; /, ""));

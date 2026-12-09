@@ -53,7 +53,8 @@ case runway-medium-default: TDW Runway, medium, Parameter "", at 2026-12-04T02:0
     [stack]  {layoutVertically()}
       "DA≈3,060′ AMA wx"  {semiboldSystemFont 10; #FBBF77; lines 1}
       <spacer 1>
-      "⚠️ AMA est. METAR 7:43 PM (17m, 7 nm)"  {systemFont 9; #FBBF77; lines 1}
+      "⚠️ AMA est. METAR
+7:43 PM (17m, 7 nm)"  {systemFont 9; #FBBF77; lines 2}
     <spacer>
     "Wind alignment only · check NOTAMs · CST"  {systemFont 8; #94A3B8; lines 1}
 requests:
