@@ -33,6 +33,8 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
 - `unit/fixtures/afm-sr22t-tables.json`: the SR22T AFM performance tables, taken from the AFM
   (not from the widget), for `unit/perf-afm.test.mjs`; `unit/fixtures/afm-sr22t-climb-cruise.json`:
   the AFM cruise-climb and 75% cruise tables, for `unit/route-perf.test.mjs`.
+- `unit/perf-eval.test.mjs`: TDW Perf's runway evaluation on synthetic runways (TORA/TODA/LDA,
+  finite checks, fallback ranking, ROLL mode, FLAP50), with expected values worked from the AFM.
 - `snapshots/` holds the expected output of each case. A difference shows exactly which line
   changed; whether it's intended or a regression has to be decided by reading it.
 
