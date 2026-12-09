@@ -4,7 +4,7 @@ case perf-large-default-metar-500: TDW Perf, large, Parameter "", at 2026-12-04T
   <spacer 8>
   "⚠️ Weather service error (HTTP 500). Try again later."  {systemFont 12; #FBBF77; lines 4}
   <spacer>
-  "Advisory only · use the AFM and official airport data"  {systemFont 9; #94A3B8; lines 1}
+  "Advisory only · normal, ice-free AFM data · use the AFM and official airport data"  {systemFont 9; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KTDW&format=json

@@ -10,7 +10,7 @@ case perf-medium-kapa-3200: TDW Perf, medium, Parameter "KAPA 3200", at 2026-12-
       "Rwy 17L"  {heavySystemFont 15; #FFFFFF; lines 1}
       "  best for wind"  {systemFont 10; #B9F5C9; lines 1}
       <spacer>
-      "10,001′ · HW 12 · XW 6R G9 · uphill"  {systemFont 10; #E2E8F0; lines 1}
+      "TORA/LDA 10,001′ · HW 12 · XW 6R G9 · uphill"  {systemFont 10; #E2E8F0; lines 1}
     <spacer 6>
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · over 50′ · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
@@ -24,7 +24,7 @@ case perf-medium-kapa-3200: TDW Perf, medium, Parameter "KAPA 3200", at 2026-12-
       <spacer>
       "31%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    "From 50′ 2,465′ · need 3,081′ (×1.25) · advisory"  {systemFont 10; #E2E8F0; lines 1}
+    "From 50′ 2,465′ · need 3,081′ (×1.25) · ice-free · advisory"  {systemFont 10; #E2E8F0; lines 1}
     <spacer 3>
     "⚠️ wt interp est."  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>

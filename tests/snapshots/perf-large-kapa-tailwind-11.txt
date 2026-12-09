@@ -33,7 +33,7 @@ case perf-large-kapa-tailwind-11: TDW Perf, large, Parameter "KAPA", at 2026-12-
       "Rwy 35R"  {heavySystemFont 17; #FFFFFF; lines 1}
       "  best for wind"  {systemFont 10; #B9F5C9; lines 1}
       <spacer>
-      "10,001′ · HW 10 · XW 1R · downhill"  {systemFont 10; #E2E8F0; lines 1}
+      "TORA/LDA 10,001′ · HW 10 · XW 1R · downhill"  {systemFont 10; #E2E8F0; lines 1}
     <spacer 6>
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · ground roll"  {semiboldSystemFont 11; #FFFFFF; lines 1}

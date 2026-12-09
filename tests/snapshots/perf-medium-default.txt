@@ -10,21 +10,21 @@ case perf-medium-default: TDW Perf, medium, Parameter "", at 2026-12-04T02:00:30
       "Rwy 17"  {heavySystemFont 15; #FFFFFF; lines 1}
       "  best for wind"  {systemFont 10; #B9F5C9; lines 1}
       <spacer>
-      "5,098′ (4,808′ LDG) · HW 12 · XW 6R G9"  {systemFont 10; #E2E8F0; lines 1}
+      "TORA 5,098′ · LDA 4,808′ · HW 13 · XW 5R G9"  {systemFont 10; #E2E8F0; lines 1}
     <spacer 6>
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · over 50′ · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
       "55%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    "Over 50′ 2,239′ · need 2,799′ (×1.25)"  {systemFont 10; #E2E8F0; lines 1}
+    "Over 50′ 2,236′ · need 2,795′ (×1.25)"  {systemFont 10; #E2E8F0; lines 1}
     <spacer 3>
     [stack]  {centerAlignContent()}
       "🛬 Landing · over 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
       "65%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    "From 50′ 2,491′ · need 3,114′ (×1.25) · advisory"  {systemFont 10; #E2E8F0; lines 1}
+    "From 50′ 2,487′ · need 3,109′ (×1.25) · ice-free · advisory"  {systemFont 10; #E2E8F0; lines 1}
     <spacer 3>
     "⚠️ AMA wx est. · wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>

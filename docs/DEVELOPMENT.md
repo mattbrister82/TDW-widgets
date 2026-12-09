@@ -126,6 +126,31 @@ without an independent source.
   row below sea level; the order corrections are combined in (penalties on the larger of table and
   wind-corrected roll, credits on the table roll, A/C increment scaled up with a tailwind); headwind
   plus slope credit capped at 20%; the 1.25 margin; the 21 kt crosswind planning threshold.
+- Re-checked 8 Dec 2026 with a separate extraction (the PDF's `pdftotext -layout` text, parsed again,
+  pages 5-21/5-23/5-61/5-63 by their printed folios): 528 of 528 match the fixture. Page 5-23 also
+  checked against the rendered page image. The 2,900 lb takeoff table is much lower than 3,600 lb
+  (ground roll about 36%, 50 ft about 41%); it is printed that way, and the widget only uses it for
+  the in-between estimate, which is never green.
+
+### Combined corrections: basis and limits
+- From the AFM: the tables (dry, level, paved, zero wind, A/C off for takeoff) and the separate
+  correction notes (headwind/tailwind, slope, grass/wet, A/C on). The AFM gives each correction on
+  its own and doesn't say how to combine them.
+- Widget choices (documented above `corrected()` in `perf.js`): wind factor first; slope and grass as
+  a share of ground roll added to roll and total; penalties use the larger of the table and
+  wind-corrected roll, credits the table roll; A/C on adds +100 ft roll / +150 ft total, scaled up
+  with a tailwind. Headwind and slope credits together can cut at most 20% (`MAX_CREDIT`) from the
+  distance with every penalty and no credit. 20% is a planning guard, not an AFM figure: a 30 kt
+  headwind plus 2% downhill would otherwise take 39% off, beyond anything the AFM validates. When
+  the cap applies it is flagged ("credit capped"); it never makes a distance shorter.
+- Not modelled (no AFM data): gust effects beyond the tailwind check, runway contamination, wet
+  pavement (dry data, flagged), pilot technique, aircraft condition. The ×1.25 margin is the
+  owner's planning margin.
+- For Cirrus to confirm: the order the corrections combine in; whether the A/C increment applies
+  before or after the wind factor; whether the A/C increment should be scaled with a tailwind.
+- Runway distances: see `runwayEnds` in `perf.js`. TORA, TODA and LDA come from the record when it
+  has them; otherwise TORA = TODA = length (AIM 4-3-6) and LDA from the displaced threshold. ASDA is
+  not used (no accelerate-stop data in the AFM).
 
 ## Adding a widget
 1. Read `src/core/` and `src/BUILD.md`; reuse what fits.

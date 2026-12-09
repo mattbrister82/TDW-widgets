@@ -8,7 +8,7 @@ case perf-small-kapa-3700: TDW Perf, small, Parameter "KAPA 3700", at 2026-12-04
   <spacer 4>
   "3,700 lb · AFM limit 3,600 lb (2-10) · no performance numbers"  {systemFont 10; #E2E8F0; lines 1}
   <spacer>
-  "Advisory only · use the AFM and official airport data"  {systemFont 9; #94A3B8; lines 1}
+  "Advisory only · normal, ice-free AFM data · use the AFM and official airport data"  {systemFont 9; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KAPA&format=json

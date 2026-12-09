@@ -19,7 +19,7 @@ case perf-small-kapa-noac: TDW Perf, small, Parameter "KAPA NOAC", at 2026-12-04
   <spacer 3>
   "⚠️ wt assumed · A/C off"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
-  "7:43 PM (17m) · 3,600 lb asm · A/C off · TO 50′ · × 1.25"  {systemFont 9; #94A3B8; lines 2}
+  "7:43 PM (17m) · 3,600 lb asm · A/C off · TO 50′ · × 1.25 · ice-free"  {systemFont 9; #94A3B8; lines 2}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KAPA&format=json
