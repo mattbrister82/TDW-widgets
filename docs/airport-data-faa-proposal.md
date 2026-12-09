@@ -1,7 +1,10 @@
 # Proposal: FAA NASR as the primary source for US airport data
 
-Status: **for the owner's decision. Nothing here is built.** Written December 2026 after the
-Airport Directory reliability work (schema 2, versioned install), which this would build on.
+Status: **approved 9 Dec 2026; stage 1 built** (the GitHub job and its checks: `tools/nasr/`,
+`.github/workflows/nasr-airports.yml`). Stage 1 downloads, checks and converts the FAA files and
+keeps the result as a job artifact with a report; nothing is published for the phone yet. Stages 2
+(schema 3 and publishing) and 3 (the phone side) wait until the first real runs have been looked at.
+Written December 2026 after the Airport Directory reliability work (schema 2, versioned install).
 
 ## Why
 OurAirports (today's source) is community-maintained and not FAA-verified. It has no declared

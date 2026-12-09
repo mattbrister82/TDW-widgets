@@ -17,6 +17,8 @@ approves every merge and release. The reasoning behind these rules is in `docs/D
 - Each script must run on its own in Scriptable: no runtime downloads of code, no shared runtime state
   between widgets, no new network dependencies without a reason.
 - No major architectural rewrite without the owner's approval.
+- `tools/nasr/` (the FAA airport data job, run on GitHub by `.github/workflows/nasr-airports.yml`) is
+  Node code for GitHub only, never part of a script; it reuses `src/core/` rules through the build.
 
 ## Preserve unless asked
 Visual design and layouts (all sizes), colors, icons, features, parameters, KTDW default, NEAREST,
