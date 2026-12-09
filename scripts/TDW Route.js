@@ -1,6 +1,6 @@
 // Generated from src/widgets/route.js by src/build.mjs. Edit the files in src/, then run: node src/build.mjs
 // TDW Route — large Home Screen widget for Scriptable: weather along your route
-// Parameter: FROM [WAYPOINTS] TO ALTITUDE [departure], e.g. "T82 MTJ 14000", "TDW CDS SNL 9500",
+// Parameter: FROM [WAYPOINTS] TO ALTITUDE [departure] [IFR], e.g. "T82 MTJ 14000", "TDW CDS SNL 9500",
 // "TDW SAF FL150 +2H", "TDW LBB 9500 7:30PM" (up to 4 waypoint airports; straight legs between).
 // Run in the Scriptable app, it asks for the route instead.
 // Shows a cross-section of the route (terrain, your estimated climb/cruise/descent, model clouds,
@@ -1897,7 +1897,7 @@ const ROUTE_TOKENS = await (async () => {
   try { if (fm.fileExists(path)) last = fm.readString(path).trim(); } catch (e) { /* none yet */ }
   const a = new Alert();
   a.title = "TDW Route";
-  a.message = "From, [waypoints,] to, altitude, and optionally a departure time\n(e.g. TDW SNL 10500, TDW CDS SNL 9500 or TDW SAF 11500 +2H)";
+  a.message = "From, [waypoints,] to, altitude, optionally a departure time and IFR\n(e.g. TDW SNL 9500, TDW CDS SNL 9500, TDW SAF 11500 +2H or TDW SNL 9000 IFR)";
   a.addTextField("TDW SNL 10500", last);
   a.addAction("Show");
   a.addCancelAction("Cancel");
@@ -1913,11 +1913,13 @@ const ROUTE_TOKENS = await (async () => {
 // "+2H" / "+90M" from now, or a clock time (the phone's time zone; tomorrow if already past).
 const ROUTE_PARAM = (() => {
   const toks = ROUTE_TOKENS || [];
-  let alt = null, dep = null, bad = null;
+  let alt = null, dep = null, bad = null, ifr = false;
   const codes = [];
   for (const t of toks) {
     let m;
-    if ((m = t.match(/^\+(\d{1,2}(?:\.\d)?)H$/))) dep = { rel: Number(m[1]) * 60 };
+    if (t === "IFR") ifr = true;                 // cruising altitudes by the IFR rule (91.179); default VFR
+    else if (t === "VFR") ifr = false;
+    else if ((m = t.match(/^\+(\d{1,2}(?:\.\d)?)H$/))) dep = { rel: Number(m[1]) * 60 };
     else if ((m = t.match(/^\+(\d{1,4})M$/))) dep = { rel: Number(m[1]) };
     else if ((m = t.match(/^(\d{1,2}):(\d{2})(AM|PM)?$/)) || (m = t.match(/^(\d{1,2})()(AM|PM)$/))) {
       let h = Number(m[1]), mi = Number(m[2] || 0);
@@ -1945,7 +1947,7 @@ const ROUTE_PARAM = (() => {
     depMs = d.getTime();
   }
   if (depMs > now + MAX_AHEAD_H * 3600000) return { err: `departure more than ${MAX_AHEAD_H} h ahead` };
-  return { from: codes[0], to: codes[codes.length - 1], codes, alt: alt ?? DEFAULT_ALT_FT, altAssumed: alt === null, depMs, depGiven: !!dep };
+  return { from: codes[0], to: codes[codes.length - 1], codes, alt: alt ?? DEFAULT_ALT_FT, altAssumed: alt === null, depMs, depGiven: !!dep, ifr };
 })();
 
 // ---------- Time budget ----------
@@ -1979,6 +1981,56 @@ function course(a, b) {
   const y = Math.sin(Δλ) * Math.cos(φ2), x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
   return (Math.atan2(y, x) / RAD + 360) % 360;
 }
+// Cruising altitude for the direction of flight, by magnetic course (000-179 "eastbound", 180-359
+// "westbound"), judged per leg:
+// - VFR, 14 CFR 91.159(a): in level cruise more than 3,000 ft AGL: eastbound odd thousands + 500
+//   (3,500, 5,500 ...), westbound even thousands + 500 (4,500, 6,500 ...). Not at 18,000 and above
+//   (Class A is IFR only, 91.135).
+// - IFR ("IFR" in the parameter), 14 CFR 91.179(b): in uncontrolled airspace (in controlled airspace
+//   ATC assigns the altitude): below 18,000 eastbound odd thousands, westbound even thousands; from
+//   18,000 to below FL290 eastbound odd flight levels (FL190, FL210 ...), westbound even (FL180 ...).
+// Variation: the airport records at the leg's ends (built-in or FAA feed), allowed ±ALT_VAR_MARGIN
+// for the change along the leg; none known: ±ALT_VAR_UNKNOWN (any lower-48 value), so a course that
+// close to 000° or 180° isn't judged ("check"). Not checked: minimum IFR altitudes (91.177), ATC
+// assignments, the course actually flown. aglMax: highest cruise height above the terrain (null =
+// unknown: the VFR rule is taken to apply). Returns null when there's nothing to say; need: the
+// direction every leg clearly has ("odd"/"even"), else null.
+const ALT_VAR_MARGIN = 5, ALT_VAR_UNKNOWN = 20;
+function altRuleCheck(alt, legs, aglMax, ifr = false) {
+  const r = { text: null, need: null };
+  const res = legs.filter((l) => l.d >= 1 && posOk(l.a.lat, l.a.lon) && posOk(l.b.lat, l.b.lon)).map((l) => {
+    const vars = [l.a.magVarEast, l.b.magVarEast].filter((v) => Number.isFinite(v));
+    const v = vars.length ? vars.reduce((x, y) => x + y, 0) / vars.length : 0;
+    const mc = (((course(l.a, l.b) - v) % 360) + 360) % 360;
+    const edge = Math.min(mc, Math.abs(mc - 180), 360 - mc);                   // degrees from 000/180
+    return { l, mc, need: mc < 180 ? "odd" : "even", sure: edge > (vars.length ? ALT_VAR_MARGIN : ALT_VAR_UNKNOWN), varKnown: vars.length > 0 };
+  });
+  if (!res.length) return null;
+  const needs = [...new Set(res.filter((x) => x.sure).map((x) => x.need))];
+  if (needs.length === 1 && res.every((x) => x.sure)) r.need = needs[0];
+  const tag = ifr ? "IFR alt (91.179, uncontrolled airspace)" : "VFR alt (91.159)";   // IFR: ATC assigns in controlled
+  if (!ifr && alt >= 18000) { r.text = "VFR not allowed at 18,000 and above (Class A, 91.135): add IFR"; return r; }
+  if (!ifr && aglMax !== null && aglMax <= 3000) return r.need ? r : null;   // VFR rule doesn't apply this low
+  // Offset in a 2,000 ft cycle: VFR odd 1,500 / even 500; IFR odd 1,000 / even 0
+  const off = (need) => (ifr ? (need === "odd" ? 1000 : 0) : need === "odd" ? 1500 : 500);
+  const has = ["odd", "even"].find((n) => alt % 2000 === off(n)) || null;
+  const opts = (need) => { const lo = Math.floor((alt - off(need)) / 2000) * 2000 + off(need);
+    return [lo, lo + 2000].filter((a) => a >= 3000 && a <= (ifr ? 25000 : 17500) && a !== alt).map(ftText).join(" or "); };
+  const rule = (need) => (ifr ? `${need} ${alt >= 17000 ? "thousands / flight levels" : "thousands"}` : `${need} thousands + 500`);
+  const mag = (x) => `${x.varKnown ? "" : "~"}${String(Math.round(x.mc) % 360).padStart(3, "0")}° mag${x.varKnown ? "" : " est."}`;
+  const dirTxt = (x) => `${x.need === "odd" ? "eastbound" : "westbound"} (${mag(x)})`;
+  const legName = (x) => (res.length > 1 ? `${disp(x.l.a.id)}→${disp(x.l.b.id)} ` : "");
+  const wrong = res.filter((x) => x.sure && has !== x.need);
+  if (wrong.length) {
+    const x = wrong[0];
+    r.text = `${tag}: ${legName(x)}${dirTxt(x)} → ${rule(x.need)}${opts(x.need) ? `: ${opts(x.need)}` : ""}` +
+      (wrong.length > 1 ? ` · +${wrong.length - 1} more leg` : "") + (needs.length > 1 ? " · legs differ: one altitude can't fit all" : "");
+  } else if (res.some((x) => !x.sure)) {
+    const x = res.find((y) => !y.sure);
+    r.text = `${tag}: ${legName(x)}course ${mag(x)} is near 000°/180°: check your magnetic course`;
+  }
+  return r.text ? r : r.need ? r : null;
+}
 // Point inside a polygon ([{lat, lon}], longitudes kept near the point's)
 function inPoly(p, poly) {
   let inside = false;
@@ -1996,7 +2048,7 @@ const posOk = (la, lo) => num(la) !== null && num(lo) !== null && Math.abs(num(l
 // Position and elevation: built-in records, your Airport Directory data, else the FAA airport feed
 async function airportInfo(id) {
   const k = KNOWN_AIRPORTS[id];
-  if (k && posOk(k.lat, k.lon)) return { id, lat: k.lat, lon: k.lon, elevFt: num(k.elevFt) };
+  if (k && posOk(k.lat, k.lon)) return { id, lat: k.lat, lon: k.lon, elevFt: num(k.elevFt), magVarEast: num(k.magVarEast) };
   for (const key of [id, id.replace(/^K(?=[A-Z]{3}$)/, "")]) {
     const off = await loadOffline(key);
     if (off && posOk(off.lat, off.lon)) return { id, lat: off.lat, lon: off.lon, elevFt: off.elevFt };
@@ -2008,7 +2060,10 @@ async function airportInfo(id) {
     const a = Array.isArray(data) ? data.find((r) => r && [r.icaoId, r.faaId, r.id].some((x) => ids.includes(String(x || "").toUpperCase()))) : null;
     if (!a || !posOk(a.lat, a.lon)) return null;
     const e = num(a.elev);
-    return { id, lat: num(a.lat), lon: num(a.lon), elevFt: e !== null && e > -460 && e < 4600 ? Math.round(e * 3.28084) : null };
+    // Variation ("6E", "10W", "-4"): kept only when it reads cleanly, else unknown (never 0)
+    const md = String(a.magdec ?? "").trim().match(/^([+-]?\d+(?:\.\d+)?)\s*([EW])?$/i);
+    const mv = md && Math.abs(Number(md[1])) <= 30 ? ((md[2] || "").toUpperCase() === "W" ? -Math.abs(Number(md[1])) : (md[2] || "").toUpperCase() === "E" ? Math.abs(Number(md[1])) : Number(md[1])) : null;
+    return { id, lat: num(a.lat), lon: num(a.lon), elevFt: e !== null && e > -460 && e < 4600 ? Math.round(e * 3.28084) : null, magVarEast: mv };
   }, (r) => !!r && posOk(r.lat, r.lon)).finally(() => { delete SOURCES[`apt-${id}`]; });
 }
 
@@ -2847,7 +2902,7 @@ function buildRoute(ctx) {
   // Header: route, altitude, departure, time en route
   const h = w.addStack(); h.centerAlignContent();
   rtxt(h, P.codes.map(disp).join(" → "), 14, "bold", R.white);
-  rtxt(h, `  ${ftText(ctx.prof.top)} ft${P.altAssumed ? " (assumed)" : ctx.prof.capped ? " (peak: short route)" : ""} · ${Math.round(ctx.D)} nm `, 11, "", P.altAssumed || ctx.prof.capped ? R.warn : R.label);
+  rtxt(h, `  ${ftText(ctx.prof.top)} ft${P.ifr ? " IFR" : ""}${P.altAssumed ? " (assumed)" : ctx.prof.capped ? " (peak: short route)" : ""} · ${Math.round(ctx.D)} nm `, 11, "", P.altAssumed || ctx.prof.capped ? R.warn : R.label);
   h.addSpacer();
   // No ETE when part of the route can't be flown against the wind (never a made-up time)
   rtxt(h, ctx.wstat && ctx.wstat.noProgress ? "ETE ?" : `ETE ${hm(ctx.eteMin)}${ctx.wstat && ctx.wstat.noWind ? "*" : ""}`, 11, "semi", ctx.wstat && (ctx.wstat.noProgress || ctx.wstat.noWind) ? R.warn : R.text);
@@ -2884,6 +2939,8 @@ function buildRoute(ctx) {
     (fu.total > USABLE_GAL ? ` · MORE THAN ${USABLE_GAL} USABLE` : fu.total + res45 > USABLE_GAL ? ` · under 45 min reserve even from full tanks` : ""),
     10, "semi", fu.total > USABLE_GAL ? R.red : fu.total + res45 > USABLE_GAL ? R.warn : R.text, 2);
   else rtxt(w, "⛽ Fuel: can't compute (wind ≥ airspeed in part)", 10, "semi", R.warn);
+  // Cruising altitude rule (VFR 91.159 / IFR 91.179): only when the altitude doesn't fit the direction, or can't be judged
+  if (ctx.vfr && ctx.vfr.text) rtxt(w, `⚠️ ${ctx.vfr.text}`, 10, "semi", R.warn, 2);
   // Oxygen (14 CFR 91.211; altitudes here are MSL, close to but not the cabin pressure altitude)
   const ox = ctx.o2;
   if (ox && ox.top > 12500) rtxt(w, ox.top > 14000 ? `🫁 Above 14,000: crew O2 required the whole time${ox.top > 15000 ? "; O2 for each passenger above 15,000" : ""} (91.211)`
@@ -2900,7 +2957,8 @@ function buildRoute(ctx) {
   }
   // Hazards
   const lines = hazardLines(ctx);
-  const room = ctx.gaps && ctx.gaps.length ? 3 : 4;        // the "Not checked" line always keeps its room
+  // the "Not checked" line always keeps its room; the altitude-rule line takes one hazard line's room
+  const room = (ctx.gaps && ctx.gaps.length ? 3 : 4) - (ctx.vfr && ctx.vfr.text ? 1 : 0);
   if (!lines.length) rtxt(w, ctx.gaps && ctx.gaps.length ? "Nothing found in the sources that loaded (see Not checked): not an all-clear"
     : "None found: G-AIRMETs, SIGMETs, CWAs, PIREPs, model icing est. Not an all-clear.", 10, "", R.label);
   lines.slice(0, room).forEach((l, i) => rtxt(w, i === room - 1 && lines.length > room ? `${l.text} · +${lines.length - room} more` : l.text, 10, "semi", l.sev === "warn" ? R.warn : R.text));
@@ -2921,7 +2979,7 @@ function routeError(msg) {
   w.addSpacer(8);
   rtxt(w, `⚠️ ${msg}`, 12, "", R.warn, 4);
   w.addSpacer();
-  rtxt(w, "Parameter: FROM [VIA ...] TO ALTITUDE [time], e.g. \"T82 MTJ 14000\", \"TDW CDS SNL 9500\" or \"TDW SAF 11500 +2H\"", 9, "", R.label, 2);
+  rtxt(w, "Parameter: FROM [VIA ...] TO ALTITUDE [time] [IFR], e.g. \"T82 MTJ 14000\", \"TDW CDS SNL 9500\" or \"TDW SNL 9000 IFR\"", 9, "", R.label, 2);
   rtxt(w, "Advisory only · get a full briefing", 9, "", R.faint);
   w.refreshAfterDate = new Date(Date.now() + 10 * 60000);
   return w;
@@ -3157,10 +3215,16 @@ try {
     st.guide = { metar: st.obs && st.obs.cat !== "UNK" ? { cat: st.obs.cat } : null, lamp: lc ? { cat: lc, lp: li.lp } : null, mos: mc ? { cat: mc } : null, nws: nwsCat(nwsData[i], f.ms) };
   });
   // Altitude comparison by the model's winds only (time en route; not a recommendation, and not a
-  // terrain, altitude-rule or weather clearance). Candidates 2,000 ft apart from yours, from 2,000 ft
+  // terrain, altitude-rule or weather clearance). Candidates 2,000 ft apart (VFR altitudes for the
+  // direction when it's clear, see altRuleCheck), from 2,000 ft
   // above the highest sampled terrain to 17,500. For each: time (wind triangle, every phase), model
   // icing estimate and the official advisories its profile passes through, and oxygen. Skipped when
   // the terrain or winds are incomplete.
+  // Cruising altitude for the direction (VFR 91.159, or IFR 91.179 with "IFR"); VFR judged on the
+  // cruise part's height above the terrain
+  const crz = fine.some((p) => p.phase === "cruise") ? fine.filter((p) => p.phase === "cruise") : fine.filter((p) => p.alt >= prof.top - 500);
+  const aglMax = terrMissing || crz.some((p) => p.ground === null) ? null : Math.max(...crz.map((p) => p.alt - p.ground));
+  const vfr = altRuleCheck(P.alt, legs, aglMax, P.ifr);
   let best = null;
   const o2 = (pts) => {
     let m125 = 0, top = 0;
@@ -3194,7 +3258,10 @@ try {
     };
     const hiTerr = Math.max(e0, e1, ...terrain);
     const alts = [];
-    for (let a = P.alt % 2000; a <= 17500; a += 2000) if (a >= Math.max(3000, hiTerr + 2000) && a !== P.alt) alts.push(a);
+    // Candidates 2,000 ft apart: on the altitudes for the direction (VFR 91.159 / IFR 91.179) when
+    // every leg's direction is clear, else 2,000 ft steps from yours
+    const start = vfr && vfr.need ? (P.ifr ? (vfr.need === "odd" ? 1000 : 0) : vfr.need === "odd" ? 1500 : 500) : P.alt % 2000;
+    for (let a = start; a <= 17500; a += 2000) if (a >= Math.max(3000, hiTerr + 2000) && a !== P.alt) alts.push(a);
     const mine = eteAt(P.alt), tried = alts.map(eteAt).filter((x) => !x.capped && x.ok);
     if (tried.length && mine.ok) {
       const fast = tried.reduce((a, b) => (b.min < a.min ? b : a));
@@ -3216,7 +3283,7 @@ try {
   if (fuel) fuel.total = fuel.taxi + fuel.climb + fuel.cruise;
   const hzComplete = coverage.gair && coverage.sig && !coverage.gairShort && !coverage.sigShort && coverage.model;
   widget = buildRoute({ D, prof, fine, mpts, model, terrain, hazards, topFt, stations: stations.length ? stations : [{ id: A.id, s: 0, end: true, cat: { cat: "UNK" } }, { id: B.id, s: D, end: true, cat: { cat: "UNK" } }],
-    frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage, pireps: pireps ? pireps.list : [], best, terrWarn, o2: o2(fine), wstat, fuel,
+    frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage, pireps: pireps ? pireps.list : [], best, terrWarn, o2: o2(fine), wstat, fuel, vfr,
     depText: `${P.depGiven ? "Dep" : "Dep now"} ${clockText(P.depMs)}`, arrText: wstat.noProgress ? "Arr: can't compute (wind ≥ airspeed)" : `Arr ~${clockText(arrMs)} ${zone()}` });
 } catch (e) {
   console.log(String(e && e.stack || e));

@@ -52,5 +52,6 @@ export const CASES = [
   c("TDW Perf", "large", "KAPA ROLL", { suffix: "decl-toda-under-tora", knownPatch: kapaDecl("[5000, 5000]", "[4000, 5000]") }),
   c("TDW Perf", "large", "KAPA", { suffix: "decl-zero", knownPatch: kapaDecl("[0, 5000]", "[5000, 5000]") }),
   c("TDW Route", "large", "TDW SNL 10500"), c("TDW Route", "large", "TDW APA 10500"), c("TDW Route", "large", "TDW CDS SNL 9500"),
+  c("TDW Route", "large", "TDW APA 9000 IFR"),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),
 ];

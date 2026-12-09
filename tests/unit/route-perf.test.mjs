@@ -96,3 +96,47 @@ test("footer source warning: saved, partly saved and missing named once; data cr
   assert.equal(C.sourceNote({ "mos-1": "cached", "mos-2": "failed", model: "live" }), "⚠️ GFS MOS: part saved copy, part didn't load. ");
   assert.equal(C.sourceNote({ "mos-1": "cached", lamp: "failed", "taf-2": "failed" }), "⚠️ saved copy: GFS MOS · didn't load: LAMP, TAF (part of the strip). ");
 });
+
+// ---- VFR cruising altitude (14 CFR 91.159) ----
+const V = loadCore(["core/airport.js",
+  { file: W, from: "// ---------- Geometry ----------", to: "// ---------- Airports ----------", raw: true },
+  { file: W, from: "const ftText = ", to: "\n", raw: true }], ["altRuleCheck"], {});
+const ap = (id, lat, lon, magVarEast = null) => ({ id, lat, lon, magVarEast });
+const leg = (a, b) => ({ a, b, d: 100 });
+const TDW = ap("KTDW", 35.17, -101.83, 8), SNL = ap("KSNL", 35.36, -96.94, 4), APA = ap("KAPA", 39.57, -104.85, 8);
+
+test("VFR altitude: eastbound needs odd + 500, westbound even + 500 (magnetic course)", () => {
+  const e = V.altRuleCheck(10500, [leg(TDW, SNL)], 8000);
+  assert.match(e.text, /eastbound \(0[78]\d° mag\) → odd thousands \+ 500: 9,500 or 11,500/);
+  assert.equal(e.need, "odd");
+  assert.equal(V.altRuleCheck(9500, [leg(TDW, SNL)], 8000).text, null);       // compliant: nothing shown
+  assert.equal(V.altRuleCheck(10500, [leg(TDW, APA)], 6000).text, null);      // westbound, even + 500
+  assert.match(V.altRuleCheck(11500, [leg(TDW, APA)], 6000).text, /westbound .* even thousands \+ 500: 10,500 or 12,500/);
+  assert.match(V.altRuleCheck(10000, [leg(TDW, SNL)], 8000).text, /odd thousands \+ 500: 9,500 or 11,500/);   // not a +500 altitude
+});
+
+test("VFR altitude: not applied at or below 3,000 AGL; terrain unknown counts as applying", () => {
+  const low = V.altRuleCheck(6000, [leg(TDW, SNL)], 2500);
+  assert.ok(low === null || low.text === null);
+  assert.ok(V.altRuleCheck(6000, [leg(TDW, SNL)], null).text);
+});
+
+test("VFR altitude: near 000/180 with unknown variation is not judged, multi-leg names the leg", () => {
+  // Due south-ish (true ~185) with no variation known: within 20 deg of 180 -> check, not a verdict
+  const n = V.altRuleCheck(9500, [leg(ap("A", 36, -100), ap("B", 34, -100.2))], 8000);
+  assert.match(n.text, /near 000°\/180°: check/); assert.equal(n.need, null);
+  // East then west: one altitude can't fit both legs
+  const m = V.altRuleCheck(9500, [leg(TDW, SNL), leg(SNL, TDW)], 8000);
+  assert.match(m.text, /SNL→TDW westbound .* even thousands \+ 500: 8,500 or 10,500 · legs differ/);
+  assert.match(V.altRuleCheck(19000, [leg(TDW, SNL)], 15000).text, /18,000 and above/);
+});
+
+test("IFR altitude (91.179): odd thousands eastbound, even westbound, flight levels from 18,000; no AGL condition", () => {
+  assert.equal(V.altRuleCheck(9000, [leg(TDW, SNL)], 8000, true).text, null);
+  assert.match(V.altRuleCheck(10000, [leg(TDW, SNL)], 8000, true).text, /IFR alt \(91\.179, uncontrolled airspace\): eastbound .* → odd thousands: 9,000 or 11,000$/);
+  assert.match(V.altRuleCheck(9500, [leg(TDW, APA)], 6000, true).text, /westbound .* even thousands: 8,000 or 10,000/);
+  assert.ok(V.altRuleCheck(10000, [leg(TDW, SNL)], 1500, true).text);                   // low over terrain: still checked
+  assert.match(V.altRuleCheck(20000, [leg(TDW, SNL)], 15000, true).text, /odd thousands \/ flight levels: FL190 or FL210/);
+  assert.equal(V.altRuleCheck(19000, [leg(TDW, SNL)], 15000, true).text, null);          // FL190 eastbound
+  assert.match(V.altRuleCheck(19000, [leg(TDW, SNL)], 15000).text, /VFR not allowed .* add IFR/);
+});
