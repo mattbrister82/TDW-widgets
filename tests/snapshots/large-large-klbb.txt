@@ -131,7 +131,6 @@ case large-large-klbb: TDW Large, large, Parameter "KLBB", at 2026-12-04T02:00:3
     <spacer>
   <spacer 2>
   [stack]
-    <spacer>
     "METAR 7:43 PM (17m)"  {systemFont 10; #FFFFFF@0.65; lines 1}
   <spacer 2>
   "Wind alignment only · Check NOTAMs · Not a briefing"  {systemFont 9; #94A3B8; lines 1}

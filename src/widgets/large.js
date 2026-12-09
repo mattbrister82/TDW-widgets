@@ -435,9 +435,9 @@ function buildLarge(taf, tafStale, wx) {
   } else {
     foot.addSpacer();
     w.addSpacer(2);
-    foot = w.addStack();
+    foot = w.addStack();     // its own line, left-aligned under the warnings
   }
-  foot.addSpacer();
+  if (!list.length) foot.addSpacer();      // beside "No hazards flagged": right-aligned, as before
   if (obs) addMetarAge(foot, obs, 10);                    // the observation's own time and age (not the refresh)
   else if (windM && windStale) txt(foot, `⚠️ Cached obs ${df.string(obsDate(windM))}`, 10, "", C.warn);
   else addMetarAge(foot, null, 10);                       // "⚠️ No recent METAR" or why it wasn't received
