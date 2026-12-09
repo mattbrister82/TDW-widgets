@@ -10,14 +10,16 @@ node --test tests/unit/*.test.mjs   # unit tests of the shared code
 node tests/run.mjs            # runs every test case and compares with tests/snapshots/
 ```
 
-Then bump `version` in `manifest.json`. `Airport Directory.js` and `Update TDW Widgets.js` are not
-generated; edit them directly in `scripts/`.
+Then bump `version` in `manifest.json`. `Update TDW Widgets.js` is not generated; edit it directly
+in `scripts/`. `Airport Directory.js` is generated (since December 2026) from `src/widgets/directory.js`.
 
 ## Where the code lives
 
 | File | What it is | Used by |
 | --- | --- | --- |
 | `src/core/airport.js` | Airport and Parameter code, the aviationweather.gov User-Agent (`AWC_AGENT`): NEAREST, backups, airport records, Airport Directory data | Runway, TAF, Large, Perf, Route; NOTAM (a trimmed part) |
+| `src/core/airport-data.js` | Airport Directory data: layout and record format (schema 2), `num`, surface classification, the reader that picks the current, previous or schema 1 data (included inside `core/airport.js`) | Runway, TAF, Large, Perf, Route, NOTAM, Airport Directory |
+| `src/core/airport-import.js` | Airport Directory importer: strict CSV reading, download and record validation, collisions, headings (pure functions) | Airport Directory |
 | `src/core/wind-range.js` | METAR variable wind range and its worst case (included inside `core/airport.js`) | Runway, TAF, Large, Perf, Route |
 | `src/core/wind.js` | Runway wind components (cautious rounding), wind checks, variable-range checks, runway ranking | Runway, Large |
 | `src/core/density-altitude.js` | Density altitude (station pressure, virtual temperature) | Runway, Large |
@@ -36,14 +38,15 @@ generated; edit them directly in `scripts/`.
 | `src/widgets/perf.js` | TDW Perf (POH tables and performance code included) | |
 | `src/widgets/route.js` | TDW Route's own code; everything shared comes from `src/core/` | |
 | `src/widgets/notam.js` | TDW NOTAM | |
+| `src/widgets/directory.js` | Airport Directory: downloads, versioned install, message | |
 
 A widget file is plain JavaScript plus `//@include` and `//@drop` lines that say which code goes
 where; `src/build.mjs` explains them. The build refuses to finish if a top-level name is declared
 twice.
 
 Core files sit exactly where their code sat in the widgets, so moving code into `src/core/` changes
-no generated script. Small helpers (`num`, `readJson`, `writeJson`, `distNm`, `shortId`) are still
-inside `core/airport.js`; they move when a stage is allowed to reorder code.
+no generated script. Small helpers (`readJson`, `writeJson`, `distNm`, `shortId`) are still inside
+`core/airport.js`; `num` moved to `core/airport-data.js` (December 2026).
 
 ## Rules
 
@@ -53,7 +56,7 @@ inside `core/airport.js`; they move when a stage is allowed to reorder code.
   exactly: a marker ("from", "replace", "strip", "drop") not found exactly once, a missing file, an
   include loop, a name declared twice, a leftover directive, or a generated script that doesn't
   parse as JavaScript. `--check` also builds each widget twice (must be identical) and parses
-  `Airport Directory.js` and `Update TDW Widgets.js`, which aren't built. The full list is at the
+  `Update TDW Widgets.js`, which isn't built. The full list is at the
   top of `src/build.mjs`; the build's own tests are `tests/unit/build.test.mjs`.
 - A change in `src/core/` can change several widgets.
   Run `node tests/run.mjs` and explain every snapshot difference before committing.

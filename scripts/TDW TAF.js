@@ -93,6 +93,132 @@ function rangeWorst(range, speed, hdg) {
   }
   return { xw, tw, hw };
 }
+// ---------- Airport data (Airport Directory) ----------
+// Shared by the Airport Directory script (which builds the data) and every widget (which reads it),
+// so both use the same rules. Advisory only: built from OurAirports, not a certified navigation
+// database; it never replaces official airport information or NOTAMs.
+//
+// Layout (schema 2), in Scriptable's documents folder (iCloud when on, else this device):
+//   Airport Data/current.json         {schema: 2, gen, previous}: the generation to read, written last
+//   Airport Data/gen-<gen>/manifest.json   what was built: dates, source, counts, validation
+//   Airport Data/gen-<gen>/<c>.json   records by the last character of the code (A-Z, 0-9)
+// Schema 1 (before December 2026): the shards and info.json directly in "Airport Data" (or the
+// older "Airport Directory" folder). They are never deleted by schema 2, so a device that hasn't
+// updated its scripts keeps reading them, and readers fall back to them.
+//
+// Record (schema 2): [lat, lon, elevation ft or null, runways, ident]
+// Runway: [end id, end id, true heading, true heading, length ft, landing dist, landing dist,
+//          end elev, end elev, surface, approx, displaced threshold, displaced threshold, heading source]
+//   surface: null = a recognized paved code; else "grass" | "dirt" | "gravel" | "unknown"
+//   landing distance: length less the displaced threshold; a threshold not given in the data is
+//     null (unknown, never assumed 0) and the landing distance is then the full length, flagged
+//   heading source: "data" (published true headings), "recip" (one published, the other its
+//     reciprocal), "coords" (bearing between the end coordinates), "number" (runway number x 10:
+//     MAGNETIC and approximate; approx = 1)
+// A code that several airports claim at the same rank is stored as {amb: [idents]}: never an
+// arbitrary pick. Rank: OurAirports ident, then ICAO, then GPS, then local code.
+
+const AIRPORT_DATA_DIR = "Airport Data";
+const AIRPORT_DATA_SCHEMA = 2;
+
+// A finite number, or null. Only real numbers and plain decimal text ("12", "-3.5", " 7 ")
+// count; arrays ([5]), objects, booleans, blanks, hex, exponents and other text don't.
+const num = (v) => {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string" || !/^\s*[+-]?(\d+(\.\d*)?|\.\d+)\s*$/.test(v)) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+// Surface -> null (paved) or "grass" / "dirt" / "gravel" / "water" / "unknown".
+// Codes seen in OurAirports and FAA data: ASPH, CONC, TURF, GRVL, DIRT, WATER, PEM, BIT, TRTD,
+// combinations ("ASPH-TURF", "CONC-GRVL") and condition suffixes ("ASPH-G" good, "-F", "-P").
+// Any unpaved part makes the whole runway unpaved (water, dirt and gravel before grass); paved only
+// when a part is a known asphalt or concrete code. Blank, PER (permanent, type unknown), BIT, MAC,
+// TRTD/COP/COM on their own and anything unrecognized: "unknown", never assumed paved.
+function surfaceKind(s) {
+  const u = String(s || "").toUpperCase().trim();
+  if (/WATER/.test(u) || u === "W") return "water";
+  if (/DIRT|SOIL|SAND|CLAY|CALICHE|EARTH/.test(u) || u === "D") return "dirt";
+  if (/GVL|GRVL|GRAVEL|(^|[^A-Z])GRE([^A-Z]|$)/.test(u) || u === "G") return "gravel"; // GRE = OurAirports gravel
+  if (/TURF|TORF|GRS|GRAS|SOD/.test(u) || u === "T") return "grass";
+  const PAVED = ["A", "C", "ASP", "ASPH", "ASPHALT", "ASHPHALT", "CON", "CONC", "CONCRETE", "PEM", "PAVED", "TARMAC"];
+  if (u.split(/[^A-Z]+/).some((part) => PAVED.includes(part))) return null;
+  return "unknown";
+}
+
+// Coordinates and elevations a record may have
+const latLonOk = (la, lo) => la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
+const elevOk = (e) => e !== null && e >= -1500 && e <= 15000;
+
+// ---------- Reader (every widget) ----------
+
+// iCloud: a file that hasn't arrived yet is downloaded when there's time, else counts as missing
+async function dataFileReady(fm, path) {
+  if (!fm.fileExists(path)) return false;
+  if (fm.isFileStoredIniCloud && fm.isFileStoredIniCloud(path) && !fm.isFileDownloaded(path)) {
+    if (!NET_OK()) return false;
+    try { await fm.downloadFileFromiCloud(path); } catch (e) { return false; }
+  }
+  return true;
+}
+async function dataJson(fm, path) {
+  try { return (await dataFileReady(fm, path)) ? JSON.parse(fm.readString(path)) : null; } catch (e) { return null; }
+}
+const genOk = (g) => typeof g === "string" && /^[0-9TZ]{8,20}$/.test(g);
+
+// The places to read airport data from, for one FileManager, best first: the current generation,
+// the previous one, then the schema 1 files. Each: {dir, gen, schema, meta} (meta = its manifest or
+// info.json: dates and counts; null when it couldn't be read).
+async function airportDataSources(fm) {
+  const docs = fm.documentsDirectory(), base = fm.joinPath(docs, AIRPORT_DATA_DIR), out = [];
+  const ptr = await dataJson(fm, fm.joinPath(base, "current.json"));
+  let gens = ptr && genOk(ptr.gen) ? [ptr.gen, ...(genOk(ptr.previous) ? [ptr.previous] : [])] : [];
+  if (!gens.length) {                                   // no pointer (or unreadable): the newest generations
+    try { gens = fm.listContents(base).filter((n) => /^gen-[0-9TZ]{8,20}$/.test(n)).map((n) => n.slice(4)).sort().reverse().slice(0, 2); } catch (e) { /* none */ }
+  }
+  for (const g of gens) {
+    const dir = fm.joinPath(base, `gen-${g}`);
+    const meta = await dataJson(fm, fm.joinPath(dir, "manifest.json"));
+    if (meta && meta.schema === AIRPORT_DATA_SCHEMA && meta.gen === g && meta.files && typeof meta.files === "object") out.push({ dir, gen: g, schema: 2, meta });
+  }
+  for (const folder of [AIRPORT_DATA_DIR, "Airport Directory"]) {
+    const dir = fm.joinPath(docs, folder);
+    out.push({ dir, gen: null, schema: 1, meta: await dataJson(fm, fm.joinPath(dir, "info.json")) });
+  }
+  return out;
+}
+// When the data was downloaded (ms), or NaN
+const dataUpdated = (src) => Date.parse(src.meta ? (src.schema === 2 ? src.meta.downloaded : src.meta.updated) : "");
+
+// A record as the widgets use it (KNOWN_AIRPORTS-style), or null if damaged
+function offlineRecord(rec, src) {
+  if (!Array.isArray(rec)) return null;
+  const [lat, lon, elevFt, rwys] = rec;
+  if (!latLonOk(num(lat), num(lon)) || !Array.isArray(rwys)) return null;
+  const pad = (i) => typeof i === "string" ? i.trim().toUpperCase().replace(/^(\d)(?![\d])/, "0$1") : i;   // "7" -> "07"
+  const all = rwys.filter((r) => Array.isArray(r)).map((r) => {
+    const v2 = r.length >= 14;
+    return {
+      ids: [pad(r[0]), pad(r[1])], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
+      // Paved only for the directory's explicit null (a recognized paved code); a missing or
+      // damaged field (undefined, "", anything else) is "unknown"
+      paved: r.length >= 10 && r[9] === null,
+      surf: r.length >= 10 && r[9] === null ? null : ["grass", "dirt", "gravel", "unknown", "water"].includes(r[9]) ? r[9] : (typeof r[9] === "string" && surfaceKind(r[9])) || "unknown",
+      hdgApprox: !!r[10], hdgMag: !!r[10],
+      // Landing distance known only when the displaced threshold was given (schema 2: a number,
+      // 0 included); schema 1 can't tell a blank from 0, so a full-length landing distance is unknown
+      ldaUnknown: v2 ? [num(r[11]) === null, num(r[12]) === null] : [num(r[5]) === num(r[4]), num(r[6]) === num(r[4])],
+      hdgSource: v2 ? r[13] : r[10] ? "number" : "data or coords",
+    };
+  });
+  const list = all.filter(rwyRecordOk);
+  if (rwys.length && !list.length) return null;           // every runway malformed
+  const ef = num(elevFt);
+  return { lat: num(lat), lon: num(lon), elevFt: elevOk(ef) ? ef : null, magVarEast: 0, offline: true,
+    runways: list, dropped: rwys.length - list.length, updated: dataUpdated(src),
+    ident: typeof rec[4] === "string" ? rec[4] : null, gen: src.gen, schema: src.schema };
+}
 
 // Network limits for the code below. Each widget can set these to its own run budget:
 // NET_OK() false = start no new request (or iCloud download); NET_TIMEOUT() = seconds for one.
@@ -275,7 +401,7 @@ const KNOWN_AIRPORTS = {
   // end 25 ft trees 800 ft out (24:1); rwy 26 end 22 ft trees 70 ft out, 60 ft right (3:1); rwy 08
   // end 8 ft road 100 ft out (12:1). FAA remark: landing rwy 08, plan touchdown beyond the paved runway.
   F21: { lat: 34.7396, lon: -100.5297, elevFt: 2102, magVarEast: 8,
-    checked: "2026-12-07", checkNote: "FAA record via AirNav (eff. 25 Dec 2025): position, elevation, var 8E, both runways' length, width, surface, headings and 17/35 end elevations match",
+    checked: "2026-12-08", checkNote: "FAA record via AirNav (eff. 26 Nov 2026): position, elevation, var 8E, both runways' length, width, surface, headings, 17/35 end elevations and obstacles match; no displaced thresholds or declared distances",
     note: "08: touch down beyond the paved runway (FAA)",
     runways: [
     { ids: ["17", "35"], hdg: [173, 353], len: 4670, lda: [4670, 4670], elev: [2102.0, 2070.0], paved: true,
@@ -291,7 +417,10 @@ const KNOWN_AIRPORTS = {
   // day length 6,015 ft, night length 5,000 ft. Obstructions at the rwy 17 end (FAA): 15 ft road
   // 210 ft out and 8 ft fence 180 ft out, 135 ft either side. Private ownership.
   H81: { lat: 35.0814, lon: -101.7558, elevFt: 3585, magVarEast: 8, note: "17/35: 5,000 ft at night (use NIGHT)",
-    checked: "2026-12-07", checkNote: "FAA record via AirNav (eff. 21 Mar 2024) and FAA remarks: position, elevation, both runways' length, width, surface and end elevations, night length 5,000 ft match; var 8E (was 5E here: same true headings)",
+    // FAA conflict, recorded (8 Dec 2026, FAA data eff. 26 Nov 2026 via AirNav): the RWY 17 displaced
+    // threshold field says 151 ft, the FAA remark says "RWY 17 DSPLCD THR MKD AT 415 FT". The larger
+    // (415 ft: landing 5,600 ft) is used, the cautious one, until the Chart Supplement settles it.
+    checked: "2026-12-08", checkNote: "FAA record via AirNav (eff. 26 Nov 2026): position, elevation, var 8E, both runways' length, width, surface and end elevations, night length 5,000 ft, obstacles match; RWY 17 displaced threshold conflict in FAA data (151 ft field vs 415 ft remark): 415 ft used; no declared distances",
     runways: [
     { ids: ["17", "35"], hdg: [172, 352], len: 6015, lda: [5600, 6015], elev: [3585.0, 3570.0], paved: true, nightLen: 5000,
       obsTO: [false, true], obsNote: [null, "road & fence off departure end"] },
@@ -313,21 +442,6 @@ const KNOWN_AIRPORTS = {
 // like any other runway.
 const AVOID_UNPAVED = true;
 
-// Surface: null = paved, else "grass", "dirt", "gravel", "water" or "unknown".
-function surfaceKind(s) {
-  const u = String(s || "").toUpperCase().trim();
-  if (/WATER/.test(u) || u === "W") return "water";
-  if (/DIRT|SOIL|SAND|CLAY|CALICHE|EARTH/.test(u) || u === "D") return "dirt";
-  if (/GVL|GRVL|GRAVEL|(^|[^A-Z])GRE([^A-Z]|$)/.test(u) || u === "G") return "gravel"; // GRE = OurAirports gravel
-  if (/TURF|TORF|GRS|GRAS|SOD/.test(u) || u === "T") return "grass";
-  // Paved only when one of its parts is a known asphalt or concrete code (whole parts,
-  // e.g. "ASPH-G", "CONC-TRTD", "ASPH/ CONC"). Anything else, including blank, PER
-  // (permanent, type unknown), BIT, MAC, and TRTD/COP/COM on their own, is "unknown":
-  // never assumed paved.
-  const PAVED = ["A", "C", "ASP", "ASPH", "ASPHALT", "ASHPHALT", "CON", "CONC", "CONCRETE", "PEM", "PAVED", "TARMAC"];
-  if (u.split(/[^A-Z]+/).some((part) => PAVED.includes(part))) return null;
-  return "unknown";
-}
 // Runway name with its surface mark: "26 🌱", "26 dirt", "26 ?" (surface unknown);
 // paved = just "26".
 function rwyLabel(r) {
@@ -416,59 +530,42 @@ function applyRecord(k) {
 // headings worked out from the runway number (within about 5°).
 const windNote = () => (SITE.magVarUnknown ? " · var?" : SITE.hdgApprox ? " · hdg≈" : "") + (SITE.recordOld ? " · old rwy data" : "");
 
-// Offline airport data, saved by the "Airport Directory" script (OurAirports database)
-// in the "Airport Data" folder
-// in Scriptable's iCloud folder. Headings there are TRUE, so magVarEast is 0.
+// Offline airport data, saved by the "Airport Directory" script (OurAirports database; layout and
+// record format in core/airport-data.js). Headings there are TRUE, so magVarEast is 0.
 // Returns a KNOWN_AIRPORTS-style record, or null. OFFLINE_DATA: false = no data saved yet.
+// OFFLINE_AMBIGUOUS[code]: the idents when that code belongs to more than one airport (never a guess).
+// Per FileManager (iCloud first, then this device), it reads the current generation; when that
+// one's file for this code is missing, not yet synced or damaged, the previous generation; then
+// the schema 1 files. A generation whose complete file doesn't list the code ends the search in
+// that place: older data is never used to bring back an airport the newer data no longer has.
 let OFFLINE_DATA = false;
+const OFFLINE_AMBIGUOUS = {};
 async function loadOffline(id) {
   const key = String(id || "").toUpperCase();
   if (!key) return null;
   const managers = [];
   try { managers.push(FileManager.iCloud()); } catch (e) { /* iCloud off */ }
   managers.push(FileManager.local());
-  // Folder "Airport Data"; older versions used "Airport Directory" (same name as the
-  // script, which showed up as a second "Airport Directory" in Scriptable).
-  const spots = [];
-  for (const fm of managers) for (const folder of ["Airport Data", "Airport Directory"]) spots.push([fm, folder]);
-  for (const [fm, folder] of spots) {
-    try {
-      const path = fm.joinPath(fm.joinPath(fm.documentsDirectory(), folder), `${key.slice(-1)}.json`);
-      if (!fm.fileExists(path)) continue;
-      OFFLINE_DATA = true;
-      if (fm.isFileStoredIniCloud && fm.isFileStoredIniCloud(path) && !fm.isFileDownloaded(path)) {
-        if (!NET_OK()) continue;                        // no time to download it now
-        await fm.downloadFileFromiCloud(path);
-      }
-      const rec = JSON.parse(fm.readString(path))[key];
-      if (!rec) continue; // not in this copy: try the next one
-      // Data age from the directory's own info.json ("updated", written when it downloaded the data)
-      let updated = NaN;
-      try { const info = JSON.parse(fm.readString(fm.joinPath(fm.joinPath(fm.documentsDirectory(), folder), "info.json"))); updated = Date.parse(info.updated); } catch (e) { /* age unknown */ }
-      const [lat, lon, elevFt, rwys] = rec;
-      if (num(lat) === null || num(lon) === null || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Array.isArray(rwys)) continue; // damaged record
-      // Schema, as the Airport Directory script writes it (OurAirports runways.csv):
-      // [end id, end id, heading, heading, length, landing dist, landing dist, elev, elev, surface, approx]
-      // Headings are TRUE (le/he_heading_degT, or worked out from the end coordinates). When neither
-      // exists it uses runway number x 10, which is MAGNETIC, and sets approx = 1: those runways
-      // need the local variation, which this data doesn't have (hdgMag). Surface: null = a known
-      // paved code (asphalt/concrete); otherwise "grass", "dirt", "gravel" or "unknown" (blank or
-      // unrecognized codes are "unknown", never paved). Water lanes and closed runways aren't saved.
-      // Runways kept only when well formed (see rwyRecordOk); water lanes never.
-      const pad = (i) => typeof i === "string" ? i.trim().toUpperCase().replace(/^(\d)(?![\d])/, "0$1") : i;   // "7" -> "07"
-      const all = rwys.filter((r) => Array.isArray(r)).map((r) => ({
-        ids: [pad(r[0]), pad(r[1])], hdg: [r[2], r[3]], len: r[4], lda: [r[5], r[6]], elev: [r[7], r[8]],
-        // Paved only for the directory's explicit null (a recognized paved code); a missing or
-        // damaged field (undefined, "", anything else) is "unknown"
-        paved: r.length >= 10 && r[9] === null,
-        surf: r.length >= 10 && r[9] === null ? null : ["grass", "dirt", "gravel", "unknown", "water"].includes(r[9]) ? r[9] : (typeof r[9] === "string" && surfaceKind(r[9])) || "unknown",
-        hdgApprox: !!r[10], hdgMag: !!r[10] }));
-      const list = all.filter(rwyRecordOk);
-      if (rwys.length && !list.length) continue;        // every runway malformed: try another source
-      const ef = num(elevFt);
-      return { lat: num(lat), lon: num(lon), elevFt: ef !== null && ef >= -1500 && ef <= 15000 ? ef : null, magVarEast: 0, offline: true,
-        runways: list, dropped: rwys.length - list.length, updated };
-    } catch (e) { /* try the next place */ }
+  const shard = `${key.slice(-1)}.json`;
+  for (const fm of managers) {
+    let sources = [];
+    try { sources = await airportDataSources(fm); } catch (e) { continue; }
+    for (const src of sources) {
+      try {
+        const path = fm.joinPath(src.dir, shard);
+        if (src.schema === 2 && !num(src.meta.files[key.slice(-1)])) break;   // complete, no such code: not here
+        if (!fm.fileExists(path)) continue;               // schema 2: listed but not here yet (sync): previous
+        OFFLINE_DATA = true;
+        if (!(await dataFileReady(fm, path))) continue;   // not downloaded and no time to: the next source
+        const data = JSON.parse(fm.readString(path));
+        if (!data || typeof data !== "object") continue;  // damaged: the next source
+        const rec = data[key];
+        if (!rec) { if (src.schema === 2) break; continue; }   // schema 1: try the older folder too
+        if (!Array.isArray(rec) && rec && Array.isArray(rec.amb)) { OFFLINE_AMBIGUOUS[key] = rec.amb.map(String); return null; }
+        const out = offlineRecord(rec, src);
+        if (out) return out;                              // damaged record: the next source
+      } catch (e) { /* the next source */ }
+    }
   }
   return null;
 }
@@ -487,14 +584,6 @@ async function groundElevFt(lat, lon) {
     return null;
   }
 }
-// A finite number, or null. Only real numbers and plain decimal text ("12", "-3.5", " 7 ")
-// count; arrays ([5]), objects, booleans, blanks, hex, exponents and other text don't.
-const num = (v) => {
-  if (typeof v === "number") return Number.isFinite(v) ? v : null;
-  if (typeof v !== "string" || !/^\s*[+-]?(\d+(\.\d*)?|\.\d+)\s*$/.test(v)) return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
-};
 // Save JSON; a failed save (storage full, iCloud busy) never loses weather already downloaded.
 function writeJson(fm, path, obj) {
   try { fm.writeString(path, JSON.stringify(obj)); } catch (e) { console.log(`Couldn't save ${path}: ${e}`); }
@@ -555,7 +644,9 @@ async function loadSite(needElev = true) {
   SITE = { lat: null, lon: null, elevFt: null, elevRaw: null, magVarEast: 0, runways: [], exact: false,
     hdgApprox: true }; // online feed: headings = runway number x 10
   if (!a) {
-    SITE.elevWhy = OFFLINE_DATA ? "not in the airport data"
+    const amb = OFFLINE_AMBIGUOUS[STATION];
+    SITE.elevWhy = amb ? `code used by ${amb.length} airports in the airport data (${amb.slice(0, 3).join(", ")}): use the ICAO or FAA code`
+      : OFFLINE_DATA ? "not in the airport data"
       : "not in the online airport data. Run the Airport Directory script once to add offline data";
     return;
   }

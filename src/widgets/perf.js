@@ -150,6 +150,8 @@ function runwayEnds() {
       const tora = distErr ? NaN : Math.min(tora0, nl), toda = distErr ? NaN : Math.min(toda0, nl);
       ends.push({ id: r.ids[k], hdg: r.hdg[k], tora, toda, lda: Math.min(r.lda[k], nl), nightLimited: nl < Infinity,
         declared: Array.isArray(r.tora) || Array.isArray(r.toda), distErr,
+        // Airport Directory data: no displaced threshold given, so LDA = length is an assumption
+        ldaUnknown: !!(Array.isArray(r.ldaUnknown) && r.ldaUnknown[k]),
         slope: known ? ((e1 - e0) / r.len) * 100 : 0, slopeKnown: known, paved: r.paved,
         surf: r.paved ? null : (r.surf || "unknown"),          // never assumed grass or paved
         obsTO: !!(r.obsTO && r.obsTO[k]), obsNote: (r.obsNote && r.obsNote[k]) || null, hdgApprox: !!r.hdgApprox });
@@ -536,6 +538,9 @@ function evaluate(m, elevFt, magVar, weight) {
   const grassFits = AVOID_UNPAVED && anyPaved && !usable.length && ends.some((e) => !e.paved && e.fits && e.xwOk && e.twOk);
   // WET with only paved runways: the dry numbers are shown as reference, never as qualifying
   const wetOnly = WET && !usable.length && pickable.some((e) => e.wetRef && e.fits && e.xwOk && e.twOk);
+  // Landing distance not known (Airport Directory data gives no displaced threshold): length used, named
+  const lu = ends.filter((e) => e.ldaUnknown && !e.noData);
+  if (lu.length) flags.push(`rwy ${lu.map((e) => e.id).join(",")}: LDA = length (no displaced threshold in the airport data)`);
   const de = ends.filter((e) => e.distErr);
   if (de.length) flags.push(`rwy ${de.map((e) => e.id).join(",")}: ${[...new Set(de.map((e) => e.distErr))].join("; ")} (no numbers)`);
   if (ends.some((e) => e.creditCapped)) flags.push(`wind/slope credit capped at ${Math.round(MAX_CREDIT * 100)}%`);

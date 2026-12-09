@@ -10,6 +10,19 @@
 //   location [lat, lon] for NEAREST (none: location services off)
 //   knownPatch JavaScript run after KNOWN_AIRPORTS is defined (test-only runway records, e.g. declared distances)
 const NOW = "2026-12-04T02:00:30Z";
+// Airport Directory data written by the Airport Directory script (made up, not real data): schema 2
+// (a generation folder, its manifest and current.json) and the schema 1 layout (files at the top)
+const LBB_RWYS = [["17R", "35L", 179.5, 359.5, 11500, 11500, 11500, 3280, 3250, null, 0, null, null, "data"],
+  ["08", "26", 86.5, 266.5, 8000, 7500, 8000, 3270, 3260, null, 0, 500, 0, "coords"]];
+const dir2 = (shards, extra = {}) => ({
+  "Airport Data/current.json": JSON.stringify({ schema: 2, gen: "20261201T000000Z", previous: null }),
+  "Airport Data/gen-20261201T000000Z/manifest.json": JSON.stringify({ schema: 2, gen: "20261201T000000Z", downloaded: "2026-12-01T00:00:00Z",
+    airports: 1, files: Object.fromEntries(Object.entries(shards).map(([c, v]) => [c, Object.keys(v).length])), ...extra }),
+  ...Object.fromEntries(Object.entries(shards).map(([c, v]) => [`Airport Data/gen-20261201T000000Z/${c}.json`, JSON.stringify(v)])) });
+const LBB2 = dir2({ B: { KLBB: [33.66, -101.82, 3282, LBB_RWYS, "KLBB"], LBB: [33.66, -101.82, 3282, LBB_RWYS, "KLBB"] },
+  9: { TX99: { amb: ["KTRE", "KTWO"] } } });
+const LBB1 = { "Airport Data/B.json": JSON.stringify({ KLBB: [33.66, -101.82, 3282, LBB_RWYS.map((r) => r.slice(0, 11))] }),
+  "Airport Data/info.json": JSON.stringify({ updated: "2026-06-01T00:00:00Z", airports: 1 }) };
 // KAPA with one test runway 17/35 (made up, not real data) and declared distances, for TDW Perf
 const kapaDecl = (tora, toda, len = 9000) => `KNOWN_AIRPORTS.KAPA = { ...KNOWN_AIRPORTS.KAPA, runways: [{ ids: ["17", "35"], hdg: [170, 350], len: ${len}, lda: [${len}, ${len}], elev: [5850, 5850], paved: true, tora: ${tora}, toda: ${toda} }] };`;
 const c = (widget, family, param, extra = {}) => ({
@@ -54,4 +67,9 @@ export const CASES = [
   c("TDW Route", "large", "TDW SNL 10500"), c("TDW Route", "large", "TDW APA 10500"), c("TDW Route", "large", "TDW CDS SNL 9500"),
   c("TDW Route", "large", "TDW APA 9000 IFR"),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),
+  // Airport Directory data: schema 2 (new), schema 1 (old layout, still read), an ambiguous code
+  c("TDW Perf", "large", "KLBB", { suffix: "dir2", files: LBB2 }), c("TDW Runway", "medium", "KLBB", { suffix: "dir2", files: LBB2 }),
+  c("TDW Runway", "medium", "KLBB", { suffix: "dir1", files: LBB1 }), c("TDW Runway", "medium", "TX99", { suffix: "dir2-ambiguous", files: LBB2 }),
+  c("TDW NOTAM", "medium", "NEAREST", { suffix: "dir2", files: LBB2, location: [33.7, -101.8] }),
+  c("TDW Route", "large", "TDW TX99 9500", { suffix: "dir2-ambiguous", files: LBB2 }),
 ];
