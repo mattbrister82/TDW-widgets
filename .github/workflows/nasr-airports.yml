@@ -1,8 +1,10 @@
-# FAA airport data (NASR), stage 1: download the FAA's APT CSV files for the current 28-day cycle,
-# check them, convert them (tools/nasr/convert.mjs) and keep the result and its report as a job
-# artifact for 35 days. Nothing is published for the phone yet and nothing in the repository
-# changes: stage 2 (after the first runs have been looked at) adds that. See
-# docs/airport-data-faa-proposal.md.
+# FAA airport data (NASR): download the FAA's APT CSV files for the current 28-day cycle, check and
+# convert them (tools/nasr/convert.mjs), build the schema 3 airport data set with the owner's rules
+# (tools/nasr/schema3.mjs) and keep everything as a job artifact for 35 days.
+# Publishing (stage 2): only on a run started by hand with "publish" on, from main, and only when
+# every check passed: a GitHub release "airport-data-<cycle>" holding airport-data.json, its
+# manifest and the report. Scheduled runs never publish (the owner approves each release).
+# Nothing in the repository changes. See docs/airport-data-faa-proposal.md and tools/nasr/README.md.
 name: FAA airport data (NASR)
 on:
   schedule:
@@ -13,6 +15,11 @@ on:
         description: "Cycle date, YYYY-MM-DD (blank = the cycle in effect today)"
         required: false
         default: ""
+      publish:
+        description: "Publish the checked set as a GitHub release (owner's approval)"
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
@@ -47,6 +54,20 @@ jobs:
         env:
           CYCLE: ${{ steps.cycle.outputs.cycle }}
         run: node tools/nasr/convert.mjs nasr out --cycle "$CYCLE"
+      - name: The last published set (for comparison)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName --jq '[.[].tagName | select(startswith("airport-data-"))] | sort | last // ""')
+          echo "last published: ${tag:-none}"
+          if [ -n "$tag" ]; then gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern airport-data-manifest.json --dir prev || true; fi
+      - name: Build the airport data set (schema 3)
+        run: |
+          if [ -f prev/airport-data-manifest.json ]; then
+            node tools/nasr/schema3.mjs out/nasr-airports.json out --previous prev/airport-data-manifest.json
+          else
+            node tools/nasr/schema3.mjs out/nasr-airports.json out
+          fi
       - name: Report in the job summary
         if: always()
         run: |
@@ -61,3 +82,40 @@ jobs:
           path: out/
           if-no-files-found: warn
           retention-days: 35
+
+  publish:
+    needs: nasr
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nasr-airports-*
+          merge-multiple: true
+          path: out
+      - name: Check what's about to be published
+        run: |
+          test -s out/airport-data.json && test -s out/airport-data-manifest.json
+          node -e '
+            const fs = require("fs"), crypto = require("crypto");
+            const m = JSON.parse(fs.readFileSync("out/airport-data-manifest.json", "utf8"));
+            const t = fs.readFileSync("out/airport-data.json");
+            const h = crypto.createHash("sha256").update(t).digest("hex");
+            if (m.schema !== 3 || h !== m.sha256 || t.length !== m.bytes || !/^\d{4}-\d{2}-\d{2}$/.test(m.cycle || "")) { console.error("manifest does not match the set"); process.exit(1); }
+            fs.appendFileSync(process.env.GITHUB_ENV, `CYCLE=${m.cycle}\n`);
+            console.log(`cycle ${m.cycle}, ${m.bytes} bytes, sha256 ${m.sha256}`);'
+      - name: Publish (skipped if this cycle is already published)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="airport-data-$CYCLE"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag is already published: nothing changed" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "Airport data $CYCLE (FAA NASR)" --notes-file out/report.md \
+            out/airport-data.json out/airport-data-manifest.json out/report.json
+          echo "Published $tag" | tee -a "$GITHUB_STEP_SUMMARY"

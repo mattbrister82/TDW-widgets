@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { convertNasr, reportMarkdown, REQUIRED } from "../../tools/nasr/convert.mjs";
 import { cycleFor, parseCycle, cycleInfo } from "../../tools/nasr/cycle.mjs";
+import { buildSchema3, declared, headings, manifestFor } from "../../tools/nasr/schema3.mjs";
 
 const BASE_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "STATE_CODE", "ARPT_ID", "CITY", "ARPT_NAME", "ICAO_ID", "LAT_DECIMAL",
   "LONG_DECIMAL", "ELEV", "MAG_VARN", "MAG_HEMIS", "MAG_VARN_YEAR", "ARPT_STATUS"];
@@ -184,8 +185,92 @@ test("differences of 5 ft or less are listed apart as rounding; larger ones stay
   assert.equal(r.data.airports.AAA.runways[0].ends[0].tora, 5002, "kept as given");
 });
 
-test("runway ids that aren't numbered pairs are listed by kind in the report", () => {
-  const r = convertNasr(files([airport("1.A", "AAA"), airport("2.A", "BBB", { r: { RWY_ID: "N/S" }, e17: { RWY_ID: "N/S", RWY_END_ID: "N" }, e35: { RWY_ID: "N/S", RWY_END_ID: "S" } })]), { minimums: SMALL });
-  assert.deepEqual(r.report.oddRunwayIds, ["N/S (1)"]);
+test("compass-named runways (N/S) are kept; water lanes and other names are left out and listed by kind", () => {
+  const r = convertNasr(files([airport("1.A", "AAA"), airport("2.A", "BBB", { r: { RWY_ID: "N/S" }, e17: { RWY_ID: "N/S", RWY_END_ID: "N" }, e35: { RWY_ID: "N/S", RWY_END_ID: "S" } }),
+    airport("3.A", "CCC", { r: { RWY_ID: "18W/36W" }, e17: { RWY_ID: "18W/36W", RWY_END_ID: "18W" }, e35: { RWY_ID: "18W/36W", RWY_END_ID: "36W" } })]), { minimums: SMALL });
+  assert.equal(r.data.airports.BBB.runways[0].id, "N/S");
+  assert.equal(r.data.airports.BBB.runways[0].ends.length, 2);
+  assert.deepEqual(r.report.oddRunwayIds, ["18W/36W (1)"]);
   assert.match(reportMarkdown(r.report, r.ok), /Runway ids left out/);
+});
+
+// ---------- Schema 3 (stage 2): the owner's rules of 9 Dec 2026 ----------
+const nasrOf = (list) => convertNasr(files(list), { minimums: SMALL, cycle: "2026-11-26" }).data;
+const rwOf = (set, code, i = 0) => set.records[code][3][i];
+
+test("rule 2: nothing published -> TORA = TODA = ASDA = length, LDA = length less the threshold (AIM 4-3-6)", () => {
+  assert.deepEqual(declared(5000, { dthr: 300, tora: null, toda: null, asda: null, lda: null }), { d: [5000, 5000, 5000, 4700], src: "len", dthr: 300 });
+  const p = declared(5000, { dthr: null, tora: 4800, toda: null, asda: null, lda: null });
+  assert.deepEqual(p.d, [4800, 5000, 5000, 5000]);
+  assert.equal(p.src, "part");
+});
+
+test("rule 3: a blank displaced threshold is none (0); a given one is used", () => {
+  assert.equal(declared(5000, { dthr: null, tora: null, toda: null, asda: null, lda: null }).dthr, 0);
+  assert.equal(declared(5000, { dthr: 290, tora: null, toda: null, asda: null, lda: null }).d[3], 4710);
+});
+
+test("rule 1: contradictions -> the shorter distance, marked fix; TODA/ASDA may exceed the runway", () => {
+  // TORA longer than the runway (X10-like), LDA longer than length less threshold (FZY-like)
+  let r = declared(3449, { dthr: 0, tora: 3750, toda: 3750, asda: 3750, lda: 3449 });
+  assert.deepEqual(r.d, [3449, 3750, 3750, 3449]); assert.equal(r.src, "fix");
+  r = declared(5196, { dthr: 414, tora: 5196, toda: 5196, asda: 5196, lda: 5196 });
+  assert.deepEqual(r.d, [5196, 5196, 5196, 4782]); assert.equal(r.src, "fix");
+  // TODA shorter than TORA (HOB-like): TORA cut to TODA
+  r = declared(4370, { dthr: 0, tora: 4370, toda: 3418, asda: 4370, lda: 4370 });
+  assert.deepEqual(r.d, [3418, 3418, 4370, 4370]); assert.equal(r.src, "fix");
+  // Clearway and stopway: TODA and ASDA longer than the runway are kept as published
+  r = declared(8000, { dthr: 0, tora: 8000, toda: 9000, asda: 8300, lda: 8000 });
+  assert.deepEqual(r.d, [8000, 9000, 8300, 8000]); assert.equal(r.src, "pub");
+});
+
+test("rule 4: compass-named runways use the FAA true heading, else end positions, else no heading", () => {
+  const rw = { id: "N/S" };
+  assert.deepEqual(headings(rw, { hdgT: 3 }, { hdgT: 183 }), [3, 183, "faa", 0]);
+  assert.deepEqual(headings(rw, { hdgT: null }, { hdgT: 183 }), [3, 183, "recip", 0]);
+  assert.deepEqual(headings(rw, { hdgT: null, lat: 35, lon: -101 }, { hdgT: null, lat: 35.01, lon: -101 }), [0, 180, "coords", 0]);
+  assert.deepEqual(headings(rw, { hdgT: null, lat: null, lon: null }, { hdgT: null, lat: null, lon: null }), [null, null, "none", 0]);
+  // A numbered runway with nothing published: runway number x 10, magnetic, approx
+  assert.deepEqual(headings({ id: "17/35" }, { hdgT: null, lat: null, lon: null }, { hdgT: null, lat: null, lon: null }), [170, 350, "number", 1]);
+});
+
+test("schema 3 set: each airport once under its FAA id, ICAO id as an alias; runway arrays as schema 2 plus the FAA fields", () => {
+  const set = buildSchema3(nasrOf([airport("1.A", "TST", { b: { ICAO_ID: "KTST", MAG_VARN: 8, MAG_HEMIS: "E" }, e17: { DISPLACED_THR_LEN: 290 } })])).set;
+  assert.equal(set.schema, 3);
+  assert.equal(set.cycle, "2026-11-26");
+  assert.equal(set.records.KTST, undefined);
+  assert.equal(set.aliases.KTST, "TST");
+  const rec = set.records.TST;
+  assert.equal(rec[4], "TST"); assert.equal(rec[5], 8);
+  const rw = rwOf(set, "TST");
+  assert.deepEqual(rw.slice(0, 14), ["17", "35", 180, 0, 5000, 4710, 5000, 3000, 3000, null, 0, 290, 0, "faa"]);
+  assert.deepEqual([rw[14], rw[15], rw[16], rw[17], rw[18]], [[5000, 5000, 5000, 4710], [5000, 5000, 5000, 5000], "len", "len", "ASPH"]);
+});
+
+test("schema 3 set: one ICAO id for two airports -> ambiguous, never a pick; an FAA id always wins", () => {
+  const set = buildSchema3(nasrOf([airport("1.A", "AAA", { b: { ICAO_ID: "KZZZ" } }), airport("2.A", "BBB", { b: { ICAO_ID: "KZZZ" } }),
+    airport("3.A", "CCCC"), airport("4.A", "DDD", { b: { ICAO_ID: "CCCC" } })])).set;
+  assert.deepEqual(set.aliases.KZZZ, { amb: ["AAA", "BBB"] });
+  assert.equal(set.records.AAA[4], "AAA");
+  assert.equal(set.records.CCCC[4], "CCCC");
+  assert.equal(set.aliases.CCCC, undefined);
+  assert.equal(set.counts.aliasesShadowed, 1);
+});
+
+test("schema 3 set: refused when much smaller than the last published set, or an older cycle", () => {
+  const nasr = nasrOf([airport("1.A", "AAA")]);
+  let r = buildSchema3(nasr, { previous: { schema: 3, cycle: "2026-10-29", counts: { airports: 100, runways: 1, ends: 2 } } });
+  assert.equal(r.ok, false); assert.match(r.problems.join(), /airports: 1 vs 100/);
+  r = buildSchema3(nasr, { previous: { schema: 3, cycle: "2026-12-24", counts: { airports: 1, runways: 1, ends: 2 } } });
+  assert.equal(r.ok, false); assert.match(r.problems.join(), /older than the last published/);
+  r = buildSchema3(nasr, { previous: { schema: 3, cycle: "2026-10-29", counts: { airports: 1, runways: 1, ends: 2 } } });
+  assert.equal(r.ok, true);
+});
+
+test("manifest: size and SHA-256 of exactly the published text", () => {
+  const set = buildSchema3(nasrOf([airport("1.A", "AAA")])).set, text = JSON.stringify(set);
+  const m = manifestFor(set, text);
+  assert.equal(m.bytes, Buffer.byteLength(text));
+  assert.match(m.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(m.file, "airport-data.json");
 });

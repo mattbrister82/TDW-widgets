@@ -61,6 +61,13 @@ export const MINIMUMS = { airports: 11500, runways: 13300, ends: 26500 };
 const ROUNDING_FT = 5;
 const MAX_BROKEN_REFS = 0.005;   // over 0.5% of runways or ends pointing at nothing: refused
 
+// Compass directions in sixteenths, and whether two names are a reciprocal pair (N/S, NE/SW, WNW/ESE)
+const DIRS16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+export function dirPairOk(a, b) {
+  const i = DIRS16.indexOf(String(a || "").trim().toUpperCase()), j = DIRS16.indexOf(String(b || "").trim().toUpperCase());
+  return i >= 0 && j >= 0 && (i + 8) % 16 === j;
+}
+export const dirDeg = (d) => { const i = DIRS16.indexOf(String(d || "").trim().toUpperCase()); return i < 0 ? null : i * 22.5; };
 const blank = (v) => v === undefined || v === null || String(v).trim() === "";
 // A number from a field, with its own range; blank = null; anything else unreadable = { bad }
 function field(v, lo, hi) {
@@ -125,7 +132,9 @@ export function convertNasr(texts, opts = {}) {
     bySite.set(site, a);
   }
 
-  // Runways: numbered pairs only (17/35, 17L/35R); helipads and water lanes left out, counted
+  // Runways: numbered pairs (17/35, 17L/35R) and pairs named by compass direction (N/S, NE/SW,
+  // WNW/ESE: owner's decision 9 Dec 2026, used only with a true heading, see schema3.mjs); helipads,
+  // water lanes (18W/36W) and any other names left out, counted and listed
   const rwyByKey = new Map(), allRwyKeys = new Set(), odd = new Map();
   let rwyOrphans = 0;
   for (const r of p.rwy.rows) {
@@ -136,9 +145,9 @@ export function convertNasr(texts, opts = {}) {
     const a = bySite.get(site);
     if (!a) continue;                                       // facility left out above
     const ends = rid.split("/");
-    if (ends.length !== 2 || !S.rwyIdsOk(ends[0], ends[1])) {
+    if (ends.length !== 2 || !(S.rwyIdsOk(ends[0], ends[1]) || dirPairOk(ends[0], ends[1]))) {
       const kind = /^H/.test(rid) ? "helipad" : "other";
-      drop(`runway id not a numbered pair (${kind})`);
+      drop(`runway id not a numbered or compass pair (${kind})`);
       if (kind === "other") odd.set(rid, (odd.get(rid) || 0) + 1);   // listed in the report: what they are
       continue;
     }
@@ -248,7 +257,7 @@ export function reportMarkdown(r, ok) {
   if (Object.keys(r.dropped).length) L.push("## Left out", ...Object.entries(r.dropped).map(([k, v]) => `- ${k}: ${v}`), "");
   if (Object.keys(r.fill).length) L.push("## Runway-end fields filled in", ...Object.entries(r.fill).map(([k, v]) => `- ${k}: ${v.n} (${v.pct}%)`), "");
   if (r.known.length) L.push("## Built-in airports compared", ...r.known.map((k) => `- ${k.id}: ${!k.found ? "not in the data" : k.diffs.length ? k.diffs.join("; ") : "agrees"}`), "");
-  if (r.oddRunwayIds && r.oddRunwayIds.length) L.push(`## Runway ids left out (not a numbered pair): ${r.oddRunwayIds.length} kinds`, r.oddRunwayIds.slice(0, 40).join(" · "), "");
+  if (r.oddRunwayIds && r.oddRunwayIds.length) L.push(`## Runway ids left out (not a numbered or compass pair): ${r.oddRunwayIds.length} kinds`, r.oddRunwayIds.slice(0, 40).join(" · "), "");
   L.push(`## Conflicts over ${ROUNDING_FT} ft (${r.conflicts.length}, kept as given)`, ...r.conflicts.slice(0, 100).map((x) => `- ${x}`), r.conflicts.length > 100 ? `- … ${r.conflicts.length - 100} more in report.json` : "", "");
   if (r.roundingConflicts && r.roundingConflicts.length) L.push(`## Conflicts within ${ROUNDING_FT} ft (rounding, kept as given): ${r.roundingConflicts.length}`, "Listed in report.json.", "");
   L.push("## Headers found", ...Object.entries(r.headers).map(([f, h]) => `- ${f}: ${h.join(", ")}`));
