@@ -421,15 +421,21 @@ function buildLarge(taf, tafStale, wx) {
   // ── Warnings + report time. What the check couldn't cover is never hidden: with no warnings it
   // qualifies "no hazards flagged"; with warnings it's one more line (or counted in "+N more")
   const cover = coverageNotes(taf, tafStale, obs, wx, cur, now);
-  const foot = w.addStack();
+  const list = cover.length && warnings.length ? [...warnings, { text: `⚠️ ${cover.join(" · ")}` }] : warnings;
+  // With warnings, they get the full width and the METAR time goes on its own line below
+  // (side by side, both were cut off: "fcst rwy 35 XW…", "(17m, 6 n…")
+  let foot = w.addStack();
   foot.bottomAlignContent();
   const wl = foot.addStack();
   wl.layoutVertically();
-  const list = cover.length && warnings.length ? [...warnings, { text: `⚠️ ${cover.join(" · ")}` }] : warnings;
   if (!addWarningLines(wl, list, 3)) {
     const t = cover.length ? `No hazards flagged · ${cover.join(" · ")}` : `No hazards flagged in available forecast · next ${TEMPO_LOOKAHEAD_HRS} h`;
     const nt = txt(wl, t, 10, "", cover.length ? C.warn : C.label);
     nt.minimumScaleFactor = 0.6;
+  } else {
+    foot.addSpacer();
+    w.addSpacer(2);
+    foot = w.addStack();
   }
   foot.addSpacer();
   if (obs) addMetarAge(foot, obs, 10);                    // the observation's own time and age (not the refresh)
