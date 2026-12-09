@@ -13,8 +13,11 @@
 // Iowa Environmental Mesonet; sky cover from the weather.gov forecast grid. Times are the phone's.
 // The icing shown from the model is a rough estimate (cloud at 0 to -16 °C), NOT the FAA icing
 // forecast (CIP/FIP); turbulence comes only from G-AIRMETs, SIGMETs, CWAs and PIREPs (no GTG).
-// The climb/cruise/descent speeds and rates are planning estimates set below (not POH-verified);
-// ground speed uses the wind triangle with the model's winds in every phase.
+// Climb and cruise follow the SR22T AFM (P/N 44767-001 Rev 1) Section 5 tables: cruise climb at
+// 120 KIAS (5-38/39) and cruise at 75% power (5-40 to 5-42), with the model's temperatures; fuel is
+// estimated from the same tables. Those pages are marked NOT FAA APPROVED (manufacturer data). The
+// descent (no AFM table) is a planning estimate. Ground speed uses the wind triangle with the
+// model's winds in every phase.
 // Terrain is the 90 m elevation model sampled every ~2.5 nm on the route line: no obstacles and
 // nothing off the line, so it never establishes terrain or obstacle clearance.
 // The altitude comparison is by the model's winds only: not a recommendation, and not a check of
@@ -1810,11 +1813,29 @@ function zoneText() { const df = new DateFormatter(); df.dateFormat = "zzz"; ret
 const windLabel = (p) => { const t = windText(p); return /^\d{3}@/.test(t) ? t.replace(/^(\d{3})@/, "$1T@") + "kt" : /@/.test(t) ? `${t}kt` : t; };
 
 // ---------- Route settings ----------
-// Aircraft profile (SR22T, rough planning numbers: change to match how you fly). The climb and
-// descent shape and the time en route use these; winds aloft come from the model.
-const CLIMB_FPM = 700;           // average climb rate
-const CLIMB_KTAS = 120;          // average true airspeed in the climb
-const CRUISE_KTAS = 175;         // cruise true airspeed
+// SR22T performance from the AFM, P/N 44767-001 Rev 1, Section 5 (those pages: Original Issue
+// 01 Aug 2023, marked NOT FAA APPROVED: Cirrus's data, not an FAA-approved limitation). Checked
+// against the AFM PDF on 8 Dec 2026; tests/unit/route-perf.test.mjs compares the numbers.
+// Cruise climb (5-38/39): 120 KIAS, 30.5" MAP, 3,600 lb, zero wind. From sea level, by pressure
+// altitude (1,000 ft steps): [time min, fuel gal, distance nm]. AFM note: add 10% to time, fuel and
+// distance per 10 °C above standard. 1.5 gal for start, taxi and takeoff (separate).
+const CLIMB_KIAS = 120;
+const CLIMB_TABLE = [[0, 0, 0], [1.1, 0.3, 2.2], [2.2, 0.7, 4.4], [3.3, 1.0, 6.7], [4.4, 1.3, 9.1], [5.5, 1.7, 11.5],
+  [6.7, 2.0, 14.0], [7.8, 2.4, 16.6], [9.0, 2.7, 19.2], [10.2, 3.1, 21.9], [11.4, 3.5, 24.7], [12.6, 3.8, 27.6],
+  [13.8, 4.2, 30.6], [15.1, 4.6, 33.6], [16.3, 5.0, 36.8], [17.6, 5.4, 40.0], [18.9, 5.8, 43.3], [20.2, 6.2, 46.8],
+  [21.6, 6.6, 50.3], [22.9, 7.0, 53.8], [24.1, 7.4, 57.3], [25.4, 7.7, 60.7], [26.7, 8.1, 64.5], [28.2, 8.6, 68.7],
+  [29.7, 9.1, 73.3], [31.5, 9.6, 78.6]];
+// Cruise at 75% power (5-40 to 5-42): 16.4 gal/h; KTAS at ISA -30 °C, ISA, ISA +30 °C, by altitude
+// (3,400 lb, zero wind, wheel pants on). AFM note: A/C on reduces cruise by 2 kt (yours: on).
+const CRUISE_POWER_PCT = 75;
+const CRUISE_GPH = 16.4;
+const AC_CRUISE_LOSS_KT = 2;
+const CRUISE_TABLE = [[2000, 157, 162, 167], [4000, 160, 165, 170], [6000, 163, 168, 174], [8000, 166, 171, 177],
+  [10000, 169, 175, 180], [12000, 172, 178, 183], [14000, 175, 181, 187], [16000, 178, 185, 191], [18000, 181, 188, 194],
+  [20000, 185, 192, 198], [22000, 188, 195, 202], [24000, 192, 199, 206], [25000, 194, 201, 208]];
+const TAXI_GAL = 1.5;            // AFM 5-38: start, taxi and takeoff
+const USABLE_GAL = 92;           // AFM 2: total usable fuel
+// Descent: no AFM table, a planning estimate (fuel: cruise flow, the cautious choice)
 const DESCENT_FPM = 500;         // average descent rate
 const DESCENT_KTAS = 170;        // average true airspeed in the descent
 const DEFAULT_ALT_FT = 12000;    // when Parameter gives no altitude (shown as assumed)
@@ -1983,21 +2004,62 @@ async function airportInfo(id) {
 // ---------- Profile ----------
 // Altitude (ft MSL) at distance s along a route of length D: climb, cruise, descent. A short
 // route that can't reach the altitude peaks lower.
-function profile(D, alt, e0, e1) {
-  const cNm = (ft) => (ft / CLIMB_FPM / 60) * CLIMB_KTAS;          // nm to climb ft
-  const dNm = (ft) => (ft / DESCENT_FPM / 60) * DESCENT_KTAS;      // nm to descend ft
-  let top = alt;
-  if (cNm(Math.max(0, top - e0)) + dNm(Math.max(0, top - e1)) > D) {
-    // Peak where climb and descent meet
-    const a = CLIMB_FPM * 60 / CLIMB_KTAS, b = DESCENT_FPM * 60 / DESCENT_KTAS;   // ft per nm
-    top = (D + e0 / a + e1 / b) / (1 / a + 1 / b);
-    top = Math.max(Math.max(e0, e1) + 500, Math.min(alt, top));
-  }
-  const toc = cNm(Math.max(0, top - e0)), tod = D - dNm(Math.max(0, top - e1));
-  const altAt = (s) => (s <= toc ? e0 + (top - e0) * (toc ? s / toc : 1) : s >= tod ? e1 + (top - e1) * (D - tod ? (D - s) / (D - tod) : 1) : top);
-  const phase = (s) => (s < toc ? "climb" : s > tod ? "desc" : "cruise");
-  return { top, toc, tod, altAt, phase, capped: top < alt - 1 };
+// Cruise-climb table from sea level at a pressure altitude (ft; MSL used): { min, gal, nm }
+function climbAt(ft) {
+  const h = Math.min(25000, Math.max(0, ft)), i = Math.min(24, Math.floor(h / 1000)), f = (h - i * 1000) / 1000;
+  const r = (k) => CLIMB_TABLE[i][k] + (CLIMB_TABLE[i + 1][k] - CLIMB_TABLE[i][k]) * f;
+  return { min: r(0), gal: r(1), nm: r(2) };
 }
+// Altitude reached after a table climb distance (nm from sea level): the inverse of climbAt
+function climbAltAtNm(nm) {
+  for (let i = 1; i < CLIMB_TABLE.length; i++) {
+    const a = CLIMB_TABLE[i - 1][2], b = CLIMB_TABLE[i][2];
+    if (nm <= b) return (i - 1) * 1000 + 1000 * Math.max(0, (nm - a) / (b - a));
+  }
+  return 25000;
+}
+const isaT = (ft) => 15 - (1.98 * ft) / 1000;              // standard temperature, °C
+// Climb TAS at 120 KIAS (standard atmosphere density; compressibility ignored at these speeds)
+const climbTas = (ft) => CLIMB_KIAS / Math.sqrt(Math.pow(1 - 6.87559e-6 * Math.max(0, ft), 4.2559));
+// Cruise TAS at 75% (AFM table), at altitude ft with temperature isaDev °C from standard, A/C on.
+// Below 2,000 ft the 2,000 ft row; ISA deviation limited to the table's ±30 °C (no extrapolation).
+function cruiseTas(ft, isaDev) {
+  const h = Math.min(25000, Math.max(2000, ft));
+  let i = CRUISE_TABLE.findIndex((r) => r[0] >= h);
+  if (i <= 0) i = 1;
+  const a = CRUISE_TABLE[i - 1], b = CRUISE_TABLE[i], f = (h - a[0]) / (b[0] - a[0]);
+  const col = (k) => a[k] + (b[k] - a[k]) * f;
+  const d = Math.max(-30, Math.min(30, Number.isFinite(isaDev) ? isaDev : 0));
+  const tas = d >= 0 ? col(2) + ((col(3) - col(2)) * d) / 30 : col(2) + ((col(2) - col(1)) * d) / 30;
+  return tas - AC_CRUISE_LOSS_KT;
+}
+
+// Altitude (ft MSL) at distance s along a route of length D: climb (AFM cruise-climb table, cf =
+// the AFM's temperature factor), cruise, descent. A short route that can't reach the altitude peaks lower.
+function profile(D, alt, e0, e1, cf = 1) {
+  const cNm = (top) => Math.max(0, climbAt(top).nm - climbAt(e0).nm) * cf;   // still-air nm to climb
+  const dNm = (ft) => (ft / DESCENT_FPM / 60) * DESCENT_KTAS;      // nm to descend ft
+  const fits = (top) => cNm(top) + dNm(Math.max(0, top - e1)) <= D;
+  let top = alt;
+  if (!fits(top)) {
+    // Peak where climb and descent meet (the highest that fits)
+    let lo = Math.max(e0, e1) + 500, hi = alt;
+    for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
+    top = Math.min(alt, lo);
+  }
+  const toc = cNm(top), tod = D - dNm(Math.max(0, top - e1));
+  const n0 = climbAt(e0).nm;
+  const altAt = (s) => (s <= toc ? Math.min(top, toc ? climbAltAtNm(n0 + s / cf) : top) : s >= tod ? e1 + (top - e1) * (D - tod ? (D - s) / (D - tod) : 1) : top);
+  const phase = (s) => (s < toc ? "climb" : s > tod ? "desc" : "cruise");
+  // Climb time and fuel from the table (from e0 to top), with the temperature factor
+  const climb = { min: Math.max(0, climbAt(top).min - climbAt(e0).min) * cf, gal: Math.max(0, climbAt(top).gal - climbAt(e0).gal) * cf };
+  return { top, toc, tod, altAt, phase, capped: top < alt - 1, cf, climb };
+}
+// True airspeed for the phase at s (oat: the model's temperature there, °C, or null = standard)
+const tasFor = (pr, s, oat) => {
+  const ph = pr.phase(s), a = pr.altAt(s);
+  return ph === "climb" ? climbTas(a) : ph === "desc" ? DESCENT_KTAS : cruiseTas(a, oat === null || oat === undefined ? 0 : oat - isaT(a));
+};
 
 // ---------- Downloads ----------
 const SOURCES = {};          // name -> "live" | "cached" | "failed"
@@ -2791,6 +2853,16 @@ function buildRoute(ctx) {
   const ws = ctx.wstat;
   if (ws && ws.noProgress) rtxt(w, `⚠️ Wind at or above airspeed on ${Math.round((ws.noProgress / ws.segs) * 100)}% of the route: no ETE`, 10, "semi", R.warn);
   else if (ws && ws.noWind && ctx.model) rtxt(w, `* No model winds on ${Math.round((ws.noWind / ws.segs) * 100)}% of the route: no-wind time used there`, 9, "", R.warn);
+  // Fuel estimate (AFM tables; no reserve or alternate checked)
+  const fu = ctx.fuel;
+  const r1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
+  // Compared with full tanks only (your actual fuel isn't known): over the usable fuel, or less than
+  // a 45-minute reserve at the 75% flow left, is flagged
+  const res45 = (CRUISE_GPH * 45) / 60;
+  if (fu) rtxt(w, `⛽ ~${Math.ceil(fu.total)} gal${fu.est ? "*" : ""}: taxi ${r1(fu.taxi)} · climb ${r1(fu.climb)} · cruise+desc ${r1(fu.cruise)} (${CRUISE_POWER_PCT}%, ${CRUISE_GPH} gph)` +
+    (fu.total > USABLE_GAL ? ` · MORE THAN ${USABLE_GAL} USABLE` : fu.total + res45 > USABLE_GAL ? ` · under 45 min reserve even from full tanks` : ` · AFM est., no wind/temp margin`),
+    10, "semi", fu.total > USABLE_GAL ? R.red : fu.total + res45 > USABLE_GAL ? R.warn : R.text);
+  else rtxt(w, "⛽ Fuel: can't compute (wind ≥ airspeed in part)", 10, "semi", R.warn);
   // Oxygen (14 CFR 91.211; altitudes here are MSL, close to but not the cabin pressure altitude)
   const ox = ctx.o2;
   if (ox && ox.top > 12500) rtxt(w, ox.top > 14000 ? `🫁 Above 14,000: crew O2 required the whole time${ox.top > 15000 ? "; O2 for each passenger above 15,000" : ""} (91.211)`
@@ -2861,9 +2933,9 @@ try {
   const noElev = [A, B].filter((ap) => num(ap.elevFt) === null).map((ap) => disp(ap.id));
   if (noElev.length) throw Object.assign(new Error(`No field elevation for ${noElev.join(" or ")} (try again with a connection, or run the Airport Directory script)`), { user: true });
   const e0 = num(A.elevFt), e1 = num(B.elevFt);
-  const prof = profile(D, P.alt, e0, e1);
-  // Points along the route, with altitude and (first, no wind) passing time
-  const speedAt = (s) => (prof.phase(s) === "climb" ? CLIMB_KTAS : prof.phase(s) === "desc" ? DESCENT_KTAS : CRUISE_KTAS);
+  let prof = profile(D, P.alt, e0, e1);
+  // Points along the route, with altitude and (first, no wind, standard temperature) passing time
+  const speedAt = (s, oat = null) => tasFor(prof, s, oat);
   const mk = (n) => Array.from({ length: n }, (_, i) => { const s = (i / (n - 1)) * D; return { ...pointAt(s), s }; });
   const fineN = Math.min(400, Math.max(FINE_POINTS, Math.ceil(D / FINE_SPACING_NM) + 1));
   const fine = mk(fineN), mpts = mk(MODEL_POINTS);
@@ -2878,8 +2950,8 @@ try {
         const ds = p.s - pts[i - 1].s, sm = (p.s + pts[i - 1].s) / 2;
         let gs = gsFn(pts[i - 1], sm, i - 1);
         wstat.segs++;
-        if (gs === null) { wstat.noWind++; gs = speedAt(sm); }
-        else if (!(gs >= 20)) { wstat.noProgress++; gs = speedAt(sm); }
+        if (gs === null) { wstat.noWind++; gs = speedAt(sm, pts[i - 1].oatHere ?? null); }
+        else if (!(gs >= 20)) { wstat.noProgress++; gs = speedAt(sm, pts[i - 1].oatHere ?? null); }
         t += (ds / gs) * 3600000;
       }
       p.ms = t;
@@ -2910,12 +2982,24 @@ try {
   // Times again with the model's winds (cruise), then the values along your path
   const crs = fine.map((p, i) => course(i < fine.length - 1 ? p : fine[i - 1], i < fine.length - 1 ? fine[i + 1] : p));
   const nearestM = (s) => mpts.reduce((a, b, j) => (Math.abs(b.s - s) < Math.abs(mpts[a].s - s) ? j : a), 0);
+  // Climb temperature factor (AFM: +10% per 10 °C above standard), from the model's temperatures
+  // along the standard-day climb; none above standard (or no model): 1
+  if (model) {
+    const devs = fine.filter((p) => prof.phase(p.s) === "climb").map((p) => {
+      const m = modelAt(model, nearestM(p.s), p.ms, prof.altAt(p.s));
+      return m && m.t !== null ? m.t - isaT(prof.altAt(p.s)) : null;
+    }).filter((v) => v !== null);
+    const dev = devs.length ? devs.reduce((a, b) => a + b, 0) / devs.length : 0;
+    if (dev > 0) prof = profile(D, P.alt, e0, e1, 1 + (0.10 * dev) / 10);
+  }
   fine.forEach((p) => { p.alt = prof.altAt(p.s); p.phase = prof.phase(p.s); });
   if (model) {
-    // Winds in every phase (climb and descent too), with the wind triangle
+    // Winds in every phase (climb and descent too), with the wind triangle; cruise speed with the
+    // model's temperature there (AFM table)
     timeAlong(fine, (p, s, i) => {
       const m = modelAt(model, nearestM(s), p.ms, prof.altAt(s));
-      return groundSpeed(speedAt(s), m && m.wind, crs[i]);
+      p.oatHere = m ? m.t : null;
+      return groundSpeed(speedAt(s, p.oatHere), m && m.wind, crs[i]);
     });
     syncTimes();
   } else { wstat.noWind = wstat.segs; }
@@ -3052,14 +3136,14 @@ try {
   };
   if (model && !prof.capped && !terrMissing && wstat.noWind === 0 && wstat.noProgress === 0) {
     const eteAt = (alt) => {
-      const pr = profile(D, alt, e0, e1);
+      const pr = profile(D, alt, e0, e1, prof.cf);
       const pts = fine.map((p) => ({ s: p.s, alt: pr.altAt(p.s) }));
       let t = P.depMs, ice = 0, miss = 0, bad = 0;
       pts[0].ms = t;
       for (let i = 1; i < pts.length; i++) {
         const sm = (pts[i].s + pts[i - 1].s) / 2, ph = pr.phase(sm), ds = pts[i].s - pts[i - 1].s;
-        const tas = ph === "climb" ? CLIMB_KTAS : ph === "desc" ? DESCENT_KTAS : CRUISE_KTAS;
         const m = modelAt(model, nearestM(sm), t, pr.altAt(sm));
+        const tas = tasFor(pr, sm, m ? m.t : null);
         let gs = groundSpeed(tas, m && m.wind, crs[i - 1]);
         if (gs === null) { miss++; gs = tas; } else if (!(gs >= 20)) { bad++; gs = tas; }
         t += (ds / gs) * 3600000;
@@ -3092,9 +3176,14 @@ try {
   const allTop = Math.max(prof.top + 5000, ...(terrain || [0]).map((v) => (v || 0) + 5000));
   const topFt = Math.min(30000, Math.max(12000, Math.ceil(allTop / 5000) * 5000));
   const arrMs = fine[fine.length - 1].ms;
+  // Fuel (AFM): start/taxi/takeoff, climb (table, temperature factor), then cruise and descent at the
+  // 75% flow for the time from top of climb to landing. null when the time can't be worked out.
+  const tocMs = (fine.find((p) => p.s >= prof.toc) || fine[fine.length - 1]).ms;
+  const fuel = wstat.noProgress ? null : { taxi: TAXI_GAL, climb: prof.climb.gal, cruise: (CRUISE_GPH * Math.max(0, arrMs - tocMs)) / 3600000, est: wstat.noWind > 0 };
+  if (fuel) fuel.total = fuel.taxi + fuel.climb + fuel.cruise;
   const hzComplete = coverage.gair && coverage.sig && !coverage.gairShort && !coverage.sigShort && coverage.model;
   widget = buildRoute({ D, prof, fine, mpts, model, terrain, hazards, topFt, stations: stations.length ? stations : [{ id: A.id, s: 0, end: true, cat: { cat: "UNK" } }, { id: B.id, s: D, end: true, cat: { cat: "UNK" } }],
-    frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage, pireps: pireps ? pireps.list : [], best, terrWarn, o2: o2(fine), wstat,
+    frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage, pireps: pireps ? pireps.list : [], best, terrWarn, o2: o2(fine), wstat, fuel,
     depText: `${P.depGiven ? "Dep" : "Dep now"} ${clockText(P.depMs)}`, arrText: wstat.noProgress ? "Arr: can't compute (wind ≥ airspeed)" : `Arr ~${clockText(arrMs)} ${zone()}` });
 } catch (e) {
   console.log(String(e && e.stack || e));
