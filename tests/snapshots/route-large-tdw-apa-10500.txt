@@ -6,9 +6,10 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
     <spacer>
     "ETE 2:01"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 1004 calls, sha1 7dbabff675ce>  {size 300x188.38}
+  <image drawing #1: 1004 calls, sha1 bba437214947>  {size 300x188.38}
   <spacer 3>
   "10,500: HW 19 kt avg · OAT -16/-10°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+  "⛽ ~35 gal: taxi 1.5 · climb 2.5 · cruise+desc 30.5 (75%, 16.4 gph) · AFM est., no wind/temp margin"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⏱ Wind only: no altitude 12,500–16,500 saves 3 min or more"  {systemFont 10; #94A3B8; lines 1}
   "⛰️ Est. profile 1,700 ft BELOW sampled terrain near APA (no obstacle data)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 112 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
@@ -16,7 +17,7 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
   <spacer>
   "⚠️ Not checked: CWAs: only those in effect now"  {semiboldSystemFont 9; #FBBF77; lines 2}
   "Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · CST · not a briefing"  {systemFont 8; #64748B; lines 2}
-drawing #1: 1004 calls, sha1 7dbabff675ce
+drawing #1: 1004 calls, sha1 bba437214947
   text "SFC"
   text "5k"
   text "10k"

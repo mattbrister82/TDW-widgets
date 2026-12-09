@@ -13,7 +13,7 @@ approval to fly**.
 | **TDW TAF** | Flight category now (METAR, else TAF), TAF timeline, warnings (thunderstorms, freezing precipitation, snow, wind shear, worse TEMPO/PROB, strong gusts) | small, medium | 30 min |
 | **TDW Large** | Runway, TAF and conditions in one view, with density altitude, altimeter and temperature/dewpoint | large | 10 min |
 | **TDW Perf** | SR22T takeoff and landing distances on every runway end from the POH tables, with a 1.25 safety factor, against the runway available | small, medium, large | 15 min |
-| **TDW Route** | Weather along a route: cross-section with terrain, your estimated profile, model clouds and icing estimate, freezing level, G-AIRMETs, SIGMETs, CWAs, PIREPs, winds aloft; TAF strip and METAR/LAMP/GFS MOS/NWS rows; time en route | large | 30 min |
+| **TDW Route** | Weather along a route: cross-section with terrain, your estimated profile, model clouds and icing estimate, freezing level, G-AIRMETs, SIGMETs, CWAs, PIREPs, winds aloft; TAF strip and METAR/LAMP/GFS MOS/NWS rows; time en route and fuel | large | 30 min |
 | **TDW NOTAM** | Priority NOTAMs (closures, lighting, fuel, navaid, weather-station and radio outages, procedures) and TFRs within 50 nm | small, medium, large | 30 min |
 | **Airport Directory** | Not a widget: run it in the app to save offline airport data (OurAirports) in the "Airport Data" iCloud folder. Rerun every few months | | |
 | **Update TDW Widgets** | Not a widget: installs the latest versions of all of the above | | |
@@ -86,8 +86,10 @@ app, it asks for the route.
   numbers. Confirm with the AFM.
 - TDW Route: icing from the model is a rough estimate (cloud at 0 to −16 °C), not the FAA icing
   forecast; turbulence comes only from advisories and PIREPs; terrain is sampled along the
-  centerline with no obstacles; climb and cruise numbers are planning estimates; the altitude
-  comparison uses model winds only.
+  centerline with no obstacles; climb, cruise (75% power, A/C on) and fuel come from the SR22T AFM
+  Section 5 tables (manufacturer data marked not FAA approved; the cruise table is for 3,400 lb),
+  the descent is a planning estimate, and the fuel line checks no reserve against your actual fuel
+  (only against full tanks); the altitude comparison uses model winds and the AFM cruise speeds only.
 - TDW NOTAM uses the FAA NOTAM Search website, which has no official app interface: if it changes,
   the widget says NOTAMs are unavailable. TFRs without a mapped area can't be placed.
 - iOS controls refresh timing, and a widget run is limited to about 30 seconds, so a slow

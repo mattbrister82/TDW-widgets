@@ -1,15 +1,17 @@
 // Loads src/core files (includes expanded) into a fresh sandbox, the way they run inside a widget,
 // and returns the named functions. setSite() replaces the widget's SITE (the current airport).
 //   parts: file names under src/ ("core/wind.js"), or { file, from, to } for part of a file (e.g. a
-//          widget's settings section, so tests use the same constants the widget does)
+//          widget's settings section, so tests use the same constants the widget does); raw: true
+//          reads the file as it is (a section with no includes, from a template that uses //@drop)
 //   globals: extra sandbox globals (Scriptable stand-ins such as Request, a fixed clock ...)
 import vm from "vm";
+import fs from "fs";
 import { expandFile } from "../../src/build.mjs";
 
 export function loadCore(parts, names, globals = {}) {
   const src = parts.map((p) => {
     if (typeof p === "string") return expandFile(p);
-    const t = expandFile(p.file), i = t.indexOf(p.from), j = t.indexOf(p.to, i);
+    const t = p.raw ? fs.readFileSync(new URL(`../../src/${p.file}`, import.meta.url), "utf8") : expandFile(p.file), i = t.indexOf(p.from), j = t.indexOf(p.to, i);
     if (i < 0 || j < 0) throw new Error(`${p.file}: section not found`);
     return t.slice(i, j);
   }).join("\n") + `\n;({ ${names.join(", ")}, setSite: (s) => { SITE = s; } })`;
