@@ -80,3 +80,90 @@ test("ROLL mode can't hide the 50 ft takeoff distance", () => {
   // Default (not ROLL): always the 50 ft basis
   assert.equal(run(load(""), { len: 3000, lda: [3000, 3000] }).ends[0].to.basis, "obs");
 });
+
+// ---- TORA and TODA as separate requirements (50 ft basis) ----
+// SL, 20 °C, calm, 3,600 lb, A/C on: factored roll 2,092.5 ft, factored 50 ft 2,880 ft; LDA 4,000 (landing fits)
+const ROLL_NEED = 1674 * 1.25, OBS_NEED = 2304 * 1.25;
+const pctOf = (need, d) => (need / d) * 100;
+const ld = { len: 4000, lda: [4000, 4000] };
+
+test("TORA = TODA: both checked, the 50 ft distance limits", () => {
+  const e = run(load(""), { ...ld, tora: [3000, 3000], toda: [3000, 3000] }).ends[0];
+  assert.ok(Math.abs(e.to.rollPct - pctOf(ROLL_NEED, 3000)) < 1e-9 && Math.abs(e.to.obsPct - pctOf(OBS_NEED, 3000)) < 1e-9);
+  assert.equal(e.to.limit, "obs"); assert.equal(e.to.pct, e.to.obsPct); assert.ok(e.fits);
+});
+
+test("TODA longer than TORA: 50 ft vs TODA, roll vs TORA, worse of the two", () => {
+  const e = run(load(""), { ...ld, tora: [3000, 3000], toda: [4000, 4000] }).ends[0];
+  assert.ok(Math.abs(e.to.obsPct - pctOf(OBS_NEED, 4000)) < 1e-9);          // 72.0%
+  assert.ok(Math.abs(e.to.rollPct - pctOf(ROLL_NEED, 3000)) < 1e-9);         // 69.75%
+  assert.equal(e.to.pct, Math.max(e.to.rollPct, e.to.obsPct)); assert.ok(e.fits);
+});
+
+test("ground roll over TORA is never made up by a long TODA", () => {
+  const ev = run(load(""), { ...ld, tora: [2000, 2000], toda: [6000, 6000] }), e = ev.ends[0];
+  assert.ok(e.to.obsPct < 50);                                               // 50 ft fits TODA easily
+  assert.ok(Math.abs(e.to.pct - pctOf(ROLL_NEED, 2000)) < 1e-9);             // 104.6%: the roll limits
+  assert.equal(e.to.limit, "roll"); assert.equal(e.to.need, e.to.rollNeed);
+  assert.equal(e.fits, false); assert.equal(ev.anyUsable, false); assert.ok(e.worst > 100);
+});
+
+test("ground roll fits TORA but the 50 ft distance exceeds TODA: doesn't fit", () => {
+  const e = run(load(""), { ...ld, tora: [2800, 2800], toda: [2800, 2800] }).ends[0];
+  assert.ok(e.to.rollPct < 100 && e.to.obsPct > 100);
+  assert.equal(e.to.limit, "obs"); assert.equal(e.fits, false);
+});
+
+test("ranking, margin and worst use both: a long TODA can't make a short TORA the best runway", () => {
+  const P = load("");
+  P.applyRecord({ lat: 35, lon: -101, elevFt: 0, magVarEast: 0, checked: "2026-12-08", runways: [
+    { ids: ["18", "36"], hdg: [180, 360], elev: [0, 0], paved: true, len: 4000, lda: [4000, 4000], tora: [2000, 2000], toda: [6000, 6000] },
+    { ids: ["09", "27"], hdg: [90, 270], elev: [0, 0], paved: true, len: 3600, lda: [3600, 3600] }] });
+  const ev = P.evaluate(METAR, 0, 0, 3600);
+  assert.equal(ev.best.id === "09" || ev.best.id === "27", true);
+  assert.ok(ev.best.fits);
+  for (const e of ev.ends.filter((x) => x.id === "18" || x.id === "36")) assert.ok(!e.fits && e.worst > 100);
+});
+
+test("TODA shorter than TORA is rejected, never raised to TORA", () => {
+  for (const param of ["", "ROLL"]) {
+    const ev = run(load(param), { ...ld, tora: [3000, 3000], toda: [2900, 3000] });
+    const [a, b] = ev.ends;
+    assert.equal(a.distErr, "TODA shorter than TORA"); assert.equal(a.invalid, true);
+    assert.ok(Number.isNaN(a.toda) && Number.isNaN(a.tora)); assert.equal(a.fits, false);
+    assert.equal(b.distErr, null); assert.equal(b.invalid, false);          // the other end is consistent
+    assert.ok(ev.flags.some((f) => /18: TODA shorter than TORA/.test(f)), ev.flags.join(" | "));
+  }
+});
+
+test("declared distances: missing means runway length; zero, negative, non-finite or malformed are rejected", () => {
+  const P = load("");
+  // Missing TODA: TODA = TORA (AIM 4-3-6); no declared distances at all: both = length
+  const m = run(P, { ...ld, tora: [3500, 3500] }).ends[0];
+  assert.equal(m.toda, 3500); assert.equal(m.invalid, false);
+  assert.equal(run(P, ld).ends[0].tora, 4000);
+  const badSets = [
+    { tora: [0, 3000] }, { tora: [-3000, 3000] }, { tora: [NaN, 3000] }, { tora: [Infinity, 3000] },
+    { toda: [0, 4000] }, { toda: [-4000, 4000] }, { toda: [NaN, 4000] }, { toda: [Infinity, 4000] },
+    { tora: [3000] }, { tora: [3000, null] }, { toda: null }, { tora: ["abc", 3000] }, { tora: [4500, 4500] },   // last: TORA > length
+  ];
+  for (const d of badSets) {
+    const ev = run(P, { ...ld, ...d });
+    assert.equal(ev.ends.length, 2, JSON.stringify(d));                        // kept and flagged, not dropped
+    for (const e of ev.ends) {
+      assert.equal(e.distErr, "declared distances invalid", JSON.stringify(d));
+      assert.equal(e.invalid, true); assert.equal(e.fits, false);
+    }
+    assert.equal(ev.best, null); assert.equal(ev.allInvalid, true);
+  }
+});
+
+test("ROLL mode with declared distances: ground roll vs TORA, 50 ft vs TODA still reported", () => {
+  const P = load("ROLL");
+  const e = run(P, { ...ld, tora: [2000, 2000], toda: [6000, 6000] }).ends[0];
+  assert.equal(e.to.basis, "roll"); assert.equal(e.to.pct, e.to.rollPct); assert.equal(e.fits, false);
+  const f = run(P, { ...ld, tora: [3000, 3000], toda: [2800, 2800] });      // TODA < TORA: rejected in ROLL too
+  assert.equal(f.ends[0].invalid, true);
+  const g = run(P, { ...ld, tora: [3000, 3000], toda: [3000, 3000] }).ends[0];
+  assert.equal(g.to.pct, g.to.rollPct); assert.equal(g.obsTight, true);       // 50 ft 96%: never green
+});

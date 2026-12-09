@@ -8,7 +8,10 @@
 //            station), newerIncomplete (each station also has a newer report with no temperature),
 //            metarStatus: every METAR request answered with this HTTP status (204, 429, 500) }
 //   location [lat, lon] for NEAREST (none: location services off)
+//   knownPatch JavaScript run after KNOWN_AIRPORTS is defined (test-only runway records, e.g. declared distances)
 const NOW = "2026-12-04T02:00:30Z";
+// KAPA with one test runway 17/35 (made up, not real data) and declared distances, for TDW Perf
+const kapaDecl = (tora, toda, len = 9000) => `KNOWN_AIRPORTS.KAPA = { ...KNOWN_AIRPORTS.KAPA, runways: [{ ids: ["17", "35"], hdg: [170, 350], len: ${len}, lda: [${len}, ${len}], elev: [5850, 5850], paved: true, tora: ${tora}, toda: ${toda} }] };`;
 const c = (widget, family, param, extra = {}) => ({
   name: `${widget.replace("TDW ", "").toLowerCase()}-${family}-${(param || "default").toLowerCase().replace(/[^a-z0-9]+/g, "-")}${extra.suffix ? `-${extra.suffix}` : ""}`,
   widget, family, param, now: NOW, ...extra,
@@ -38,6 +41,16 @@ export const CASES = [
   c("TDW Perf", "medium", "KAPA", { suffix: "minus40", world: { temp: -40 } }),
   c("TDW Perf", "small", "KAPA", { suffix: "newer-incomplete", world: { newerIncomplete: true } }),
   c("TDW Perf", "large", "KAPA", { suffix: "tailwind-11", world: { wind: { dir: 360, spd: 11, gst: 0 } } }),
+  // Declared distances (test runway): ground roll over TORA with a long TODA, on every size and in ROLL mode
+  ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA", { suffix: "decl-roll-short", knownPatch: kapaDecl("[2200, 2200]", "[9000, 9000]") })),
+  c("TDW Perf", "large", "KAPA ROLL", { suffix: "decl-roll-short", knownPatch: kapaDecl("[2200, 2200]", "[9000, 9000]") }),
+  c("TDW Perf", "medium", "KAPA", { suffix: "decl-roll-limits", knownPatch: kapaDecl("[2600, 2600]", "[9000, 9000]") }),
+  c("TDW Perf", "large", "KAPA", { suffix: "decl-toda-long", knownPatch: kapaDecl("[3600, 3600]", "[5000, 5000]") }),
+  c("TDW Perf", "medium", "KAPA", { suffix: "decl-obs-short", knownPatch: kapaDecl("[3000, 3000]", "[3000, 3000]") }),
+  // Inconsistent or invalid declared distances: rejected and named, never repaired
+  ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA", { suffix: "decl-toda-under-tora", knownPatch: kapaDecl("[5000, 5000]", "[4000, 5000]") })),
+  c("TDW Perf", "large", "KAPA ROLL", { suffix: "decl-toda-under-tora", knownPatch: kapaDecl("[5000, 5000]", "[4000, 5000]") }),
+  c("TDW Perf", "large", "KAPA", { suffix: "decl-zero", knownPatch: kapaDecl("[0, 5000]", "[5000, 5000]") }),
   c("TDW Route", "large", "TDW SNL 10500"), c("TDW Route", "large", "TDW APA 10500"), c("TDW Route", "large", "TDW CDS SNL 9500"),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),
 ];
