@@ -31,7 +31,8 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
   (`fixtures/notam-tdw.json`). None of it is real weather. Case options can set the temperature at
   every station (`temp`) or add a newer report with no temperature (`newerIncomplete`).
 - `unit/fixtures/afm-sr22t-tables.json`: the SR22T AFM performance tables, taken from the AFM
-  (not from the widget), for `unit/perf-afm.test.mjs`.
+  (not from the widget), for `unit/perf-afm.test.mjs`; `unit/fixtures/afm-sr22t-climb-cruise.json`:
+  the AFM cruise-climb and 75% cruise tables, for `unit/route-perf.test.mjs`.
 - `snapshots/` holds the expected output of each case. A difference shows exactly which line
   changed; whether it's intended or a regression has to be decided by reading it.
 
