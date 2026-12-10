@@ -95,6 +95,9 @@ const DEFAULT_RESERVE_MIN = 45;  // owner's personal reserve (not a regulatory f
 // Descent: no AFM table, planning estimates (fuel: the cruise flow of the chosen power, the cautious choice)
 const DESCENT_FPM = 500;         // average descent rate (estimate)
 const DESCENT_KTAS = 170;        // average true airspeed in the descent (estimate)
+const DESCENT_MAX_FPM = 1000;     // steepest descent planned after high terrain (owner, 10 Dec 2026)
+const DESCENT_CLEAR_FT = 1000;    // descent kept this far above the sampled terrain until past it
+const END_ZONE_NM = 3;            // within this of the destination: the approach (no descent floor)
 const DEFAULT_ALT_FT = 12000;    // when Parameter gives no altitude (shown as assumed)
 const CORRIDOR_NM = 25;          // weather stations this close to the route line are used
 const MAX_STATIONS = 10;         // stations in the surface strip (departure and destination included)
@@ -416,7 +419,7 @@ function sr22tPerf(power) {
     climbTable: CLIMB_TABLE,
     hotFactor: (dev) => 1 + (CLIMB_HOT_PCT_PER_10C / 100) * (Math.max(0, dev) / 10),
     cruise: (ind, pa, oat) => cruiseAt(power, ind, pa, oat),
-    descent: { fpm: DESCENT_FPM, tas: DESCENT_KTAS, gph: CRUISE[power].gph },
+    descent: { fpm: DESCENT_FPM, maxFpm: DESCENT_MAX_FPM, tas: DESCENT_KTAS, gph: CRUISE[power].gph },
   };
 }
 // Fuel (gal) from the profile: start/taxi/takeoff, climb, cruise, descent; then what's left and
@@ -1353,6 +1356,10 @@ function hazardLines(ctx) {
   const tw = ctx.terrWarn;
   if (tw) { const st = nearSt(tw.p.s);
     out.push({ rank: 50, sev: "warn", text: `⛰️ Est. profile ${tw.c < 0 ? `${ftText(-tw.c)} ft BELOW` : `only ${ftText(tw.c)} ft above`} sampled terrain${st ? ` near ${disp(st.id)}` : ""} (±${TERRAIN_CORRIDOR_NM} nm, no obstacles)` }); }
+  // Descent held high over terrain, then steeper than DESCENT_MAX_FPM to reach the field: said
+  // (not when the profile is already below the terrain somewhere: that warning says what matters)
+  const steep = tw && tw.c < 0 ? null : ctx.descSteep;
+  if (steep) out.push({ rank: 52, sev: "warn", text: `⛰️ Descent into ${disp(ctx.destId)}: ~${ftText(Math.round(steep / 50) * 50)} fpm needed after the terrain (held ${ftText(DESCENT_CLEAR_FT)} ft above it)` });
   // More than one freezing level in the model (a warm layer aloft): freezing rain or drizzle possible
   const mf = fine.filter((p) => p.multiFrz);
   if (mf.length) { const st = nearSt(mf[0].s); out.push({ rank: 19, sev: "warn", text: `🌡️ Model: warm layer aloft with cloud${st ? ` near ${disp(st.id)}` : ""}: freezing rain/drizzle possible` }); }
@@ -1553,7 +1560,8 @@ try {
   let paOff = 0, paSrc = null;
   const perf = sr22tPerf(P.power);
   const topInd = () => (P.fl ? P.alt - paOff : P.alt);    // a flight level is a pressure altitude
-  const fly = (top, env) => flyProfile({ D, e0, e1, top, paOff, depMs: P.depMs, crsAt, guessKt: 160 }, perf, env);
+  let floor = null;                                       // descent floor along the route (set once the terrain is in)
+  const fly = (top, env) => flyProfile({ D, e0, e1, top, paOff, depMs: P.depMs, crsAt, guessKt: 160, floor }, perf, env);
   const profileError = (pr) => Object.assign(new Error(pr.why === "descent" ? `Route too short to descend to ${disp(B.id)} at ${DESCENT_FPM} fpm (planning estimate): no profile`
     : pr.why === "climb" ? `Can't climb to ${disp(B.id)}'s elevation within the route (AFM cruise climb): no profile`
     : pr.why === "too long" ? `Flight time over ${FP_MAX_HOURS} h: no profile` : "Flight profile check failed: not drawn"), { user: true });
@@ -1610,11 +1618,6 @@ try {
   mpts.forEach((p) => { p.ground = groundAt(p.s); });
   const am = sta ? altimFor(sta.metars, A) || altimFor(sta.metars, B) : null;
   if (am) { paOff = paOffsetFt(am.hpa); paSrc = am.id; }
-  const env = model ? (s, ms, ind) => { const m = wxAt(model, mpts, s, ms, ind, groundAt(s)); return m ? { wind: m.wind, oat: m.t } : null; } : () => null;
-  prof = fly(topInd(), env);
-  if (!prof.ok) throw profileError(prof);
-  applyProfile(prof);
-  const cruiseFlags = prof.stats.cruise;
   // Terrain: unknown points stay unknown (counted); for drawing only, the nearest known value
   // The corridor's highest sample near each point (centerline, and the side samples within one
   // sampling step); centerline unknown: unknown (never 0). terrain = the centerline (drawn).
@@ -1625,6 +1628,24 @@ try {
     sideIdx.forEach((j, k) => { if (Math.abs(j - i) <= sideEvery && sideVals) for (const v of [sideVals[2 * k], sideVals[2 * k + 1]]) if (v !== null && v !== undefined) m = Math.max(m, v); });
     return m;
   };
+  const env = model ? (s, ms, ind) => { const m = wxAt(model, mpts, s, ms, ind, groundAt(s)); return m ? { wind: m.wind, oat: m.t } : null; } : () => null;
+  // Descent floor (owner, 10 Dec 2026): the descent stays at least DESCENT_CLEAR_FT above the corridor's
+  // highest sample (as true altitude: colder than standard counted, from the model temperature
+  // there) until past it, then descends up to DESCENT_MAX_FPM; not within END_ZONE_NM of the
+  // destination (the approach), and none where the terrain is unknown
+  const stationFt0 = Math.min(e0, e1);
+  floor = fine.map((p, i) => {
+    const gm = corridorMax(i);
+    if (gm === null || D - p.s < END_ZONE_NM) return null;
+    const want = gm + DESCENT_CLEAR_FT, e = env(p.s, P.depMs, want), oat = e ? e.oat : null;
+    let ind = want;
+    for (let k = 0; k < 3; k++) ind += want - coldTrueAltFt(ind, stationFt0, oat, ind + paOff);
+    return { s: p.s, ft: Math.ceil(ind) };
+  }).filter(Boolean);
+  prof = fly(topInd(), env);
+  if (!prof.ok) throw profileError(prof);
+  applyProfile(prof);
+  const cruiseFlags = prof.stats.cruise;
   const corridorMissing = sideVals ? sideVals.filter((v) => v === null).length : 0;
   const terrMissing = terrain ? terrain.filter((v) => v === null).length : fine.length;
   fine.forEach((p, i) => {
@@ -1805,7 +1826,10 @@ try {
         const ds = i ? q.s - pts[i - 1].s : 0;
         if (!m || m.c === null || m.t === null) iceUnknown += ds;
         else if (m.c >= ICE_CLOUD_PCT && m.t >= ICE_T_MIN_C && m.t <= ICE_T_MAX_C) ice += ds;
-        if (terrClose(q, q.alt, m ? m.t : null, q.pa, pr.phaseAt(q.s)) !== null) terr = true;
+        // Climb and cruise only (owner, 10 Dec 2026): every altitude ends with the same descent into the
+        // destination, which is checked (and said) once, for yours
+        const ph = pr.phaseAt(q.s);
+        if (ph !== "desc" && terrClose(q, q.alt, m ? m.t : null, q.pa, ph) !== null) terr = true;
       });
       // Official advisories at this profile's own passing times and altitudes
       const hzList = hazardsAlong(pts, gair, sigs, cwas);
@@ -1861,7 +1885,7 @@ try {
       `start ${fuel.start}${fuel.assumedFull ? " (full tanks assumed)" : ""}, lands ${fuel.land.toFixed(1)}, reserve ${fuel.resMin} min = ${fuel.resGal.toFixed(1)} gal` : " · fuel: can't compute"));
   const hzComplete = coverage.gair && coverage.sig && !coverage.gairShort && !coverage.sigShort && coverage.model;
   widget = buildRoute({ D, prof, fine, mpts, model, terrain, hazards, topFt, stations: stations.length ? stations : [{ id: A.id, s: 0, end: true, cat: { cat: "UNK" } }, { id: B.id, s: D, end: true, cat: { cat: "UNK" } }],
-    frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage, pireps: pireps ? pireps.list : [], best, terrWarn, o2: o2(fine), wstat, fuel, vfr, limits, cruiseFlags, paSrc, approx: !prof.converged,
+    frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage, pireps: pireps ? pireps.list : [], best, terrWarn, descSteep: prof.stats.descSteepFpm > 0 ? prof.stats.descSteepFpm : null, destId: B.id, o2: o2(fine), wstat, fuel, vfr, limits, cruiseFlags, paSrc, approx: !prof.converged,
     depText: `${P.depGiven ? "Dep" : "Dep now"} ${clockText(P.depMs)}`, arrText: wstat.noProgress ? "Arr: can't compute (wind ≥ airspeed)" : `Arr ~${clockText(arrMs)} ${zone(arrMs)}` });
 } catch (e) {
   console.log(String(e && e.stack || e));

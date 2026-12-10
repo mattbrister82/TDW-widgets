@@ -93,6 +93,11 @@ export const CASES = [
   // the unknown samples said), or every one of them (terrain unknown, altitudes not compared)
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "terrain-sides-fail", world: { elevFailFrom: 2 } }),
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "terrain-all-fail", world: { elevFailFrom: 1 } }),
+  // Descent over high ground (iPhone, TDW->SAF, 10 Dec 2026): a 5,000 ft ridge 25 nm before SNL (held
+  // high, then down within 1,000 fpm; other altitudes still compared), and a 6,000 ft ridge 6 nm
+  // before it (more than 1,000 fpm needed after it: said)
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "ridge-25nm", world: { ridge: { lat: 35.34, lon: -97.45, nm: 2.5, ft: 5000 } } }),
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "ridge-6nm", world: { ridge: { lat: 35.355, lon: -97.06, nm: 2, ft: 6000 } } }),
   // Open-Meteo's limit (HTTP 429, iPad 10 Dec 2026): reached in this run (said, back-off saved), and a
   // run during the back-off (Open-Meteo not asked at all; no saved copies here)
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "openmeteo-429", world: { openMeteo429: true } }),

@@ -6,7 +6,7 @@ case route-large-tdw-snl-10500-terrain-sides-fail: TDW Route, large, Parameter "
     <spacer>
     "ETE 1:14"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 963 calls, sha1 59f66120f961>  {size 300x188.38}
+  <image drawing #1: 963 calls, sha1 e72b40f87479>  {size 300x188.38}
   <spacer 3>
   "10,500: TW 30 kt avg · OAT -10/-10°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~23 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -17,7 +17,7 @@ case route-large-tdw-snl-10500-terrain-sides-fail: TDW Route, large, Parameter "
   <spacer>
   "⚠️ Not checked: terrain ±2 nm: 194 samples unknown · 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
   "Data: Model (reused ≤1 h) · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
-drawing #1: 963 calls, sha1 59f66120f961
+drawing #1: 963 calls, sha1 e72b40f87479
   text "SFC"
   text "5k"
   text "10k"

@@ -56,7 +56,10 @@ export function makeWorld(nowMs, o = {}) {
       ] };
   };
   const inBox = (b, la, lo) => la >= b[0] && la <= b[2] && lo >= b[1] && lo <= b[3];
-  const terrainFt = (la, lo) => (la < 34 ? 1700 + (la - 30) * 600 : la < 36 ? Math.max(1050, 3600 - (lo + 101.83) * 520) : 4100 + (la - 36) * 900 + Math.max(0, -104 - lo) * 1500);
+  // opts.ridge: { lat, lon, nm, ft }: ground raised to ft within nm of that point (descent cases)
+  const ridgeFt = (la, lo) => { const r = o.ridge; if (!r) return -Infinity; const d = Math.hypot((la - r.lat) * 60, (lo - r.lon) * 60 * Math.cos(r.lat * Math.PI / 180)); return d <= r.nm ? r.ft : -Infinity; };
+  const terrainFt = (la, lo) => Math.max(ridgeFt(la, lo), terrainFt0(la, lo));
+  const terrainFt0 = (la, lo) => (la < 34 ? 1700 + (la - 30) * 600 : la < 36 ? Math.max(1050, 3600 - (lo + 101.83) * 520) : 4100 + (la - 36) * 900 + Math.max(0, -104 - lo) * 1500);
   const Z = { 1000: 110, 975: 320, 950: 540, 925: 760, 900: 990, 850: 1460, 800: 1950, 700: 3010, 600: 4210, 500: 5570, 400: 7190, 300: 9160 };
   const model = (la, lo) => {
     const time = [], h = { time };
