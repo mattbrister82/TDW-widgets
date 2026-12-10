@@ -6,7 +6,7 @@ case route-large-tdw-apa-9000-ifr: TDW Route, large, Parameter "TDW APA 9000 IFR
     <spacer>
     "ETE 2:02"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 882 calls, sha1 ff7be8636a4c>  {size 300x188.38}
+  <image drawing #1: 882 calls, sha1 98fd9c66bfe3>  {size 300x188.38}
   <spacer 3>
   "9,000: HW 18 kt avg · OAT -15/-7°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -17,7 +17,7 @@ case route-large-tdw-apa-9000-ifr: TDW Route, large, Parameter "TDW APA 9000 IFR
   <spacer>
   "⚠️ Not checked: CWAs: only those in effect now · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
   "Data: Model (reused ≤1 h) · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
-drawing #1: 882 calls, sha1 ff7be8636a4c
+drawing #1: 882 calls, sha1 98fd9c66bfe3
   text "SFC"
   text "5k"
   text "10k"

@@ -278,3 +278,33 @@ test("IFR altitude (91.179): odd thousands eastbound, even westbound, flight lev
   assert.equal(V.altRuleCheck(19000, [leg(TDW, SNL)], 15000, true).text, null);          // FL190 eastbound
   assert.match(V.altRuleCheck(19000, [leg(TDW, SNL)], 15000).text, /VFR not allowed .* add IFR/);
 });
+
+// Descent floor (owner, 10 Dec 2026): held above the terrain floor until past it, then down at up to
+// maxFpm (still-air gradient); steeper still needed: counted by angle (a tailwind alone never counts)
+test("descent floor: held high over terrain, steeper after it, never below the floor", () => {
+  const base = fly({ e1: 0 });
+  assert.equal(base.stats.descHeld, 0);
+  assert.equal(base.stats.descSteepFpm, 0);
+  // A ridge 8,000 ft from 365 to 370 nm (30 nm before the field): the plain descent is below it there
+  assert.ok(base.altAt(370) < 8000);
+  const floor = [{ s: 365, ft: 8000 }, { s: 370, ft: 8000 }];
+  const r = fly({ e1: 0, floor });
+  assert.equal(r.ok, true);
+  assert.ok(r.altAt(370) >= 8000 - 1, `alt ${r.altAt(370)} at the ridge`);
+  assert.ok(r.altAt(365) >= 8000 - 1);
+  assert.ok(r.stats.descHeld > 0);
+  assert.equal(r.stats.descSteepFpm, 0);                  // 8,000 ft in 30 nm: 267 ft/nm, within 1,000 fpm (353 ft/nm)
+  assert.ok(r.tod > base.tod);                             // top of descent later
+  assert.ok(Math.abs(r.arrMin - base.arrMin) < 1);        // ETE within a minute (cruise speed held longer)
+  // Same ridge 5 nm before the field: more than 1,000 fpm needed after it, counted
+  const near = fly({ e1: 0, floor: [{ s: 395, ft: 8000 }] });
+  assert.equal(near.ok, true);
+  assert.ok(near.altAt(395) >= 8000 - 1);
+  assert.ok(Math.abs(near.stats.descSteepFpm - (8000 / 5) * 170 / 60) < 1, `steep ${near.stats.descSteepFpm}`);   // ~4,530 fpm
+  // A tailwind alone (faster over the ground, same angle) doesn't make it steep
+  const tail = fly({ e1: 0, floor }, isaEnv({ dir: 270, spd: 40 }));
+  assert.equal(tail.stats.descSteepFpm, 0);
+  // A floor above the requested altitude: never above it (the profile stays at the altitude)
+  const high = fly({ e1: 0, floor: [{ s: 380, ft: 15000 }] });
+  assert.ok(high.altAt(380) <= 12000 + 1);
+});
