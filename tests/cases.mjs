@@ -86,6 +86,9 @@ export const CASES = [
   // full table for, two different powers)
   c("TDW Route", "large", "TDW SNL 10500 65% FUEL30 RES60"), c("TDW Route", "large", "TDW SNL FL190 IFR 85% FUEL60"),
   c("TDW Route", "large", "TDW SNL 10500 FUEL95"), c("TDW Route", "large", "TDW SNL 10500 80%"), c("TDW Route", "large", "TDW SNL 10500 65% 85%"),
+  // Refused: two altitudes, IFR with VFR, 13PM, a plain altitude at 18,000+, a flight level off the 500 ft steps
+  c("TDW Route", "large", "TDW SNL 9500 10500"), c("TDW Route", "large", "TDW SNL 9500 IFR VFR"), c("TDW Route", "large", "TDW SNL 9500 1PM 13PM"),
+  c("TDW Route", "large", "TDW SNL 19000"), c("TDW Route", "large", "TDW SNL FL093"),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),
   // Airport Directory data: schema 2 (new), schema 1 (old layout, still read), an ambiguous code
   c("TDW Perf", "large", "KLBB", { suffix: "dir2", files: LBB2 }), c("TDW Runway", "medium", "KLBB", { suffix: "dir2", files: LBB2 }),

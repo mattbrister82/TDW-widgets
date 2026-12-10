@@ -243,6 +243,32 @@ without an independent source.
 - Altitude candidates: each has its own profile, advisories at its own times, icing, freezing level,
   oxygen and sampled terrain in every phase; one close to the terrain is left out (said).
 
+### TDW Route: terrain, rules, airport data, input, caches (Dec 2026)
+- Terrain: the route line every ~2.5 nm (fewer on long routes: up to 400 points; the spacing is said
+  when wider) plus samples 2 nm each side (`TERRAIN_CORRIDOR_NM`, at most 300 side samples); warnings
+  use the highest nearby. Adaptive resolution in mountains was looked at and not added (a second
+  round of requests within the run budget). No obstacle data: never a clearance or minimum altitude.
+- Airport exemption: only the departure and destination, within 3 nm, and only for terrain no more
+  than 300 ft above that field; a profile more than 100 ft below the terrain is never exempt.
+  Waypoint airports get no exemption.
+- Regulations reviewed (Dec 2026): 91.159 (VFR more than 3,000 ft AGL, below 18,000: odd/even
+  thousands + 500 by magnetic course), 91.179 (IFR uncontrolled airspace: odd/even thousands; ATC
+  assigns in controlled airspace), 91.135 (Class A: IFR), 91.211 (cabin pressure altitude: crew use
+  above 12,500 after 30 min and throughout above 14,000; each occupant provided above 15,000), 91.151
+  and 91.167 (fuel: not checked as compliance), 91.103, 91.119 and 91.177 (preflight action, minimum
+  safe and IFR altitudes: not checked; the terrain line is not a substitute).
+- Magnetic course: the great-circle course at five points along each leg with the variation
+  interpolated between the airports' (FAA directory variation used when the Airport Directory has the
+  FAA record; OurAirports has none). Unknown variation is never 0: a wider margin from 000/180.
+- Oxygen: from the pressure altitude, exact crossing times, minutes compared unrounded.
+- Airport data: where each position came from (built-in, FAA cycle, OurAirports, AWC), terrain-model
+  elevations and directory data over a year old are said; cache keys include the airports'
+  coordinates. Closed airports: the Airport Directory builds open airports only.
+- Caches: a recent saved copy reused by design (guidance runs, airport positions) is "reused", not
+  "live", and not a warning (the credit line says guidance runs are reused up to 3 h); a saved copy
+  used after a failed download says its age; a download never overwrites a newer copy another run
+  saved meanwhile; late NWS answers don't change a finished widget.
+
 ### Combined corrections: basis and limits
 - The combination is a planning estimate, not a manufacturer-approved method.
 - From the AFM: the tables (dry, level, paved, zero wind, A/C off for takeoff) and the separate

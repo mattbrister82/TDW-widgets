@@ -1,0 +1,9 @@
+case route-large-tdw-snl-9500-ifr-vfr: TDW Route, large, Parameter "TDW SNL 9500 IFR VFR", at 2026-12-04T02:00:30Z
+[widget]  {bg #111827; refresh +10 min}
+  "✈️ TDW Route"  {boldSystemFont 13; #94A3B8; lines 1}
+  <spacer 8>
+  "⚠️ Parameter: IFR and VFR both given: choose one"  {systemFont 12; #FBBF77; lines 4}
+  <spacer>
+  "Parameter: FROM [VIA ...] TO ALTITUDE [time] [IFR] [55%/65%/85%] [FUEL80] [RES60], e.g. "T82 MTJ 14000", "TDW CDS SNL 9500" or "TDW SNL 9000 IFR 65% FUEL70""  {systemFont 9; #94A3B8; lines 3}
+  "Advisory only · get a full briefing"  {systemFont 9; #64748B; lines 1}
+requests:

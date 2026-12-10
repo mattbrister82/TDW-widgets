@@ -67,8 +67,10 @@ if left out, shown as assumed); departure `+2H`, `+90M` or a clock time, up to 3
 (e.g. `TDW SNL 9000 IFR`) to check the altitude against the IFR rule instead of VFR. Options:
 `55%`, `65%` or `85%` cruise power (75% if left out); `FUEL80` = usable gallons at engine start (1–92;
 without it the fuel line compares with full tanks and says so); `RES60` = your reserve in minutes at
-the chosen power (45 if left out). The same option twice with different values is refused. Run in
-the app, it asks for the route.
+the chosen power (45 if left out). The same option twice with different values is refused, as are
+two altitudes or departure times, IFR with VFR, 13PM-style times, a clock time the daylight-saving
+change skips, plain altitudes of 18,000 and above (use a flight level, e.g. `FL190`) and flight levels
+off the 500 ft steps. Clock times are the phone's time zone. Run in the app, it asks for the route.
 
 Cruising altitude for the direction of flight, by magnetic course per leg (000–179 eastbound,
 180–359 westbound), shown only when the altitude doesn't fit or the course is too close to call:
@@ -129,7 +131,9 @@ comparison tries altitudes that fit the rule when the direction is clear.
   flown as one time-stepped profile with the model's winds and temperatures; the descent is a
   planning estimate; the reserve is your personal one, not a check of 14 CFR 91.151/91.167 (alternate
   and conditions aren't known); the altitude comparison gives each altitude its own full profile but
-  uses model winds and the AFM speeds only.
+  uses model winds and the AFM speeds only; terrain is the highest of the route line and 2 nm each
+side (the actual spacing said when a long route spreads the samples), never an obstacle or
+minimum-altitude check; oxygen (14 CFR 91.211) uses the cabin pressure altitude with exact times.
 - TDW NOTAM uses the FAA NOTAM Search website, which has no official app interface: if it changes,
   the widget says NOTAMs are unavailable. TFRs without a mapped area can't be placed.
 - iOS controls refresh timing, and a widget run is limited to about 30 seconds, so a slow

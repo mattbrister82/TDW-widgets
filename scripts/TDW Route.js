@@ -288,7 +288,11 @@ function offlineRecord(rec, src) {
   return { lat: num(lat), lon: num(lon), elevFt: elevOk(ef) ? ef : null, magVarEast: 0, offline: true,
     runways: list, dropped: rwys.length - list.length, updated: dataUpdated(src),
     ident: typeof rec[4] === "string" ? rec[4] : null, gen: src.gen, schema: src.schema,
-    source: faa ? "faa" : "oa", faaCycle: faa && typeof rec[7] === "string" ? rec[7] : null };
+    source: faa ? "faa" : "oa", faaCycle: faa && typeof rec[7] === "string" ? rec[7] : null,
+    // The FAA's magnetic variation for the airport (east +), for widgets that need it (TDW Route's
+    // magnetic courses); null when not FAA data or not readable. magVarEast above stays 0 (headings
+    // here are already true).
+    faaMagVarEast: faa && magVar !== null && Math.abs(magVar) <= 30 ? magVar : null };
 }
 
 // Network limits for the code below. Each widget can set these to its own run budget:
@@ -2052,6 +2056,8 @@ const MODEL_MAX_POINTS = 32;     // most (one request; ~1 MB answer at 32 points
 const MODEL_SPACING_NM = 40;     // wanted spacing: long routes get more points, up to the most
 const FINE_POINTS = 80;          // fewest points along the route (more on long routes: every ~2.5 nm, up to 400)
 const FINE_SPACING_NM = 2.5;     // terrain and AIRMET/SIGMET/CWA sample spacing along the route
+const TERRAIN_CORRIDOR_NM = 2;   // terrain also sampled this far each side of the route line (the highest used)
+const TERRAIN_SIDE_MAX = 300;    // most side samples (both sides); fewer points sampled on long routes, said
 const MAX_ROUTE_NM = 1200;       // longer routes aren't drawn
 const MAX_AHEAD_H = 36;          // a departure further ahead than this isn't forecast here
 const ROUTE_REFRESH_MINUTES = 30;
@@ -2110,10 +2116,11 @@ const ROUTE_TOKENS = await (async () => {
 // "+2H" / "+90M" from now, or a clock time (the phone's time zone; tomorrow if already past).
 const ROUTE_PARAM = (() => {
   const toks = ROUTE_TOKENS || [];
-  let alt = null, fl = false, dep = null, bad = null, ifr = false, power = null, fuel = null, res = null;
+  let alt = null, fl = false, dep = null, bad = null, ifr = null, power = null, fuel = null, res = null;
   const codes = [], dup = [];
-  // The same option twice with different values is refused (never a silent pick)
-  const pick = (name, cur, v) => { if (cur !== null && cur !== v) dup.push(name); return v; };
+  // The same option twice with different values is refused (never a silent pick); IFR with VFR,
+  // two altitudes and two departure times too
+  const pick = (name, cur, v) => { if (cur !== null && JSON.stringify(cur) !== JSON.stringify(v)) dup.push(name); return v; };
   for (const t of toks) {
     let m;
     if ((m = t.match(/^(\d{1,3})%$/))) {
@@ -2121,23 +2128,37 @@ const ROUTE_PARAM = (() => {
     }
     else if ((m = t.match(/^FUEL(\d{1,3}(?:\.\d)?)$/))) fuel = pick("FUEL", fuel, Number(m[1]));
     else if ((m = t.match(/^RES(\d{1,3})$/))) res = pick("RES", res, Number(m[1]));
-    else if (t === "IFR") ifr = true;                 // cruising altitudes by the IFR rule (91.179); default VFR
-    else if (t === "VFR") ifr = false;
-    else if ((m = t.match(/^\+(\d{1,2}(?:\.\d)?)H$/))) dep = { rel: Number(m[1]) * 60 };
-    else if ((m = t.match(/^\+(\d{1,4})M$/))) dep = { rel: Number(m[1]) };
+    else if (t === "IFR") ifr = pick("IFR/VFR", ifr, true);    // cruising altitudes by the IFR rule (91.179); default VFR
+    else if (t === "VFR") ifr = pick("IFR/VFR", ifr, false);
+    else if ((m = t.match(/^\+(\d{1,2}(?:\.\d)?)H$/))) dep = pick("departure time", dep, { rel: Number(m[1]) * 60 });
+    else if ((m = t.match(/^\+(\d{1,4})M$/))) dep = pick("departure time", dep, { rel: Number(m[1]) });
     else if ((m = t.match(/^(\d{1,2}):(\d{2})(AM|PM)?$/)) || (m = t.match(/^(\d{1,2})()(AM|PM)$/))) {
       let h = Number(m[1]), mi = Number(m[2] || 0);
-      if (m[3] === "PM" && h < 12) h += 12;
-      if (m[3] === "AM" && h === 12) h = 0;
-      if (h > 23 || mi > 59) bad = `time "${t}"`; else dep = { h, mi };
+      // 12-hour clock: 1 to 12 with AM/PM (13PM, 0AM refused); 24-hour: 0 to 23
+      if (m[3] && (h < 1 || h > 12)) bad = `time "${t}" (1 to 12 with AM/PM)`;
+      else {
+        if (m[3] === "PM" && h < 12) h += 12;
+        if (m[3] === "AM" && h === 12) h = 0;
+        if (h > 23 || mi > 59) bad = `time "${t}"`; else dep = pick("departure time", dep, { h, mi });
+      }
     }
-    else if ((m = t.match(/^FL(\d{2,3})$/))) { alt = Number(m[1]) * 100; fl = true; }
-    else if (/^\d{3,5}$/.test(t)) alt = Number(t);
+    // Flight levels: FL010 to FL250 in 500 ft steps (FL095, FL150 ...); a pressure altitude
+    else if ((m = t.match(/^FL(\d{2,3})$/))) {
+      const v = Number(m[1]);
+      if (v < 10 || v % 5) bad = `flight level "${t}"`; else { alt = pick("altitude", alt, v * 100); fl = true; }
+    }
+    // Plain altitudes are feet MSL (altimeter setting) and stop at 17,999: from 18,000 up, a flight level
+    else if (/^\d{3,5}$/.test(t)) {
+      const v = Number(t);
+      if (v >= 18000) bad = `altitude ${t}: at 18,000 and above use a flight level (e.g. FL${Math.round(v / 100)})`;
+      else alt = pick("altitude", alt, v);
+    }
     else if (/^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(t)) codes.push(/^[A-Z]{3}$/.test(t) ? "K" + t : t);
     else bad = `"${t}"`;
   }
   if (bad) return { err: `not understood: ${bad}` };
-  if (dup.length) return { err: `${dup.join(", ")} given twice with different values` };
+  if (dup.includes("IFR/VFR")) return { err: "IFR and VFR both given: choose one" };
+  if (dup.length) return { err: `${[...new Set(dup)].join(", ")} given twice with different values` };
   if (fuel !== null && !(fuel > 0 && fuel <= USABLE_GAL)) return { err: `FUEL must be 1 to ${USABLE_GAL} usable gal` };
   if (res !== null && res > 240) return { err: "RES must be 0 to 240 minutes" };
   // Two airports, or up to 4 waypoints between them (airport codes), e.g. "TDW CDS SNL 9500"
@@ -2153,8 +2174,14 @@ const ROUTE_PARAM = (() => {
     if (d.getTime() < now - 15 * 60000) d.setDate(d.getDate() + 1);   // already past: tomorrow
     depMs = d.getTime();
   }
+  // A clock time is the phone's time zone; a time the clock change skips (e.g. 2:30 AM when clocks
+  // go forward) is refused. A time that happens twice (clocks go back) is the first one.
+  if (dep && dep.rel === undefined) {
+    const d = new Date(depMs);
+    if (d.getHours() !== dep.h || d.getMinutes() !== dep.mi) return { err: "that clock time doesn't exist that day (clock change)" };
+  }
   if (depMs > now + MAX_AHEAD_H * 3600000) return { err: `departure more than ${MAX_AHEAD_H} h ahead` };
-  return { from: codes[0], to: codes[codes.length - 1], codes, alt: alt ?? DEFAULT_ALT_FT, altAssumed: alt === null, fl, depMs, depGiven: !!dep, ifr,
+  return { from: codes[0], to: codes[codes.length - 1], codes, alt: alt ?? DEFAULT_ALT_FT, altAssumed: alt === null, fl, depMs, depGiven: !!dep, ifr: ifr === true,
     power: power ?? DEFAULT_POWER, fuel, res: res ?? DEFAULT_RESERVE_MIN, resGiven: res !== null };
 })();
 
@@ -2206,12 +2233,24 @@ function course(a, b) {
 const ALT_VAR_MARGIN = 5, ALT_VAR_UNKNOWN = 20;
 function altRuleCheck(alt, legs, aglMax, ifr = false) {
   const r = { text: null, need: null };
+  // Magnetic course along each leg, not just at its start: the great-circle course at the start,
+  // 1/4, 1/2, 3/4 and the end, each with the variation there (straight-line between the two
+  // airports' variations; one known: that one, with a wider margin; none known: never taken as 0,
+  // only a direction more than 20° from 000/180 is judged). A leg whose course crosses 000/180 on
+  // the way can't be judged as one direction.
   const res = legs.filter((l) => l.d >= 1 && posOk(l.a.lat, l.a.lon) && posOk(l.b.lat, l.b.lon)).map((l) => {
-    const vars = [l.a.magVarEast, l.b.magVarEast].filter((v) => Number.isFinite(v));
-    const v = vars.length ? vars.reduce((x, y) => x + y, 0) / vars.length : 0;
-    const mc = (((course(l.a, l.b) - v) % 360) + 360) % 360;
-    const edge = Math.min(mc, Math.abs(mc - 180), 360 - mc);                   // degrees from 000/180
-    return { l, mc, need: mc < 180 ? "odd" : "even", sure: edge > (vars.length ? ALT_VAR_MARGIN : ALT_VAR_UNKNOWN), varKnown: vars.length > 0 };
+    const va = Number.isFinite(l.a.magVarEast) ? l.a.magVarEast : null, vb = Number.isFinite(l.b.magVarEast) ? l.b.magVarEast : null;
+    const both = va !== null && vb !== null, one = va !== null || vb !== null;
+    const margin = both ? ALT_VAR_MARGIN : one ? ALT_VAR_MARGIN + Math.abs((va ?? vb)) / 2 + 3 : ALT_VAR_UNKNOWN;
+    const samples = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+      const p = gcPoint(l.a, l.b, Math.min(f, 0.999)), q = gcPoint(l.a, l.b, Math.min(f, 0.999) + 0.001);
+      const v = both ? va + (vb - va) * f : one ? (va ?? vb) : 0;
+      return (((course(p, q) - v) % 360) + 360) % 360;
+    });
+    const edgeOf = (mc) => Math.min(mc, Math.abs(mc - 180), 360 - mc);         // degrees from 000/180
+    const needs = new Set(samples.map((mc) => (mc < 180 ? "odd" : "even")));
+    const mc = samples[2];
+    return { l, mc, need: mc < 180 ? "odd" : "even", sure: needs.size === 1 && Math.min(...samples.map(edgeOf)) > margin, varKnown: both };
   });
   if (!res.length) return null;
   const needs = [...new Set(res.filter((x) => x.sure).map((x) => x.need))];
@@ -2248,10 +2287,14 @@ const posOk = (la, lo) => num(la) !== null && num(lo) !== null && Math.abs(num(l
 // Position and elevation: built-in records, your Airport Directory data, else the FAA airport feed
 async function airportInfo(id) {
   const k = KNOWN_AIRPORTS[id];
-  if (k && posOk(k.lat, k.lon)) return { id, lat: k.lat, lon: k.lon, elevFt: num(k.elevFt), magVarEast: num(k.magVarEast) };
+  // src: where position and elevation came from (built-in, FAA directory with its cycle,
+  // OurAirports, AWC feed); updated: when the directory data was saved (old data is said)
+  if (k && posOk(k.lat, k.lon)) return { id, lat: k.lat, lon: k.lon, elevFt: num(k.elevFt), magVarEast: num(k.magVarEast), src: "built-in" };
   for (const key of [id, id.replace(/^K(?=[A-Z]{3}$)/, "")]) {
     const off = await loadOffline(key);
-    if (off && posOk(off.lat, off.lon)) return { id, lat: off.lat, lon: off.lon, elevFt: off.elevFt };
+    // Magnetic variation: the FAA directory's (OurAirports has none: unknown, never 0)
+    if (off && posOk(off.lat, off.lon)) return { id, lat: off.lat, lon: off.lon, elevFt: off.elevFt, magVarEast: off.faaMagVarEast ?? null,
+      src: off.source === "faa" ? `FAA${off.faaCycle ? ` ${off.faaCycle}` : ""}` : "OurAirports", updated: Number.isFinite(off.updated) ? off.updated : null };
   }
   // FAA airport feed, saved for a year (an airport doesn't move), so it works offline too
   return withCache(`apt-${id}`, id, 24 * 365, async () => {
@@ -2263,7 +2306,7 @@ async function airportInfo(id) {
     // Variation ("6E", "10W", "-4"): kept only when it reads cleanly, else unknown (never 0)
     const md = String(a.magdec ?? "").trim().match(/^([+-]?\d+(?:\.\d+)?)\s*([EW])?$/i);
     const mv = md && Math.abs(Number(md[1])) <= 30 ? ((md[2] || "").toUpperCase() === "W" ? -Math.abs(Number(md[1])) : (md[2] || "").toUpperCase() === "E" ? Math.abs(Number(md[1])) : Number(md[1])) : null;
-    return { id, lat: num(a.lat), lon: num(a.lon), elevFt: e !== null && e > -460 && e < 4600 ? Math.round(e * 3.28084) : null, magVarEast: mv };
+    return { id, lat: num(a.lat), lon: num(a.lon), elevFt: e !== null && e > -460 && e < 4600 ? Math.round(e * 3.28084) : null, magVarEast: mv, src: "AWC" };
   }, (r) => !!r && posOk(r.lat, r.lon)).finally(() => { delete SOURCES[`apt-${id}`]; });
 }
 
@@ -2511,6 +2554,22 @@ function cruiseAt(power, ind, pa, oat) {
   const tas = col(c0) + (col(c1) - col(c0)) * g - AC_CRUISE_LOSS_KT - EVS_CRUISE_LOSS_KT;
   return { tas, gph: CRUISE[power].gph, flags };
 }
+// Minutes above a cabin pressure altitude, and when first crossed: pts [{ ms, pa }]
+function o2Exposure(pts) {
+  const above = (k) => {
+    let ms = 0, first = null;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], dt = b.ms - a.ms;
+      if (a.pa > k && b.pa > k) { ms += dt; first = first ?? a.ms; }
+      else if (a.pa > k || b.pa > k) {
+        const tc = a.ms + (dt * (k - a.pa)) / (b.pa - a.pa);               // crossing time
+        if (a.pa > k) { ms += tc - a.ms; first = first ?? a.ms; } else { ms += b.ms - tc; first = first ?? tc; }
+      }
+    }
+    return { min: ms / 60000, first };
+  };
+  return { top: Math.max(...pts.map((q) => q.pa)), a125: above(12500), a14: above(14000), a15: above(15000) };
+}
 // The SR22T's performance for the flight model
 function sr22tPerf(power) {
   return {
@@ -2535,7 +2594,8 @@ function fuelPlan(pr, power, start, resMin) {
 }
 
 // ---------- Downloads ----------
-const SOURCES = {};          // name -> "live" | "cached" | "failed"
+const SOURCES = {};          // name -> "live" | "reused" (recent saved copy, not downloaded) | "cached" (download failed) | "failed"
+const SOURCE_AGE = {};       // name -> age (ms) of the saved copy used
 function cachePath(name) {
   const fm = FileManager.local();
   const dir = fm.joinPath(fm.documentsDirectory(), "route-cache");
@@ -2551,19 +2611,23 @@ async function withCache(name, key, maxH, load, ok, freshH = 0) {
   const path = cachePath(name);
   if (freshH > 0) {
     const c0 = readJson(fm, path), a0 = c0 ? Date.now() - num(c0.t) : NaN;
-    if (c0 && c0.key === key && a0 >= 0 && a0 < freshH * 3600000 && ok(c0.d)) { if (!RUN_DONE) SOURCES[name] = "live"; return c0.d; }
+    // A recent saved copy reused (guidance runs, airport positions): "reused", never "live"
+    if (c0 && c0.key === key && a0 >= 0 && a0 < freshH * 3600000 && ok(c0.d)) { if (!RUN_DONE) { SOURCES[name] = "reused"; SOURCE_AGE[name] = a0; } return c0.d; }
   }
+  const started = Date.now();
   try {
     const d = await load();
     if (ok(d)) {
-      if (!RUN_DONE) writeJson(fm, path, { key, t: Date.now(), d });
+      // Saved unless the run has finished, or another run (widget and app at once) saved a newer copy
+      // since this download started
+      if (!RUN_DONE) { const cur = readJson(fm, path); if (!(cur && num(cur.t) > started)) writeJson(fm, path, { key, t: Date.now(), d }); }
       if (!RUN_DONE) SOURCES[name] = "live";
       return d;
     }
   } catch (e) { console.log(`${name}: ${e}`); }
   const c = readJson(fm, path);
   const age = c ? Date.now() - num(c.t) : NaN;
-  if (c && c.key === key && age >= 0 && age < maxH * 3600000 && ok(c.d)) { if (!RUN_DONE) SOURCES[name] = "cached"; return c.d; }
+  if (c && c.key === key && age >= 0 && age < maxH * 3600000 && ok(c.d)) { if (!RUN_DONE) { SOURCES[name] = "cached"; SOURCE_AGE[name] = age; } return c.d; }
   if (!RUN_DONE) SOURCES[name] = "failed";
   return null;
 }
@@ -3428,7 +3492,7 @@ function drawRoute(ctx) {
 
 // ---------- Text ----------
 const clockText = (ms) => { const df = new DateFormatter(); df.dateFormat = new Date(ms).toDateString() === new Date().toDateString() ? "h:mm a" : "EEE h:mm a"; return df.string(new Date(ms)); };
-const zone = () => { const df = new DateFormatter(); df.dateFormat = "zzz"; return df.string(new Date()); };
+const zone = (ms = Date.now()) => { const df = new DateFormatter(); df.dateFormat = "zzz"; return df.string(new Date(ms)); };   // CST/CDT at that time
 const hm = (min) => { if (!Number.isFinite(min) || min < 0) return "?"; const m = Math.round(min); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; };
 const ftText = (ft) => (ft === null || ft === undefined ? "?" : ft >= 18000 ? `FL${Math.round(ft / 100)}` : `${Math.round(ft / 100) * 100}`.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
 
@@ -3479,6 +3543,10 @@ function hazardLines(ctx) {
   if (cv.lampNoTs) gaps.push("no LAMP thunderstorm chance");
   if (cv.cwa && cv.cwaShort) gaps.push("CWAs: only those in effect now");
   if (cv.terrMissing) gaps.push(`terrain: ${cv.terrMissing} of ${fine.length} points unknown`);
+  if (cv.terrSpacing > FINE_SPACING_NM * 1.05) gaps.push(`terrain every ${cv.terrSpacing.toFixed(1)} nm`);
+  if (cv.corridorMissing) gaps.push(`terrain ±${TERRAIN_CORRIDOR_NM} nm: ${cv.corridorMissing} samples unknown`);
+  if (cv.elevEst && cv.elevEst.length) gaps.push(`${cv.elevEst.join(", ")} elevation est. (terrain model)`);
+  if (cv.apOld && cv.apOld.length) gaps.push(`airport data over a year old: ${cv.apOld.join(", ")}`);
   // Model values: unavailable, partly missing, or estimated (outside its hours / ground unknown)
   if (cv.model && cv.modelGap) gaps.push(`model data missing at ${Math.max(1, Math.round((cv.modelGap / fine.length) * 100))}% of points`);
   if (cv.model && cv.modelPartial) gaps.push(`model data partial at ${Math.max(1, Math.round((cv.modelPartial / fine.length) * 100))}%`);
@@ -3507,7 +3575,7 @@ function hazardLines(ctx) {
   // Estimated profile close to (or below) the sampled terrain
   const tw = ctx.terrWarn;
   if (tw) { const st = nearSt(tw.p.s);
-    out.push({ rank: 50, sev: "warn", text: `⛰️ Est. profile ${tw.c < 0 ? `${ftText(-tw.c)} ft BELOW` : `only ${ftText(tw.c)} ft above`} sampled terrain${st ? ` near ${disp(st.id)}` : ""} (no obstacle data)` }); }
+    out.push({ rank: 50, sev: "warn", text: `⛰️ Est. profile ${tw.c < 0 ? `${ftText(-tw.c)} ft BELOW` : `only ${ftText(tw.c)} ft above`} sampled terrain${st ? ` near ${disp(st.id)}` : ""} (±${TERRAIN_CORRIDOR_NM} nm, no obstacles)` }); }
   // More than one freezing level in the model (a warm layer aloft): freezing rain or drizzle possible
   const mf = fine.filter((p) => p.multiFrz);
   if (mf.length) { const st = nearSt(mf[0].s); out.push({ rank: 19, sev: "warn", text: `🌡️ Model: warm layer aloft with cloud${st ? ` near ${disp(st.id)}` : ""}: freezing rain/drizzle possible` }); }
@@ -3578,10 +3646,16 @@ function buildRoute(ctx) {
   if (ctx.limits && ctx.limits.length) rtxt(w, `⚠️ ${ctx.limits.join(" · ")}`, 10, "semi", R.red, 2);
   // Cruising altitude rule (VFR 91.159 / IFR 91.179): only when the altitude doesn't fit the direction, or can't be judged
   if (ctx.vfr && ctx.vfr.text) rtxt(w, `⚠️ ${ctx.vfr.text}`, 10, "semi", R.warn, 2);
-  // Oxygen (14 CFR 91.211; altitudes here are MSL, close to but not the cabin pressure altitude)
+  // Oxygen (14 CFR 91.211), by cabin pressure altitude (= pressure altitude here: unpressurized).
+  // Crew must USE oxygen; above 15,000 each occupant must be PROVIDED with it. Minutes compared
+  // unrounded; shown rounded up when over 30.
   const ox = ctx.o2;
-  if (ox && ox.top > 12500) rtxt(w, ox.top > 14000 ? `🫁 Above 14,000: crew O2 required the whole time${ox.top > 15000 ? "; O2 for each passenger above 15,000" : ""} (91.211)`
-    : ox.m125 > 30 ? `🫁 ${ox.m125} min above 12,500: crew O2 required after 30 min (91.211)` : `🫁 ${ox.m125} min above 12,500 (crew O2 required past 30 min, 91.211)`, 10, "semi", ox.top > 14000 || ox.m125 > 30 ? R.warn : R.text);
+  if (ox && ox.a125.min > 0) {
+    const t = (ms) => clockText(ms);
+    if (ox.a14.min > 0) rtxt(w, `🫁 Cabin >14,000 ${t(ox.a14.first)}, ${Math.ceil(ox.a14.min)} min: crew O2 throughout${ox.a15.min > 0 ? "; >15,000 O2 for each occupant" : ""} (91.211)`, 10, "semi", R.warn);
+    else if (ox.a125.min > 30) rtxt(w, `🫁 Cabin >12,500 ${t(ox.a125.first)}, ${Math.ceil(ox.a125.min)} min: crew O2 after 30 min (91.211)`, 10, "semi", R.warn);
+    else rtxt(w, `🫁 Cabin >12,500 ${Math.floor(ox.a125.min)} min (crew O2 after 30 min, 91.211)`, 10, "semi", R.text);
+  }
   // Best altitude from the model's winds
   // Wind-only time comparison (not a recommendation); what the faster altitude passes through
   const b = ctx.best;
@@ -3589,7 +3663,7 @@ function buildRoute(ctx) {
   else if (b && b.none) rtxt(w, `⏱ Wind only: ${ftText(b.lo)}–${ftText(b.hi)} not compared: ${b.none}`, 10, "", R.warn);
   else if (b) {
     const save = Math.round(b.mine.min - b.fast.min);
-    const notes = [...b.fast.hz, ...(b.fast.ice ? [`model icing est. ${b.fast.ice} nm`] : []), ...(b.fast.o2.top > 14000 ? ["O2 required"] : b.fast.o2.top > 12500 ? ["O2 >30 min?"] : [])];
+    const notes = [...b.fast.hz, ...(b.fast.ice ? [`model icing est. ${b.fast.ice} nm`] : []), ...(b.fast.o2.a14.min > 0 ? ["O2 required"] : b.fast.o2.a125.min > 30 ? ["crew O2 >30 min"] : b.fast.o2.a125.min > 0 ? ["O2 if >30 min"] : [])];
     // "Nothing found there" only when the advisories and the icing estimate covered it all
     const none = b.hzComplete && !b.fast.incomplete ? " · no advisories or icing est. found there" : " · advisory/icing coverage incomplete there";
     if (save >= 3) rtxt(w, `⏱ Wind only: ${ftText(b.fast.alt)} ft ${save} min faster${notes.length ? ` · ${notes.join(", ")}` : none}`, 10, "semi", b.fast.hz.length || b.fast.ice > b.mine.ice || !notes.length && none.includes("incomplete") ? R.warn : R.text);
@@ -3604,13 +3678,13 @@ function buildRoute(ctx) {
   lines.slice(0, room).forEach((l, i) => rtxt(w, i === room - 1 && lines.length > room ? `${l.text} · +${lines.length - room} more` : l.text, 10, "semi", l.sev === "warn" ? R.warn : R.text));
   w.addSpacer();
   // Sources and the advisory
-  const src = Object.entries(SOURCES).filter(([, v]) => v !== "live");
-  const srcNote = sourceNote(SOURCES);
+  const src = Object.entries(SOURCES).filter(([, v]) => v !== "live" && v !== "reused");
+  const srcNote = sourceNote(SOURCES, SOURCE_AGE);
   if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
   // The data sources always used (a credit, not a status): labelled so they never read as part of the warning
   // The performance assumptions, always said: AFM cruise table weight, descent estimate, and the
   // pressure altitude when no altimeter setting was found
-  rtxt(w, `${srcNote}Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
+  rtxt(w, `${srcNote}Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
   return w;
 }
 
@@ -3629,13 +3703,17 @@ function routeError(msg) {
 
 // Footer warning for sources that weren't live: "" when all were. A source can be split by area
 // (several MOS or TAF requests): partly saved copy, partly missing, said once.
-function sourceNote(sources) {
-  const src = Object.entries(sources).filter(([, v]) => v !== "live");
+// "reused" (a recent saved guidance run or airport position, by design) isn't a warning; the data
+// credit says guidance runs are reused. ages: name -> ms; the oldest saved copy is said.
+function sourceNote(sources, ages = {}) {
+  const src = Object.entries(sources).filter(([, v]) => v !== "live" && v !== "reused");
   const NAMES = { stations: "METAR/TAF", cwa: "CWA", pirep: "PIREP", gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model", lamp: "LAMP", mos: "GFS MOS", nws: "NWS" };
   const grp = (st) => [...new Set(src.filter(([, v]) => v === st).map(([k]) => NAMES[k.replace(/-.*$/, "")] || k))];
   const cached = grp("cached"), failed = grp("failed"), both = cached.filter((n) => failed.includes(n));
   const onlyC = cached.filter((n) => !both.includes(n)), onlyF = failed.filter((n) => !both.includes(n));
-  return src.length ? `⚠️ ${[onlyC.length ? `saved copy: ${onlyC.join(", ")}` : "",
+  const oldest = Math.max(0, ...src.filter(([, v]) => v === "cached").map(([k]) => Number(ages[k]) || 0));
+  const ageTxt = oldest >= 3600000 ? ` (up to ${Math.round(oldest / 3600000)} h old)` : oldest >= 60000 ? ` (up to ${Math.round(oldest / 60000)} min old)` : "";
+  return src.length ? `⚠️ ${[onlyC.length ? `saved copy${ageTxt}: ${onlyC.join(", ")}` : "",
     both.length ? `${both.join(", ")}: part saved copy, part didn't load` : "",
     onlyF.length ? `didn't load: ${onlyF.join(", ")}` : ""].filter(Boolean).join(" · ")}${failed.some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}. ` : "";
 }
@@ -3664,7 +3742,8 @@ try {
   if (D < 5) throw Object.assign(new Error("The airports are less than 5 nm apart"), { user: true });
   if (D > MAX_ROUTE_NM) throw Object.assign(new Error(`Route is ${Math.round(D)} nm: over ${MAX_ROUTE_NM} nm isn't drawn`), { user: true });
   // Field elevations: from the airport data, else the ground elevation there; never assumed sea level
-  for (const ap of [A, B]) if (num(ap.elevFt) === null) ap.elevFt = await groundElevFt(ap.lat, ap.lon);
+  // No published elevation: the terrain model's at that spot, marked as an estimate (said)
+  for (const ap of [A, B]) if (num(ap.elevFt) === null) { ap.elevFt = await groundElevFt(ap.lat, ap.lon); ap.elevEst = num(ap.elevFt) !== null; }
   const noElev = [A, B].filter((ap) => num(ap.elevFt) === null).map((ap) => disp(ap.id));
   if (noElev.length) throw Object.assign(new Error(`No field elevation for ${noElev.join(" or ")} (try again with a connection, or run the Airport Directory script)`), { user: true });
   const e0 = num(A.elevFt), e1 = num(B.elevFt);
@@ -3696,7 +3775,17 @@ try {
   let prof = fly(topInd(), () => null);
   if (!prof.ok) throw profileError(prof);
   applyProfile(prof);
-  const key = P.codes.join("-");
+  // Cache key: the codes and their positions, so a moved or corrected airport never reuses saved
+  // terrain, model or advisory data for the old position
+  const key = `${P.codes.join("-")}@${aps.map((a) => `${a.lat.toFixed(4)},${a.lon.toFixed(4)}`).join(";")}`;
+  // Terrain corridor: at every sideEvery-th point, a sample TERRAIN_CORRIDOR_NM each side of the line
+  // (local flat-earth offset, fine at 2 nm)
+  const sideEvery = Math.max(1, Math.ceil((2 * fineN) / TERRAIN_SIDE_MAX));
+  const sideIdx = fine.map((_, i) => i).filter((i) => i % sideEvery === 0 || i === fineN - 1);
+  const side = sideIdx.flatMap((i) => [-90, 90].map((turn) => {
+    const b = (crs[i] + turn) * (Math.PI / 180), d = TERRAIN_CORRIDOR_NM / 60;
+    return { lat: fine[i].lat + d * Math.cos(b), lon: fine[i].lon + (d * Math.sin(b)) / Math.cos(fine[i].lat * (Math.PI / 180)) };
+  }));
   // Forecast hours: the still-air time plus 60% (a strong headwind) and 3 h
   const hours = Math.max(2, Math.ceil(((prof.arrMs - Date.now()) / 3600000) * 1.6) + 3);
   // Everything at once, each part on its own (one failing never stops the others)
@@ -3708,14 +3797,15 @@ try {
     const has = (id) => sta && Array.isArray(sta.metars) && sta.metars.some((m) => m && m.icaoId === id);
     for (const model of ["LAV", "GFS"]) aps.forEach((a) => { if (has(a.id)) loadMos(model, a.id).catch(() => null); });
   }).catch(() => null);
-  const [terrain, model, gair, sigs, sta, cwas] = await Promise.all([
-    part(loadTerrain(fine, `${key}-${fineN}`), "terrain"),
+  const [terrainAll, model, gair, sigs, sta, cwas] = await Promise.all([
+    part(loadTerrain([...fine, ...side], `${key}-${fineN}-c${TERRAIN_CORRIDOR_NM}x${sideEvery}`), "terrain"),
     part(loadModel(mpts, Math.min(48, hours), `${key}-${modelN}-${Math.floor(P.depMs / 3600000)}`), "model"),
     part(loadGairmets(key, fine, fine[fine.length - 1].ms + 20 * 60000), "gairmet"),
     part(loadSigmets(), "sigmet"),
     part(staP, "stations"),
     part(loadCwas(), "cwa"),
   ]);
+  const terrain = terrainAll ? terrainAll.slice(0, fineN) : null;   // the centerline
   // The profile again with the model's winds and temperatures (every phase), from the altimeter
   // setting of the departure's METAR (or the nearest within 25 nm), else the destination's
   // Terrain at a distance along the route (null = unknown): model levels under it aren't air
@@ -3730,9 +3820,20 @@ try {
   applyProfile(prof);
   const cruiseFlags = prof.stats.cruise;
   // Terrain: unknown points stay unknown (counted); for drawing only, the nearest known value
+  // The corridor's highest sample near each point (centerline, and the side samples within one
+  // sampling step); centerline unknown: unknown (never 0). terrain = the centerline (drawn).
+  const sideVals = terrainAll ? terrainAll.slice(fineN) : null;
+  const corridorMax = (i) => {
+    if (!terrain || terrain[i] === null) return null;
+    let m = terrain[i];
+    sideIdx.forEach((j, k) => { if (Math.abs(j - i) <= sideEvery && sideVals) for (const v of [sideVals[2 * k], sideVals[2 * k + 1]]) if (v !== null && v !== undefined) m = Math.max(m, v); });
+    return m;
+  };
+  const corridorMissing = sideVals ? sideVals.filter((v) => v === null).length : 0;
   const terrMissing = terrain ? terrain.filter((v) => v === null).length : fine.length;
   fine.forEach((p, i) => {
     p.ground = terrain && terrain[i] !== null ? terrain[i] : null;
+    p.groundMax = corridorMax(i);
     if (p.ground === null && terrain) { for (let k = 1; k < fine.length; k++) { const v = terrain[i - k] ?? terrain[i + k]; if (v !== undefined && v !== null) { p.groundNear = v; break; } } }
     const m = model ? wxAt(model, mpts, p.s, p.ms, p.alt, p.ground) : null;
     p.hw = m && m.wind ? headwind(m.wind, crs[i]) : null;
@@ -3758,7 +3859,12 @@ try {
     cwaShort: arrMs0 > Date.now() + 2 * 3600000,                // CWAs last up to 2 h: only those in effect now
     terrMissing, wind: { ...wstat }, modelGap: model ? fine.filter((p) => p.noModel).length : 0,
     modelPartial: model ? fine.filter((p) => !p.noModel && p.modelPartial).length : 0, modelEst: model ? fine.filter((p) => !p.noModel && p.modelEst).length : 0,
-    iceUnknownNm: model ? Math.round((fine.filter((p) => p.iceUnknown).length * D) / (fine.length - 1)) : null };
+    iceUnknownNm: model ? Math.round((fine.filter((p) => p.iceUnknown).length * D) / (fine.length - 1)) : null,
+    // Terrain sampling actually done (the 400-point limit spreads long routes), side samples unknown,
+    // and airport data that is estimated or old
+    terrSpacing: D / (fineN - 1), corridorMissing,
+    elevEst: [A, B].filter((a) => a.elevEst).map((a) => disp(a.id)),
+    apOld: aps.filter((a) => Number.isFinite(a.updated) && Date.now() - a.updated > 365 * 86400000).map((a) => disp(a.id)) };
   // Weather stations in the corridor, spread along the route; departure and destination always
   const stations = [];
   if (sta) {
@@ -3830,7 +3936,7 @@ try {
       const x = await loadMos(model, st.via || st.id).catch(() => null);   // a stand-in airport's own guidance
       if (!RUN_DONE) guide[i][k] = x;
     } });
-    if (posOk(st.lat, st.lon)) nwsQ.push(async () => { guide[i].nws = await loadNws(st).catch(() => null); });
+    if (posOk(st.lat, st.lon)) nwsQ.push(async () => { const x = await loadNws(st).catch(() => null); if (!RUN_DONE) guide[i].nws = x; });   // a late answer never changes a finished widget
   });
   const worker = (q) => async () => { while (q.length && remainingS() > 3) await q.shift()(); };
   // LAMP for every station before any GFS MOS (LAMP is the nearer-term guidance); started all at
@@ -3867,15 +3973,25 @@ try {
   const aglMax = terrMissing || crz.some((p) => p.ground === null) ? null : Math.max(...crz.map((p) => p.alt - p.ground));
   const vfr = altRuleCheck(P.alt, legs, aglMax, P.ifr);
   let best = null;
-  // Terrain comparisons: away from the airports (3 nm), as true altitude (colder than standard:
-  // lower than indicated; estimate, no credit when warmer)
-  const nearAp = (sv) => apS.some((x) => Math.abs(sv - x) < 3);
+  // Terrain comparisons, against the corridor's highest sample, as true altitude (colder than
+  // standard: lower than indicated; estimate, no credit when warmer). Within 3 nm of the departure
+  // or destination (never a waypoint), terrain no more than 300 ft above that field is left out
+  // (the field itself and its surroundings, where the climb starts and the descent ends); a profile
+  // more than 100 ft below the terrain (the elevation model's noise) is never left out.
   const stationFt = Math.min(e0, e1);
-  const o2 = (pts) => {
-    let m125 = 0, top = 0;
-    for (let i = 1; i < pts.length; i++) { const a = Math.max(pts[i].alt, pts[i - 1].alt); top = Math.max(top, a); if (a > 12500) m125 += (pts[i].ms - pts[i - 1].ms) / 60000; }
-    return { top, m125: Math.round(m125) };
+  const endExempt = (sv, ground, c) => {
+    const f = sv < 3 ? e0 : D - sv < 3 ? e1 : null;
+    return f !== null && ground <= f + 300 && c >= -100;
   };
+  const terrClose = (q, alt, oat, pa, phase) => {
+    if (q.groundMax === null || q.groundMax === undefined) return null;
+    const c = coldTrueAltFt(alt, stationFt, oat, pa) - q.groundMax;
+    return c < (phase === "cruise" ? 1000 : 500) && !endExempt(q.s, q.groundMax, c) ? c : null;
+  };
+  // Oxygen (14 CFR 91.211) by CABIN pressure altitude: unpressurized, so the outside pressure
+  // altitude. Time above each threshold worked from the exact crossing times (straight-line between
+  // points), never rounded before it is compared with the 30 minutes.
+  const o2 = (pts) => o2Exposure(pts.map((q) => ({ ms: q.ms, pa: q.pa ?? q.alt + paOff })));
   if (model && !prof.capped && !terrMissing && wstat.noWind === 0 && wstat.noProgress === 0) {
     // Each candidate gets its own complete profile: climb and descent, passing times, ground speed,
     // ETE and fuel; then along that profile, at its own times: the advisories (worked again for its
@@ -3885,7 +4001,7 @@ try {
     const eteAt = (alt) => {
       const pr = fly(alt, env);
       if (!pr.ok) return { alt, ok: false, capped: true };
-      const pts = fine.map((p) => ({ lat: p.lat, lon: p.lon, s: p.s, alt: pr.altAt(p.s), ms: pr.msAt(p.s), pa: pr.altAt(p.s) + paOff, ground: p.ground }));
+      const pts = fine.map((p) => ({ lat: p.lat, lon: p.lon, s: p.s, alt: pr.altAt(p.s), ms: pr.msAt(p.s), pa: pr.altAt(p.s) + paOff, ground: p.ground, groundMax: p.groundMax }));
       let ice = 0, iceUnknown = 0, terr = false;
       pts.forEach((q, i) => {
         const m = wxAt(model, mpts, q.s, q.ms, q.alt, q.ground);
@@ -3893,7 +4009,7 @@ try {
         const ds = i ? q.s - pts[i - 1].s : 0;
         if (!m || m.c === null || m.t === null) iceUnknown += ds;
         else if (m.c >= ICE_CLOUD_PCT && m.t >= ICE_T_MIN_C && m.t <= ICE_T_MAX_C) ice += ds;
-        if (q.ground !== null && !nearAp(q.s) && coldTrueAltFt(q.alt, stationFt, m ? m.t : null, q.pa) - q.ground < (pr.phaseAt(q.s) === "cruise" ? 1000 : 500)) terr = true;
+        if (terrClose(q, q.alt, m ? m.t : null, q.pa, pr.phaseAt(q.s)) !== null) terr = true;
       });
       // Official advisories at this profile's own passing times and altitudes
       const hzList = hazardsAlong(pts, gair, sigs, cwas);
@@ -3927,7 +4043,7 @@ try {
   } else if (model && !prof.capped) best = { skipped: terrMissing ? "terrain incomplete" : wstat.noProgress ? "no progress possible in part" : "winds missing in part" };
   // Estimated profile against the sampled terrain (90 m elevation model, centerline only, no
   // obstacles), away from the airports (3 nm): below it, or within 1,000 ft (500 in climb/descent)
-  const tc = fine.filter((p) => p.ground !== null && !nearAp(p.s)).map((p) => ({ p, c: coldTrueAltFt(p.alt, stationFt, p.oat, p.pa) - p.ground })).filter((x) => x.c < (x.p.phase === "cruise" ? 1000 : 500));
+  const tc = fine.map((p) => ({ p, c: terrClose(p, p.alt, p.oat, p.pa, p.phase) })).filter((x) => x.c !== null);
   const terrWarn = tc.length ? tc.reduce((a, b) => (b.c < a.c ? b : a)) : null;
   const allTop = Math.max(prof.top + 5000, ...(terrain || [0]).map((v) => (v || 0) + 5000));
   const topFt = Math.min(30000, Math.max(12000, Math.ceil(allTop / 5000) * 5000));
@@ -3950,7 +4066,7 @@ try {
   const hzComplete = coverage.gair && coverage.sig && !coverage.gairShort && !coverage.sigShort && coverage.model;
   widget = buildRoute({ D, prof, fine, mpts, model, terrain, hazards, topFt, stations: stations.length ? stations : [{ id: A.id, s: 0, end: true, cat: { cat: "UNK" } }, { id: B.id, s: D, end: true, cat: { cat: "UNK" } }],
     frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage, pireps: pireps ? pireps.list : [], best, terrWarn, o2: o2(fine), wstat, fuel, vfr, limits, cruiseFlags, paSrc, approx: !prof.converged,
-    depText: `${P.depGiven ? "Dep" : "Dep now"} ${clockText(P.depMs)}`, arrText: wstat.noProgress ? "Arr: can't compute (wind ≥ airspeed)" : `Arr ~${clockText(arrMs)} ${zone()}` });
+    depText: `${P.depGiven ? "Dep" : "Dep now"} ${clockText(P.depMs)}`, arrText: wstat.noProgress ? "Arr: can't compute (wind ≥ airspeed)" : `Arr ~${clockText(arrMs)} ${zone(arrMs)}` });
 } catch (e) {
   console.log(String(e && e.stack || e));
   widget = routeError(e && e.user ? e.message : `Script error: ${String(e && e.message || e).slice(0, 80)}`);
