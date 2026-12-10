@@ -14,7 +14,8 @@ case route-large-tdw-snl-10500-65-fuel30-res60: TDW Route, large, Parameter "TDW
   "⏱ Wind only: 17,500 ft 3 min faster · ICE AIRMET, model icing est. 45 nm, O2 required"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🛩️ PIREP MOD ICE 8,000 near CSM · 40 min ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "⚡ LAMP thunderstorm 35% near RQO (+2 more) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "🧊 Model icing est. on your path · 175 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
 drawing #1: 963 calls, sha1 33aa80e01cbf

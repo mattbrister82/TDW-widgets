@@ -10,12 +10,12 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
   <spacer 3>
   "10,500: HW 19 kt avg · OAT -16/-10°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
-  "⏱ Wind only: 12,500–16,500 not compared: each too close to sampled terrain"  {systemFont 10; #FBBF77; lines 1}
   "⛰️ Est. profile 2,900 ft BELOW sampled terrain near APA (±2 nm, no obstacles)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 112 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "🛩️ PIREP LGT-MOD TURB FL190 near PUB · 15 min ago · +2 more"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+  "🛩️ PIREP LGT-MOD TURB FL190 near PUB · 15 min ago"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+  "🧊 Model icing est. on your path · 134 nm (cloud -16 to 0°C; rough rule, not CIP/FIP) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
-  "⚠️ Not checked: CWAs: only those in effect now"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "⚠️ Not checked: CWAs: only those in effect now · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
   "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
 drawing #1: 1004 calls, sha1 5af2241f4ebd
   text "SFC"

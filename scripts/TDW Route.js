@@ -2061,6 +2061,7 @@ const TERRAIN_SIDE_MAX = 300;    // most side samples (both sides); fewer points
 const MAX_ROUTE_NM = 1200;       // longer routes aren't drawn
 const MAX_AHEAD_H = 36;          // a departure further ahead than this isn't forecast here
 const ROUTE_REFRESH_MINUTES = 30;
+const ROUTE_ROWS = 8;            // text rows under the chart on a phone (the "Not checked" line takes 2)
 const ROUTE_CACHE_HOURS = 3;     // saved data used when a download fails (marked cached)
 // Model icing estimate: cloud cover at least this much, temperature in this range (°C). This is a
 // rough rule of thumb from model clouds and temperatures, not the FAA's icing forecast (CIP/FIP).
@@ -3610,6 +3611,12 @@ function buildRoute(ctx) {
   const wi = w.addImage(img);
   wi.imageSize = new Size(iw, (iw * CH) / CW);
   w.addSpacer(3);
+  // The lines under the chart compete for a fixed space (about 8 rows on a phone; "Not checked"
+  // takes 2 when shown). Each gets a priority; the most important are shown, in this order on
+  // screen, and what didn't fit is counted ("+N more", or "N lines not shown"), so a critical
+  // warning (AFM limits, fuel, below-terrain, no ETE) is never pushed out by lower-priority lines.
+  const items = [];   // { pri, hz?, draw(extra) }
+  const add = (pri, draw, hz = false) => items.push({ pri, draw, hz });
   // Winds and temperatures at cruise
   // At cruise; a route too short to level off: around its peak
   const hasCruise = ctx.fine.some((p) => p.phase === "cruise");
@@ -3619,13 +3626,13 @@ function buildRoute(ctx) {
     const ts = cr.map((p) => p.oat).filter((v) => v !== null && Number.isFinite(v));
     const avg = cr.reduce((s, p) => s + p.hw, 0) / cr.length, max = Math.max(...cr.map((p) => p.hw)), minT = ts.length ? Math.min(...ts) : null, maxT = ts.length ? Math.max(...ts) : null;
     const fz = ctx.frz.filter((f) => f.ft !== null).map((f) => f.ft);
-    rtxt(w, `${P.fl && !ctx.prof.capped ? `FL${Math.round(P.alt / 100)}` : ftText(ctx.prof.top)}: ${avg >= 0 ? "HW" : "TW"} ${Math.abs(Math.round(avg))} kt avg${max >= 5 && max - avg >= 5 ? `, HW max ${Math.round(max)}` : ""} · OAT ${minT === null ? "?" : `${Math.round(minT)}/${Math.round(maxT)}°C`}${fz.length ? ` · 0°C ${ftText(Math.min(...fz))}–${ftText(Math.max(...fz))}` : ""}`,
-      10, "semi", max >= 30 ? R.warn : R.text);
-  } else rtxt(w, "Winds aloft unavailable: ETE without wind", 10, "semi", R.warn);
+    add(90, () => rtxt(w, `${P.fl && !ctx.prof.capped ? `FL${Math.round(P.alt / 100)}` : ftText(ctx.prof.top)}: ${avg >= 0 ? "HW" : "TW"} ${Math.abs(Math.round(avg))} kt avg${max >= 5 && max - avg >= 5 ? `, HW max ${Math.round(max)}` : ""} · OAT ${minT === null ? "?" : `${Math.round(minT)}/${Math.round(maxT)}°C`}${fz.length ? ` · 0°C ${ftText(Math.min(...fz))}–${ftText(Math.max(...fz))}` : ""}`,
+      10, "semi", max >= 30 ? R.warn : R.text));
+  } else add(90, () => rtxt(w, "Winds aloft unavailable: ETE without wind", 10, "semi", R.warn));
   const ws = ctx.wstat;
-  if (ws && ws.noProgress) rtxt(w, `⚠️ Wind at or above airspeed on ${Math.round((ws.noProgress / ws.segs) * 100)}% of the route: no ETE`, 10, "semi", R.warn);
-  else if (ws && ws.noWind && ctx.model) rtxt(w, `* No model winds on ${Math.round((ws.noWind / ws.segs) * 100)}% of the route: no-wind time used there`, 9, "", R.warn);
-  else if (ws && ws.slow) rtxt(w, `⚠️ Ground speed under ${FP_SLOW_KT} kt on ${Math.max(1, Math.round((ws.slow / ws.segs) * 100))}% of the route`, 10, "semi", R.warn);
+  if (ws && ws.noProgress) add(98, () => rtxt(w, `⚠️ Wind at or above airspeed on ${Math.round((ws.noProgress / ws.segs) * 100)}% of the route: no ETE`, 10, "semi", R.warn));
+  else if (ws && ws.noWind && ctx.model) add(70, () => rtxt(w, `* No model winds on ${Math.round((ws.noWind / ws.segs) * 100)}% of the route: no-wind time used there`, 9, "", R.warn));
+  else if (ws && ws.slow) add(85, () => rtxt(w, `⚠️ Ground speed under ${FP_SLOW_KT} kt on ${Math.max(1, Math.round((ws.slow / ws.segs) * 100))}% of the route`, 10, "semi", R.warn));
   // Fuel (AFM climb and cruise, descent estimate; from the same profile as the times). Owner's
   // choice: the total only; what's left, and warnings, only when they say something. Without FUEL,
   // compared with full tanks (said). The reserve is the personal one chosen (RES, 45 min default),
@@ -3635,47 +3642,55 @@ function buildRoute(ctx) {
   // AFM cruise table: gray cells or outside the table are said, never shown as sure numbers
   const afmNote = cf.gray ? " · AFM: may not be achievable (hot)" : cf.tempOut ? " · temp outside AFM table" : cf.altOut ? " · alt outside AFM table" : "";
   const pw = `${P.power}% (${fu ? fu.gph : CRUISE[P.power].gph} gph)`;
-  if (fu && fu.assumedFull) rtxt(w, `⛽ ~${Math.ceil(fu.total)} gal${fu.est ? "*" : ""} at ${pw}` +
+  if (fu && fu.assumedFull) add(95, () => rtxt(w, `⛽ ~${Math.ceil(fu.total)} gal${fu.est ? "*" : ""} at ${pw}` +
     (fu.short ? ` · MORE THAN ${USABLE_GAL} USABLE` : fu.underRes ? ` · under ${fu.resMin} min reserve even from full tanks` : "") + afmNote,
-    10, "semi", fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text, 2);
-  else if (fu) rtxt(w, `⛽ ~${Math.ceil(fu.total)} of ${fu.start} gal${fu.est ? "*" : ""} at ${pw} · lands ~${Math.max(0, Math.floor(fu.land))}` +
+    10, "semi", fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text, 2));
+  else if (fu) add(95, () => rtxt(w, `⛽ ~${Math.ceil(fu.total)} of ${fu.start} gal${fu.est ? "*" : ""} at ${pw} · lands ~${Math.max(0, Math.floor(fu.land))}` +
     (fu.short ? " · NOT ENOUGH FUEL" : fu.underRes ? ` · under ${fu.resMin} min reserve` : "") + afmNote,
-    10, "semi", fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text, 2);
-  else rtxt(w, "⛽ Fuel: can't compute (wind ≥ airspeed in part)", 10, "semi", R.warn);
+    10, "semi", fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text, 2));
+  else add(95, () => rtxt(w, "⛽ Fuel: can't compute (wind ≥ airspeed in part)", 10, "semi", R.warn));
   // AFM limitations (Section 2)
-  if (ctx.limits && ctx.limits.length) rtxt(w, `⚠️ ${ctx.limits.join(" · ")}`, 10, "semi", R.red, 2);
+  if (ctx.limits && ctx.limits.length) add(100, () => rtxt(w, `⚠️ ${ctx.limits.join(" · ")}`, 10, "semi", R.red, 2));
   // Cruising altitude rule (VFR 91.159 / IFR 91.179): only when the altitude doesn't fit the direction, or can't be judged
-  if (ctx.vfr && ctx.vfr.text) rtxt(w, `⚠️ ${ctx.vfr.text}`, 10, "semi", R.warn, 2);
+  if (ctx.vfr && ctx.vfr.text) add(60, () => rtxt(w, `⚠️ ${ctx.vfr.text}`, 10, "semi", R.warn, 2));
   // Oxygen (14 CFR 91.211), by cabin pressure altitude (= pressure altitude here: unpressurized).
   // Crew must USE oxygen; above 15,000 each occupant must be PROVIDED with it. Minutes compared
   // unrounded; shown rounded up when over 30.
   const ox = ctx.o2;
   if (ox && ox.a125.min > 0) {
     const t = (ms) => clockText(ms);
-    if (ox.a14.min > 0) rtxt(w, `🫁 Cabin >14,000 ${t(ox.a14.first)}, ${Math.ceil(ox.a14.min)} min: crew O2 throughout${ox.a15.min > 0 ? "; >15,000 O2 for each occupant" : ""} (91.211)`, 10, "semi", R.warn);
-    else if (ox.a125.min > 30) rtxt(w, `🫁 Cabin >12,500 ${t(ox.a125.first)}, ${Math.ceil(ox.a125.min)} min: crew O2 after 30 min (91.211)`, 10, "semi", R.warn);
-    else rtxt(w, `🫁 Cabin >12,500 ${Math.floor(ox.a125.min)} min (crew O2 after 30 min, 91.211)`, 10, "semi", R.text);
+    if (ox.a14.min > 0) add(84, () => rtxt(w, `🫁 Cabin >14,000 ${t(ox.a14.first)}, ${Math.ceil(ox.a14.min)} min: crew O2 throughout${ox.a15.min > 0 ? "; >15,000 O2 for each occupant" : ""} (91.211)`, 10, "semi", R.warn));
+    else if (ox.a125.min > 30) add(84, () => rtxt(w, `🫁 Cabin >12,500 ${t(ox.a125.first)}, ${Math.ceil(ox.a125.min)} min: crew O2 after 30 min (91.211)`, 10, "semi", R.warn));
+    else add(30, () => rtxt(w, `🫁 Cabin >12,500 ${Math.floor(ox.a125.min)} min (crew O2 after 30 min, 91.211)`, 10, "semi", R.text));
   }
   // Best altitude from the model's winds
   // Wind-only time comparison (not a recommendation); what the faster altitude passes through
   const b = ctx.best;
-  if (b && b.skipped) rtxt(w, `⏱ Altitude comparison skipped: ${b.skipped}`, 10, "", R.label);
-  else if (b && b.none) rtxt(w, `⏱ Wind only: ${ftText(b.lo)}–${ftText(b.hi)} not compared: ${b.none}`, 10, "", R.warn);
+  if (b && b.skipped) add(35, () => rtxt(w, `⏱ Altitude comparison skipped: ${b.skipped}`, 10, "", R.label));
+  else if (b && b.none) add(40, () => rtxt(w, `⏱ Wind only: ${ftText(b.lo)}–${ftText(b.hi)} not compared: ${b.none}`, 10, "", R.warn));
   else if (b) {
     const save = Math.round(b.mine.min - b.fast.min);
     const notes = [...b.fast.hz, ...(b.fast.ice ? [`model icing est. ${b.fast.ice} nm`] : []), ...(b.fast.o2.a14.min > 0 ? ["O2 required"] : b.fast.o2.a125.min > 30 ? ["crew O2 >30 min"] : b.fast.o2.a125.min > 0 ? ["O2 if >30 min"] : [])];
     // "Nothing found there" only when the advisories and the icing estimate covered it all
     const none = b.hzComplete && !b.fast.incomplete ? " · no advisories or icing est. found there" : " · advisory/icing coverage incomplete there";
-    if (save >= 3) rtxt(w, `⏱ Wind only: ${ftText(b.fast.alt)} ft ${save} min faster${notes.length ? ` · ${notes.join(", ")}` : none}`, 10, "semi", b.fast.hz.length || b.fast.ice > b.mine.ice || !notes.length && none.includes("incomplete") ? R.warn : R.text);
-    else rtxt(w, `⏱ Wind only: no altitude ${ftText(b.lo)}–${ftText(b.hi)} saves 3 min or more`, 10, "", R.label);
+    if (save >= 3) add(40, () => rtxt(w, `⏱ Wind only: ${ftText(b.fast.alt)} ft ${save} min faster${notes.length ? ` · ${notes.join(", ")}` : none}`, 10, "semi", b.fast.hz.length || b.fast.ice > b.mine.ice || !notes.length && none.includes("incomplete") ? R.warn : R.text));
+    else add(35, () => rtxt(w, `⏱ Wind only: no altitude ${ftText(b.lo)}–${ftText(b.hi)} saves 3 min or more`, 10, "", R.label));
   }
-  // Hazards
+  // Hazards, worst first: below/near terrain (92), at your altitude (80), elsewhere (45)
   const lines = hazardLines(ctx);
-  // the "Not checked" line always keeps its room; the altitude-rule line takes one hazard line's room
-  const room = (ctx.gaps && ctx.gaps.length ? 3 : 4) - (ctx.vfr && ctx.vfr.text ? 1 : 0) - (ctx.limits && ctx.limits.length ? 1 : 0);
-  if (!lines.length) rtxt(w, ctx.gaps && ctx.gaps.length ? "Nothing found in the sources that loaded (see Not checked): not an all-clear"
-    : "None found: G-AIRMETs, SIGMETs, CWAs, PIREPs, model icing est. Not an all-clear.", 10, "", R.label);
-  lines.slice(0, room).forEach((l, i) => rtxt(w, i === room - 1 && lines.length > room ? `${l.text} · +${lines.length - room} more` : l.text, 10, "semi", l.sev === "warn" ? R.warn : R.text));
+  if (!lines.length) add(50, () => rtxt(w, ctx.gaps && ctx.gaps.length ? "Nothing found in the sources that loaded (see Not checked): not an all-clear"
+    : "None found: G-AIRMETs, SIGMETs, CWAs, PIREPs, model icing est. Not an all-clear.", 10, "", R.label));
+  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? 80 : 45, (extra) => rtxt(w, `${l.text}${extra || ""}`, 10, "semi", l.sev === "warn" ? R.warn : R.text), true));
+  // Fit: the highest priorities first (the order lines were added breaks ties), drawn in screen order
+  const budget = (gaps) => (gaps ? ROUTE_ROWS - 2 : ROUTE_ROWS);
+  let gapsShown = !!(ctx.gaps && ctx.gaps.length);
+  const pickRows = (n) => new Set(items.map((x, i) => [x, i]).sort((x, y) => y[0].pri - x[0].pri || x[1] - y[1]).slice(0, n).map(([x]) => x));
+  let shown = pickRows(budget(gapsShown));
+  if (shown.size < items.length && !gapsShown && items.some((x) => !shown.has(x) && !x.hz)) { gapsShown = true; shown = pickRows(budget(true)); }
+  const hidden = items.filter((x) => !shown.has(x)), hidHz = hidden.filter((x) => x.hz).length, hidOther = hidden.length - hidHz;
+  const lastHz = [...items].reverse().find((x) => x.hz && shown.has(x));
+  for (const x of items) if (shown.has(x)) x.draw(x === lastHz && hidHz ? ` · +${hidHz} more` : "");
+  if (hidOther) ctx.gaps = [...(ctx.gaps || []), `${hidOther} lower-priority line${hidOther > 1 ? "s" : ""} not shown`];
   w.addSpacer();
   // Sources and the advisory
   const src = Object.entries(SOURCES).filter(([, v]) => v !== "live" && v !== "reused");
