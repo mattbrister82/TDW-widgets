@@ -23,6 +23,22 @@ const LBB2 = dir2({ B: { KLBB: [33.66, -101.82, 3282, LBB_RWYS, "KLBB"], LBB: [3
   9: { TX99: { amb: ["KTRE", "KTWO"] } } });
 const LBB1 = { "Airport Data/B.json": JSON.stringify({ KLBB: [33.66, -101.82, 3282, LBB_RWYS.map((r) => r.slice(0, 11))] }),
   "Airport Data/info.json": JSON.stringify({ updated: "2026-06-01T00:00:00Z", airports: 1 }) };
+// Schema 3 (FAA data merged by Airport Directory, made up, not real data): LBB under its FAA id and
+// ICAO alias. 17/35: runway-number headings made true with the variation (8° E, approximate); 17 has
+// published declared distances (clearway: TODA 6,500), 35 an X10-like conflict ("fix": TODA 6,400
+// on a 6,000 ft runway, cut to 6,000 by the stricter rule). 08/26: true headings, none published
+// (AIM 4-3-6). NE/SW: compass-named with no heading (listed, never compared).
+const LBB_FAA_RWYS = [
+  ["17", "35", 170, 350, 6000, 5700, 6000, null, null, null, 1, 300, null, "number", [6000, 6500, 6000, 5700], [6000, 6400, 6000, 6000], "pub", "fix", "ASPH"],
+  ["08", "26", 86.5, 266.5, 8000, 8000, 8000, 3270, 3260, null, 0, null, null, "faa", [8000, 8000, 8000, 8000], [8000, 8000, 8000, 8000], "len", "len", "ASPH"],
+  ["NE", "SW", null, null, 2500, 2500, 2500, null, null, "grass", 0, null, null, "none", [2500, 2500, 2500, 2500], [2500, 2500, 2500, 2500], "len", "len", "TURF"]];
+const LBB_FAA = [33.66, -101.82, 3282, LBB_FAA_RWYS, "LBB", 8, "faa", "2026-11-26"];
+const dir3 = (shards) => ({
+  "Airport Data/current.json": JSON.stringify({ schema: 3, gen: "20261209T000000Z", previous: null }),
+  "Airport Data/gen-20261209T000000Z/manifest.json": JSON.stringify({ schema: 3, gen: "20261209T000000Z", downloaded: "2026-12-01T00:00:00Z",
+    sources: { faa: { cycle: "2026-11-26" }, oa: null }, airports: 1, files: Object.fromEntries(Object.entries(shards).map(([c, v]) => [c, Object.keys(v).length])) }),
+  ...Object.fromEntries(Object.entries(shards).map(([c, v]) => [`Airport Data/gen-20261209T000000Z/${c}.json`, JSON.stringify(v)])) });
+const LBB3 = dir3({ B: { KLBB: LBB_FAA, LBB: LBB_FAA } });
 // KAPA with one test runway 17/35 (made up, not real data) and declared distances, for TDW Perf
 const kapaDecl = (tora, toda, len = 9000) => `KNOWN_AIRPORTS.KAPA = { ...KNOWN_AIRPORTS.KAPA, runways: [{ ids: ["17", "35"], hdg: [170, 350], len: ${len}, lda: [${len}, ${len}], elev: [5850, 5850], paved: true, tora: ${tora}, toda: ${toda} }] };`;
 const c = (widget, family, param, extra = {}) => ({
@@ -72,4 +88,10 @@ export const CASES = [
   c("TDW Runway", "medium", "KLBB", { suffix: "dir1", files: LBB1 }), c("TDW Runway", "medium", "TX99", { suffix: "dir2-ambiguous", files: LBB2 }),
   c("TDW NOTAM", "medium", "NEAREST", { suffix: "dir2", files: LBB2, location: [33.7, -101.8] }),
   c("TDW Route", "large", "TDW TX99 9500", { suffix: "dir2-ambiguous", files: LBB2 }),
+  // Schema 3 (FAA data): declared distances and their source, the conflict rule, compass runways
+  c("TDW Perf", "large", "KLBB", { suffix: "dir3", files: LBB3 }), c("TDW Perf", "medium", "KLBB", { suffix: "dir3", files: LBB3 }),
+  c("TDW Perf", "large", "KLBB", { suffix: "dir3-north", files: LBB3, world: { wind: { dir: 350, spd: 15, gst: 0 } } }),
+  c("TDW Runway", "medium", "KLBB", { suffix: "dir3", files: LBB3 }), c("TDW Large", "large", "KLBB", { suffix: "dir3", files: LBB3 }),
+  c("TDW Perf", "medium", "KLBB", { suffix: "dir3-north", files: LBB3, world: { wind: { dir: 350, spd: 15, gst: 0 } } }),
+  c("TDW NOTAM", "medium", "NEAREST", { suffix: "dir3", files: LBB3, location: [33.7, -101.8] }),
 ];

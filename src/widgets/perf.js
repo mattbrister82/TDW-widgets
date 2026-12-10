@@ -154,7 +154,9 @@ function runwayEnds() {
         ldaUnknown: !!(Array.isArray(r.ldaUnknown) && r.ldaUnknown[k]),
         slope: known ? ((e1 - e0) / r.len) * 100 : 0, slopeKnown: known, paved: r.paved,
         surf: r.paved ? null : (r.surf || "unknown"),          // never assumed grass or paved
-        obsTO: !!(r.obsTO && r.obsTO[k]), obsNote: (r.obsNote && r.obsNote[k]) || null, hdgApprox: !!r.hdgApprox });
+        obsTO: !!(r.obsTO && r.obsTO[k]), obsNote: (r.obsNote && r.obsNote[k]) || null, hdgApprox: !!r.hdgApprox,
+        // FAA data (Airport Directory): where this end's distances come from (pub/part/len/fix)
+        declSrc: Array.isArray(r.declSrc) ? r.declSrc[k] : null });
     }
   };
   if (SITE.known) {
@@ -162,10 +164,10 @@ function runwayEnds() {
     // magnetic-only headings are not evaluated (listed in the footer)
     const lenOk = (v) => num(v) !== null && num(v) >= 500 && num(v) <= 20000;
     const pairOk = (a, max) => a === undefined || (Array.isArray(a) && a.length === 2 && a.every((v) => lenOk(v) && (max === null || num(v) <= max)));
-    SITE.known.runways.filter((r) => !r.hdgMag && rwyRecordOk(r) && lenOk(r.len) && Array.isArray(r.lda) &&
+    SITE.known.runways.filter((r) => !r.hdgMag && !r.noHdg && rwyRecordOk(r) && lenOk(r.len) && Array.isArray(r.lda) &&
       r.lda.every((v) => lenOk(v) && num(v) <= num(r.len)))
       .forEach((r) => add({ ...r, len: num(r.len), lda: r.lda.map(num), tora: r.tora && r.tora.map(num), toda: r.toda && r.toda.map(num),
-        distErr: pairOk(r.tora, num(r.len)) && pairOk(r.toda, null) ? null : "declared distances invalid",
+        distErr: r.distErr || (pairOk(r.tora, num(r.len)) && pairOk(r.toda, null) ? null : "declared distances invalid"),
         elev: Array.isArray(r.elev) ? r.elev.map((v) => (num(v) !== null && num(v) > -1500 && num(v) < 15000 ? num(v) : null)) : [null, null] }));
     return ends;
   }
@@ -795,6 +797,7 @@ function keyNotes(ctx) {
   if (b && b.to.basis === "obs" && b.to.limit === "roll") n.push(`roll ${pctText(b.to.rollPct)} of TORA`);   // TORA limits, not TODA
   const de = ctx.ev.ends.filter((e) => e.distErr);
   if (de.length) n.push(`rwy ${de.map((e) => e.id).join(",")} decl. dist error`);       // rejected, never repaired
+  if (b && b.declSrc === "fix") n.push("FAA data conflict");                            // shorter distance used
   if (ctx.m._source !== STATION) n.push(`${shortId(ctx.m._source)} wx est.`);
   if (ctx.stale) n.push("cached wx");
   if (ctx.newer) n.push("newer METAR incomplete");
@@ -876,9 +879,18 @@ function footer(w, ctx) {
   if (ctx.stale) notes.push("cached wx");
   if (SITE.known && SITE.known.note) notes.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits applied" : SITE.known.note);
   if (!SITE.known) notes.push("rwy data approx: no slope or displaced thresholds");
-  else if (!rwyVerified()) notes.push(SITE.known.offline ? "rwy data from Airport Directory: not verified" : "rwy record not checked recently");
+  else if (!rwyVerified()) notes.push(!SITE.known.offline ? "rwy record not checked recently"
+    : SITE.known.source === "faa" ? `rwy data FAA ${SITE.known.faaCycle || ""} via Airport Directory: not verified`.replace("  ", " ")
+    : "rwy data from Airport Directory: not verified");
   else if (b && !b.slopeKnown) notes.push("slope unknown (level used)");
-  if (SITE.notCompared && SITE.notCompared.length) notes.push(`rwy ${SITE.notCompared.join(", ")} not evaluated (magnetic heading only)`);
+  if (SITE.notCompared && SITE.notCompared.length) {
+    const nh = SITE.noHdg || [], mag = SITE.notCompared.filter((x) => !nh.includes(x));
+    if (mag.length) notes.push(`rwy ${mag.join(", ")} not evaluated (magnetic heading only)`);
+    if (nh.length) notes.push(`rwy ${nh.join(", ")} not evaluated (no heading in FAA data)`);
+  }
+  // FAA data: where the best end's declared distances come from (owner's rules, 9 Dec 2026)
+  if (b && b.declSrc) notes.push({ pub: "decl. dist: FAA published", part: "decl. dist: FAA published (part; rest from rwy length)",
+    len: "decl. dist: from rwy length (AIM 4-3-6)", fix: "decl. dist: FAA data conflict, shorter used" }[b.declSrc]);
   if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx (from runway number, ±5° assumed)");
   if (ctx.ev.ends.some((e) => e.w.rangeBad)) notes.push("wind range unreadable: any direction assumed");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);

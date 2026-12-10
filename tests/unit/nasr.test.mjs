@@ -210,16 +210,20 @@ test("rule 3: a blank displaced threshold is none (0); a given one is used", () 
   assert.equal(declared(5000, { dthr: 290, tora: null, toda: null, asda: null, lda: null }).d[3], 4710);
 });
 
-test("rule 1: contradictions -> the shorter distance, marked fix; TODA/ASDA may exceed the runway", () => {
-  // TORA longer than the runway (X10-like), LDA longer than length less threshold (FZY-like)
+test("rule 1: contradictions -> the shorter distance, marked fix; then nothing longer than the runway", () => {
+  // TORA longer than the runway (X10): stricter rule, TODA and ASDA cut to the runway length too
   let r = declared(3449, { dthr: 0, tora: 3750, toda: 3750, asda: 3750, lda: 3449 });
-  assert.deepEqual(r.d, [3449, 3750, 3750, 3449]); assert.equal(r.src, "fix");
+  assert.deepEqual(r.d, [3449, 3449, 3449, 3449]); assert.equal(r.src, "fix");
+  // LDA longer than length less threshold (FZY-like)
   r = declared(5196, { dthr: 414, tora: 5196, toda: 5196, asda: 5196, lda: 5196 });
   assert.deepEqual(r.d, [5196, 5196, 5196, 4782]); assert.equal(r.src, "fix");
   // TODA shorter than TORA (HOB-like): TORA cut to TODA
   r = declared(4370, { dthr: 0, tora: 4370, toda: 3418, asda: 4370, lda: 4370 });
   assert.deepEqual(r.d, [3418, 3418, 4370, 4370]); assert.equal(r.src, "fix");
-  // Clearway and stopway: TODA and ASDA longer than the runway are kept as published
+  // A contradiction elsewhere also removes a clearway / stopway credit (stricter rule)
+  r = declared(5000, { dthr: 0, tora: 5200, toda: 6000, asda: 5500, lda: 5000 });
+  assert.deepEqual(r.d, [5000, 5000, 5000, 5000]); assert.equal(r.src, "fix");
+  // Consistent figures: clearway and stopway (TODA and ASDA longer than the runway) kept as published
   r = declared(8000, { dthr: 0, tora: 8000, toda: 9000, asda: 8300, lda: 8000 });
   assert.deepEqual(r.d, [8000, 9000, 8300, 8000]); assert.equal(r.src, "pub");
 });

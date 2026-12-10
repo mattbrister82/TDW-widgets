@@ -163,11 +163,24 @@ without an independent source.
 
 ## Airport data (Airport Directory), December 2026
 
-- Source: OurAirports (public domain, community-maintained, **not FAA-verified**). Built-in records
-  (`KNOWN_AIRPORTS` in `core/airport.js`) are the only FAA-checked ones; each has its check date,
-  source and FAA effective date. A move to FAA NASR is proposed, not built:
-  `docs/airport-data-faa-proposal.md`.
-- Format and layout: the comment at the top of `src/core/airport-data.js` (schema 2: a generation
+- Sources: the FAA's NASR airport data (converted by the GitHub job in `tools/nasr/` and published
+  as a release `airport-data-<cycle>`; stage 3 of `docs/airport-data-faa-proposal.md`), and
+  OurAirports (public domain, community-maintained, **not FAA-verified**) for airports the FAA data
+  doesn't have. Neither is verified by these scripts: Airport Directory data keeps TDW Perf's
+  numbers capped (orange at best). Built-in records (`KNOWN_AIRPORTS` in `core/airport.js`) are the
+  only checked ones; each has its check date, source and FAA effective date.
+- FAA set on the phone (`src/core/airport-faa.js`): newest release, manifest, then the set; its
+  byte count, SHA-256, schema, cycle and counts checked (never an older cycle). Merge: FAA ids and
+  ICAO aliases first; an OurAirports code only where the FAA data doesn't have it, or the FAA
+  record when its K-code's FAA id lies within 2 nm. One source failing: the other is installed alone
+  only when the data in use lacks the failed one (never a downgrade from FAA to OurAirports).
+- Owner's rules (9 Dec 2026) as the widgets apply them: published declared distances used and
+  labelled ("FAA published"); none published → runway length (AIM 4-3-6); a contradiction → the
+  shorter distance and, stricter, nothing longer than the runway (TODA and ASDA included; X10),
+  enforced on the phone too because the first published set predates it; a blank threshold is
+  none; runway-number headings made true with the airport's variation (still approximate);
+  compass-named runways compared only with a true heading, otherwise listed as not compared.
+- Format and layout: the comment at the top of `src/core/airport-data.js` (schema 2 and 3: a generation
   folder per download, `current.json` naming the current and previous generation; schema 1 files
   at the top of "Airport Data" left in place for scripts not yet updated).
 - Import rules (`src/core/airport-import.js`): both files from one source; HTTP status, columns,

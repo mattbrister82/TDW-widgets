@@ -10,7 +10,8 @@ Stages 1 and 2 of `docs/airport-data-faa-proposal.md`. Runs on GitHub
 3. `convert.mjs` reads `APT_BASE.csv`, `APT_RWY.csv` and `APT_RWY_END.csv`, checks them and writes
    `nasr-airports.json` (format `tdw-nasr-1`: the FAA values as given, blanks as null) with
    `report.json` and `report.md`.
-4. `schema3.mjs` applies the owner's rules (conflicts: the shorter distance; no declared distances:
+4. `schema3.mjs` applies the owner's rules (conflicts: the shorter distance, and then no distance
+   longer than the runway (TODA and ASDA included); no declared distances:
    AIM 4-3-6; blank displaced threshold: none; compass-named runways only with a real heading) and
    writes `airport-data.json` (schema 3, described in the file) and `airport-data-manifest.json`
    (cycle, counts, size, SHA-256). It refuses a set 5% smaller than the last published one, or an
@@ -33,3 +34,7 @@ with the data in every report.
 Local run (no network here): `node tools/nasr/convert.mjs <unzipped folder> <out>` then
 `node tools/nasr/schema3.mjs <out>/nasr-airports.json <out> [--previous <manifest.json>]`.
 Tests: `tests/unit/nasr.test.mjs` (synthetic data).
+
+The phone side (stage 3): Airport Directory finds the newest `airport-data-<cycle>` release,
+checks the set against its manifest (bytes, SHA-256, counts, cycle) and merges it with OurAirports
+(`src/core/airport-faa.js`).

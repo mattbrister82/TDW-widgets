@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: Work out the cycle
@@ -76,7 +76,7 @@ jobs:
           if [ -f apt.zip.sha256 ]; then cp apt.zip.sha256 out/ 2>/dev/null || true; fi
       - name: Keep the result
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: nasr-airports-${{ steps.cycle.outputs.cycle }}
           path: out/
@@ -91,7 +91,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: nasr-airports-*
           merge-multiple: true

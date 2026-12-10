@@ -1,0 +1,21 @@
+case notam-medium-nearest-dir3: TDW NOTAM, medium, Parameter "NEAREST", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://notams.aim.faa.gov/notamSearch/; refresh +30 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "📋 📍LBB NOTAMs"  {boldSystemFont 13; #FFFFFF; lines 1}
+    <spacer>
+    "0 active"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 7>
+  "NOTAMs unavailable"  {heavySystemFont 14; #FBBF77; lines 2}
+  <spacer 2>
+  "Can't confirm: get a full briefing"  {systemFont 11; #94A3B8; lines 1}
+  <spacer>
+  "⚠️ NOTAMs UNAVAILABLE · times CST"  {systemFont 9; #FBBF77; lines 2}
+  "⚠️ TFRs PARTIAL (2 unread) 8:00 PM"  {systemFont 9; #FBBF77; lines 2}
+  "Advisory only · airport area, not a route · full briefing required"  {systemFont 9; #94A3B8; lines 2}
+requests:
+  GET https://tfr.faa.gov/download/detail_6_1111.xml
+  GET https://tfr.faa.gov/download/detail_6_2478.xml
+  GET https://tfr.faa.gov/download/detail_6_3333.xml
+  GET https://tfr.faa.gov/download/detail_6_9988.xml
+  GET https://tfr.faa.gov/tfrapi/getTfrList
+  POST https://notams.aim.faa.gov/notamSearch/search

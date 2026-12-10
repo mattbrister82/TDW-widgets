@@ -1,0 +1,141 @@
+case large-large-klbb-dir3: TDW Large, large, Parameter "KLBB", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/taf/?ids=KLBB; refresh +10 min; setPadding(16,16,16,16)}
+  [stack]  {centerAlignContent()}
+    [stack]  {bg #22A447; layoutVertically() centerAlignContent() setPadding(6,5,6,5)}
+      [stack]
+        <spacer>
+        "VFR"  {heavySystemFont 22; #FFFFFF; lines 1}
+        <spacer>
+      [stack]
+        <spacer>
+        "Observed"  {semiboldSystemFont 10; #FFFFFF@0.82; lines 1}
+        <spacer>
+    <spacer 10>
+    [stack]  {layoutVertically()}
+      [stack]
+        "🌙 LBB"  {boldSystemFont 13; #FFFFFF; lines 1}
+        ""  {systemFont 12; #94A3B8; lines 1}
+      <spacer 2>
+      "🧭 200@14G24 · hdg≈"  {semiboldSystemFont 12; #FFD9A8; lines 1}
+      <spacer 1>
+      "☁️ FEW060   👁️ 6+ SM"  {semiboldSystemFont 12; #E2E8F0; lines 1}
+    <spacer>
+  <spacer 8>
+  "⚠️ Rwy winds: NE/SW not compared · hdg est. (±5° assumed)"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  <spacer 4>
+  [stack]  {layoutHorizontally()}
+    [stack]  {bg #FBBF77@0.22; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "17 ⚠️"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "HW 12"  {semiboldSystemFont 10; #FDE1C0; lines 1}
+        [stack]
+          <spacer>
+          "XW 6R G9 ≤11"  {semiboldSystemFont 10; #FDE1C0; lines 1}
+    [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "35"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "TW 13 G23"  {semiboldSystemFont 10; #FBBF77; lines 1}
+        [stack]
+          <spacer>
+          "XW 6L G9 ≤11"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+  <spacer 6>
+  [stack]  {layoutHorizontally()}
+    [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "08"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "TW 6 G10 TW≤12"  {semiboldSystemFont 10; #FBBF77; lines 1}
+        [stack]
+          <spacer>
+          "XW 13R G23"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+    [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "26"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "HW 5"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+        [stack]
+          <spacer>
+          "XW 13L G23"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+  <spacer 6>
+  [stack]  {centerAlignContent()}
+    "DA≈2,600′"  {semiboldSystemFont 12; #E2E8F0; lines 1}
+    <spacer>
+    "Alt 30.11"  {semiboldSystemFont 12; #E2E8F0; lines 1}
+    <spacer>
+    "4° / −3°C"  {semiboldSystemFont 12; #E2E8F0; lines 1}
+  <spacer 7>
+  [stack]  {bg #FFFFFF@0.18; size 0x1}
+  <spacer 6>
+  [stack]  {centerAlignContent()}
+    "TAF"  {boldSystemFont 12; #FFFFFF; lines 1}
+    <spacer>
+    "KLBB · issued 5:40 PM · valid until Sat 12 AM CST"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 5>
+  [stack]  {bg #FFFFFF@0.22; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}
+    "🟢 Now"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+    <spacer>
+    "200@14G24"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    [stack]  {size 40x0}
+      <spacer>
+      "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
+  <spacer 3>
+  [stack]  {bg #000000@0.14; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}
+    "🟢 6 AM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+    <spacer>
+    "340@18G30"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    [stack]  {size 40x0}
+      <spacer>
+      "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
+  <spacer 3>
+  [stack]  {bg #000000@0.14; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}
+    "🟢 2 PM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+    <spacer>
+    "330@10"  {semiboldSystemFont 10; #FFFFFF@0.82; lines 1}
+    [stack]  {size 40x0}
+      <spacer>
+      "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
+  <spacer 3>
+  [stack]  {bg #000000@0.14; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}
+    "🟢 5 PM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+    <spacer>
+    "330@10"  {semiboldSystemFont 10; #FFFFFF@0.82; lines 1}
+    [stack]  {size 40x0}
+      <spacer>
+      "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
+  <spacer 3>
+  [stack]  {bg #000000@0.14; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}
+    "🟢 Fri 8 PM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+    <spacer>
+    "330@10"  {semiboldSystemFont 10; #FFFFFF@0.82; lines 1}
+    [stack]  {size 40x0}
+      <spacer>
+      "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
+  <spacer>
+  [stack]  {bottomAlignContent()}
+    [stack]  {layoutVertically()}
+      "⛈️ PROB30 TS 2 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+      <spacer 1>
+      "🌀 LLWS 6 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+      <spacer 1>
+      "⚠️ PROB30 IFR 2 AM · +1 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    <spacer>
+  <spacer 2>
+  [stack]
+    "METAR 7:43 PM (17m)"  {systemFont 10; #FFFFFF@0.65; lines 1}
+  <spacer 2>
+  "Wind alignment only · Check NOTAMs · Not a briefing"  {systemFont 9; #94A3B8; lines 1}
+requests:
+  GET https://aviationweather.gov/api/data/metar?bbox=32.660,-103.082,34.660,-100.558&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KLBB&format=json
+  GET https://aviationweather.gov/api/data/taf?bbox=32.660,-103.082,34.660,-100.558&format=json
+  GET https://aviationweather.gov/api/data/taf?ids=KLBB&format=json

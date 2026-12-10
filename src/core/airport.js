@@ -311,15 +311,22 @@ function applyKnown() {
   return true;
 }
 
-// A runway record is usable: two end names numbered 01-36 (L/R/C), headings 0-360 that are
-// reciprocal (180° apart, ±10°), and not a water lane.
+// A runway record is usable: two end names numbered 01-36 (L/R/C), or a compass-named pair from
+// the FAA data (N/S, NE/SW ...), headings 0-360 that are reciprocal (180° apart, ±10°), and not a
+// water lane. A compass-named runway with no heading in the FAA data (noHdg) is a usable record
+// too: it is listed, never compared with the wind (owner's rule 4, 9 Dec 2026).
 function rwyRecordOk(r) {
   if (!r || !Array.isArray(r.ids) || r.ids.length !== 2 || !Array.isArray(r.hdg) || r.hdg.length !== 2) return false;
-  const m = r.ids.map((i) => typeof i === "string" ? i.trim().match(/^(0?[1-9]|[12]\d|3[0-6])([LRC]?)$/) : null);
-  if (!m[0] || !m[1]) return false;
-  // Reciprocal ends: numbers 18 apart (17/35), sides matching (L-R, R-L, C-C, none-none)
-  const opp = { L: "R", R: "L", C: "C", "": "" };
-  if (Math.abs(+m[0][1] - +m[1][1]) !== 18 || opp[m[0][2]] !== m[1][2]) return false;
+  const s0 = String(r.surf || "").trim().toUpperCase();
+  const compass = typeof compassPairOk === "function" && compassPairOk(r.ids[0], r.ids[1]);
+  if (compass && r.noHdg) return r.hdg.every((v) => v === null) && !/WATER/.test(s0) && s0 !== "W";
+  if (!compass) {
+    const m = r.ids.map((i) => typeof i === "string" ? i.trim().match(/^(0?[1-9]|[12]\d|3[0-6])([LRC]?)$/) : null);
+    if (!m[0] || !m[1]) return false;
+    // Reciprocal ends: numbers 18 apart (17/35), sides matching (L-R, R-L, C-C, none-none)
+    const opp = { L: "R", R: "L", C: "C", "": "" };
+    if (Math.abs(+m[0][1] - +m[1][1]) !== 18 || opp[m[0][2]] !== m[1][2]) return false;
+  }
   const h = r.hdg.map(num);
   if (h.some((v) => v === null || v < 0 || v > 360)) return false;
   const diff = Math.abs((((h[1] - h[0]) % 360) + 360) % 360 - 180);
@@ -336,21 +343,25 @@ const KNOWN_CHECK_MAX_DAYS = 730;
 function applyRecord(k) {
   const hOk = (h) => num(h) !== null && h >= 0 && h <= 360;
   // Runways with only a magnetic heading (offline data, no variation): not compared, listed
-  const usable = (Array.isArray(k.runways) ? k.runways : []).filter((r) => rwyRecordOk(r) && r.hdg.every(hOk));
-  const magOnly = usable.filter((r) => r.hdgMag);
-  const pairs = usable.filter((r) => !r.hdgMag).map((r) => {
+  // Compass-named runways with no heading (FAA data): listed as not compared, never unusable
+  const all = Array.isArray(k.runways) ? k.runways : [];
+  const usable = all.filter((r) => rwyRecordOk(r) && (r.noHdg || r.hdg.every(hOk)));
+  const magOnly = usable.filter((r) => r.hdgMag || r.noHdg);
+  const pairs = usable.filter((r) => !r.hdgMag && !r.noHdg).map((r) => {
     const surf = r.paved ? null : r.surf || "unknown";
     return [{ id: r.ids[0], hdg: r.hdg[0], surf }, { id: r.ids[1], hdg: r.hdg[1], surf }];
   });
   SITE = { lat: k.lat, lon: k.lon, elevFt: k.elevFt, elevRaw: null, magVarEast: k.magVarEast,
     runways: mergeParallels(pairs), exact: true, known: k,
-    hdgApprox: k.runways.some((r) => r.hdgApprox),  // a heading from the runway number
+    hdgApprox: usable.some((r) => r.hdgApprox && !r.hdgMag && !r.noHdg),  // a heading from the runway number
     // Offline runways with only a runway-number (magnetic) heading: true headings elsewhere, no
     // variation in the data, so the wind can't be related to them (treated as variation unknown)
     // Every usable runway magnetic-only: nothing can be compared (treated as variation unknown)
-    magVarUnknown: magOnly.length > 0 && magOnly.length === usable.length,
-    notCompared: magOnly.length < usable.length ? magOnly.map((r) => `${r.ids[0]}/${r.ids[1]}`) : [],
-    rwyPartial: (k.dropped || 0) > 0 || usable.length < (k.runways || []).length,   // some runway records unusable
+    magVarUnknown: magOnly.length > 0 && magOnly.length === usable.length && magOnly.some((r) => r.hdgMag),
+    // (compass-named runways with no heading are always listed: there is nothing else to say about them)
+    notCompared: (magOnly.length < usable.length ? magOnly : magOnly.filter((r) => r.noHdg)).map((r) => `${r.ids[0]}/${r.ids[1]}`),
+    noHdg: magOnly.filter((r) => r.noHdg).map((r) => `${r.ids[0]}/${r.ids[1]}`),   // compass-named, no heading
+    rwyPartial: (k.dropped || 0) > 0 || usable.length < all.length,   // some runway records unusable
     knownUnchecked: !k.offline && !(Date.now() - Date.parse(k.checked || "") < KNOWN_CHECK_MAX_DAYS * 86400000),
     dataOld: k.offline ? !(Date.now() - k.updated >= 0 && Date.now() - k.updated < AIRPORT_DATA_MAX_DAYS * 86400000) : false };
 }
@@ -381,14 +392,14 @@ async function loadOffline(id) {
     for (const src of sources) {
       try {
         const path = fm.joinPath(src.dir, shard);
-        if (src.schema === 2 && !num(src.meta.files[key.slice(-1)])) break;   // complete, no such code: not here
+        if (src.schema >= 2 && !num(src.meta.files[key.slice(-1)])) break;   // complete, no such code: not here
         if (!fm.fileExists(path)) continue;               // schema 2: listed but not here yet (sync): previous
         OFFLINE_DATA = true;
         if (!(await dataFileReady(fm, path))) continue;   // not downloaded and no time to: the next source
         const data = JSON.parse(fm.readString(path));
         if (!data || typeof data !== "object") continue;  // damaged: the next source
         const rec = data[key];
-        if (!rec) { if (src.schema === 2) break; continue; }   // schema 1: try the older folder too
+        if (!rec) { if (src.schema >= 2) break; continue; }   // schema 1: try the older folder too
         if (!Array.isArray(rec) && rec && Array.isArray(rec.amb)) { OFFLINE_AMBIGUOUS[key] = rec.amb.map(String); return null; }
         const out = offlineRecord(rec, src);
         if (out) return out;                              // damaged record: the next source

@@ -15,7 +15,7 @@ approval to fly**.
 | **TDW Perf** | SR22T takeoff and landing distances on every runway end from the POH tables, with a 1.25 safety factor, against the runway available | small, medium, large | 15 min |
 | **TDW Route** | Weather along a route: cross-section with terrain, your estimated profile, model clouds and icing estimate, freezing level, G-AIRMETs, SIGMETs, CWAs, PIREPs, winds aloft; TAF strip and METAR/LAMP/GFS MOS/NWS rows; time en route and fuel | large | 30 min |
 | **TDW NOTAM** | Priority NOTAMs (closures, lighting, fuel, navaid, weather-station and radio outages, procedures) and TFRs within 50 nm | small, medium, large | 30 min |
-| **Airport Directory** | Not a widget: run it in the app to save offline airport data (OurAirports) in the "Airport Data" iCloud folder. Rerun every few months. Downloads are checked completely before anything is saved, and the previous data is kept, so a failed or interrupted update never leaves the widgets without data | | |
+| **Airport Directory** | Not a widget: run it in the app to save offline airport data (FAA NASR, published every 28 days by this repo's GitHub job, plus OurAirports for airports the FAA data lacks) in the "Airport Data" iCloud folder. Rerun every few months. Downloads are checked completely before anything is saved, and the previous data is kept, so a failed or interrupted update never leaves the widgets without data | | |
 | **Update TDW Widgets** | Not a widget: installs the latest versions of all of the above | | |
 
 iOS decides when a widget actually refreshes; the times above are requests.
@@ -76,6 +76,9 @@ comparison tries altitudes that fit the rule when the direction is clear.
 - Iowa Environmental Mesonet: LAMP and GFS MOS
 - api.weather.gov: sky cover from the NWS forecast grid
 - FAA NOTAM Search (notams.aim.faa.gov) and tfr.faa.gov: NOTAMs and TFRs
+- FAA NASR airport data (via Airport Directory, from this repo's GitHub releases, checked by SHA-256):
+  runways, declared distances, displaced thresholds and magnetic variation; advisory, not a
+  navigation database
 - OurAirports (via Airport Directory): offline airport data, not FAA-verified (advisory only; it never
   replaces official airport information or NOTAMs). A code that two airports share is reported, not
   guessed: use the ICAO or FAA code. A few airports (TDW, F21, H81, APA) have records in the code,
