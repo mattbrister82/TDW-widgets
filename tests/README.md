@@ -42,7 +42,15 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
   collisions, headings, surfaces, displaced thresholds), the reader (generations, partial iCloud
   sync, damaged files, schema 1, ambiguous codes) and the versioned install, on synthetic CSV and an
   in-memory file system. `unit/directory-run.test.mjs` runs the whole built Airport Directory script
-  with stand-ins (synthetic downloads, a temporary folder): update, re-run, refused downloads.
+  with stand-ins (synthetic downloads, a temporary folder): update, re-run, refused downloads, an FAA
+  cycle published early (not used before 0901Z on its date), another update in progress.
+- `unit/updater-run.test.mjs`: the whole built Update TDW Widgets against a fake GitHub (release tags,
+  files by commit) and a temporary folder: first install, update keeping icons and a complete
+  previous version, already up to date, a bad or missing download and a release that doesn't check
+  out (nothing changed), a failed write (put back), an install cut short (finished, or undone),
+  undo, a mixed set repaired, a script still arriving from iCloud, another update running, and the
+  real `release.json` against the real scripts. `unit/build.test.mjs` checks `release.json` and the
+  tag name.
 - `files` (a case option) puts files in the simulated documents folder before a run, e.g. Airport
   Directory data in the schema 3, 2 or schema 1 layout for the `*-dir3` / `*-dir2` / `*-dir1` cases (made up).
 - `snapshots/` holds the expected output of each case. A difference shows exactly which line

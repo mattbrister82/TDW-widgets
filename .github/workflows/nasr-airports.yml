@@ -24,6 +24,8 @@ permissions:
   contents: read
 jobs:
   nasr:
+    outputs:
+      cycle: ${{ steps.cycle.outputs.cycle }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -97,6 +99,8 @@ jobs:
           merge-multiple: true
           path: out
       - name: Check what's about to be published
+        env:
+          JOB_CYCLE: ${{ needs.nasr.outputs.cycle }}
         run: |
           test -s out/airport-data.json && test -s out/airport-data-manifest.json
           node -e '
@@ -105,6 +109,10 @@ jobs:
             const t = fs.readFileSync("out/airport-data.json");
             const h = crypto.createHash("sha256").update(t).digest("hex");
             if (m.schema !== 3 || h !== m.sha256 || t.length !== m.bytes || !/^\d{4}-\d{2}-\d{2}$/.test(m.cycle || "")) { console.error("manifest does not match the set"); process.exit(1); }
+            const set = JSON.parse(t.toString("utf8"));
+            const eff = (x) => String(x || "").replace(/\//g, "-");
+            if (set.cycle !== m.cycle || eff(set.effective) !== m.cycle || eff(m.effective) !== m.cycle || process.env.JOB_CYCLE !== m.cycle) {
+              console.error(`cycle mismatch: job ${process.env.JOB_CYCLE}, manifest ${m.cycle}/${m.effective}, set ${set.cycle}/${set.effective}`); process.exit(1); }
             fs.appendFileSync(process.env.GITHUB_ENV, `CYCLE=${m.cycle}\n`);
             console.log(`cycle ${m.cycle}, ${m.bytes} bytes, sha256 ${m.sha256}`);'
       - name: Publish (skipped if this cycle is already published)

@@ -1,0 +1,50 @@
+# Release tag: when a merge to main changes manifest.json's version (the owner's approval of a
+# release), the commit is tagged "scripts-YYYY-MM-DD-N". Update TDW Widgets installs only the newest
+# such tag, every file from that one commit (docs/DEVELOPMENT.md, "Releases and Update TDW Widgets").
+# Before tagging, the commit must pass the build check (scripts match src/, release.json matches the
+# scripts and the version). An existing tag is never moved.
+name: Release tag
+on:
+  push:
+    branches: [main]
+    paths: [manifest.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Version changed?
+        id: v
+        run: |
+          now=$(node -p 'require("./manifest.json").version')
+          before=$(git show HEAD^:manifest.json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).version)}catch(e){console.log("")}})')
+          echo "version=$now" >> "$GITHUB_OUTPUT"
+          echo "tag=$(node -e 'import("./src/build.mjs").then(m=>console.log(m.releaseTag(process.argv[1])))' "$now")" >> "$GITHUB_OUTPUT"
+          if [ "$now" != "$before" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "changed=yes" >> "$GITHUB_OUTPUT"; fi
+          echo "manifest: '$before' -> '$now'"
+      - name: Release checks pass
+        if: steps.v.outputs.changed == 'yes'
+        run: |
+          node src/build.mjs --check
+          node -e 'const r=require("./release.json"),m=require("./manifest.json"); if(r.version!==m.version) throw new Error("release.json version differs")'
+      - name: Tag the release commit
+        if: steps.v.outputs.changed == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            have=$(gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" --jq .object.sha)
+            if [ "$have" = "$GITHUB_SHA" ]; then echo "$TAG already on this commit"; exit 0; fi
+            echo "::error::$TAG already exists on $have (not moved). Bump the version for a new release."; exit 1
+          fi
+          gh api "repos/${{ github.repository }}/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+          echo "Tagged $GITHUB_SHA as $TAG" >> "$GITHUB_STEP_SUMMARY"

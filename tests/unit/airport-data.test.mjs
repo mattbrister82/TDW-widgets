@@ -118,6 +118,12 @@ test("duplicate runway records: identical kept once, contradictory dropped", () 
   assert.equal(rec(b, "KD2")[3].length, 0);
 });
 
+test("duplicate runway records compared whole: same length but another surface, threshold or elevation is a contradiction", () => {
+  const b = build([{ ident: "KD3" }, { ident: "KD4" }, { ident: "KD5" }],
+    [{ ap: "KD3", surf: "ASPH" }, { ap: "KD3", surf: "TURF" }, { ap: "KD4", led: "" }, { ap: "KD4", led: 500 }, { ap: "KD5", lee: 3000 }, { ap: "KD5", lee: 3100 }]);
+  for (const id of ["KD3", "KD4", "KD5"]) assert.equal(rec(b, id)[3].length, 0, id);
+});
+
 // ---- Reader and install, on an in-memory file system ----
 function memFS({ icloudPending = [], failWrite = null } = {}) {
   const files = new Map(), dirs = new Set(["/docs"]);
@@ -202,7 +208,7 @@ test("reader: schema 1 data still read (and preferred over nothing); ambiguous c
 
 // ---- Install (widgets/directory.js) ----
 const D = (fm) => loadCore(["core/airport-data.js", "core/airport-import.js",
-  { file: "widgets/directory.js", from: "// Writes a generation", to: "async function run()", raw: true }], ["install"], { NET_OK: () => true });
+  { file: "widgets/directory.js", from: "// One update at a time", to: "async function run()", raw: true }], ["install", "takeUpdateLock", "genTime"], { NET_OK: () => true });
 const built = (g) => ({ shards: { A: { KAAA: [35, -100, 3000, RW(), "KAAA"] }, B: { KBBB: [36, -100, 3000, RW(), "KBBB"] } },
   manifest: { schema: 2, gen: g, files: { A: 1, B: 1 }, airports: 2 } });
 
@@ -210,9 +216,9 @@ test("install: new generation written and checked before the switch; previous ke
   const fm = memFS();
   put(fm, "/docs/Airport Data/A.json", { KAAA: [35, -100, 3000, []] });             // schema 1 files
   const inst = D(fm).install;
-  await inst(fm, built("20261201T000000Z"));
-  await inst(fm, built("20261205T000000Z"));
-  await inst(fm, built("20261208T000000Z"));
+  await inst(fm, built("20261201T000000Z"), null);
+  await inst(fm, built("20261205T000000Z"), "20261201T000000Z");
+  await inst(fm, built("20261208T000000Z"), "20261205T000000Z");
   const ptr = JSON.parse(fm.files.get("/docs/Airport Data/current.json"));
   assert.equal(ptr.gen, "20261208T000000Z"); assert.equal(ptr.previous, "20261205T000000Z");
   assert.ok(fm.files.has("/docs/Airport Data/gen-20261205T000000Z/A.json"));
@@ -221,12 +227,52 @@ test("install: new generation written and checked before the switch; previous ke
   assert.equal((await R(fm).look("KBBB")).gen, "20261208T000000Z");
 });
 
+test("install: another device's update switched first: its data kept, this copy dropped, nothing mixed", async () => {
+  const fm = memFS();
+  const inst = D(fm).install;
+  await inst(fm, built("20261201T000000Z"), null);
+  await inst(fm, built("20261208T000000000Z"), "20261201T000000Z");            // the other device (ms in the name)
+  await assert.rejects(inst(fm, built("20261208T000000001Z"), "20261201T000000Z"), (e) => e.stage === "conflict");
+  const ptr = JSON.parse(fm.files.get("/docs/Airport Data/current.json"));
+  assert.equal(ptr.gen, "20261208T000000000Z"); assert.equal(ptr.previous, "20261201T000000Z");
+  assert.ok(!fm.dirs.has("/docs/Airport Data/gen-20261208T000000001Z"));
+});
+
+test("install: a generation under an hour old is never removed (another device may be writing it)", async () => {
+  const fm = memFS();
+  const inst = D(fm).install;
+  const g = (ms) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.(\d{3})Z$/, "$1Z");
+  const t = Date.now();
+  await inst(fm, built("20261101T000000Z"), null);
+  await inst(fm, built("20261105T000000Z"), "20261101T000000Z");
+  fm.dirs.add(`/docs/Airport Data/gen-${g(t - 60000)}`);                        // someone's half-written folder, 1 min old
+  fm.dirs.add(`/docs/Airport Data/gen-${g(t - 2 * 3600000)}`);                  // an abandoned one, 2 h old
+  await inst(fm, built("20261108T000000Z"), "20261105T000000Z");
+  assert.ok(fm.dirs.has(`/docs/Airport Data/gen-${g(t - 60000)}`));
+  assert.ok(!fm.dirs.has(`/docs/Airport Data/gen-${g(t - 2 * 3600000)}`));
+  assert.ok(!fm.dirs.has("/docs/Airport Data/gen-20261101T000000Z"));
+  assert.equal(D(fm).genTime("20261208T220000123Z"), Date.UTC(2026, 11, 8, 22, 0, 0, 123));
+  assert.equal(D(fm).genTime("20261208T220000Z"), Date.UTC(2026, 11, 8, 22));
+  assert.ok(Number.isNaN(D(fm).genTime("junk")));
+});
+
+test("update lock: a second update within 10 minutes is refused; a stale lock is not", async () => {
+  const fm = memFS();
+  const unlock = D(fm).takeUpdateLock(fm);
+  assert.throws(() => D(fm).takeUpdateLock(fm), (e) => e.stage === "busy");
+  unlock();
+  const u2 = D(fm).takeUpdateLock(fm); u2();
+  fm.files.set("/docs/Airport Data/update-lock.json", JSON.stringify({ started: new Date(Date.now() - 11 * 60000).toISOString(), id: "old" }));
+  D(fm).takeUpdateLock(fm)();
+  assert.ok(!fm.files.has("/docs/Airport Data/update-lock.json"));
+});
+
 test("install: a failed write leaves the data in use untouched and says so", async () => {
   const fm = memFS();
   await D(fm).install(fm, built("20261201T000000Z"));
   const failing = memFS({ failWrite: (p) => p.endsWith("gen-20261208T000000Z/B.json") });
   for (const [k, v] of fm.files) failing.files.set(k, v); for (const d of fm.dirs) failing.dirs.add(d);
-  await assert.rejects(D(failing).install(failing, built("20261208T000000Z")), (e) => e.stage === "write");
+  await assert.rejects(D(failing).install(failing, built("20261208T000000Z"), "20261201T000000Z"), (e) => e.stage === "write");
   assert.equal(JSON.parse(failing.files.get("/docs/Airport Data/current.json")).gen, "20261201T000000Z");
   assert.ok(!failing.dirs.has("/docs/Airport Data/gen-20261208T000000Z"));          // partial copy removed
   assert.equal((await R(failing).look("KAAA")).gen, "20261201T000000Z");

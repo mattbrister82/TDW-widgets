@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // Builds the TDW widgets from src/ into scripts/. Run from the repository root:
 //   node src/build.mjs           write scripts/
-//   node src/build.mjs --check   change nothing; fail if any script differs from what src/ builds
+//   node src/build.mjs --check   change nothing; fail if any script differs from what src/ builds,
+//                                or release.json doesn't match the scripts and manifest.json
+//
+// release.json (written by the build, checked by --check): the version from manifest.json and, for
+// every script Update TDW Widgets installs, its size in bytes and SHA-256. The updater installs a
+// release only when every downloaded script matches it (docs/DEVELOPMENT.md, "Releases").
 //
 // Each widget has a template in src/widgets/. A template is plain JavaScript plus directive lines:
 //   //@include {"file": "core/airport.js"}
@@ -26,12 +31,12 @@
 // it (top-level await allowed), with Node's engine (V8). Scriptable runs JavaScriptCore, which can
 // differ on very new syntax, so a phone check is still the final word. It checks syntax only:
 // a name used but never defined is found by the snapshot tests (tests/run.mjs), not here.
-// --check also builds every widget twice (the output must be identical) and parses the script
-// that isn't built (Update TDW Widgets).
+// --check also builds every widget twice (the output must be identical).
 
 import fs from "fs";
 import path from "path";
 import vm from "vm";
+import crypto from "crypto";
 import { fileURLToPath } from "url";
 
 // TDW_BUILD_SRC: another source folder (used only by the build's own tests)
@@ -48,9 +53,8 @@ export const WIDGETS = {
   "TDW Route": "widgets/route.js",
   "TDW NOTAM": "widgets/notam.js",
   "Airport Directory": "widgets/directory.js",
+  "Update TDW Widgets": "widgets/updater.js",
 };
-// Scripts in scripts/ that aren't built from src/ (parsed by --check all the same)
-export const STANDALONE = ["Update TDW Widgets"];
 export const GENERATED_LINE = (tpl) =>
   `// Generated from src/${tpl} by src/build.mjs. Edit the files in src/, then run: node src/build.mjs\n`;
 
@@ -183,6 +187,22 @@ export function buildTemplate(tpl, name = tpl) {
   return out;
 }
 
+// release.json for the scripts in dir (default scripts/) and manifest.json: deterministic text
+export function releaseJson(root = ROOT) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
+  if (!/^\d{4}-\d{2}-\d{2} #\d+$/.test(String(manifest.version))) throw new Error(`manifest.json: version "${manifest.version}" isn't "YYYY-MM-DD #N"`);
+  const files = {};
+  for (const name of manifest.scripts) {
+    const p = path.join(root, "scripts", `${name}.js`);
+    if (!fs.existsSync(p)) throw new Error(`manifest.json lists ${name}, but scripts/${name}.js is missing`);
+    const buf = fs.readFileSync(p);
+    files[name] = { path: `scripts/${name}.js`, bytes: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
+  }
+  return JSON.stringify({ format: "tdw-release-1", version: manifest.version, scripts: manifest.scripts, files }, null, 2) + "\n";
+}
+// "2026-12-09 #101" -> "scripts-2026-12-09-101": the tag the release workflow puts on that commit
+export const releaseTag = (version) => `scripts-${String(version).replace(" #", "-")}`;
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const check = process.argv.includes("--check");
@@ -199,10 +219,19 @@ if (isMain) {
     } else if (cur !== code) { fs.writeFileSync(file, code); console.log(`wrote scripts/${name}.js (${code.split("\n").length} lines)`); }
     else console.log(`unchanged scripts/${name}.js`);
   }
-  if (check) for (const name of STANDALONE) {
-    const file = path.join(OUT, `${name}.js`);
-    const err = fs.existsSync(file) ? parseError(fs.readFileSync(file, "utf8")) : "missing";
-    if (err) { console.error(`✗ scripts/${name}.js: ${err}`); bad++; } else console.log(`✓ ${name} (parses)`);
+  // release.json: only when every script built (it describes the scripts as they are)
+  if (!bad) {
+    const rp = path.join(ROOT, "release.json");
+    let rel;
+    try { rel = releaseJson(); } catch (e) { console.error(`✗ release.json: ${e.message}`); bad++; }
+    if (rel !== undefined) {
+      const cur = fs.existsSync(rp) ? fs.readFileSync(rp, "utf8") : null;
+      if (check) {
+        if (cur !== rel) { console.error("✗ release.json doesn't match the scripts and manifest.json (run node src/build.mjs)"); bad++; }
+        else console.log("✓ release.json");
+      } else if (cur !== rel) { fs.writeFileSync(rp, rel); console.log("wrote release.json"); }
+      else console.log("unchanged release.json");
+    }
   }
   if (bad) process.exit(1);
 }

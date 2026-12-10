@@ -7,8 +7,8 @@ approves every merge and release. The reasoning behind these rules is in `docs/D
 
 ## Architecture
 - Edit only `src/core/` (shared code) and `src/widgets/` (one template per widget). Everything in
-  `scripts/` except `Update TDW Widgets.js` is generated (Airport Directory too, from
-  `src/widgets/directory.js`): never edit it by hand.
+  `scripts/` is generated (Airport Directory from `src/widgets/directory.js`, Update TDW Widgets from
+  `src/widgets/updater.js`), and so is `release.json`: never edit them by hand.
 - Shared behaviour belongs in `src/core/`. Don't copy shared code into a widget; a widget keeps its
   own version only for a documented reason (see "Intentional differences" in `docs/DEVELOPMENT.md`).
 - Keep SR22T performance math (POH tables, corrections, limitations) in `src/widgets/perf.js`,
@@ -63,7 +63,10 @@ wait doesn't cancel the request: never say it does.
   the owner merges on GitHub after approval. Small fixes only with the owner's go-ahead.
   Focused commits with clear messages.
 - Bump `manifest.json`'s version only when a generated script's output changes, all checks pass
-  and the owner approves the release. Never publish without approval.
+  and the owner approves the release. Never publish without approval. The build then rewrites
+  `release.json` (each script's size and SHA-256); after the owner merges, the "Release tag" job
+  tags that commit `scripts-YYYY-MM-DD-N`, and Update TDW Widgets installs only from such a tag.
+  Never create, move or delete a `scripts-*` tag by hand.
 - Never force-push to or delete `main` or `backup/pre-core`. Rollback steps: `docs/DEVELOPMENT.md`.
 - After a release, refresh the scriptable/*.js docs in the claude.ai project if one is attached.
 

@@ -1,6 +1,8 @@
 # Proposal: FAA NASR as the primary source for US airport data
 
-Status: **approved 9 Dec 2026; stages 1 and 2 built; stage 3 built (pull request, 9 Dec 2026).**
+Status: **approved 9 Dec 2026; all three stages built and released (#101, 9 Dec 2026; first set:
+cycle 2026-11-26).** Follow-ups (pull request after #101): a cycle is used only from 0901Z on its
+date; tag, manifest, set and FAA effective date must name the same cycle (phone and GitHub job).
 - Stage 1 (`tools/nasr/convert.mjs`, `.github/workflows/nasr-airports.yml`): download, check and
   convert the FAA files. First real runs 9 Dec 2026 (cycle 2026-11-26): every expected column
   present; 12,742 open airports, 14,766 runways, 29,532 ends; TDW, F21, APA agree with the built-in

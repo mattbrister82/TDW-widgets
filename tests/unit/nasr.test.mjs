@@ -148,6 +148,12 @@ test("refused: the same airport twice, or two effective dates in one file", () =
   assert.match(convertNasr(e, { minimums: SMALL }).report.problems.join(), /2 different EFF_DATE values/);
 });
 
+test("refused: a file whose FAA effective date isn't the cycle it's built as", () => {
+  const d = files([airport("1.A", "TST")]);
+  assert.equal(convertNasr(d, { minimums: SMALL, cycle: "2026-11-26" }).ok, true);
+  assert.match(convertNasr(d, { minimums: SMALL, cycle: "2026-12-24" }).report.problems.join(), /EFF_DATE 2026\/11\/26 isn't cycle 2026-12-24/);
+});
+
 test("built-in airports compared with the data: agreements and differences listed", () => {
   // TDW as the widgets have it: 17/35 5,098 ft, displaced thresholds 290 / 289 (landing 4,808 / 4,809)
   const tdw = { b: [base({ SITE_NO: "1.A", ARPT_ID: "TDW", ELEV: 3649 })],
