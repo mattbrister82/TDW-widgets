@@ -91,7 +91,8 @@ function rankRunways(metar) {
   if (dir === "VRB") return { mode: "variable", list: [], max, msg: `Variable ${spd} kt` };
   if (dir === null) return { mode: "nodir", list: [], max, msg: "Wind direction not reported" };
   if (!SITE.runways.length && SITE.magVarUnknown && SITE.exact) return { mode: "novar", list: [], max, msg: "Runway winds unknown: no magnetic variation" };
-  if (!SITE.runways.length) return { mode: "norwy", list: [], msg: typeof SITE_TIMED_OUT !== "undefined" && SITE_TIMED_OUT ? `Airport data for ${LABEL} not loaded in time` : `No runway data for ${LABEL}` };
+  if (!SITE.runways.length) return { mode: "norwy", list: [], msg: typeof SITE_TIMED_OUT !== "undefined" && SITE_TIMED_OUT ? `Airport data for ${LABEL} not loaded in time`
+    : typeof OFFLINE_SLOW !== "undefined" && OFFLINE_SLOW ? `Airport data for ${LABEL} not loaded in time (iCloud)` : `No runway data for ${LABEL}` };
   // Runway headings from the runway number are MAGNETIC; METAR wind is TRUE. Without the local
   // variation the components could be 20° off, so no runway is ranked.
   if (SITE.magVarUnknown) return { mode: "novar", list: [], max, msg: "Runway winds unknown: no magnetic variation" };

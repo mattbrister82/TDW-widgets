@@ -450,9 +450,58 @@ const KNOWN_CHECK_MAX_DAYS = 730;
 // that place: older data is never used to bring back an airport the newer data no longer has.
 let OFFLINE_DATA = false;
 const OFFLINE_AMBIGUOUS = {};
+// SITE_TIMED_OUT: the airport lookup ran out of the widget's time (said so on the widget).
+// OFFLINE_SLOW: the iCloud airport data didn't answer within OFFLINE_WAIT_S (iOS still downloading
+// the file): the online airport feed is used instead (owner, 10 Dec 2026).
+let SITE_TIMED_OUT = false;
+let OFFLINE_SLOW = false;
+const OFFLINE_WAIT_S = 6;
+// Local copies (owner, 10 Dec 2026): each airport read from the airport data is also saved on this
+// device, so later runs don't wait for iCloud to download its file. A copy is used unless the data's
+// current generation, when it can be read without a download, is a different one (then the data is
+// read again and the copy replaced).
+function offlineCopyPath(key) {
+  const fm = FileManager.local(), dir = fm.joinPath(fm.documentsDirectory(), "airport-copies");
+  try { if (!fm.fileExists(dir)) fm.createDirectory(dir, true); } catch (e) { /* optional */ }
+  return fm.joinPath(dir, `${key.replace(/[^A-Z0-9]/g, "_")}.json`);
+}
+// The data's current generation if current.json is already on this device (no download), else undefined
+function currentGenNow() {
+  const managers = [];
+  try { managers.push(FileManager.iCloud()); } catch (e) { /* iCloud off */ }
+  managers.push(FileManager.local());
+  for (const fm of managers) {
+    try {
+      const p = fm.joinPath(fm.joinPath(fm.documentsDirectory(), AIRPORT_DATA_DIR), "current.json");
+      if (!fm.fileExists(p)) continue;
+      if (fm.isFileStoredIniCloud && fm.isFileStoredIniCloud(p) && !fm.isFileDownloaded(p)) return undefined;
+      const c = JSON.parse(fm.readString(p));
+      return c && genOk(c.gen) ? c.gen : undefined;
+    } catch (e) { return undefined; }
+  }
+  return undefined;
+}
+function saveOfflineCopy(key, src, rec) {
+  try {
+    const meta = src.meta ? { downloaded: src.meta.downloaded, updated: src.meta.updated } : null;
+    writeJson(FileManager.local(), offlineCopyPath(key), { key, gen: src.gen, schema: src.schema, meta, rec, t: Date.now() });
+  } catch (e) { /* a copy is optional */ }
+}
 async function loadOffline(id) {
   const key = String(id || "").toUpperCase();
   if (!key) return null;
+  // The local copy first, when it belongs to the data's current generation (or that can't be told
+  // without a download)
+  const copy = readJson(FileManager.local(), offlineCopyPath(key));
+  if (copy && copy.key === key && copy.rec && (copy.gen === null || genOk(copy.gen))) {
+    const cur = currentGenNow();
+    if (cur === undefined || cur === copy.gen) {
+      const src = { dir: null, gen: copy.gen, schema: copy.schema, meta: copy.meta };
+      if (!Array.isArray(copy.rec) && Array.isArray(copy.rec.amb)) { OFFLINE_DATA = true; OFFLINE_AMBIGUOUS[key] = copy.rec.amb.map(String); return null; }
+      const out = offlineRecord(copy.rec, src);
+      if (out) { OFFLINE_DATA = true; return out; }
+    }
+  }
   const managers = [];
   try { managers.push(FileManager.iCloud()); } catch (e) { /* iCloud off */ }
   managers.push(FileManager.local());
@@ -471,9 +520,9 @@ async function loadOffline(id) {
         if (!data || typeof data !== "object") continue;  // damaged: the next source
         const rec = data[key];
         if (!rec) { if (src.schema >= 2) break; continue; }   // schema 1: try the older folder too
-        if (!Array.isArray(rec) && rec && Array.isArray(rec.amb)) { OFFLINE_AMBIGUOUS[key] = rec.amb.map(String); return null; }
+        if (!Array.isArray(rec) && rec && Array.isArray(rec.amb)) { OFFLINE_AMBIGUOUS[key] = rec.amb.map(String); saveOfflineCopy(key, src, rec); return null; }
         const out = offlineRecord(rec, src);
-        if (out) return out;                              // damaged record: the next source
+        if (out) { saveOfflineCopy(key, src, rec); return out; }   // damaged record: the next source
       } catch (e) { /* the next source */ }
     }
   }

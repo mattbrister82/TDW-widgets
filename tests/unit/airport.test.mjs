@@ -20,8 +20,10 @@ const fmLocal = {
   modificationDate: () => new Date(NOW), isFileStoredIniCloud: () => false, isFileDownloaded: () => true,
 };
 const FileManager = { local: () => fmLocal, iCloud: () => { throw new Error("iCloud off"); } };
+// Scriptable's Timer (the iCloud wait in loadSite)
+const Timer = { schedule(ms, repeats, fn) { const h = setTimeout(fn, ms); return { invalidate() { clearTimeout(h); } }; } };
 const load = (param) => loadCore(["core/airport.js"], ["stationsNear", "loadSite"],
-  { Request, FileManager, Date: fixedDate(NOW), args: { widgetParameter: param }, config: {} });
+  { Request, FileManager, Date: fixedDate(NOW), args: { widgetParameter: param }, config: {}, Timer });
 
 test("airport and station searches send the aviationweather.gov User-Agent", async () => {
   const C = load("KXYZ");
