@@ -57,15 +57,24 @@ test("release.json: every listed script with its UTF-8 size and SHA-256; the tag
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-rel-"));
   fs.mkdirSync(path.join(root, "scripts"));
   const text = "// Ñandú ✈︎\n" + "x".repeat(600) + "\nScript.complete();\n";
-  fs.writeFileSync(path.join(root, "scripts", "A.js"), text);
-  fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "2026-12-10 #102", scripts: ["A"] }));
+  fs.writeFileSync(path.join(root, "scripts", "TDW A.js"), text);
+  fs.writeFileSync(path.join(root, "scripts", "Update TDW Widgets.js"), text);
+  fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "2026-12-10 #102", scripts: ["TDW A", "Update TDW Widgets"] }));
   const r = JSON.parse(B.releaseJson(root));
-  assert.deepEqual(r, { format: "tdw-release-1", version: "2026-12-10 #102", scripts: ["A"],
-    files: { A: { path: "scripts/A.js", bytes: Buffer.byteLength(text), sha256: crypto.createHash("sha256").update(text).digest("hex") } } });
+  const f = { bytes: Buffer.byteLength(text), sha256: crypto.createHash("sha256").update(text).digest("hex") };
+  assert.deepEqual(r, { format: "tdw-release-1", version: "2026-12-10 #102", scripts: ["TDW A", "Update TDW Widgets"],
+    files: { "TDW A": { path: "scripts/TDW A.js", ...f }, "Update TDW Widgets": { path: "scripts/Update TDW Widgets.js", ...f } } });
   assert.equal(B.releaseTag("2026-12-10 #102"), "scripts-2026-12-10-102");
-  fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "next", scripts: ["A"] }));
+  fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "next", scripts: ["TDW A", "Update TDW Widgets"] }));
   assert.throws(() => B.releaseJson(root));                                   // not a release version
-  fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "2026-12-10 #102", scripts: ["A", "Missing"] }));
+  fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "2026-12-10 #102", scripts: ["TDW A", "TDW Missing", "Update TDW Widgets"] }));
   assert.throws(() => B.releaseJson(root));                                   // a listed script that isn't there
+  for (const scripts of [["A"], ["TDW A", "Update TDW Widgets", "tdw a"], ["TDW A", "TDW ../x", "Update TDW Widgets"], ["Daily Shots", "Update TDW Widgets"], ["TDW A"]]) {
+    fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "2026-12-10 #102", scripts }));
+    assert.throws(() => B.releaseJson(root), /isn't one Update TDW Widgets installs|listed twice|must include Update TDW Widgets/, JSON.stringify(scripts));
+  }
+  // The build's rule and the updater's are the same expression
+  const upd = fs.readFileSync(new URL("../../src/widgets/updater.js", import.meta.url), "utf8").match(/const NAME_OK = (\/.+\/);/)[1];
+  assert.equal(upd, String(B.SCRIPT_NAME));
   fs.rmSync(root, { recursive: true });
 });

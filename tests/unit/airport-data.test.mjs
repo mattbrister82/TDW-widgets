@@ -106,6 +106,10 @@ test("surfaces: recognized paved only; unknown and mixed never paved; water, clo
   assert.equal(S("ASPH-TURF"), "grass"); assert.equal(S("CONC-GRVL"), "gravel"); assert.equal(S("ASPH-DIRT"), "dirt");
   assert.equal(S(""), "unknown"); assert.equal(S("PER"), "unknown"); assert.equal(S("BIT"), "unknown"); assert.equal(S("XYZ"), "unknown");
   assert.equal(S("WATER"), "water");
+  // Compound codes: paved only when every part is known (owner: TRTD combinations and PEM paved)
+  for (const c of ["ASPH-CONC", "ASPH-TRTD", "PEM", "ASPH-E", "CONC-F", "ASPHALT/CONCRETE"]) assert.equal(S(c), null, c);
+  for (const c of ["Concrete Rooftop", "CON-ROOF", "MET/CON", "CON/MET", "STEEL-CONC", "OLD ASP", "Demo'd asphalt", "concrete blocks",
+    "ASPH-L", "ASPH-PSP", "CONC-ICE", "TRTD", "TRTD-ASPH", "G-ASPH", "OIL&CHIP-T", "PSP"]) assert.equal(S(c), "unknown", c);
   const b = build([{ ident: "KS1" }, { ident: "KS2", type: "closed" }],
     [{ ap: "KS1", surf: "TURF-DIRT" }, { ap: "KS1", le: "09", he: "27", surf: "WATER" }, { ap: "KS1", le: "04", he: "22", closed: 1 }, { ap: "KS2" }]);
   assert.equal(rec(b, "KS1")[3].length, 1); assert.equal(rec(b, "KS1")[3][0][9], "dirt");
@@ -258,13 +262,34 @@ test("install: a generation under an hour old is never removed (another device m
 
 test("update lock: a second update within 10 minutes is refused; a stale lock is not", async () => {
   const fm = memFS();
-  const unlock = D(fm).takeUpdateLock(fm);
+  const lock = D(fm).takeUpdateLock(fm);
   assert.throws(() => D(fm).takeUpdateLock(fm), (e) => e.stage === "busy");
-  unlock();
-  const u2 = D(fm).takeUpdateLock(fm); u2();
+  lock.release();
+  D(fm).takeUpdateLock(fm).release();
   fm.files.set("/docs/Airport Data/update-lock.json", JSON.stringify({ started: new Date(Date.now() - 11 * 60000).toISOString(), id: "old" }));
-  D(fm).takeUpdateLock(fm)();
+  D(fm).takeUpdateLock(fm).release();
   assert.ok(!fm.files.has("/docs/Airport Data/update-lock.json"));
+});
+
+test("update lock: renewed while working (an old start with recent activity still blocks); another device taking it stops the switch", async () => {
+  const fm = memFS();
+  const L = "/docs/Airport Data/update-lock.json";
+  fm.files.set(L, JSON.stringify({ started: new Date(Date.now() - 3600000).toISOString(), beat: new Date().toISOString(), id: "ipad" }));
+  assert.throws(() => D(fm).takeUpdateLock(fm), (e) => e.stage === "busy");
+  fm.files.delete(L);
+  const lock = D(fm).takeUpdateLock(fm);
+  const t0 = JSON.parse(fm.files.get(L)).beat;
+  await new Promise((r) => setTimeout(r, 5));
+  lock.beat();
+  assert.ok(JSON.parse(fm.files.get(L)).beat > t0);
+  // Another device's lock arrives: the install doesn't switch, its new folder is dropped
+  await D(fm).install(fm, built("20261201T000000Z"), null, lock.beat);
+  fm.files.set(L, JSON.stringify({ started: new Date().toISOString(), beat: new Date().toISOString(), id: "ipad" }));
+  await assert.rejects(D(fm).install(fm, built("20261208T000000000Z"), "20261201T000000Z", lock.beat), (e) => e.stage === "busy");
+  assert.equal(JSON.parse(fm.files.get("/docs/Airport Data/current.json")).gen, "20261201T000000Z");
+  assert.ok(!fm.dirs.has("/docs/Airport Data/gen-20261208T000000000Z"));
+  lock.release();
+  assert.ok(fm.files.has(L));                                                   // not ours: kept
 });
 
 test("install: a failed write leaves the data in use untouched and says so", async () => {

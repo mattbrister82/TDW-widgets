@@ -188,9 +188,19 @@ export function buildTemplate(tpl, name = tpl) {
 }
 
 // release.json for the scripts in dir (default scripts/) and manifest.json: deterministic text
+export const SCRIPT_NAME = /^(TDW [A-Za-z0-9][A-Za-z0-9 -]{0,40}|Airport Directory|Update TDW Widgets)$/;
 export function releaseJson(root = ROOT) {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
   if (!/^\d{4}-\d{2}-\d{2} #\d+$/.test(String(manifest.version))) throw new Error(`manifest.json: version "${manifest.version}" isn't "YYYY-MM-DD #N"`);
+  // The names Update TDW Widgets accepts (NAME_OK in src/widgets/updater.js): TDW's own, each once
+  // (iCloud folders ignore case), and it must be there itself
+  if (!Array.isArray(manifest.scripts) || !manifest.scripts.includes("Update TDW Widgets")) throw new Error("manifest.json: scripts must include Update TDW Widgets");
+  const seen = new Set();
+  for (const name of manifest.scripts) {
+    if (typeof name !== "string" || !SCRIPT_NAME.test(name)) throw new Error(`manifest.json: script name ${JSON.stringify(name)} isn't one Update TDW Widgets installs ("TDW ...", "Airport Directory", "Update TDW Widgets")`);
+    if (seen.has(name.toLowerCase())) throw new Error(`manifest.json: ${name} listed twice`);
+    seen.add(name.toLowerCase());
+  }
   const files = {};
   for (const name of manifest.scripts) {
     const p = path.join(root, "scripts", `${name}.js`);

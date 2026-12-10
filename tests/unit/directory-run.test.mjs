@@ -161,7 +161,7 @@ test("Airport Directory: an FAA cycle published early is not used before 0901Z o
   fs.writeFileSync(path.join(root2, "Airport Data", "update-lock.json"), JSON.stringify({ started: new Date(Date.UTC(2026, 11, 20, 0, 5)).toISOString(), id: "x" }));
   const before = fs.readFileSync(path.join(root2, "Airport Data", "current.json"), "utf8");
   const r4 = await runOnce(root2, { ...f3, "airports.csv": AIRPORTS, "runways.csv": RUNWAYS }, Date.UTC(2026, 11, 20, 0, 10));
-  assert.equal(r4.title, "Update failed"); assert.match(r4.message, /Another update started less than 10 minutes ago/);
+  assert.equal(r4.title, "Update failed"); assert.match(r4.message, /Another update is running \(on this or another device; started or last active under 10 minutes ago\)/);
   assert.match(r4.message, /Nothing in use was changed/);
   assert.equal(fs.readFileSync(path.join(root2, "Airport Data", "current.json"), "utf8"), before);
   fs.rmSync(root, { recursive: true }); fs.rmSync(root2, { recursive: true });

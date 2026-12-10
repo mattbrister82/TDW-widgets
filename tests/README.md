@@ -49,7 +49,10 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
   previous version, already up to date, a bad or missing download and a release that doesn't check
   out (nothing changed), a failed write (put back), an install cut short (finished, or undone),
   undo, a mixed set repaired, a script still arriving from iCloud, another update running, and the
-  real `release.json` against the real scripts. `unit/build.test.mjs` checks `release.json` and the
+  real `release.json` against the real scripts. Also: rollback and undo removing scripts the update
+  added, the lock taken before recovery and renewed while working, another device taking over
+  mid-install, an undo cut short and finished, the journal or lock still arriving from iCloud,
+  put-back failures reported as such, and `release.json` with duplicate, unexpected or unsafe names. `unit/build.test.mjs` checks `release.json` and the
   tag name.
 - `files` (a case option) puts files in the simulated documents folder before a run, e.g. Airport
   Directory data in the schema 3, 2 or schema 1 layout for the `*-dir3` / `*-dir2` / `*-dir1` cases (made up).
