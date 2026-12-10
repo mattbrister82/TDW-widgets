@@ -49,7 +49,7 @@ async function runOnce(root, files, now) {
   const G = {
     FileManager: { iCloud: () => fsm, local: () => fsm },
     Request: class { constructor(u) { this.url = u; } async loadString() {
-      const t = files[this.url.split("/").pop()];
+      const t = files[this.url] ?? files[this.url.split("/").pop()];
       this.response = { statusCode: t === undefined ? 404 : 200, headers: { "Last-Modified": "Tue, 08 Dec 2026 06:00:00 GMT" } };
       return t === undefined ? "Not Found" : t; } },
     Alert: class { addAction() {} async present() { title = this.title; message = this.message; } },
@@ -125,4 +125,44 @@ test("Airport Directory with FAA data: merged with OurAirports, checked against 
   assert.equal(r4.title, "Update failed"); assert.match(r4.message, /older than the one in use/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(base, "current.json"), "utf8")), p1);
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("Airport Directory: an FAA cycle published early is not used before 0901Z on its date, and is reported", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-dir-"));
+  const base = path.join(root, "Airport Data");
+  // Both cycles published, files addressed by their full download links
+  const two = {};
+  const list = [];
+  for (const c of ["2026-11-26", "2026-12-24"]) {
+    const f = faaRelease(c), rel = JSON.parse(f["releases?per_page=30"])[0];
+    list.push(rel);
+    for (const a of rel.assets) two[a.browser_download_url] = f[a.name];
+  }
+  const files = { ...two, "releases?per_page=30": JSON.stringify(list), "airports.csv": AIRPORTS, "runways.csv": RUNWAYS };
+  const cycleInUse = () => {
+    const p = JSON.parse(fs.readFileSync(path.join(base, "current.json"), "utf8"));
+    return JSON.parse(fs.readFileSync(path.join(base, `gen-${p.gen}`, "manifest.json"), "utf8")).sources.faa.cycle;
+  };
+  const r1 = await runOnce(root, files, Date.UTC(2026, 11, 20));
+  assert.equal(r1.title, "Airport Directory updated", r1.message);
+  assert.equal(cycleInUse(), "2026-11-26");
+  assert.match(r1.message, /Next FAA cycle 2026-12-24 is published but not in effect until 0901Z on 2026-12-24/);
+  const r2 = await runOnce(root, files, Date.UTC(2026, 11, 24, 9, 1));
+  assert.equal(r2.title, "Airport Directory updated", r2.message);
+  assert.equal(cycleInUse(), "2026-12-24");
+  assert.doesNotMatch(r2.message, /Next FAA cycle/);
+  // Only a future cycle published and none in use: OurAirports installed, FAA reported as not yet in effect
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-dir-"));
+  const f3 = faaRelease("2026-12-24");
+  const r3 = await runOnce(root2, { ...f3, "airports.csv": AIRPORTS, "runways.csv": RUNWAYS }, Date.UTC(2026, 11, 20));
+  assert.equal(r3.title, "Airport Directory updated", r3.message);
+  assert.match(r3.message, /FAA data not added: FAA data: no FAA data set in effect yet \(cycle 2026-12-24 takes effect at 0901Z on 2026-12-24\)/);
+  // Another update in progress (lock): nothing changed
+  fs.writeFileSync(path.join(root2, "Airport Data", "update-lock.json"), JSON.stringify({ started: new Date(Date.UTC(2026, 11, 20, 0, 5)).toISOString(), id: "x" }));
+  const before = fs.readFileSync(path.join(root2, "Airport Data", "current.json"), "utf8");
+  const r4 = await runOnce(root2, { ...f3, "airports.csv": AIRPORTS, "runways.csv": RUNWAYS }, Date.UTC(2026, 11, 20, 0, 10));
+  assert.equal(r4.title, "Update failed"); assert.match(r4.message, /Another update started less than 10 minutes ago/);
+  assert.match(r4.message, /Nothing in use was changed/);
+  assert.equal(fs.readFileSync(path.join(root2, "Airport Data", "current.json"), "utf8"), before);
+  fs.rmSync(root, { recursive: true }); fs.rmSync(root2, { recursive: true });
 });

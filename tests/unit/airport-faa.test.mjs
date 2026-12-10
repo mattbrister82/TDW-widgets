@@ -9,7 +9,7 @@ import { loadCore } from "./load-core.mjs";
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const same = (a, b, m) => assert.deepEqual(plain(a), plain(b), m);
 
-const F = loadCore(["core/airport-data.js", "core/airport-import.js", "core/airport-faa.js"],
+const F = loadCore(["core/airport-data.js", "core/airport-import.js", "core/sha256.js", "core/airport-faa.js"],
   ["sha256Hex", "utf8Bytes", "pickFaaRelease", "checkFaaSet", "mergeAirportData"], { NET_OK: () => true });
 // The shared airport code, with a way to read the SITE that applyRecord sets
 const A = loadCore(["core/airport.js"], ["applyRecord", "rwyRecordOk", "offlineRecord", "faaDeclared", "compassPairOk", "getSite: () => SITE"],
@@ -26,11 +26,26 @@ test("SHA-256 and UTF-8 byte count match Node's for ASCII, accents, emoji and bl
 test("release pick: newest airport-data-<cycle> with both files; drafts, pre-releases and others never", () => {
   const rel = (tag, extra = {}) => ({ tag_name: tag, draft: false, prerelease: false, assets: [
     { name: "airport-data.json", browser_download_url: `u/${tag}/s` }, { name: "airport-data-manifest.json", browser_download_url: `u/${tag}/m` }], ...extra });
+  const NOW = Date.UTC(2027, 1, 1);
   const r = F.pickFaaRelease([rel("v2026-12-09"), rel("airport-data-2026-10-29"), rel("airport-data-2026-11-26"),
-    rel("airport-data-2026-12-24", { draft: true }), rel("airport-data-2027-01-21", { prerelease: true }), rel("airport-data-2026-12-24x")]);
+    rel("airport-data-2026-12-24", { draft: true }), rel("airport-data-2027-01-21", { prerelease: true }), rel("airport-data-2026-12-24x")], NOW).release;
   assert.equal(r.cycle, "2026-11-26"); assert.equal(r.setUrl, "u/airport-data-2026-11-26/s");
-  assert.equal(F.pickFaaRelease([{ ...rel("airport-data-2026-11-26"), assets: [] }]), null);
-  assert.equal(F.pickFaaRelease("nope"), null);
+  assert.equal(F.pickFaaRelease([{ ...rel("airport-data-2026-11-26"), assets: [] }], NOW).release, null);
+  assert.equal(F.pickFaaRelease("nope", NOW).release, null);
+});
+
+test("release pick: a cycle published early is not used before 0901Z on its date", () => {
+  const rel = (tag) => ({ tag_name: tag, draft: false, prerelease: false, assets: [
+    { name: "airport-data.json", browser_download_url: `u/${tag}/s` }, { name: "airport-data-manifest.json", browser_download_url: `u/${tag}/m` }] });
+  const list = [rel("airport-data-2026-11-26"), rel("airport-data-2026-12-24")];
+  let p = F.pickFaaRelease(list, Date.UTC(2026, 11, 20));
+  assert.equal(p.release.cycle, "2026-11-26"); assert.equal(p.pending, "2026-12-24");
+  p = F.pickFaaRelease(list, Date.UTC(2026, 11, 24, 9, 0, 59));               // 0900:59Z: not yet
+  assert.equal(p.release.cycle, "2026-11-26"); assert.equal(p.pending, "2026-12-24");
+  p = F.pickFaaRelease(list, Date.UTC(2026, 11, 24, 9, 1));                   // 0901Z: in effect
+  assert.equal(p.release.cycle, "2026-12-24"); assert.equal(p.pending, null);
+  p = F.pickFaaRelease([rel("airport-data-2026-12-24")], Date.UTC(2026, 11, 20));   // only a future one: none
+  assert.equal(p.release, null); assert.equal(p.pending, "2026-12-24");
 });
 
 // A set of n airports with one runway each, and its manifest
@@ -52,6 +67,16 @@ test("set check: size, SHA-256, schema, cycle, counts, minimums, never an older 
   assert.match(F.checkFaaSet(text.replace('"N"', '"M"'), man).problems.join(), /SHA-256/);
   assert.match(F.checkFaaSet(text, { ...man, counts: { ...man.counts, runways: 1 } }).problems.join(), /runways, manifest says 1/);
   assert.match(F.checkFaaSet(text, { ...man, schema: 2 }).problems.join(), /not schema 3/);
+  // Release tag, manifest cycle and the FAA effective date agree; not before it's in effect
+  assert.equal(F.checkFaaSet(text, man, null, "airport-data-2026-11-26", Date.UTC(2026, 11, 9)).ok, true);
+  assert.equal(F.checkFaaSet(text, { ...man, effective: "2026/11/26" }, null, "airport-data-2026-11-26").ok, true);   // FAA's EFF_DATE form
+  assert.match(F.checkFaaSet(text, man, null, "airport-data-2026-12-24").problems.join(), /release airport-data-2026-12-24 holds cycle 2026-11-26/);
+  assert.match(F.checkFaaSet(text, { ...man, cycle: "2026-12-24" }).problems.join(), /not the manifest's cycle/);
+  assert.match(F.checkFaaSet(text, { ...man, effective: "2026/12/24" }).problems.join(), /effective date/);
+  const eff = setOf(13400, "2026-11-26"), effText = eff.text.replace('"effective":"2026-11-26"', '"effective":"2026/10/29"');
+  const effMan = { ...eff.man, bytes: Buffer.byteLength(effText), sha256: crypto.createHash("sha256").update(effText).digest("hex") };
+  assert.match(F.checkFaaSet(effText, effMan).problems.join(), /effective date 2026\/10\/29 isn't cycle 2026-11-26/);
+  assert.match(F.checkFaaSet(text, man, null, "airport-data-2026-11-26", Date.UTC(2026, 10, 26, 9)).problems.join(), /isn't in effect yet/);
   const small = setOf(500);
   assert.match(F.checkFaaSet(small.text, small.man).problems.join(), /only 500 airports/);
 });

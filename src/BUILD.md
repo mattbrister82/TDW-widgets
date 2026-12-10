@@ -10,8 +10,10 @@ node --test tests/unit/*.test.mjs   # unit tests of the shared code
 node tests/run.mjs            # runs every test case and compares with tests/snapshots/
 ```
 
-Then bump `version` in `manifest.json`. `Update TDW Widgets.js` is not generated; edit it directly
-in `scripts/`. `Airport Directory.js` is generated (since December 2026) from `src/widgets/directory.js`.
+For a release, bump `version` in `manifest.json` (with the owner's approval) and build again: the build
+also writes `release.json` (each script's size and SHA-256), which `--check` compares. Every script is
+generated: `Airport Directory.js` from `src/widgets/directory.js`, `Update TDW Widgets.js` from
+`src/widgets/updater.js` (both since December 2026).
 
 ## Where the code lives
 
@@ -20,6 +22,8 @@ in `scripts/`. `Airport Directory.js` is generated (since December 2026) from `s
 | `src/core/airport.js` | Airport and Parameter code, the aviationweather.gov User-Agent (`AWC_AGENT`): NEAREST, backups, airport records, Airport Directory data | Runway, TAF, Large, Perf, Route; NOTAM (a trimmed part) |
 | `src/core/airport-data.js` | Airport Directory data: layout and record format (schema 2), `num`, surface classification, the reader that picks the current, previous or schema 1 data (included inside `core/airport.js`) | Runway, TAF, Large, Perf, Route, NOTAM, Airport Directory |
 | `src/core/airport-import.js` | Airport Directory importer: strict CSV reading, download and record validation, collisions, headings (pure functions) | Airport Directory |
+| `src/core/airport-faa.js` | FAA set on the phone: the release in effect, the set checked against its manifest and tag, the merge with OurAirports | Airport Directory |
+| `src/core/sha256.js` | SHA-256 and UTF-8 byte count (Scriptable has no crypto) | Airport Directory, Update TDW Widgets |
 | `src/core/wind-range.js` | METAR variable wind range and its worst case (included inside `core/airport.js`) | Runway, TAF, Large, Perf, Route |
 | `src/core/wind.js` | Runway wind components (cautious rounding), wind checks, variable-range checks, runway ranking | Runway, Large |
 | `src/core/density-altitude.js` | Density altitude (station pressure, virtual temperature) | Runway, Large |
@@ -39,6 +43,7 @@ in `scripts/`. `Airport Directory.js` is generated (since December 2026) from `s
 | `src/widgets/route.js` | TDW Route's own code; everything shared comes from `src/core/` | |
 | `src/widgets/notam.js` | TDW NOTAM | |
 | `src/widgets/directory.js` | Airport Directory: downloads, versioned install, message | |
+| `src/widgets/updater.js` | Update TDW Widgets: the approved release, checks, backup, journal, undo | |
 
 A widget file is plain JavaScript plus `//@include` and `//@drop` lines that say which code goes
 where; `src/build.mjs` explains them. The build refuses to finish if a top-level name is declared
@@ -55,8 +60,8 @@ no generated script. Small helpers (`readJson`, `writeJson`, `distNm`, `shortId`
 - The build stops with a clear error, writing nothing for that widget, when a step can't be done
   exactly: a marker ("from", "replace", "strip", "drop") not found exactly once, a missing file, an
   include loop, a name declared twice, a leftover directive, or a generated script that doesn't
-  parse as JavaScript. `--check` also builds each widget twice (must be identical) and parses
-  `Update TDW Widgets.js`, which isn't built. The full list is at the
+  parse as JavaScript. `--check` also builds each widget twice (must be identical) and compares
+  `release.json` with the scripts and `manifest.json`. The full list is at the
   top of `src/build.mjs`; the build's own tests are `tests/unit/build.test.mjs`.
 - A change in `src/core/` can change several widgets.
   Run `node tests/run.mjs` and explain every snapshot difference before committing.

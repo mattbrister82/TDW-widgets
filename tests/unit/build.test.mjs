@@ -51,3 +51,21 @@ for (const [what, [text, why]] of Object.entries(fails)) {
 test("parseError reports the line of a syntax error in the script", () => {
   assert.match(B.parseError("const a = 1;\nconst b = ;\n"), /line 2/);
 });
+
+test("release.json: every listed script with its UTF-8 size and SHA-256; the tag name from the version", async () => {
+  const crypto = await import("crypto");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-rel-"));
+  fs.mkdirSync(path.join(root, "scripts"));
+  const text = "// Ñandú ✈︎\n" + "x".repeat(600) + "\nScript.complete();\n";
+  fs.writeFileSync(path.join(root, "scripts", "A.js"), text);
+  fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "2026-12-10 #102", scripts: ["A"] }));
+  const r = JSON.parse(B.releaseJson(root));
+  assert.deepEqual(r, { format: "tdw-release-1", version: "2026-12-10 #102", scripts: ["A"],
+    files: { A: { path: "scripts/A.js", bytes: Buffer.byteLength(text), sha256: crypto.createHash("sha256").update(text).digest("hex") } } });
+  assert.equal(B.releaseTag("2026-12-10 #102"), "scripts-2026-12-10-102");
+  fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "next", scripts: ["A"] }));
+  assert.throws(() => B.releaseJson(root));                                   // not a release version
+  fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "2026-12-10 #102", scripts: ["A", "Missing"] }));
+  assert.throws(() => B.releaseJson(root));                                   // a listed script that isn't there
+  fs.rmSync(root, { recursive: true });
+});

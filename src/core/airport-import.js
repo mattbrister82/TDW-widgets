@@ -155,7 +155,8 @@ function buildAirportData(apText, rwText, opts) {
       r1(e1), r1(e2), surf, src === "number" ? 1 : 0, dl === null ? null : Math.round(dl), dh === null ? null : Math.round(dh), src];
     const prev = a.seen[key];
     if (prev) {
-      if (prev.rec[4] === recd[4]) reject(tag, "runway: duplicate record (one kept)");
+      // The whole record (length, distances, headings, elevations, surface, thresholds), not just the length
+      if (JSON.stringify(prev.rec) === JSON.stringify(recd)) reject(tag, "runway: duplicate record (one kept)");
       else { reject(tag, "runway: contradictory duplicate records (neither kept)"); prev.bad = true; }
       continue;
     }

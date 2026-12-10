@@ -1,0 +1,56 @@
+{
+  "format": "tdw-release-1",
+  "version": "2026-12-09 #102",
+  "scripts": [
+    "TDW Runway",
+    "TDW TAF",
+    "TDW Large",
+    "TDW Perf",
+    "TDW Route",
+    "TDW NOTAM",
+    "Airport Directory",
+    "Update TDW Widgets"
+  ],
+  "files": {
+    "TDW Runway": {
+      "path": "scripts/TDW Runway.js",
+      "bytes": 99048,
+      "sha256": "a4d28e4ccd515d9a198c9b0ff8a77dff241cb3bcd5032cbb8a6e5a7eff4af23a"
+    },
+    "TDW TAF": {
+      "path": "scripts/TDW TAF.js",
+      "bytes": 135003,
+      "sha256": "4d1c982591f56b2c31ed4b74426bcf19e741633a27a84d6861641cf7d2395fc8"
+    },
+    "TDW Large": {
+      "path": "scripts/TDW Large.js",
+      "bytes": 158978,
+      "sha256": "8a5520dbe7c9e2a514577fd66535357725d17e127e5d08d59daea482e8e4f1ee"
+    },
+    "TDW Perf": {
+      "path": "scripts/TDW Perf.js",
+      "bytes": 126864,
+      "sha256": "c910309b7a580bcb84a9fd122be445dc14ac1314491e822e3fc812c42f359bb7"
+    },
+    "TDW Route": {
+      "path": "scripts/TDW Route.js",
+      "bytes": 217438,
+      "sha256": "48c9943ffe39e94a87cfb073e33418a137d6672dbd1188a1177fea3574b60dab"
+    },
+    "TDW NOTAM": {
+      "path": "scripts/TDW NOTAM.js",
+      "bytes": 97529,
+      "sha256": "6d6aed6c4e6c96cf447acb858b83be17678fe4882cf4099b9ef3854909f900cb"
+    },
+    "Airport Directory": {
+      "path": "scripts/Airport Directory.js",
+      "bytes": 52951,
+      "sha256": "b41d05dd7a59ebe5e2299e2d38276de02504f7be760498cf172176fc67dd9a0e"
+    },
+    "Update TDW Widgets": {
+      "path": "scripts/Update TDW Widgets.js",
+      "bytes": 21906,
+      "sha256": "763fcdc4535ed7904da654580d14780b8b0e01fcaf66199c0aa826d44ad3a4a4"
+    }
+  }
+}

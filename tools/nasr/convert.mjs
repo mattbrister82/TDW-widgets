@@ -206,6 +206,8 @@ export function convertNasr(texts, opts = {}) {
   if (rwys < mins.runways) problems.push(`only ${rwys} runways (expected over ${mins.runways})`);
   if (endCount < mins.ends) problems.push(`only ${endCount} runway ends (expected over ${mins.ends})`);
   if (effs.size !== 1) problems.push(`${FILES.base}: ${effs.size} different EFF_DATE values (${[...effs].slice(0, 3).join(", ")})`);
+  // The FAA's effective date must be the cycle asked for (a file from another cycle is never labelled as this one)
+  if (effs.size === 1 && opts.cycle && [...effs][0].replace(/\//g, "-") !== opts.cycle) problems.push(`${FILES.base}: EFF_DATE ${[...effs][0]} isn't cycle ${opts.cycle}`);
 
   report.counts = { baseRows: p.base.rows.length, rwyRows: p.rwy.rows.length, endRows: p.end.rows.length,
     airports: apCount, runways: rwys, ends: endCount, runwaysMissingAnEnd: halfRwys, rwyOrphans, endOrphans };

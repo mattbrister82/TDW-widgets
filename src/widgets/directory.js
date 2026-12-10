@@ -32,6 +32,8 @@ let NET_OK = () => true;           // used by the shared reader (no time limit h
 
 //@include {"file": "core/airport-import.js"}
 
+//@include {"file": "core/sha256.js"}
+
 //@include {"file": "core/airport-faa.js"}
 
 // One file, with its HTTP status and Last-Modified date. Throws on a failed request.
@@ -60,8 +62,9 @@ async function downloadBoth() {
   throw Object.assign(new Error(`Download failed: ${errors.join("; ")}`), { stage: "download" });
 }
 
-// The FAA set: newest release, its manifest, then the set, checked. Throws with stage "faa".
-async function downloadFaa(prevCycle) {
+// The FAA set: the newest release in effect now, its manifest, then the set, checked. Throws with
+// stage "faa". pending: a newer cycle already published but not yet in effect (reported, not used).
+async function downloadFaa(prevCycle, now) {
   const get = async (url, json) => {
     const req = new Request(url);
     req.timeoutInterval = 120;
@@ -72,14 +75,14 @@ async function downloadFaa(prevCycle) {
     return text;
   };
   try {
-    const rel = pickFaaRelease(JSON.parse(await get(FAA_RELEASES, true)));
-    if (!rel) throw new Error("no published FAA data set found");
+    const { release: rel, pending } = pickFaaRelease(JSON.parse(await get(FAA_RELEASES, true)), now);
+    if (!rel) throw Object.assign(new Error(pending ? `no FAA data set in effect yet (cycle ${pending} takes effect at 0901Z on ${pending})` : "no published FAA data set found"), { pending });
     const manifest = JSON.parse(await get(rel.manifestUrl, false));
     const text = await get(rel.setUrl, false);
-    const c = checkFaaSet(text, manifest, prevCycle);
-    if (!c.ok) throw new Error(c.problems.join("; "));
-    return { set: c.set, manifest, tag: rel.tag };
-  } catch (e) { throw Object.assign(new Error(`FAA data: ${e.message || e}`), { stage: "faa" }); }
+    const c = checkFaaSet(text, manifest, prevCycle, rel.tag, now);
+    if (!c.ok) throw Object.assign(new Error(c.problems.join("; ")), { pending });
+    return { set: c.set, manifest, tag: rel.tag, pending };
+  } catch (e) { throw Object.assign(new Error(`FAA data: ${e.message || e}`), { stage: "faa", pending: e.pending || null }); }
 }
 
 // The data in use: OurAirports counts (to catch a much smaller, broken download), FAA cycle
@@ -94,8 +97,32 @@ async function inUse(fm) {
   return { oa: { airports: num(s.meta.airports), runways: s.schema === 2 ? num(s.meta.runways) : null }, faa: null, hasOa: true };
 }
 
-// Writes a generation, reads it back, then switches current.json to it. Returns the folder's size.
-async function install(fm, built) {
+// One update at a time: a lock in the data folder (shared through iCloud), for UPDATE_LOCK_MIN
+const UPDATE_LOCK_MIN = 10;
+const KEEP_NEW_GEN_MS = 3600000;            // a generation under an hour old is never removed (another device's)
+function takeUpdateLock(fm) {
+  const base = fm.joinPath(fm.documentsDirectory(), AIRPORT_DATA_DIR);
+  if (!fm.fileExists(base)) fm.createDirectory(base, true);
+  const f = fm.joinPath(base, "update-lock.json");
+  let l = null;
+  try { l = fm.fileExists(f) ? JSON.parse(fm.readString(f)) : null; } catch (e) { l = null; }
+  const age = l ? Date.now() - Date.parse(l.started) : NaN;
+  if (l && age >= 0 && age < UPDATE_LOCK_MIN * 60000) {
+    throw Object.assign(new Error(`Another update started less than ${UPDATE_LOCK_MIN} minutes ago (on this or another device). Try again later`), { stage: "busy" });
+  }
+  const me = { started: new Date().toISOString(), id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+  fm.writeString(f, JSON.stringify(me));
+  return () => { try { const c = JSON.parse(fm.readString(f)); if (c && c.id === me.id) fm.remove(f); } catch (e) { /* expires */ } };
+}
+// A generation's time from its name ("20261209T220000Z" or, from now on, "20261209T220000123Z"); NaN if unreadable
+function genTime(g) {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})?Z$/.exec(String(g || ""));
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], +(m[7] || 0)) : NaN;
+}
+
+// Writes a generation, reads it back, then switches current.json to it, unless another update
+// switched it meanwhile (startGen: current.json's generation when this run began). Returns the size.
+async function install(fm, built, startGen) {
   const base = fm.joinPath(fm.documentsDirectory(), AIRPORT_DATA_DIR);
   if (!fm.fileExists(base)) fm.createDirectory(base, true);
   const gen = built.manifest.gen, dir = fm.joinPath(base, `gen-${gen}`);
@@ -122,6 +149,10 @@ async function install(fm, built) {
   // Switch: the previous generation stays as the fallback
   const ptrPath = fm.joinPath(base, "current.json");
   const old = await dataJson(fm, ptrPath);
+  if ((old && genOk(old.gen) ? old.gen : null) !== (startGen || null)) {
+    try { fm.remove(dir); } catch (e) { /* removed later */ }
+    throw Object.assign(new Error("Another update finished while this one was running: its data is kept"), { stage: "conflict" });
+  }
   const previous = old && genOk(old.gen) && old.gen !== gen ? old.gen : null;
   try {
     fm.writeString(ptrPath, JSON.stringify({ schema: AIRPORT_DATA_SCHEMA, gen, previous, switched: new Date().toISOString() }));
@@ -132,7 +163,8 @@ async function install(fm, built) {
   // Older generations removed only now; the schema 1 files stay for scripts not yet updated
   try {
     for (const n of fm.listContents(base)) {
-      if (/^gen-/.test(n) && n !== `gen-${gen}` && n !== `gen-${previous}`) { try { fm.remove(fm.joinPath(base, n)); } catch (e) { /* next run */ } }
+      const t = genTime(n.slice(4));
+      if (/^gen-/.test(n) && n !== `gen-${gen}` && n !== `gen-${previous}` && Number.isFinite(t) && Date.now() - t > KEEP_NEW_GEN_MS) { try { fm.remove(fm.joinPath(base, n)); } catch (e) { /* next run */ } }
     }
   } catch (e) { /* next run */ }
   // The data folders much older versions used (one had this script's name and showed up as a
@@ -148,7 +180,15 @@ async function run() {
   let fm, icloud = true;
   try { fm = FileManager.iCloud(); fm.documentsDirectory(); } catch (e) { fm = FileManager.local(); icloud = false; }
   const now = Date.now();
-  const gen = new Date(now).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  // Milliseconds in the name: two devices updating in the same second get different folders
+  const gen = new Date(now).toISOString().replace(/[-:]/g, "").replace(/\.(\d{3})Z$/, "$1Z");
+  const unlock = takeUpdateLock(fm);
+  try { return await runLocked(fm, icloud, now, gen); } finally { unlock(); }
+}
+
+async function runLocked(fm, icloud, now, gen) {
+  const ptr = await dataJson(fm, fm.joinPath(fm.joinPath(fm.documentsDirectory(), AIRPORT_DATA_DIR), "current.json"));
+  const startGen = ptr && genOk(ptr.gen) ? ptr.gen : null;
   const cur = await inUse(fm);
   // OurAirports
   let oa = null, oaErr = null;
@@ -163,7 +203,8 @@ async function run() {
   } catch (e) { oaErr = e.message || String(e); }
   // FAA
   let faa = null, faaErr = null;
-  try { faa = await downloadFaa(cur.faa && cur.faa.cycle); } catch (e) { faaErr = e.message || String(e); }
+  let faaPending = null;
+  try { faa = await downloadFaa(cur.faa && cur.faa.cycle, now); faaPending = faa.pending; } catch (e) { faaErr = e.message || String(e); faaPending = e.pending || null; }
   if (!oa && !faa) throw Object.assign(new Error(`${faaErr}\n${oaErr}`), { stage: "download" });
   // One failed: only when the data in use doesn't have that source either (never a downgrade)
   if (!faa && cur.faa) throw Object.assign(new Error(`${faaErr}\n(OurAirports alone would replace the FAA data in use: not installed)`), { stage: "validate" });
@@ -184,13 +225,13 @@ async function run() {
     airports: st.faaAirports + st.oaAirports, runways: st.faaRunways + st.oaRunways, ambiguousCodes: st.ambiguous,
     files: Object.fromEntries(Object.entries(merged.shards).map(([c, x]) => [c, Object.keys(x).length])),
   };
-  const r = await install(fm, { shards: merged.shards, manifest });
-  return { m: manifest, oa, faa, bytes: r.bytes, icloud };
+  const r = await install(fm, { shards: merged.shards, manifest }, startGen);
+  return { m: manifest, oa, faa, bytes: r.bytes, icloud, faaPending };
 }
 
 const al = new Alert();
 try {
-  const { m, oa, faa, bytes, icloud } = await run();
+  const { m, oa, faa, bytes, icloud, faaPending } = await run();
   const f = (n) => Number(n).toLocaleString("en-US");
   const s = m.sources;
   const rej = oa ? Object.values(oa.manifest.validation.rejected).reduce((x, y) => x + y, 0) : 0;
@@ -200,6 +241,7 @@ try {
     (s.faa ? `\nFAA data: cycle ${s.faa.cycle}, ${f(s.faa.airports)} airports, ${f(s.faa.runways)} runways (checked against its SHA-256).` : `\nFAA data not added: ${s.faaError}`) +
     (s.oa ? `\nOurAirports: ${f(s.oa.kept)} airports the FAA data doesn't have` + `, downloaded ${new Date(m.downloaded).toLocaleDateString()} (not FAA-verified).`
       : `\nOurAirports not added: ${s.oaError}`) +
+    (faaPending && (!s.faa || faaPending > s.faa.cycle) ? `\nNext FAA cycle ${faaPending} is published but not in effect until 0901Z on ${faaPending}: run this again then.` : "") +
     `\n${rej ? `${f(rej)} OurAirports records or values not used (details in manifest.json). ` : ""}` +
     `${m.ambiguousCodes ? `${m.ambiguousCodes} codes shared by several airports: use the ICAO or FAA code for those. ` : ""}` +
     `\nAdvisory only: not a navigation database.`;
