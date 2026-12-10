@@ -117,7 +117,12 @@ comparison tries altitudes that fit the rule when the direction is clear.
   never the suggested runway. Over 3,600 lb, a field above 10,000 ft or below −40 °C (AFM limitations) it shows no
   numbers. Confirm with the AFM.
 - TDW Route: icing from the model is a rough estimate (cloud at 0 to −16 °C), not the FAA icing
-  forecast; turbulence comes only from advisories and PIREPs; terrain is sampled along the
+  forecast (CIP/FIP); where the model has no cloud or temperature, icing is "unknown", never "none";
+  turbulence comes only from advisories and PIREPs (no GTG; see
+  `docs/route-icing-turbulence-feasibility.md`); model values are checked, interpolated between
+  forecast hours and model points, never taken from levels under the terrain, and marked when
+  partial or estimated; advisory records or altitudes that can't be read are counted under "Not
+  checked"; terrain is sampled along the
   centerline with no obstacles; climb, cruise (75% default, A/C on, Enhanced Vision) and fuel come
   from the SR22T AFM Section 5 tables (manufacturer data marked not FAA approved; the cruise table is
   for 3,400 lb; gray "may not be achievable" cells and temperatures outside the table are flagged),

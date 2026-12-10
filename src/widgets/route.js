@@ -98,7 +98,9 @@ const DESCENT_KTAS = 170;        // average true airspeed in the descent (estima
 const DEFAULT_ALT_FT = 12000;    // when Parameter gives no altitude (shown as assumed)
 const CORRIDOR_NM = 25;          // weather stations this close to the route line are used
 const MAX_STATIONS = 10;         // stations in the surface strip (departure and destination included)
-const MODEL_POINTS = 16;         // points along the route for model clouds, temperatures and winds
+const MODEL_POINTS = 16;         // fewest points along the route for model clouds, temperatures and winds
+const MODEL_MAX_POINTS = 32;     // most (one request; ~1 MB answer at 32 points and 48 hours)
+const MODEL_SPACING_NM = 40;     // wanted spacing: long routes get more points, up to the most
 const FINE_POINTS = 80;          // fewest points along the route (more on long routes: every ~2.5 nm, up to 400)
 const FINE_SPACING_NM = 2.5;     // terrain and AIRMET/SIGMET/CWA sample spacing along the route
 const MAX_ROUTE_NM = 1200;       // longer routes aren't drawn
@@ -288,15 +290,7 @@ function altRuleCheck(alt, legs, aglMax, ifr = false) {
   }
   return r.text ? r : r.need ? r : null;
 }
-// Point inside a polygon ([{lat, lon}], longitudes kept near the point's)
-function inPoly(p, poly) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i].lon, yi = poly[i].lat, xj = poly[j].lon, yj = poly[j].lat;
-    if ((yi > p.lat) !== (yj > p.lat) && p.lon < ((xj - xi) * (p.lat - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
+// Areas (polygons, holes, MultiPolygons, the 180° line): core/areas.js
 // Station name as shown: KSJT -> SJT, KT82 -> T82 (US K-prefixed codes)
 const disp = (id) => String(id || "").replace(/^K(?=[A-Z0-9]{3}$)/, "");
 const posOk = (la, lo) => num(la) !== null && num(lo) !== null && Math.abs(num(la)) <= 90 && Math.abs(num(lo)) <= 180 && !(num(la) === 0 && num(lo) === 0);
@@ -485,7 +479,9 @@ async function loadGairmets(key, pts, arrMs) {
   const list = cur.filter(Boolean).flatMap((x) => x.list);
   const all = cur.filter(Boolean).flatMap((x) => x.times);
   const bases = cur.filter((x) => x && x.base !== null).map((x) => x.base);
-  if (!all.length) return { list, partial: cur.some((x) => x === null), end: null };
+  // snaps: every snapshot time answered (a snapshot with no areas still counts: nothing then)
+  const snaps = new Set(all);
+  if (!all.length) return { list, partial: cur.some((x) => x === null), end: null, snaps: [] };
   let end = Math.max(...all);
   const base = bases.length ? Math.min(...bases) : Math.min(...all);
   for (const f of [3, 6, 9, 12]) {
@@ -496,9 +492,9 @@ async function loadGairmets(key, pts, arrMs) {
     if (got.some((x) => x === null)) break;                       // incomplete: not counted
     if (!got.some((x) => x.times.some((t) => Math.abs(t - T) < 5 * 60000))) break;   // not that time
     for (const x of got) list.push(...x.list.filter((g) => Math.abs(Date.parse(g.validTime) - T) < 5 * 60000));
-    end = T;
+    end = T; snaps.add(T);
   }
-  return { list, partial: cur.some((x) => x === null), end };
+  return { list, partial: cur.some((x) => x === null), end, snaps: [...snaps].sort((a, b) => a - b) };
 }
 // Domestic SIGMETs (convective, severe icing and turbulence ...)
 async function loadSigmets() {
@@ -715,118 +711,226 @@ function nwsCat(n, ms) {
 }
 
 // ---------- Model at a point ----------
-// Values at altitude ft for model point j at time ms: temperature (°C), cloud (%), wind (dir, kt)
-function modelAt(model, j, ms, ft, groundFt = null) {
-  const h = model[j] && model[j].hourly;
+// Open-Meteo pressure-level forecast (per route point: hourly time in Unix seconds; per level
+// temperature °C, cloud cover %, geopotential height m, wind speed kt, wind direction ° true;
+// freezing_level_height m). Every value is checked before use; one that is missing or out of range
+// is unknown, never 0. Geopotential heights must rise level by level (a level out of order is
+// dropped). Levels under the terrain hold the model's filler values and are never used as air.
+const MODEL_OK = { t: [-90, 60], c: [0, 100], ws: [0, 300], wd: [0, 360], z: [-500, 16000], frz: [0, 8000] };
+const inRange = (v, k) => (v !== null && v >= MODEL_OK[k][0] && v <= MODEL_OK[k][1] ? v : null);
+// Valid levels for model point j, hour k (feet, sorted by height): cached on the model point
+function modelLevels(model, j, k) {
+  const pt = model[j], h = pt && pt.hourly;
   if (!h) return null;
-  let k = 0, best = Infinity;
-  h.time.forEach((t, i) => { const d = Math.abs(t * 1000 - ms); if (d < best) { best = d; k = i; } });
-  if (best > 2 * 3600000) return null;                               // no model hour near enough
-  const lv = LEVELS.map((L) => ({ L, z: num(h[`geopotential_height_${L}hPa`] && h[`geopotential_height_${L}hPa`][k]),
-    t: num(h[`temperature_${L}hPa`] && h[`temperature_${L}hPa`][k]), c: num(h[`cloud_cover_${L}hPa`] && h[`cloud_cover_${L}hPa`][k]),
-    ws: num(h[`wind_speed_${L}hPa`] && h[`wind_speed_${L}hPa`][k]), wd: num(h[`wind_direction_${L}hPa`] && h[`wind_direction_${L}hPa`][k]) }))
-    .filter((x) => x.z !== null).map((x) => ({ ...x, z: x.z * 3.28084 })).sort((a, b) => a.z - b.z);
-  if (lv.length < 2) return null;
-  // Above the highest level read: no values (never stretched past the model's data)
-  if (ft > lv[lv.length - 1].z + 500) return null;
-  let i = lv.findIndex((x) => x.z >= ft);
-  if (i <= 0) i = i === 0 ? 1 : lv.length - 1;
-  const a = lv[i - 1], b = lv[i], f = Math.max(0, Math.min(1, (ft - a.z) / (b.z - a.z || 1)));
-  const lerp = (x, y) => (x === null || y === null ? x ?? y : x + (y - x) * f);
-  const uv = (x) => (x.ws === null || x.wd === null ? null : [-x.ws * Math.sin(x.wd * RAD), -x.ws * Math.cos(x.wd * RAD)]);
-  const ua = uv(a), ub = uv(b);
+  pt._lv = pt._lv || {};
+  if (pt._lv[k] !== undefined) return pt._lv[k];
+  const val = (name) => { const a = h[name]; return Array.isArray(a) ? num(a[k]) : null; };
+  const out = [];
+  for (const L of LEVELS) {                                      // 1000 hPa first: heights must rise
+    const z = inRange(val(`geopotential_height_${L}hPa`), "z");
+    if (z === null || (out.length && z * 3.28084 <= out[out.length - 1].z)) continue;
+    const ws = inRange(val(`wind_speed_${L}hPa`), "ws"), wd = inRange(val(`wind_direction_${L}hPa`), "wd");
+    out.push({ L, z: z * 3.28084, t: inRange(val(`temperature_${L}hPa`), "t"), c: inRange(val(`cloud_cover_${L}hPa`), "c"),
+      ws: ws !== null && wd !== null ? ws : null, wd: ws !== null && wd !== null ? wd : null });
+  }
+  const fz = inRange(val("freezing_level_height"), "frz");
+  return (pt._lv[k] = out.length >= 2 ? { lv: out, frzFt: fz !== null ? fz * 3.28084 : null } : null);
+}
+// The model hours around time ms for point j: [[k, weight], ...]; estimated = outside the hours
+// given (up to 30 min past the first or last: that hour, marked); null = no forecast for that time
+function modelHours(model, j, ms) {
+  const h = model[j] && model[j].hourly;
+  if (!h || !Array.isArray(h.time)) return null;
+  if (!h._t) h._t = h.time.map((t, i) => [num(t), i]).filter(([t], i, a) => t !== null && t > 1e9 && (i === 0 || t > a[i - 1][0])).map(([t, i]) => [t * 1000, i]);
+  const T = h._t;
+  if (!T.length) return null;
+  if (ms <= T[0][0]) return ms >= T[0][0] - 1800000 ? { ks: [[T[0][1], 1]], est: ms < T[0][0] - 60000 } : null;
+  if (ms >= T[T.length - 1][0]) return ms <= T[T.length - 1][0] + 1800000 ? { ks: [[T[T.length - 1][1], 1]], est: ms > T[T.length - 1][0] + 60000 } : null;
+  let i = 1;
+  while (T[i][0] < ms) i++;
+  const [t0, k0] = T[i - 1], [t1, k1] = T[i];
+  if (t1 - t0 > 3 * 3600000) return null;                      // a gap in the hours: not bridged
+  const f = (ms - t0) / (t1 - t0);
+  return { ks: [[k0, 1 - f], [k1, f]], est: false };
+}
+const RAD_M = Math.PI / 180;
+const toUV = (spd, dir) => [-spd * Math.sin(dir * RAD_M), -spd * Math.cos(dir * RAD_M)];
+const fromUV = (u, v) => ({ spd: Math.hypot(u, v), dir: (Math.atan2(-u, -v) / RAD_M + 360) % 360 });
+// Values at altitude ft in one hour's levels. groundFt: the terrain there (levels at or below it
+// aren't air); unknown ground: all levels used, marked estimated. Between two levels a value
+// missing at one of them is used from the other only within the nearer quarter (marked partial).
+// Below the lowest air level (the layer next to the ground): that level's values, the nearest the
+// model has (surface = true; routine near airports, so not counted as estimated).
+function levelValues(L, ft, groundFt) {
+  const air = groundFt === null || groundFt === undefined ? L.lv : L.lv.filter((x) => x.z > groundFt);
+  if (!air.length || ft > air[air.length - 1].z + 500) return null;   // above the model's top: none
+  const q = { est: groundFt === null || groundFt === undefined, partial: false };
+  let a, b, f;
+  if (ft <= air[0].z) { a = b = air[0]; f = 0; if (ft < air[0].z - 100) q.surface = true; }
+  else if (ft >= air[air.length - 1].z) { a = b = air[air.length - 1]; f = 0; }
+  else { const i = air.findIndex((x) => x.z >= ft); a = air[i - 1]; b = air[i]; f = (ft - a.z) / (b.z - a.z); }
+  const lerp = (x, y) => {
+    if (x !== null && y !== null) return x + (y - x) * f;
+    q.partial = true;
+    return x !== null && f <= 0.25 ? x : y !== null && f >= 0.75 ? y : null;
+  };
+  const ua = a.ws !== null ? toUV(a.ws, a.wd) : null, ub = b.ws !== null ? toUV(b.ws, b.wd) : null;
+  let uv = null;
+  if (ua && ub) uv = [ua[0] + (ub[0] - ua[0]) * f, ua[1] + (ub[1] - ua[1]) * f];
+  else { q.partial = true; uv = ua && f <= 0.25 ? ua : ub && f >= 0.75 ? ub : null; }
+  return { t: lerp(a.t, b.t), c: lerp(a.c, b.c), uv, q, air };
+}
+// Freezing levels from one hour's air levels: each change of sign above the ground. More than one =
+// a warm layer aloft, flagged only with cloud (60%+) in or above it (moisture that could fall
+// through it as freezing rain or drizzle); a clear-night surface inversion alone isn't flagged.
+function warmLayer(air) {
+  const a = air.filter((x) => x.t !== null);
+  let n = 0, warm = false;
+  for (let q = 1; q < a.length; q++) if ((a[q - 1].t > 0) !== (a[q].t > 0)) n++;
+  if (n > 1) { const wi = a.findIndex((x, q) => q > 0 && x.t > 0 && a[q - 1].t <= 0); warm = wi > 0 && a.slice(wi).some((x) => x.c !== null && x.c >= ICE_CLOUD_PCT); }
+  return { n, warm };
+}
+// Model values at point j, time ms (between the two hours around it), altitude ft:
+// { t, c, wind, levels, frzFt, frzN, warmAloft, q: { est, partial } } or null (unavailable).
+// A value known in only one of the two hours is used only when that hour is the nearer (partial).
+function modelAt(model, j, ms, ft, groundFt = null) {
+  const hrs = modelHours(model, j, ms);
+  if (!hrs) return null;
+  const got = hrs.ks.map(([k, w]) => { const L = modelLevels(model, j, k); const v = L && levelValues(L, ft, groundFt); return v ? { w, L, v } : { w, miss: true }; });
+  const ok = got.filter((x) => !x.miss);
+  if (!ok.length || ok.reduce((a, x) => a + x.w, 0) < 0.5) return null;
+  const q = { est: hrs.est || ok.some((x) => x.v.q.est), partial: ok.length < got.length || ok.some((x) => x.v.q.partial) };
+  const mix = (get) => {
+    const xs = ok.map((x) => [get(x), x.w]).filter(([v]) => v !== null && v !== undefined);
+    const w = xs.reduce((a, [, ww]) => a + ww, 0);
+    if (xs.length < ok.length) q.partial = true;
+    return w >= 0.5 ? xs.reduce((a, [v, ww]) => a + v * ww, 0) / w : null;
+  };
+  const u = mix((x) => (x.v.uv ? x.v.uv[0] : null)), v = mix((x) => (x.v.uv ? x.v.uv[1] : null));
+  const near = ok.reduce((a, x) => (x.w > a.w ? x : a));
+  const wl = warmLayer(near.v.air);
+  return { t: mix((x) => x.v.t), c: mix((x) => x.v.c), wind: u !== null && v !== null ? fromUV(u, v) : null,
+    levels: near.v.air, frzFt: mix((x) => x.L.frzFt), frzN: wl.n, warmAloft: wl.warm, q };
+}
+// Model values at distance s along the route: between the two model points around it (by
+// distance). A point with no values is left out only when the other is the nearer (partial).
+function wxAt(model, mpts, s, ms, ft, groundFt = null) {
+  if (!model || !mpts.length) return null;
+  let j = mpts.findIndex((p) => p.s >= s);
+  if (j <= 0) return modelAt(model, j === 0 ? 0 : mpts.length - 1, ms, ft, groundFt);
+  const f = (s - mpts[j - 1].s) / (mpts[j].s - mpts[j - 1].s || 1);
+  const a = modelAt(model, j - 1, ms, ft, groundFt), b = modelAt(model, j, ms, ft, groundFt);
+  if (!a || !b) { const x = f < 0.5 ? a : b; if (x) x.q = { ...x.q, partial: true }; return x; }
+  const lin = (x, y) => (x === null || y === null ? (f < 0.5 ? x : y) : x + (y - x) * f);
   let wind = null;
-  if (ua && ub) {
-    const u = ua[0] + (ub[0] - ua[0]) * f, v = ua[1] + (ub[1] - ua[1]) * f;
-    wind = { spd: Math.hypot(u, v), dir: (Math.atan2(-u, -v) / RAD + 360) % 360 };
-  }
-  const fz = num(h.freezing_level_height && h.freezing_level_height[k]);
-  // Freezing levels: each change of sign in the level temperatures above the ground (levels under
-  // the terrain hold filler values). More than one = a warm layer aloft; it's flagged only when the
-  // model also has cloud (60% or more) in or above that warm layer, i.e. moisture that could fall
-  // through it as freezing rain or drizzle. A clear-night surface inversion alone isn't flagged.
-  const air = lv.filter((x) => x.t !== null && (groundFt === null || x.z > groundFt + 100));
-  let frzN = 0, warmAloft = false;
-  for (let q = 1; q < air.length; q++) if ((air[q - 1].t > 0) !== (air[q].t > 0)) frzN++;
-  if (frzN > 1) {
-    const wi = air.findIndex((x, q) => q > 0 && x.t > 0 && air[q - 1].t <= 0);    // bottom of a warm layer aloft
-    warmAloft = wi > 0 && air.slice(wi).some((x) => x.c !== null && x.c >= ICE_CLOUD_PCT);
-  }
-  return { t: lerp(a.t, b.t), c: lerp(a.c, b.c), wind, levels: lv, frzFt: fz !== null ? fz * 3.28084 : null, frzN, warmAloft };
+  if (a.wind && b.wind) { const ua = toUV(a.wind.spd, a.wind.dir), ub = toUV(b.wind.spd, b.wind.dir); wind = fromUV(ua[0] + (ub[0] - ua[0]) * f, ua[1] + (ub[1] - ua[1]) * f); }
+  else wind = f < 0.5 ? a.wind : b.wind;
+  const partial = a.q.partial || b.q.partial || (a.t === null) !== (b.t === null) || (a.c === null) !== (b.c === null) || !a.wind !== !b.wind;
+  return { t: lin(a.t, b.t), c: lin(a.c, b.c), wind, levels: (f < 0.5 ? a : b).levels, frzFt: lin(a.frzFt, b.frzFt),
+    frzN: Math.max(a.frzN, b.frzN), warmAloft: a.warmAloft || b.warmAloft, q: { est: a.q.est || b.q.est, partial } };
 }
 const headwind = (wind, crs) => (wind ? wind.spd * Math.cos((wind.dir - crs) * RAD) : 0);   // + = headwind
 // Ground speed (the wind triangle): groundSpeed() in core/flight-profile.js
 
 // ---------- Hazards ----------
-// Altitude in feet from the feeds: plain feet, or hundreds of feet when small (e.g. 120 = 12,000)
-const ftOf = (v) => { const n = num(v); return n === null ? null : n > 0 && n <= 600 ? n * 100 : n; };
-function sigmetPoly(s) {
-  if (Array.isArray(s.coords)) return s.coords.map((c) => ({ lat: num(c.lat), lon: num(c.lon) })).filter((c) => posOk(c.lat, c.lon));
-  // WKT text or GeoJSON coordinates: lon, lat pairs either way
-  const g = typeof s.geometry === "string" ? s.geometry : s.geometry ? JSON.stringify(s.geometry.coordinates || s.geometry) : "";
-  const nums = (g.match(/-?\d+(\.\d+)?/g) || []).map(Number);
-  const out = [];
-  for (let i = 0; i + 1 < nums.length; i += 2) out.push({ lon: nums[i], lat: nums[i + 1] });   // WKT: lon lat
-  return out.filter((c) => posOk(c.lat, c.lon));
-}
-// Every hazard area along the route at the time you'd be there: [{ kind, label, base, top, idx: [fine point indexes] }]
-// A time from the feeds: seconds, milliseconds or ISO text
+//@include {"file": "core/areas.js"}
+// Altitudes, by feed (from AWC answers, checked against recorded answers, Nov 2026; no guessing
+// by size): G-AIRMET base/top/fzlbase/fzltop are text in hundreds of feet ("120" = 12,000;
+// "SFC"; base "FZL" = the freezing level); SIGMET altitudeLow1/Low2/Hi1/Hi2 and CWA base/top are
+// feet ("BTN FL240 AND FL370" comes as altitudeLow1 24000, altitudeHi2 37000). A value that can't
+// be read, or a feet value from 1 to 999, is unknown: the area is then taken from the surface up
+// (never narrowed) and counted.
+const GAIR_HUNDREDS = (v) => {
+  if (v === null || v === undefined || v === "") return null;
+  const t = String(v).trim().toUpperCase();
+  if (t === "SFC") return 0;
+  if (t === "FZL") return "FZL";
+  return /^\d{1,3}$/.test(t) ? Number(t) * 100 : undefined;           // undefined = unreadable
+};
+const FEET = (v) => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = num(v);
+  return n === null || n < 0 || n > 70000 || (n > 0 && n < 1000) ? undefined : n;
+};
+// A time from the feeds: Unix seconds, milliseconds or ISO text
 const tms = (v) => { const n = num(v); return n !== null ? (n < 1e12 ? n * 1000 : n) : typeof v === "string" ? Date.parse(v) : NaN; };
+// Fine-point indexes inside an area at the time each point is passed (when: ms -> bool). A segment
+// between two points that crosses the area's edge adds both (a narrow area between samples).
+function areaIdx(fine, area, when) {
+  const inside = fine.map((p) => when(p.ms) && inArea(p, area));
+  const idx = new Set();
+  fine.forEach((p, i) => {
+    if (inside[i]) idx.add(i);
+    else if (i && !inside[i - 1] && when(p.ms) && when(fine[i - 1].ms) && segCrossesArea(fine[i - 1], p, area)) { idx.add(i - 1); idx.add(i); }
+  });
+  return [...idx].sort((x, y) => x - y);
+}
+// Every advisory area along the route at the time you'd be there:
+// [{ kind, label, base, top, fzlFt, idx: [fine point indexes], src }] plus counts of what
+// couldn't be read (unread: { gair, sig, cwa }, alt: altitudes unreadable) and of points no
+// G-AIRMET snapshot covers (gairUncovered).
+// gair: { list, snaps: [snapshot times] }. G-AIRMET snapshots are every 3 h; a point uses the
+// snapshot nearest its time, within 90 min; a snapshot with no area for a hazard means none then
+// (an earlier snapshot's area is never carried forward).
 function hazardsAlong(fine, gair, sigs, cwas) {
-  const out = [];
+  const out = [], unread = { gair: 0, sig: 0, cwa: 0 };
+  let altBad = 0;
   const hz = { ICE: "ICE", "TURB-HI": "TURB", "TURB-LO": "TURB", IFR: "IFR", MT_OBSC: "MTN OBSC" };
-  // G-AIRMET snapshots every 3 h: use the one nearest each point's time
-  const groups = {};
-  for (const g of gair || []) {
-    if (!g || !hz[g.hazard] || !Array.isArray(g.coords) || g.coords.length < 3) continue;
-    const vt = Date.parse(g.validTime);
-    if (!Number.isFinite(vt)) continue;
-    const poly = g.coords.map((c) => ({ lat: num(c.lat), lon: num(c.lon) })).filter((c) => posOk(c.lat, c.lon));
-    if (poly.length < 3) continue;
-    (groups[g.hazard] = groups[g.hazard] || []).push({ vt, poly, base: g.base, top: ftOf(g.top), fzlbase: g.fzlbase, fzltop: ftOf(g.fzltop), sev: g.severity });
-  }
-  for (const [h, list] of Object.entries(groups)) {
-    const times = [...new Set(list.map((x) => x.vt))];
-    // One entry per distinct altitude band
-    const bands = {};
-    fine.forEach((p, i) => {
-      let vt = null, d = Infinity;
-      for (const t of times) { const dd = Math.abs(t - p.ms); if (dd < d) { d = dd; vt = t; } }
-      if (d > 2 * 3600000) return;
-      for (const a of list.filter((x) => x.vt === vt && inPoly(p, x.poly))) {
-        const base = a.base === "SFC" ? 0 : a.base === "FZL" ? "FZL" : ftOf(a.base);
-        const k = `${base}|${a.top}`;
-        (bands[k] = bands[k] || { kind: h, label: hz[h], base, top: a.top, idx: new Set() }).idx.add(i);
-      }
-    });
-    for (const b of Object.values(bands)) out.push({ ...b, idx: [...b.idx].sort((x, y) => x - y), src: "G-AIRMET" });
-  }
-  for (const s of sigs || []) {
-    if (!s) continue;
-    const vf = num(s.validTimeFrom) * 1000, vt = num(s.validTimeTo) * 1000;
-    const poly = sigmetPoly(s);
-    if (poly.length < 3 || !Number.isFinite(vf) || !Number.isFinite(vt)) continue;
-    const idx = fine.map((p, i) => (p.ms >= vf - 1800000 && p.ms <= vt && inPoly(p, poly) ? i : -1)).filter((i) => i >= 0);
+  const snaps = gair && Array.isArray(gair.snaps) ? gair.snaps : [];
+  const snapOf = (ms) => { let best = null, d = Infinity; for (const t of snaps) { const dd = Math.abs(t - ms); if (dd < d) { d = dd; best = t; } } return d <= 90 * 60000 ? best : null; };
+  const ptSnap = fine.map((p) => snapOf(p.ms));
+  out.gairUncovered = snaps.length ? ptSnap.filter((t) => t === null).length : 0;
+  const bands = {};
+  for (const g of (gair && gair.list) || []) {
+    if (!g || !hz[g.hazard]) continue;
+    const vt = Date.parse(g.validTime), area = areaOf(g);
+    if (!Number.isFinite(vt) || !area) { unread.gair++; continue; }
+    let base = GAIR_HUNDREDS(g.base), top = GAIR_HUNDREDS(g.top);
+    const fzl = GAIR_HUNDREDS(g.fzlbase);
+    if (base === undefined || top === undefined || top === "FZL") { altBad++; base = 0; top = null; }
+    const at = (ms) => { const sn = snapOf(ms); return sn !== null && Math.abs(sn - vt) < 5 * 60000; };
+    const idx = areaIdx(fine, area, at);
     if (!idx.length) continue;
-    const kind = String(s.hazard || "").toUpperCase();
-    out.push({ kind: `SIG-${kind}`, label: `${kind === "CONV" ? "CONVECTIVE" : kind} SIGMET`, base: ftOf(s.altitudeLow1), top: ftOf(s.altitudeHi1),
-      idx, src: "SIGMET", sev: s.severity });
+    const k = `${g.hazard}|${base}|${top}`;
+    const b = bands[k] = bands[k] || { kind: g.hazard, label: hz[g.hazard], base, top, fzlFt: null, idx: new Set(), src: "G-AIRMET" };
+    idx.forEach((i) => b.idx.add(i));
+    if (base === "FZL" && typeof fzl === "number") b.fzlFt = b.fzlFt === null ? fzl : Math.min(b.fzlFt, fzl);
   }
-  // CWAs: like SIGMETs. Field names read both ways (validTimeFrom/To or validFrom/To; base/top or
-  // altitudeLow1/Hi1); any CWA that can't be read is counted (shown as not checked)
-  let unread = 0;
-  for (const c of cwas || []) {
-    if (!c) continue;
-    const poly = sigmetPoly(c);
-    const vf = tms(c.validTimeFrom ?? c.validFrom), vt = tms(c.validTimeTo ?? c.validTo);
-    if (poly.length < 3 || !Number.isFinite(vf) || !Number.isFinite(vt)) { unread++; continue; }
-    const idx = fine.map((p, i) => (p.ms >= vf - 1800000 && p.ms <= vt && inPoly(p, poly) ? i : -1)).filter((i) => i >= 0);
-    if (!idx.length) continue;
-    const hz = String(c.hazard || "").toUpperCase();
-    out.push({ kind: `CWA-${hz}`, label: `CWA${hz ? ` ${hz}` : ""}`, base: ftOf(c.base ?? c.altitudeLow1 ?? c.bottom), top: ftOf(c.top ?? c.altitudeHi1), idx, src: "CWA" });
-  }
-  out.cwaUnread = (cwas || []).length && unread === (cwas || []).filter(Boolean).length ? unread : 0;
+  for (const b of Object.values(bands)) out.push({ ...b, idx: [...b.idx].sort((x, y) => x - y) });
+  // SIGMETs and CWAs: those in effect now (or starting within 30 min) at the times you'd pass
+  const advisory = (rec, src) => {
+    const area = areaOf(rec);
+    const vf = tms(src === "SIGMET" ? rec.validTimeFrom : rec.validTimeFrom ?? rec.validFrom);
+    const vt = tms(src === "SIGMET" ? rec.validTimeTo : rec.validTimeTo ?? rec.validTo);
+    if (!area || !Number.isFinite(vf) || !Number.isFinite(vt) || vt <= vf) return false;
+    let base, top;
+    if (src === "SIGMET") {
+      const lows = [FEET(rec.altitudeLow1), FEET(rec.altitudeLow2)], highs = [FEET(rec.altitudeHi1), FEET(rec.altitudeHi2)];
+      if ([...lows, ...highs].includes(undefined)) { altBad++; base = 0; top = null; }
+      else { const l = lows.filter((v) => v !== null), h = highs.filter((v) => v !== null); base = l.length ? Math.min(...l) : 0; top = h.length ? Math.max(...h) : null; }
+    } else {
+      base = FEET(rec.base ?? rec.altitudeLow1); top = FEET(rec.top ?? rec.altitudeHi1);
+      if (base === undefined || top === undefined) { altBad++; base = 0; top = null; }
+      base = base ?? 0;
+    }
+    const idx = areaIdx(fine, area, (ms) => ms >= vf - 1800000 && ms <= vt);
+    if (!idx.length) return true;
+    const kind = String(rec.hazard || "").toUpperCase();
+    if (src === "SIGMET") out.push({ kind: `SIG-${kind}`, label: `${kind === "CONVECTIVE" || kind === "CONV" ? "CONVECTIVE" : kind} SIGMET`, base, top, idx, src, sev: rec.severity });
+    else out.push({ kind: `CWA-${kind}`, label: `CWA${kind ? ` ${kind}` : ""}`, base, top, idx, src });
+    return true;
+  };
+  for (const r of sigs || []) if (r && !advisory(r, "SIGMET")) unread.sig++;
+  for (const r of cwas || []) if (r && !advisory(r, "CWA")) unread.cwa++;
+  out.unread = unread; out.altBad = altBad;
   return out;
+}
+// The lower edge of an advisory at a point: the freezing level for "FZL" bases (the lower of the
+// G-AIRMET's own lowest freezing level and the model's there; neither known: the surface)
+function hzBase(h, frzFt) {
+  if (h.base !== "FZL") return h.base ?? 0;
+  const v = [h.fzlFt, frzFt].filter((x) => x !== null && x !== undefined && Number.isFinite(x));
+  return v.length ? Math.min(...v) : 0;
 }
 
 // ---------- Surface strip ----------
@@ -918,7 +1022,7 @@ function drawRoute(ctx) {
   // Model clouds (gray) and estimated icing (blue), per model point and level band
   const colW = (SX1 - SX0) / mpts.length;
   mpts.forEach((p, j) => {
-    const m = modelAt(model || [], j, p.ms, 0);
+    const m = modelAt(model || [], j, p.ms, 0, p.ground ?? null);   // air levels only (none under the terrain)
     if (!m) return;
     const lv = m.levels;
     lv.forEach((L, k) => {
@@ -947,7 +1051,7 @@ function drawRoute(ctx) {
     const color = h.kind === "ICE" ? R.ice : h.kind.startsWith("SIG-") ? R.sigmet : cwa ? R.cwa : R.turb;
     for (const [a, b] of runs(h.idx)) {
       const s0 = Math.max(0, a * step - step / 2), s1 = Math.min(D, b * step + step / 2);
-      const baseFt = h.base === "FZL" ? Math.min(...h.idx.map((i) => fine[i].frzFt ?? 0)) : h.base ?? 0;
+      const baseFt = Math.min(...h.idx.map((i) => hzBase(h, fine[i].frzFt)));
       const topH = h.top ?? topFt;
       dashedRect(dc, X(s0), Y(topH), X(s1) - X(s0), Y(baseFt) - Y(topH), color, h.kind.startsWith("SIG-") || cwa ? 3 : 2);
       if (X(s1) - X(s0) > 40) label(dc, h.kind === "ICE" ? "ICE" : h.kind.startsWith("SIG-") ? h.label.replace(" SIGMET", "") : cwa ? h.label : h.kind.replace("TURB-", "TURB "),
@@ -981,7 +1085,7 @@ function drawRoute(ctx) {
       const g = terrain && terrain[fi] !== null ? terrain[fi] : 0;
       for (let a = stepFt; a < topFt; a += stepFt) {
         if (a < g + 800) continue;
-        const m = modelAt(model, j, p.ms, a);
+        const m = modelAt(model, j, p.ms, a, terrain && terrain[fi] !== null ? terrain[fi] : null);
         if (m && m.wind) windBarb(dc, X(p.s), Y(a), m.wind.dir, m.wind.spd, barbCol);
       }
     });
@@ -1086,7 +1190,7 @@ function hazardLines(ctx) {
     const nm = Math.round(h.idx.length * step);
     // At the altitude you'd be flying there
     const hit = h.idx.filter((i) => {
-      const a = fine[i].alt, base = h.base === "FZL" ? (fine[i].frzFt ?? 0) : h.base ?? 0, top = h.top ?? 99999;
+      const a = fine[i].alt, base = hzBase(h, fine[i].frzFt), top = h.top ?? 99999;
       return h.kind === "IFR" || h.kind === "MT_OBSC" ? a - (fine[i].ground ?? 0) < 3000 : a >= base - 500 && a <= top + 500;
     });
     const band = h.kind === "IFR" ? "surface" : h.kind === "MT_OBSC" ? "terrain" :
@@ -1105,13 +1209,23 @@ function hazardLines(ctx) {
   else if (cv.sigShort) gaps.push("SIGMETs: only those in effect now");
   if (!cv.model) gaps.push("no model data (clouds, icing est., winds)");
   if (!cv.cwa) gaps.push("CWAs unavailable");
-  else if (hazards.cwaUnread) gaps.push("CWAs couldn't be read");
+  // Records that couldn't be read are counted, never skipped as if they weren't there
+  const ur = hazards.unread || {};
+  if (cv.cwa && ur.cwa) gaps.push(`${ur.cwa} CWA${ur.cwa > 1 ? "s" : ""} unreadable`);
+  if (cv.sig && ur.sig) gaps.push(`${ur.sig} SIGMET${ur.sig > 1 ? "s" : ""} unreadable`);
+  if (cv.gair && ur.gair) gaps.push(`${ur.gair} G-AIRMET area${ur.gair > 1 ? "s" : ""} unreadable`);
+  if (hazards.altBad) gaps.push(`${hazards.altBad} advisory altitude${hazards.altBad > 1 ? "s" : ""} unreadable (shown from SFC)`);
+  if (cv.gair && hazards.gairUncovered && !cv.gairShort) gaps.push(`G-AIRMETs miss ${Math.round((hazards.gairUncovered / fine.length) * 100)}% of the route times`);
   if (!cv.pirep) gaps.push("PIREPs unavailable");
   else if (cv.pirepUnread) gaps.push("PIREPs couldn't be read");
   if (cv.lampNoTs) gaps.push("no LAMP thunderstorm chance");
   if (cv.cwa && cv.cwaShort) gaps.push("CWAs: only those in effect now");
   if (cv.terrMissing) gaps.push(`terrain: ${cv.terrMissing} of ${fine.length} points unknown`);
-  if (cv.model && cv.modelGap) gaps.push(`model data missing at ${Math.round((cv.modelGap / fine.length) * 100)}% of points`);
+  // Model values: unavailable, partly missing, or estimated (outside its hours / ground unknown)
+  if (cv.model && cv.modelGap) gaps.push(`model data missing at ${Math.max(1, Math.round((cv.modelGap / fine.length) * 100))}% of points`);
+  if (cv.model && cv.modelPartial) gaps.push(`model data partial at ${Math.max(1, Math.round((cv.modelPartial / fine.length) * 100))}%`);
+  if (cv.model && cv.modelEst) gaps.push(`model data estimated at ${Math.max(1, Math.round((cv.modelEst / fine.length) * 100))}%`);
+  if (cv.model && cv.iceUnknownNm && !cv.modelGap) gaps.push(`icing est. unknown ${cv.iceUnknownNm} nm`);
   ctx.gaps = gaps;                      // shown on the bottom line (never pushed out by hazards)
   // PIREPs: the worst icing and the worst turbulence report, and how many more
   const pl = ctx.pireps || [];
@@ -1175,9 +1289,11 @@ function buildRoute(ctx) {
   const hasCruise = ctx.fine.some((p) => p.phase === "cruise");
   const cr = ctx.fine.filter((p) => (hasCruise ? p.phase === "cruise" : p.alt >= ctx.prof.top - 500) && p.hw !== null);
   if (cr.length) {
-    const avg = cr.reduce((s, p) => s + p.hw, 0) / cr.length, max = Math.max(...cr.map((p) => p.hw)), minT = Math.min(...cr.map((p) => p.oat)), maxT = Math.max(...cr.map((p) => p.oat));
+    // Temperatures: only those known (an unknown one is never 0 °C)
+    const ts = cr.map((p) => p.oat).filter((v) => v !== null && Number.isFinite(v));
+    const avg = cr.reduce((s, p) => s + p.hw, 0) / cr.length, max = Math.max(...cr.map((p) => p.hw)), minT = ts.length ? Math.min(...ts) : null, maxT = ts.length ? Math.max(...ts) : null;
     const fz = ctx.frz.filter((f) => f.ft !== null).map((f) => f.ft);
-    rtxt(w, `${P.fl && !ctx.prof.capped ? `FL${Math.round(P.alt / 100)}` : ftText(ctx.prof.top)}: ${avg >= 0 ? "HW" : "TW"} ${Math.abs(Math.round(avg))} kt avg${max >= 5 && max - avg >= 5 ? `, HW max ${Math.round(max)}` : ""} · OAT ${Math.round(minT)}/${Math.round(maxT)}°C${fz.length ? ` · 0°C ${ftText(Math.min(...fz))}–${ftText(Math.max(...fz))}` : ""}`,
+    rtxt(w, `${P.fl && !ctx.prof.capped ? `FL${Math.round(P.alt / 100)}` : ftText(ctx.prof.top)}: ${avg >= 0 ? "HW" : "TW"} ${Math.abs(Math.round(avg))} kt avg${max >= 5 && max - avg >= 5 ? `, HW max ${Math.round(max)}` : ""} · OAT ${minT === null ? "?" : `${Math.round(minT)}/${Math.round(maxT)}°C`}${fz.length ? ` · 0°C ${ftText(Math.min(...fz))}–${ftText(Math.max(...fz))}` : ""}`,
       10, "semi", max >= 30 ? R.warn : R.text);
   } else rtxt(w, "Winds aloft unavailable: ETE without wind", 10, "semi", R.warn);
   const ws = ctx.wstat;
@@ -1212,10 +1328,13 @@ function buildRoute(ctx) {
   // Wind-only time comparison (not a recommendation); what the faster altitude passes through
   const b = ctx.best;
   if (b && b.skipped) rtxt(w, `⏱ Altitude comparison skipped: ${b.skipped}`, 10, "", R.label);
+  else if (b && b.none) rtxt(w, `⏱ Wind only: ${ftText(b.lo)}–${ftText(b.hi)} not compared: ${b.none}`, 10, "", R.warn);
   else if (b) {
     const save = Math.round(b.mine.min - b.fast.min);
     const notes = [...b.fast.hz, ...(b.fast.ice ? [`model icing est. ${b.fast.ice} nm`] : []), ...(b.fast.o2.top > 14000 ? ["O2 required"] : b.fast.o2.top > 12500 ? ["O2 >30 min?"] : [])];
-    if (save >= 3) rtxt(w, `⏱ Wind only: ${ftText(b.fast.alt)} ft ${save} min faster${notes.length ? ` · ${notes.join(", ")}` : " · no advisories or icing est. found there"}`, 10, "semi", b.fast.hz.length || b.fast.ice > b.mine.ice ? R.warn : R.text);
+    // "Nothing found there" only when the advisories and the icing estimate covered it all
+    const none = b.hzComplete && !b.fast.incomplete ? " · no advisories or icing est. found there" : " · advisory/icing coverage incomplete there";
+    if (save >= 3) rtxt(w, `⏱ Wind only: ${ftText(b.fast.alt)} ft ${save} min faster${notes.length ? ` · ${notes.join(", ")}` : none}`, 10, "semi", b.fast.hz.length || b.fast.ice > b.mine.ice || !notes.length && none.includes("incomplete") ? R.warn : R.text);
     else rtxt(w, `⏱ Wind only: no altitude ${ftText(b.lo)}–${ftText(b.hi)} saves 3 min or more`, 10, "", R.label);
   }
   // Hazards
@@ -1233,7 +1352,7 @@ function buildRoute(ctx) {
   // The data sources always used (a credit, not a status): labelled so they never read as part of the warning
   // The performance assumptions, always said: AFM cruise table weight, descent estimate, and the
   // pressure altitude when no altimeter setting was found
-  rtxt(w, `${srcNote}Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · ${zone()} · SR22T AFM est. (cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
+  rtxt(w, `${srcNote}Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
   return w;
 }
 
@@ -1295,7 +1414,8 @@ try {
   // Points along the route (passing times and altitudes come from the flight profile)
   const mk = (n) => Array.from({ length: n }, (_, i) => { const s = (i / (n - 1)) * D; return { ...pointAt(s), s }; });
   const fineN = Math.min(400, Math.max(FINE_POINTS, Math.ceil(D / FINE_SPACING_NM) + 1));
-  const fine = mk(fineN), mpts = mk(MODEL_POINTS);
+  const modelN = Math.min(MODEL_MAX_POINTS, Math.max(MODEL_POINTS, Math.ceil(D / MODEL_SPACING_NM) + 1));
+  const fine = mk(fineN), mpts = mk(modelN);
   const crs = fine.map((p, i) => course(i < fine.length - 1 ? p : fine[i - 1], i < fine.length - 1 ? fine[i + 1] : p));
   const crsAt = (s) => crs[Math.min(fine.length - 1, Math.max(0, Math.round((s / D) * (fine.length - 1))))];
   // Pressure altitude = indicated + paOff, from an altimeter setting once the METARs are in (until
@@ -1332,7 +1452,7 @@ try {
   }).catch(() => null);
   const [terrain, model, gair, sigs, sta, cwas] = await Promise.all([
     part(loadTerrain(fine, `${key}-${fineN}`), "terrain"),
-    part(loadModel(mpts, Math.min(48, hours), `${key}-${MODEL_POINTS}-${Math.floor(P.depMs / 3600000)}`), "model"),
+    part(loadModel(mpts, Math.min(48, hours), `${key}-${modelN}-${Math.floor(P.depMs / 3600000)}`), "model"),
     part(loadGairmets(key, fine, fine[fine.length - 1].ms + 20 * 60000), "gairmet"),
     part(loadSigmets(), "sigmet"),
     part(staP, "stations"),
@@ -1340,10 +1460,13 @@ try {
   ]);
   // The profile again with the model's winds and temperatures (every phase), from the altimeter
   // setting of the departure's METAR (or the nearest within 25 nm), else the destination's
-  const nearestM = (s) => mpts.reduce((a, b, j) => (Math.abs(b.s - s) < Math.abs(mpts[a].s - s) ? j : a), 0);
+  // Terrain at a distance along the route (null = unknown): model levels under it aren't air
+  const fineIdx = (s) => Math.min(fine.length - 1, Math.max(0, Math.round((s / D) * (fine.length - 1))));
+  const groundAt = (s) => (terrain && terrain[fineIdx(s)] !== null && terrain[fineIdx(s)] !== undefined ? terrain[fineIdx(s)] : null);
+  mpts.forEach((p) => { p.ground = groundAt(p.s); });
   const am = sta ? altimFor(sta.metars, A) || altimFor(sta.metars, B) : null;
   if (am) { paOff = paOffsetFt(am.hpa); paSrc = am.id; }
-  const env = model ? (s, ms, ind) => { const m = modelAt(model, nearestM(s), ms, ind); return m ? { wind: m.wind, oat: m.t } : null; } : () => null;
+  const env = model ? (s, ms, ind) => { const m = wxAt(model, mpts, s, ms, ind, groundAt(s)); return m ? { wind: m.wind, oat: m.t } : null; } : () => null;
   prof = fly(topInd(), env);
   if (!prof.ok) throw profileError(prof);
   applyProfile(prof);
@@ -1353,16 +1476,20 @@ try {
   fine.forEach((p, i) => {
     p.ground = terrain && terrain[i] !== null ? terrain[i] : null;
     if (p.ground === null && terrain) { for (let k = 1; k < fine.length; k++) { const v = terrain[i - k] ?? terrain[i + k]; if (v !== undefined && v !== null) { p.groundNear = v; break; } } }
-    const m = model ? modelAt(model, nearestM(p.s), p.ms, p.alt, p.ground) : null;
+    const m = model ? wxAt(model, mpts, p.s, p.ms, p.alt, p.ground) : null;
     p.hw = m && m.wind ? headwind(m.wind, crs[i]) : null;
     p.oat = m ? m.t : null;
     p.frzFt = m ? m.frzFt : null;
-    p.iceEst = !!(m && m.c !== null && m.t !== null && m.c >= ICE_CLOUD_PCT && m.t >= ICE_T_MIN_C && m.t <= ICE_T_MAX_C && p.alt - (p.ground ?? 0) > 500);
+    // Model icing estimate in every phase, close to the terrain too. Cloud or temperature unknown:
+    // icing unknown there (counted and said), never "no icing".
+    p.iceEst = !!(m && m.c !== null && m.t !== null && m.c >= ICE_CLOUD_PCT && m.t >= ICE_T_MIN_C && m.t <= ICE_T_MAX_C);
+    p.iceUnknown = !m || m.c === null || m.t === null;
     p.noModel = !m;                                      // no model values here: not "no icing"
+    p.modelPartial = !!(m && m.q.partial); p.modelEst = !!(m && m.q.est);
     p.multiFrz = !!(m && m.warmAloft);
   });
-  const frz = mpts.map((p, j) => { const m = model ? modelAt(model, j, p.ms, 0) : null; return { s: p.s, ft: m ? m.frzFt : null }; });
-  const hazards = hazardsAlong(fine, gair ? gair.list : [], sigs, cwas);
+  const frz = mpts.map((p, j) => { const m = model ? modelAt(model, j, p.ms, 0, p.ground) : null; return { s: p.s, ft: m ? m.frzFt : null }; });
+  const hazards = hazardsAlong(fine, gair, sigs, cwas);
   // How far ahead the hazard products reach: G-AIRMET snapshots (every 3 h, about 12 h ahead; none
   // anywhere = assume 12 h), SIGMETs (only those in effect now are published: about 4 h)
   // (no G-AIRMETs anywhere for any hazard: nothing in effect, taken as covering their usual 12 h)
@@ -1371,7 +1498,9 @@ try {
   const arrMs0 = fine[fine.length - 1].ms;
   const coverage = { gair: !!gair && !gair.partial, gairEnd: gEnd, gairShort: arrMs0 > gEnd, sig: !!sigs, sigShort: arrMs0 > Date.now() + 4 * 3600000, model: !!model,
     cwaShort: arrMs0 > Date.now() + 2 * 3600000,                // CWAs last up to 2 h: only those in effect now
-    terrMissing, wind: { ...wstat }, modelGap: model ? fine.filter((p) => p.noModel).length : 0 };
+    terrMissing, wind: { ...wstat }, modelGap: model ? fine.filter((p) => p.noModel).length : 0,
+    modelPartial: model ? fine.filter((p) => !p.noModel && p.modelPartial).length : 0, modelEst: model ? fine.filter((p) => !p.noModel && p.modelEst).length : 0,
+    iceUnknownNm: model ? Math.round((fine.filter((p) => p.iceUnknown).length * D) / (fine.length - 1)) : null };
   // Weather stations in the corridor, spread along the route; departure and destination always
   const stations = [];
   if (sta) {
@@ -1480,6 +1609,10 @@ try {
   const aglMax = terrMissing || crz.some((p) => p.ground === null) ? null : Math.max(...crz.map((p) => p.alt - p.ground));
   const vfr = altRuleCheck(P.alt, legs, aglMax, P.ifr);
   let best = null;
+  // Terrain comparisons: away from the airports (3 nm), as true altitude (colder than standard:
+  // lower than indicated; estimate, no credit when warmer)
+  const nearAp = (sv) => apS.some((x) => Math.abs(sv - x) < 3);
+  const stationFt = Math.min(e0, e1);
   const o2 = (pts) => {
     let m125 = 0, top = 0;
     for (let i = 1; i < pts.length; i++) { const a = Math.max(pts[i].alt, pts[i - 1].alt); top = Math.max(top, a); if (a > 12500) m125 += (pts[i].ms - pts[i - 1].ms) / 60000; }
@@ -1487,25 +1620,34 @@ try {
   };
   if (model && !prof.capped && !terrMissing && wstat.noWind === 0 && wstat.noProgress === 0) {
     // Each candidate gets its own complete profile: climb and descent, passing times, ground speed,
-    // ETE; icing, advisories and oxygen are judged along that profile at its own times
+    // ETE and fuel; then along that profile, at its own times: the advisories (worked again for its
+    // times, never the first profile's), the model icing estimate and freezing level, oxygen, and
+    // the sampled terrain in every phase. A candidate that can't be flown, or comes close to the
+    // sampled terrain, is left out. Coverage that isn't complete is said, never "nothing found".
     const eteAt = (alt) => {
       const pr = fly(alt, env);
       if (!pr.ok) return { alt, ok: false, capped: true };
-      const pts = fine.map((p) => ({ s: p.s, alt: pr.altAt(p.s), ms: pr.msAt(p.s) }));
-      let ice = 0;
-      for (let i = 1; i < pts.length; i++) {
-        const sm = (pts[i].s + pts[i - 1].s) / 2, ds = pts[i].s - pts[i - 1].s;
-        const m = modelAt(model, nearestM(sm), (pts[i].ms + pts[i - 1].ms) / 2, pr.altAt(sm));
-        if (m && m.c !== null && m.t !== null && m.c >= ICE_CLOUD_PCT && m.t >= ICE_T_MIN_C && m.t <= ICE_T_MAX_C) ice += ds;
-      }
-      // Official advisories this profile goes through (at the points they cover, by altitude)
+      const pts = fine.map((p) => ({ lat: p.lat, lon: p.lon, s: p.s, alt: pr.altAt(p.s), ms: pr.msAt(p.s), pa: pr.altAt(p.s) + paOff, ground: p.ground }));
+      let ice = 0, iceUnknown = 0, terr = false;
+      pts.forEach((q, i) => {
+        const m = wxAt(model, mpts, q.s, q.ms, q.alt, q.ground);
+        q.frzFt = m ? m.frzFt : null;
+        const ds = i ? q.s - pts[i - 1].s : 0;
+        if (!m || m.c === null || m.t === null) iceUnknown += ds;
+        else if (m.c >= ICE_CLOUD_PCT && m.t >= ICE_T_MIN_C && m.t <= ICE_T_MAX_C) ice += ds;
+        if (q.ground !== null && !nearAp(q.s) && coldTrueAltFt(q.alt, stationFt, m ? m.t : null, q.pa) - q.ground < (pr.phaseAt(q.s) === "cruise" ? 1000 : 500)) terr = true;
+      });
+      // Official advisories at this profile's own passing times and altitudes
+      const hzList = hazardsAlong(pts, gair, sigs, cwas);
       const hz = new Set();
-      for (const h of hazards) {
+      for (const h of hzList) {
         if (h.kind === "IFR" || h.kind === "MT_OBSC") continue;
-        if (h.idx.some((i) => { const a2 = pts[i].alt, lo = h.base === "FZL" ? (fine[i].frzFt ?? 0) : h.base ?? 0, hi = h.top ?? 99999; return a2 >= lo - 500 && a2 <= hi + 500; }))
+        if (h.idx.some((i) => { const a2 = pts[i].alt, lo = hzBase(h, pts[i].frzFt), hi = h.top ?? 99999; return a2 >= lo - 500 && a2 <= hi + 500; }))
           hz.add(h.src === "G-AIRMET" ? `${h.label} AIRMET` : h.label);
       }
-      return { alt, min: pr.arrMin, ice: Math.round(ice), capped: pr.capped, ok: pr.stats.noWind === 0 && pr.stats.impossible === 0, hz: [...hz], o2: o2(pts) };
+      const unreadHz = Object.values(hzList.unread || {}).some((n) => n > 0) || hzList.altBad > 0 || hzList.gairUncovered > 0;
+      return { alt, min: pr.arrMin, ice: Math.round(ice), iceUnknown: Math.round(iceUnknown), terr, capped: pr.capped,
+        ok: pr.stats.noWind === 0 && pr.stats.impossible === 0, hz: [...hz], o2: o2(pts), incomplete: unreadHz || iceUnknown > 0 };
     };
     const hiTerr = Math.max(e0, e1, ...terrain);
     const alts = [];
@@ -1513,17 +1655,20 @@ try {
     // every leg's direction is clear, else 2,000 ft steps from yours
     const start = vfr && vfr.need ? (P.ifr ? (vfr.need === "odd" ? 1000 : 0) : vfr.need === "odd" ? 1500 : 500) : P.alt % 2000;
     for (let a = start; a <= 17500; a += 2000) if (a >= Math.max(3000, hiTerr + 2000) && a !== P.alt) alts.push(a);
-    const mine = eteAt(topInd()), tried = alts.map(eteAt).filter((x) => !x.capped && x.ok);
+    const all = alts.map(eteAt), mine = eteAt(topInd());
+    const tried = all.filter((x) => !x.capped && x.ok && !x.terr);
     if (tried.length && mine.ok) {
       const fast = tried.reduce((a, b) => (b.min < a.min ? b : a));
-      best = { mine, fast, lo: Math.min(...alts), hi: Math.max(...alts) };
+      best = { mine, fast, lo: Math.min(...alts), hi: Math.max(...alts), hzComplete: coverage.gair && coverage.sig && !coverage.gairShort && !coverage.sigShort,
+        terrOut: all.filter((x) => x.terr).length };
+    } else if (alts.length && mine.ok && all.every((x) => !x.ok || x.capped || x.terr)) {
+      // None could be compared: said (never just left out)
+      best = { none: all.some((x) => x.terr) ? "each too close to sampled terrain" : "winds incomplete for each",
+        lo: Math.min(...alts), hi: Math.max(...alts) };
     }
   } else if (model && !prof.capped) best = { skipped: terrMissing ? "terrain incomplete" : wstat.noProgress ? "no progress possible in part" : "winds missing in part" };
   // Estimated profile against the sampled terrain (90 m elevation model, centerline only, no
   // obstacles), away from the airports (3 nm): below it, or within 1,000 ft (500 in climb/descent)
-  const nearAp = (sv) => apS.some((x) => Math.abs(sv - x) < 3);
-  // Compared as true altitude: colder than standard, lower than indicated (estimate; no credit when warmer)
-  const stationFt = Math.min(e0, e1);
   const tc = fine.filter((p) => p.ground !== null && !nearAp(p.s)).map((p) => ({ p, c: coldTrueAltFt(p.alt, stationFt, p.oat, p.pa) - p.ground })).filter((x) => x.c < (x.p.phase === "cruise" ? 1000 : 500));
   const terrWarn = tc.length ? tc.reduce((a, b) => (b.c < a.c ? b : a)) : null;
   const allTop = Math.max(prof.top + 5000, ...(terrain || [0]).map((v) => (v || 0) + 5000));

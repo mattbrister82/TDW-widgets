@@ -6,18 +6,18 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
     <spacer>
     "ETE 2:02"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 1004 calls, sha1 85a3ce290181>  {size 300x188.38}
+  <image drawing #1: 1004 calls, sha1 5af2241f4ebd>  {size 300x188.38}
   <spacer 3>
   "10,500: HW 19 kt avg · OAT -16/-10°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
-  "⏱ Wind only: no altitude 12,500–16,500 saves 3 min or more"  {systemFont 10; #94A3B8; lines 1}
-  "⛰️ Est. profile 1,700 ft BELOW sampled terrain near APA (no obstacle data)"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⏱ Wind only: 12,500–16,500 not compared: each too close to sampled terrain"  {systemFont 10; #FBBF77; lines 1}
+  "⛰️ Est. profile 1,800 ft BELOW sampled terrain near APA (no obstacle data)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 112 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🛩️ PIREP LGT-MOD TURB FL190 near PUB · 15 min ago · +2 more"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   <spacer>
   "⚠️ Not checked: CWAs: only those in effect now"  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · CST · SR22T AFM est. (cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
-drawing #1: 1004 calls, sha1 85a3ce290181
+  "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
+drawing #1: 1004 calls, sha1 5af2241f4ebd
   text "SFC"
   text "5k"
   text "10k"

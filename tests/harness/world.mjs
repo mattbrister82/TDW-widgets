@@ -71,10 +71,12 @@ export function makeWorld(nowMs, o = {}) {
     h.freezing_level_height = time.map(() => Math.max(0, ((18 - (la - 30) * 1.4) / 6.5) * 1000));
     return { latitude: la, longitude: lo, hourly: h };
   };
-  const poly = (a) => a.map(([lat, lon]) => ({ lat, lon }));
+  // G-AIRMET as the JSON feed gives it (checked against recorded answers and Navigraph's SDK types,
+  // Dec 2026): coords lat/lon as text; base/top/fzlbase/fzltop text in hundreds of feet
+  const poly = (a) => a.map(([lat, lon]) => ({ lat: String(lat), lon: String(lon) }));
   const vtime = (k) => new Date((Math.floor(NOW / 10800) * 10800 + k * 10800) * 1000).toISOString();
   const gair = {
-    ice: [0, 1, 2, 3, 4].map((k) => ({ hazard: "ICE", validTime: vtime(k), forecast: String(k * 3), base: "FZL", top: 18000, fzlbase: "SFC", fzltop: 12000, coords: poly([[33.8, -104.5], [36.8, -104.5], [36.8, -101], [33.8, -101]]) })),
+    ice: [0, 1, 2, 3, 4].map((k) => ({ hazard: "ICE", validTime: vtime(k), forecast: String(k * 3), base: "FZL", top: "180", fzlbase: "SFC", fzltop: "120", coords: poly([[33.8, -104.5], [36.8, -104.5], [36.8, -101], [33.8, -101]]) })),
     "turb-hi": [0, 1, 2, 3, 4].map((k) => ({ hazard: "TURB-HI", validTime: vtime(k), forecast: String(k * 3), base: "170", top: "340", coords: poly([[37.5, -105.5], [39.8, -105.5], [39.8, -103.5], [37.5, -103.5]]) })),
     "turb-lo": [], ifr: [], mtn_obs: [],
   };
