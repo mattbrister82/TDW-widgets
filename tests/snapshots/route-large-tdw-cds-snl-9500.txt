@@ -15,7 +15,7 @@ case route-large-tdw-cds-snl-9500: TDW Route, large, Parameter "TDW CDS SNL 9500
   "⚡ LAMP thunderstorm 35% near OKC (+1 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 Model icing est. on your path · 197 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
-  "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
+  "Data: Model (reused ≤1 h) · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
 drawing #1: 787 calls, sha1 2f059ea37fed
   text "SFC"
   text "5k"

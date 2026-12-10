@@ -16,7 +16,7 @@ case route-large-tdw-snl-10500-terrain-sides-fail: TDW Route, large, Parameter "
   "🧊 Model icing est. on your path · 175 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Not checked: terrain ±2 nm: 194 samples unknown · 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
+  "Data: Model (reused ≤1 h) · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
 drawing #1: 963 calls, sha1 59f66120f961
   text "SFC"
   text "5k"

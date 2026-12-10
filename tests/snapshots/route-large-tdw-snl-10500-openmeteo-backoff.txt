@@ -1,0 +1,109 @@
+case route-large-tdw-snl-10500-openmeteo-backoff: TDW Route, large, Parameter "TDW SNL 10500", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#111827,#0B1220); url https://aviationweather.gov/gfa/; refresh +30 min; setPadding(12,12,10,12)}
+  [stack]  {centerAlignContent()}
+    "TDW → SNL"  {boldSystemFont 14; #FFFFFF; lines 1}
+    "  10,500 ft · 240 nm "  {systemFont 11; #94A3B8; lines 1}
+    <spacer>
+    "ETE 1:25*"  {semiboldSystemFont 11; #FBBF77; lines 1}
+  <spacer 2>
+  <image drawing #1: 271 calls, sha1 e53897edc435>  {size 300x188.38}
+  <spacer 3>
+  "Winds aloft unavailable: ETE without wind"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⛽ ~26 gal* at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
+  "⚠️ VFR alt (91.159): eastbound (080° mag) → odd thousands + 500: 9,500 or 11,500"  {semiboldSystemFont 10; #FBBF77; lines 2}
+  "🛩️ PIREP MOD ICE 8,000 near CSM · 40 min ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  <spacer>
+  "⚠️ Not checked: no model data (clouds, icing est., winds) · terrain: 97 of 97 points unknown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "⚠️ Open-Meteo limit reached (hourly): asked again after 8:40 PM. ⚠️ didn't load: model, terrain. Data: Model (reused ≤1 h) · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #FBBF77; lines 3}
+drawing #1: 271 calls, sha1 e53897edc435
+  text "SFC"
+  text "5k"
+  text "10k"
+  text "15k"
+  text "FL200"
+  text "ICE"
+  text "10,500 ft"
+  text "TDW"
+  text "PPA"
+  text "CSM"
+  text "OJA"
+  text "RQO"
+  text "OKC"
+  text "SNL"
+  text "VFR AMA"
+  text "MVFR"
+  text "VFR"
+  text "MVFR"
+  text "MVFR"
+  text "VFR"
+  text "TAF"
+  text "METAR"
+  text "LAMP"
+  text "⚡35%"
+  text "⚡35%"
+  text "⚡"
+  text "MOS"
+  text "NWS"
+  text "BKN"
+  text "BKN"
+  text "BKN"
+  text "BKN"
+  text "BKN"
+  text "BKN"
+  text "BKN"
+  text "Dep now 8:00 PM"
+  text "Arr ~9:25 PM CST"
+requests:
+  GET https://api.weather.gov/gridpoints/AMA/352,1017
+  GET https://api.weather.gov/gridpoints/AMA/353,992
+  GET https://api.weather.gov/gridpoints/AMA/354,969
+  GET https://api.weather.gov/gridpoints/AMA/354,976
+  GET https://api.weather.gov/gridpoints/AMA/355,980
+  GET https://api.weather.gov/gridpoints/AMA/355,987
+  GET https://api.weather.gov/gridpoints/AMA/356,1010
+  GET https://api.weather.gov/points/35.2200,-101.7100
+  GET https://api.weather.gov/points/35.3400,-99.2000
+  GET https://api.weather.gov/points/35.3600,-96.9400
+  GET https://api.weather.gov/points/35.3900,-97.6000
+  GET https://api.weather.gov/points/35.4700,-98.0100
+  GET https://api.weather.gov/points/35.5400,-98.6700
+  GET https://api.weather.gov/points/35.6100,-100.9900
+  GET https://aviationweather.gov/api/data/airport?ids=KSNL&format=json
+  GET https://aviationweather.gov/api/data/airsigmet?format=json&type=sigmet
+  GET https://aviationweather.gov/api/data/cwa?format=json
+  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=ice
+  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=ice&fore=3
+  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=ifr
+  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=ifr&fore=3
+  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=mtn_obs
+  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=mtn_obs&fore=3
+  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=turb-hi
+  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=turb-hi&fore=3
+  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=turb-lo
+  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=turb-lo&fore=3
+  GET https://aviationweather.gov/api/data/metar?bbox=34.65,-102.46,35.73,-100.49&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=34.69,-101.80,35.76,-99.77&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=34.73,-101.09,35.79,-99.06&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=34.76,-100.38,35.82,-98.35&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=34.79,-99.66,35.84,-97.63&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=34.81,-98.95,35.86,-96.92&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=34.83,-98.24,35.88,-96.31&format=json
+  GET https://aviationweather.gov/api/data/pirep?id=KPPA&distance=147&age=2&format=json
+  GET https://aviationweather.gov/api/data/pirep?id=KRQO&distance=126&age=2&format=json
+  GET https://aviationweather.gov/api/data/taf?ids=KAMA,KCSM,KOJA,KOKC,KPPA,KRQO,KSNL,KTDW&format=json
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAMA&model=GFS&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAMA&model=LAV&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KCSM&model=GFS&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KCSM&model=LAV&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KOJA&model=GFS&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KOJA&model=LAV&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KOKC&model=GFS&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KOKC&model=LAV&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KPPA&model=GFS&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KPPA&model=LAV&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KRQO&model=GFS&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KRQO&model=LAV&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KSNL&model=GFS&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KSNL&model=LAV&sts=<time>&ets=<time>&format=csv

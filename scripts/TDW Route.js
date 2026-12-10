@@ -2635,9 +2635,27 @@ async function withCache(name, key, maxH, load, ok, freshH = 0) {
   if (!RUN_DONE) SOURCES[name] = "failed";
   return null;
 }
+// Open-Meteo's free service allows 10,000 calls a day, 5,000 an hour and 600 a minute, shared by every
+// device on the same connection, and weighs each request (each location, and each 10 variables,
+// counts). After it answers HTTP 429 (limit reached), nothing more is asked of it for OM_BLOCK_MIN
+// (owner, 10 Dec 2026): saved copies are used, and the widget says the limit was reached and when it
+// asks again. OM_LIMIT: { until, reason } while backing off.
+const OM_BLOCK_MIN = 60;
+let OM_LIMIT = null;
+const omFile = () => cachePath("openmeteo-limit");
+function omBlocked() {
+  const b = readJson(FileManager.local(), omFile()), u = b ? num(b.until) : null;
+  // A time further ahead than the back-off itself (clock changed) is not trusted
+  return u !== null && u > Date.now() && u <= Date.now() + (OM_BLOCK_MIN + 1) * 60000 ? { until: u, reason: String(b.reason || "") } : null;
+}
+// "daily", "hourly", "per-minute" from Open-Meteo's own reason, else ""
+const omKind = (r) => (/daily/i.test(r) ? "daily" : /hourly/i.test(r) ? "hourly" : /minut/i.test(r) ? "per-minute" : "");
+
 // tmo: a shorter limit for this request (seconds), for downloads done one after another
 async function getJSON(url, tmo) {
   if (!NET_OK()) throw new Error("no time");
+  const om = /^https:\/\/api\.open-meteo\.com\//.test(url);
+  if (om) { const b = omBlocked(); if (b) { OM_LIMIT = b; throw new Error("Open-Meteo limit reached: not asked"); } }
   const req = new Request(url);
   req.timeoutInterval = tmo ? Math.min(tmo, NET_TIMEOUT()) : NET_TIMEOUT();
   // aviationweather.gov asks for a custom user agent (requests without one can be filtered out)
@@ -2645,6 +2663,13 @@ async function getJSON(url, tmo) {
   // "Nothing to report" can come back empty (no list at all): that's an answer, an empty list
   const text = await req.loadString();
   const code = req.response && num(req.response.statusCode);
+  if (om && code === 429) {
+    let reason = "";
+    try { const j = JSON.parse(text); reason = String((j && j.reason) || "").slice(0, 120); } catch (e) { /* no reason given */ }
+    OM_LIMIT = { until: Date.now() + OM_BLOCK_MIN * 60000, reason };
+    if (!RUN_DONE) writeJson(FileManager.local(), omFile(), { ...OM_LIMIT, t: Date.now() });
+    throw new Error(`HTTP 429${reason ? ` (${reason})` : ""}`);
+  }
   if (code !== null && code >= 400) throw new Error(`HTTP ${code}`);
   if (!String(text || "").trim()) return [];
   return JSON.parse(text);
@@ -2682,10 +2707,12 @@ async function loadModel(pts, hours, key) {
   const lat = pts.map((p) => p.lat.toFixed(3)).join(","), lon = pts.map((p) => p.lon.toFixed(3)).join(",");
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=${vars.join(",")}` +
     `&wind_speed_unit=kn&timeformat=unixtime&past_hours=1&forecast_hours=${hours}`;
+  // A saved copy under an hour old for the same route, points and departure hour is used without
+  // asking again (owner, 10 Dec 2026): the model updates hourly, and this halves the calls
   return withCache("model", key, ROUTE_CACHE_HOURS, async () => {
     const d = await getJSON(url);
     return Array.isArray(d) ? d : d && d.hourly ? [d] : null;
-  }, (a) => Array.isArray(a) && a.length === pts.length && a.every((x) => x && x.hourly && Array.isArray(x.hourly.time) && x.hourly.time.length > 0));
+  }, (a) => Array.isArray(a) && a.length === pts.length && a.every((x) => x && x.hourly && Array.isArray(x.hourly.time) && x.hourly.time.length > 0), 1);
 }
 
 // G-AIRMETs (icing, turbulence, IFR, mountain obscuration). The feed gives the current snapshot by
@@ -3710,7 +3737,9 @@ function buildRoute(ctx) {
   // The data sources always used (a credit, not a status): labelled so they never read as part of the warning
   // The performance assumptions, always said: AFM cruise table weight, descent estimate, and the
   // pressure altitude when no altimeter setting was found
-  rtxt(w, `${srcNote}Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
+  // Open-Meteo limit reached: said, with when it's asked again
+  const omNote = OM_LIMIT ? `⚠️ Open-Meteo limit reached${omKind(OM_LIMIT.reason) ? ` (${omKind(OM_LIMIT.reason)})` : ""}: asked again after ${clockText(OM_LIMIT.until)}. ` : "";
+  rtxt(w, `${omNote}${srcNote}Data: Model (reused ≤1 h) · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length || OM_LIMIT ? R.warn : R.faint, OM_LIMIT ? 3 : 2);
   return w;
 }
 

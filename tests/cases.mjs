@@ -93,6 +93,11 @@ export const CASES = [
   // the unknown samples said), or every one of them (terrain unknown, altitudes not compared)
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "terrain-sides-fail", world: { elevFailFrom: 2 } }),
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "terrain-all-fail", world: { elevFailFrom: 1 } }),
+  // Open-Meteo's limit (HTTP 429, iPad 10 Dec 2026): reached in this run (said, back-off saved), and a
+  // run during the back-off (Open-Meteo not asked at all; no saved copies here)
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "openmeteo-429", world: { openMeteo429: true } }),
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "openmeteo-backoff",
+    files: { "route-cache/openmeteo-limit.json": JSON.stringify({ until: Date.parse(NOW) + 40 * 60000, reason: "Hourly API request limit exceeded. Please try again in the next hour.", t: Date.parse(NOW) - 20 * 60000 }) } }),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),
   // Airport Directory data: schema 2 (new), schema 1 (old layout, still read), an ambiguous code
   c("TDW Perf", "large", "KLBB", { suffix: "dir2", files: LBB2 }), c("TDW Runway", "medium", "KLBB", { suffix: "dir2", files: LBB2 }),
