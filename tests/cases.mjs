@@ -82,6 +82,10 @@ export const CASES = [
   c("TDW Perf", "large", "KAPA", { suffix: "decl-zero", knownPatch: kapaDecl("[0, 5000]", "[5000, 5000]") }),
   c("TDW Route", "large", "TDW SNL 10500"), c("TDW Route", "large", "TDW APA 10500"), c("TDW Route", "large", "TDW CDS SNL 9500"),
   c("TDW Route", "large", "TDW APA 9000 IFR"),
+  // Power, fuel on board and reserve options; options refused (over 92 gal, a power the AFM has no
+  // full table for, two different powers)
+  c("TDW Route", "large", "TDW SNL 10500 65% FUEL30 RES60"), c("TDW Route", "large", "TDW SNL FL190 IFR 85% FUEL60"),
+  c("TDW Route", "large", "TDW SNL 10500 FUEL95"), c("TDW Route", "large", "TDW SNL 10500 80%"), c("TDW Route", "large", "TDW SNL 10500 65% 85%"),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),
   // Airport Directory data: schema 2 (new), schema 1 (old layout, still read), an ambiguous code
   c("TDW Perf", "large", "KLBB", { suffix: "dir2", files: LBB2 }), c("TDW Runway", "medium", "KLBB", { suffix: "dir2", files: LBB2 }),

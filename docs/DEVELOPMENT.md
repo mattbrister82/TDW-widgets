@@ -180,6 +180,43 @@ without an independent source.
   (ground roll about 36%, 50 ft about 41%); it is printed that way, and the widget only uses it for
   the in-between estimate, which is never green.
 
+### TDW Route: AFM data and the flight model (checked 9 Dec 2026)
+- Source: the same AFM, pages 5-38/39 (Time, Fuel & Distance to Climb: Cruise Climb; 120 KIAS,
+  30.5 inHg, 3,600 lb, zero wind, by pressure altitude; +10% time, fuel and distance per 10 °C above
+  standard; 1.5 gal start, taxi and takeoff) and 5-40 to 5-42 (Cruise Performance; 3,400 lb, zero
+  wind, wheel pants on, altitude column "ft MSL"; A/C −2 kt; Enhanced Vision "up to 1 kt"; gray cells
+  "may not be achievable for engine temperature management reasons"). All Original Issue, marked NOT
+  FAA APPROVED. Limitations from Section 2 (FAA APPROVED, Rev 1): maximum operating altitude FL250,
+  maximum airport elevation 10,000 ft MSL.
+- `tests/unit/fixtures/afm-sr22t-climb-cruise.json` was transcribed from the PDF (text layer; climb
+  rows re-parsed separately and compared, 26 of 26 match; 56 cruise rows: 13 altitudes × 55/65/75/85%
+  plus 80% from 20,000 ft). Gray cells were read from the rendered pages (220 dpi), checked by eye:
+  ISA −30 none; ISA only 85% at 2,000 ft; ISA +30 85/75/65% to 18,000 ft and 85/80/75% from 20,000
+  ft (55% never). `tests/unit/route-perf.test.mjs` compares every table value with the fixture.
+- Owner's aircraft (Dec 2026): 2025 SR22T G7, TSIO-550-K, 92 gal usable, factory A/C (always counted
+  ON), Enhanced Vision and wheel pants fitted. The full 1 kt EVS loss is used.
+- Not applied, by decision: the ~50 fpm A/C note (it is on the full-throttle rate-of-climb pages, not
+  the cruise-climb table; Cirrus gives no correction for this table); a weight correction for cruise
+  (none published); 80% power (published only from 20,000 ft).
+- Flight model (`src/core/flight-profile.js`, aircraft-neutral; the SR22T numbers stay in
+  `route.js`): time steps (15 s climb and descent, 30 s cruise). Climb rate, fuel flow and still-air
+  speed come from the differences between climb-table rows; a step never crosses a row. The hot-day
+  factor is applied per step from the temperature there (no credit when colder). Wind changes ground
+  distance, never climb time. The descent (500 fpm, 170 KTAS, cruise fuel flow: planning estimates)
+  is worked backwards from the destination with the winds, so top of descent is wind-corrected. Short
+  routes peak where the climb meets the descent; a route too short to descend, or to climb to the
+  destination, gets no profile. Weather times come from the previous pass, repeated until arrival
+  settles (at most 5 passes; otherwise the ETE is shown with ~).
+- Worked checks (by hand from the AFM rows, all in the tests): SL→12,000 ISA 13.8 min, 4.2 gal,
+  30.6 nm; ISA +10 15.18 / 4.62 / 33.66; 40 kt head/tailwind 13.8 min, 21.4 / 39.8 nm; 4,000→12,000
+  9.4 / 2.9 / 21.5; 12,000 ft ISA 75% 178 KTAS (176 A/C on, 175 with EVS), 16.4 gph.
+- Finding: the AFM climb distances imply a still-air speed about 5% below 120 KIAS converted to TAS
+  (e.g. 125 kt between 5,000 and 6,000 ft against 131 kt). The model uses the AFM distances.
+- Altitudes: the profile is in indicated altitude; pressure altitude = indicated + the offset from
+  the departure's METAR altimeter (or the nearest within 25 nm, else the destination's; none: PA taken
+  as the altitude, and said). A flight level is a pressure altitude. Terrain is compared with a
+  cold-temperature true-altitude estimate (no credit when warmer than standard).
+
 ### Combined corrections: basis and limits
 - The combination is a planning estimate, not a manufacturer-approved method.
 - From the AFM: the tables (dry, level, paved, zero wind, A/C off for takeoff) and the separate

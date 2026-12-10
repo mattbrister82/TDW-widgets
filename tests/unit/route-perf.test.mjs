@@ -1,6 +1,7 @@
-// TDW Route's SR22T climb, cruise and fuel numbers (src/widgets/route.js) against the AFM
-// (P/N 44767-001 Rev 1, 5-38 to 5-42). Expected values come from
-// tests/unit/fixtures/afm-sr22t-climb-cruise.json (taken from the AFM, not from the widget).
+// TDW Route's SR22T climb, cruise and fuel numbers (src/widgets/route.js) and the time-stepped flight
+// model (src/core/flight-profile.js) against the AFM (P/N 44767-001 Rev 1, 5-38 to 5-42).
+// Expected table values come from tests/unit/fixtures/afm-sr22t-climb-cruise.json (transcribed from
+// the AFM PDF, not from the widget); the worked baselines are hand-calculated from the AFM rows.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "fs";
@@ -8,72 +9,204 @@ import { loadCore, DateFormatter, Color } from "./load-core.mjs";
 
 const AFM = JSON.parse(fs.readFileSync(new URL("./fixtures/afm-sr22t-climb-cruise.json", import.meta.url), "utf8"));
 const W = "widgets/route.js";
-const R = loadCore(["core/airport.js",
+const R = loadCore(["core/airport.js", "core/atmosphere.js", "core/flight-profile.js",
   { file: W, from: "// ---------- Route settings ----------", to: "// ---------- Route colors ----------", raw: true },
   { file: W, from: "// ---------- Profile ----------", to: "// ---------- Downloads ----------", raw: true }],
-  ["CLIMB_TABLE", "CRUISE_TABLE", "CRUISE_GPH", "AC_CRUISE_LOSS_KT", "TAXI_GAL", "USABLE_GAL", "climbAt", "climbAltAtNm",
-    "cruiseTas", "climbTas", "isaT", "profile", "tasFor"],
+  ["CLIMB_TABLE", "CLIMB_KIAS", "CLIMB_HOT_PCT_PER_10C", "CRUISE", "DEFAULT_POWER", "AC_CRUISE_LOSS_KT", "EVS_CRUISE_LOSS_KT", "TAXI_GAL", "USABLE_GAL",
+    "MAX_PA_FT", "MAX_AIRPORT_ELEV_FT", "DEFAULT_RESERVE_MIN", "DESCENT_FPM", "DESCENT_KTAS", "climbAt", "cruiseAt", "sr22tPerf", "fuelPlan",
+    "flyProfile", "groundSpeed", "isaTempC", "paOffsetFt", "coldTrueAltFt", "casToTasKt", "FP_SLOW_KT"],
   { DateFormatter, Color, args: { widgetParameter: "" }, config: { runsInWidget: false } });
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
 
-test("cruise-climb table matches the AFM (5-38/39), SL to 25,000 ft", () => {
+// ---- AFM tables ----
+test("cruise-climb table matches the AFM (5-38/39): 26 rows, 78 values, SL to 25,000 ft pressure altitude", () => {
   assert.equal(R.CLIMB_TABLE.length, 26);
   AFM.climb.rows.forEach(([ft, min, gal, nm], i) => {
     assert.equal(ft, i * 1000);
     assert.deepEqual([...R.CLIMB_TABLE[i]], [min, gal, nm], `${ft} ft`);
   });
+  // Every row pair climbs: time, fuel and distance all increase (rates come from these differences)
+  for (let i = 1; i < 26; i++) for (let k = 0; k < 3; k++) assert.ok(R.CLIMB_TABLE[i][k] > R.CLIMB_TABLE[i - 1][k]);
 });
 
-test("75% cruise table matches the AFM (5-40 to 5-42)", () => {
-  assert.equal(R.CRUISE_TABLE.length, AFM.cruise75.rows.length);
-  AFM.cruise75.rows.forEach(([ft, gph, a, b, c], i) => {
-    assert.deepEqual([...R.CRUISE_TABLE[i]], [ft, a, b, c], `${ft} ft`);
-    assert.equal(gph, R.CRUISE_GPH);
-  });
-  assert.equal(R.TAXI_GAL, 1.5); assert.equal(R.USABLE_GAL, 92); assert.equal(R.AC_CRUISE_LOSS_KT, 2);
+test("cruise tables match the AFM (5-40 to 5-42): 55, 65, 75, 85% · TAS, fuel flow and gray cells", () => {
+  for (const pw of [55, 65, 75, 85]) {
+    const rows = AFM.cruise.rows.filter((r) => r[1] === pw);
+    assert.equal(rows.length, 13);
+    assert.equal(R.CRUISE[pw].rows.length, 13);
+    rows.forEach(([alt, , gph, a, b, c, , , , ga, gb, gc], i) => {
+      assert.equal(R.CRUISE[pw].gph, gph);
+      assert.deepEqual([...R.CRUISE[pw].rows[i]], [alt, a, b, c, ga, gb, gc], `${pw}% ${alt} ft`);
+    });
+  }
+  // 75% rows also match the earlier, separately transcribed 75% table
+  AFM.cruise75.rows.forEach(([ft, gph, a, b, c], i) => assert.deepEqual([...R.CRUISE[75].rows[i]].slice(0, 4), [ft, a, b, c]));
+  // 80% exists only from 20,000 ft in the AFM: not offered
+  assert.equal(R.CRUISE[80], undefined);
+  assert.deepEqual([...new Set(AFM.cruise.rows.filter((r) => r[1] === 80).map((r) => r[0]))], [20000, 22000, 24000, 25000]);
 });
 
-test("climb lookups and interpolation", () => {
-  const c = R.climbAt(10000);
-  near(c.min, 11.4); near(c.gal, 3.5); near(c.nm, 24.7);
-  near(R.climbAt(3500).nm, (6.7 + 9.1) / 2);
-  near(R.climbAltAtNm(24.7), 10000, 1e-6);
-  near(R.climbAltAtNm(R.climbAt(7300).nm), 7300, 1e-6);
+test("aircraft constants match the AFM notes and the owner's configuration", () => {
+  const N = AFM.notes;
+  assert.equal(R.CLIMB_KIAS, N.climb.kias); assert.equal(R.TAXI_GAL, N.climb.taxi_gal); assert.equal(R.CLIMB_HOT_PCT_PER_10C, N.climb.hot_pct_per_10C);
+  assert.equal(R.AC_CRUISE_LOSS_KT, N.cruise.ac_loss_kt); assert.equal(R.EVS_CRUISE_LOSS_KT, N.cruise.evs_loss_kt_up_to);
+  assert.equal(R.MAX_PA_FT, N.limits.max_operating_altitude_pa_ft); assert.equal(R.MAX_AIRPORT_ELEV_FT, N.limits.max_airport_elevation_ft);
+  assert.equal(R.USABLE_GAL, 92); assert.equal(R.DEFAULT_POWER, 75); assert.equal(R.CRUISE[75].gph, 16.4); assert.equal(R.DEFAULT_RESERVE_MIN, 45);
+  assert.equal(R.DESCENT_FPM, 500); assert.equal(R.DESCENT_KTAS, 170);
 });
 
-test("cruise TAS: AFM table minus 2 kt for the A/C, by altitude and temperature", () => {
-  near(R.cruiseTas(10000, 0), 175 - 2);
-  near(R.cruiseTas(16000, 0), 185 - 2);
-  near(R.cruiseTas(10000, 30), 180 - 2);
-  near(R.cruiseTas(10000, -30), 169 - 2);
-  near(R.cruiseTas(11000, 0), (175 + 178) / 2 - 2);
-  near(R.cruiseTas(10000, 60), 180 - 2);        // limited to the table's +30 °C
-  near(R.cruiseTas(500, 0), 162 - 2);           // below 2,000 ft: the 2,000 ft row
-  near(R.isaT(10000), 15 - 19.8);
+// ---- Cruise lookups ----
+test("cruise TAS: 12,000 ft ISA 75% = 178 (AFM) - 2 A/C - 1 EVS = 175; 16.4 gph", () => {
+  const isa = R.isaTempC(12000);
+  const c = R.cruiseAt(75, 12000, 12000, isa);
+  near(c.tas, 178 - 2 - 1); assert.equal(c.gph, 16.4);
+  near(c.tas + R.EVS_CRUISE_LOSS_KT, 176);              // A/C on, no EVS: 176
+  near(c.tas + R.EVS_CRUISE_LOSS_KT + R.AC_CRUISE_LOSS_KT, 178);   // A/C off, no EVS: 178
+  assert.deepEqual({ ...c.flags }, {});
+  near(R.cruiseAt(65, 10000, 10000, R.isaTempC(10000)).tas, 164 - 3);
+  near(R.cruiseAt(85, 11000, 11000, R.isaTempC(11000)).tas, (184 + 187) / 2 - 3);
+  near(R.cruiseAt(55, 10000, 10000, R.isaTempC(10000) - 15).tas, (148 + 152) / 2 - 3);
 });
 
-test("profile: climb distance, time and fuel from the table; temperature factor; short-route peak", () => {
-  const p = R.profile(300, 10000, 0, 0);
-  near(p.toc, 24.7); near(p.climb.min, 11.4); near(p.climb.gal, 3.5);
-  near(p.altAt(p.toc), 10000, 1e-6); near(p.altAt(12.35), R.climbAltAtNm(12.35), 1e-6);
-  // From a 3,649 ft field: the table difference
-  const q = R.profile(300, 10500, 3649, 3600);
-  near(q.climb.gal, R.climbAt(10500).gal - R.climbAt(3649).gal);
-  // 10 °C above standard: +10%
-  const w = R.profile(300, 10000, 0, 0, 1.1);
-  near(w.toc, 24.7 * 1.1); near(w.climb.gal, 3.5 * 1.1);
-  // Too short to reach the altitude: peaks lower, and the climb plus descent fit the route
-  const s = R.profile(30, 15000, 0, 0);
-  assert.equal(s.capped, true);
-  assert.ok(s.toc <= s.tod + 1e-6 && s.top < 15000 && s.top > 500);
+test("cruise flags: gray cells, temperatures and altitudes outside the table, no temperature", () => {
+  assert.equal(R.cruiseAt(75, 10000, 10000, R.isaTempC(10000) + 30).flags.gray, true);     // ISA+30 75%: gray
+  assert.equal(R.cruiseAt(75, 10000, 10000, R.isaTempC(10000) + 10).flags.gray, true);     // part of a gray cell
+  assert.equal(R.cruiseAt(55, 10000, 10000, R.isaTempC(10000) + 30).flags.gray, undefined); // 55%: never gray
+  assert.equal(R.cruiseAt(85, 2000, 2000, R.isaTempC(2000)).flags.gray, true);             // 2,000 ft 85% ISA: gray
+  assert.equal(R.cruiseAt(65, 21000, 21000, R.isaTempC(21000) + 30).flags.gray, undefined); // 65% gray only to 18,000
+  assert.equal(R.cruiseAt(75, 10000, 10000, R.isaTempC(10000) - 10).flags.gray, undefined);
+  const hot = R.cruiseAt(75, 10000, 10000, R.isaTempC(10000) + 40);
+  assert.equal(hot.flags.tempOut, true); near(hot.tas, 180 - 3);                          // edge column, said
+  assert.equal(R.cruiseAt(75, 1500, 1500, 15).flags.altOut, true);
+  const nt = R.cruiseAt(75, 10000, 10000, null);
+  assert.equal(nt.flags.noTemp, true); near(nt.tas, 175 - 3);                             // standard used, said
 });
 
-test("phase speeds: 120 KIAS climb as TAS, AFM cruise with the model temperature", () => {
-  const p = R.profile(300, 10000, 0, 0);
-  near(R.tasFor(p, 100, R.isaT(10000)), 173);
-  near(R.tasFor(p, 100, null), 173);                       // no model temperature: standard
-  near(R.climbTas(0), 120, 1e-9);
-  assert.ok(R.climbTas(10000) > 137 && R.climbTas(10000) < 140);
+// ---- Atmosphere ----
+test("pressure altitude offset from the altimeter setting; cold-temperature true altitude; CAS to TAS", () => {
+  near(R.paOffsetFt(1013.25), 0, 1e-9);
+  near(R.paOffsetFt(30.42 * 33.8639), -460, 15);                  // 0.5 inHg high ≈ 460-500 ft lower PA
+  near(R.paOffsetFt(29.42 * 33.8639), 475, 15);
+  assert.equal(R.paOffsetFt(null), null); assert.equal(R.paOffsetFt(30.42), null);   // inHg, not hPa: refused
+  assert.equal(R.coldTrueAltFt(10000, 3600, R.isaTempC(10000) + 10, 10000), 10000);  // warm: no credit
+  assert.ok(R.coldTrueAltFt(10000, 3600, R.isaTempC(10000) - 20, 10000) < 9600);     // cold: lower
+  assert.equal(R.coldTrueAltFt(10000, 3600, null, 10000), 10000);
+  near(R.casToTasKt(120, 0, 15), 120, 0.01);
+  assert.ok(R.casToTasKt(120, 10000, R.isaTempC(10000)) > 138 && R.casToTasKt(120, 10000, R.isaTempC(10000)) < 140);
+  assert.ok(R.casToTasKt(120, 10000, R.isaTempC(10000) + 20) > R.casToTasKt(120, 10000, R.isaTempC(10000)));
+});
+
+// ---- Flight model ----
+const P75 = () => R.sr22tPerf(75);
+const isaEnv = (wind = { dir: 0, spd: 0 }, devC = 0) => (s, ms, a) => ({ wind, oat: R.isaTempC(a) + devC });
+const fly = (o, env = isaEnv(), perf = P75()) => R.flyProfile({ D: 400, e0: 0, e1: 0, top: 12000, paOff: 0, depMs: 0, crsAt: () => 90, guessKt: 160, ...o }, perf, env);
+
+test("baseline: SL to 12,000 ft, standard, cruise climb = 13.8 min, 4.2 gal, 30.6 nm (AFM row 12,000)", () => {
+  const r = fly({});
+  assert.equal(r.ok, true);
+  near(r.climbMin, 13.8, 1e-6); near(r.fuel.climb, 4.2, 1e-6); near(r.toc, 30.6, 1e-6);
+});
+test("baseline: same climb at ISA +10 °C = 15.18 min, 4.62 gal, 33.66 nm (+10%)", () => {
+  const r = fly({}, isaEnv(undefined, 10));
+  near(r.climbMin, 15.18, 1e-6); near(r.fuel.climb, 4.62, 1e-6); near(r.toc, 33.66, 1e-6);
+});
+test("baseline: colder than standard gets no credit", () => {
+  const r = fly({}, isaEnv(undefined, -20));
+  near(r.climbMin, 13.8, 1e-6); near(r.fuel.climb, 4.2, 1e-6); near(r.toc, 30.6, 1e-6);
+});
+test("baseline: 40 kt headwind / tailwind: same 13.8 min climb; 21.4 / 39.8 nm over the ground", () => {
+  const hw = fly({}, isaEnv({ dir: 90, spd: 40 })), tw = fly({}, isaEnv({ dir: 270, spd: 40 }));
+  near(hw.climbMin, 13.8, 1e-6); near(tw.climbMin, 13.8, 1e-6);
+  near(hw.fuel.climb, 4.2, 1e-6); near(tw.fuel.climb, 4.2, 1e-6);
+  near(hw.toc, 21.4, 1e-6); near(tw.toc, 39.8, 1e-6);
+});
+test("baseline: pressure altitude 4,000 to 12,000 ft = 9.4 min, 2.9 gal, 21.5 nm", () => {
+  const r = fly({ e0: 4000, e1: 4000 });
+  near(r.climbMin, 9.4, 1e-6); near(r.fuel.climb, 2.9, 1e-6); near(r.toc, 21.5, 1e-6);
+  // The same climb from a 4,500 ft field with a 500 ft lower pressure altitude (high altimeter)
+  const q = fly({ e0: 4500, e1: 4500, top: 12500, paOff: -500 });
+  near(q.climbMin, 9.4, 1e-6); near(q.fuel.climb, 2.9, 1e-6);
+});
+test("hot-day climb: deviation applied step by step, from the temperature at each altitude", () => {
+  // ISA+20 below 6,000, standard above: only the lower half is stretched
+  const r = fly({}, (s, ms, a) => ({ wind: { dir: 0, spd: 0 }, oat: R.isaTempC(a) + (a < 6000 ? 20 : 0) }));
+  near(r.climbMin, 6.7 * 1.2 + (13.8 - 6.7), 1e-6); near(r.fuel.climb, 2.0 * 1.2 + (4.2 - 2.0), 1e-6);
+});
+test("cruise and descent: winds and temperatures along the way; fuel by phase; the profile joins both fields", () => {
+  const r = fly({ D: 300, e1: 3000 });
+  assert.equal(r.ok, true);
+  const tas = 178 - 3, dmin = (12000 - 3000) / 500;
+  near(r.tod, 300 - (170 * dmin) / 60, 1e-6);                     // still air: 170 kt for 18 min
+  near(r.arrMin, 13.8 + (r.tod - 30.6) / tas * 60 + dmin, 1e-3);
+  near(r.fuel.descent, (16.4 * dmin) / 60, 1e-9);
+  near(r.fuel.cruise, ((r.tod - 30.6) / tas) * 16.4, 1e-3);
+  near(r.altAt(0), 0); near(r.altAt(300), 3000); near(r.altAt(150), 12000);
+  assert.equal(r.phaseAt(10), "climb"); assert.equal(r.phaseAt(150), "cruise"); assert.equal(r.phaseAt(290), "desc");
+  // A headwind on the descent moves the top of descent closer to the destination
+  const hw = fly({ D: 300, e1: 3000 }, (s, ms, a) => ({ wind: s > 200 ? { dir: 90, spd: 40 } : { dir: 0, spd: 0 }, oat: R.isaTempC(a) }));
+  near(hw.tod, 300 - ((170 - 40) * dmin) / 60, 1e-6);
+});
+test("short route: the climb and descent meet below the altitude; never overlap; join both fields", () => {
+  const r = fly({ D: 30, top: 15000 });
+  assert.equal(r.ok, true); assert.equal(r.capped, true);
+  assert.ok(r.top > 1000 && r.top < 15000);
+  near(r.toc, r.tod, 1e-9);
+  for (let i = 1; i < r.pts.length; i++) { assert.ok(r.pts[i].s >= r.pts[i - 1].s); assert.ok(r.pts[i].min >= r.pts[i - 1].min); }
+  near(r.altAt(0), 0); near(r.altAt(30), 0, 1e-6);
+  // Very short: 8 nm
+  const v = fly({ D: 8, top: 9500 });
+  assert.equal(v.ok, true); assert.ok(v.top < 3000);
+});
+test("high-elevation airports: too short to descend, or to climb to the destination: no profile", () => {
+  assert.equal(fly({ D: 6, e0: 9000, e1: 0, top: 10000 }).why, "descent");
+  assert.equal(fly({ D: 6, e0: 0, e1: 9000, top: 10000 }).why, "climb");
+  const ok = fly({ D: 80, e0: 7000, e1: 6500, top: 12500 });
+  assert.equal(ok.ok, true); near(ok.climbMin, 13.8 + (15.1 - 13.8) / 2 - 7.8, 1e-6);
+});
+test("wind: crosswind correction; impossible track or progress counted (no ETE); very low ground speed counted", () => {
+  near(R.groundSpeed(175, { dir: 0, spd: 50 }, 90), Math.sqrt(175 * 175 - 2500), 1e-9);   // 50 kt direct crosswind
+  assert.equal(R.groundSpeed(175, { dir: 0, spd: 180 }, 90), 0);                            // can't hold the track
+  assert.equal(R.groundSpeed(175, null, 90), null);                                         // missing, not calm
+  const imp = fly({}, isaEnv({ dir: 90, spd: 200 }));
+  assert.ok(imp.ok && imp.stats.impossible > 0);
+  // 160 kt headwind at cruise only (175 KTAS): 15 kt over the ground, flown and counted
+  const slow = fly({ D: 120 }, (s, ms, a) => ({ wind: a >= 11999 ? { dir: 90, spd: 160 } : { dir: 0, spd: 0 }, oat: R.isaTempC(a) }));
+  assert.equal(slow.stats.impossible, 0); assert.ok(slow.stats.slow > 0);
+  const miss = fly({}, () => null);
+  assert.ok(miss.stats.noWind === miss.stats.steps && miss.stats.climbNoTemp > 0);
+  near(miss.climbMin, 13.8, 1e-6);                                                          // standard (said), not hotter
+});
+test("multi-leg: the course changes along the route and the wind is applied per leg", () => {
+  const legs = (s) => (s < 200 ? 90 : 270);
+  const r = R.flyProfile({ D: 400, e0: 0, e1: 0, top: 12000, paOff: 0, depMs: 0, crsAt: legs }, P75(), isaEnv({ dir: 270, spd: 30 }));
+  const still = fly({});
+  assert.ok(r.ok);
+  // Tailwind out, headwind back: longer than still air overall
+  assert.ok(r.arrMin > still.arrMin);
+});
+test("passing times: winds that change with time are read at each point's own passing time", () => {
+  // Headwind starts 60 min after departure: the second pass uses the new times and settles
+  const env = (s, ms, a) => ({ wind: ms > 3600000 ? { dir: 90, spd: 50 } : { dir: 0, spd: 0 }, oat: R.isaTempC(a) });
+  const r = fly({ D: 400 }, env);
+  assert.equal(r.ok, true); assert.equal(r.converged, true); assert.ok(r.passes >= 2 && r.passes <= 5);
+  near(r.msAt(400), r.arrMs, 1e-6);
+  assert.ok(r.arrMin > fly({ D: 400 }).arrMin + 10);
+});
+
+// ---- Fuel ----
+test("fuel plan: phases, landing fuel, reserve at the chosen power; full tanks only as a said assumption", () => {
+  const r = fly({ D: 300 });
+  const f = R.fuelPlan(r, 75, null, 45);
+  near(f.total, 1.5 + r.fuel.climb + r.fuel.cruise + r.fuel.descent);
+  assert.equal(f.assumedFull, true); assert.equal(f.start, 92);
+  near(f.resGal, (16.4 * 45) / 60); assert.equal(f.short, false); assert.equal(f.underRes, false);
+  const g = R.fuelPlan(r, 75, 40, 45);
+  assert.equal(g.assumedFull, false); near(g.land, 40 - g.total);
+  assert.equal(g.underRes, g.land >= 0 && g.land < g.resGal);
+  const h = R.fuelPlan(r, 75, 30, 45);
+  assert.equal(h.short, true);
+  const j = R.fuelPlan(r, 55, 60, 60);
+  near(j.resGal, 12.7);
 });
 
 test("chart width fills the large widget: phones unchanged, iPads by their shorter side", () => {

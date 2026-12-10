@@ -64,8 +64,11 @@ These four accept each other's options, so one Parameter can be shared between t
 **TDW Route**: `FROM [up to 4 waypoint airports] TO ALTITUDE [departure]`, e.g. `T82 MTJ 14000`,
 `TDW CDS SNL 9500`, `TDW SAF FL150 +2H`, `TDW LBB 9500 7:30PM`. Altitude 1,000–25,000 ft (12,000
 if left out, shown as assumed); departure `+2H`, `+90M` or a clock time, up to 36 h ahead. Add `IFR`
-(e.g. `TDW SNL 9000 IFR`) to check the altitude against the IFR rule instead of VFR. Run in the
-app, it asks for the route.
+(e.g. `TDW SNL 9000 IFR`) to check the altitude against the IFR rule instead of VFR. Options:
+`55%`, `65%` or `85%` cruise power (75% if left out); `FUEL80` = usable gallons at engine start (1–92;
+without it the fuel line compares with full tanks and says so); `RES60` = your reserve in minutes at
+the chosen power (45 if left out). The same option twice with different values is refused. Run in
+the app, it asks for the route.
 
 Cruising altitude for the direction of flight, by magnetic course per leg (000–179 eastbound,
 180–359 westbound), shown only when the altitude doesn't fit or the course is too close to call:
@@ -115,10 +118,13 @@ comparison tries altitudes that fit the rule when the direction is clear.
   numbers. Confirm with the AFM.
 - TDW Route: icing from the model is a rough estimate (cloud at 0 to −16 °C), not the FAA icing
   forecast; turbulence comes only from advisories and PIREPs; terrain is sampled along the
-  centerline with no obstacles; climb, cruise (75% power, A/C on) and fuel come from the SR22T AFM
-  Section 5 tables (manufacturer data marked not FAA approved; the cruise table is for 3,400 lb),
-  the descent is a planning estimate, and the fuel line checks no reserve against your actual fuel
-  (only against full tanks); the altitude comparison uses model winds and the AFM cruise speeds only.
+  centerline with no obstacles; climb, cruise (75% default, A/C on, Enhanced Vision) and fuel come
+  from the SR22T AFM Section 5 tables (manufacturer data marked not FAA approved; the cruise table is
+  for 3,400 lb; gray "may not be achievable" cells and temperatures outside the table are flagged),
+  flown as one time-stepped profile with the model's winds and temperatures; the descent is a
+  planning estimate; the reserve is your personal one, not a check of 14 CFR 91.151/91.167 (alternate
+  and conditions aren't known); the altitude comparison gives each altitude its own full profile but
+  uses model winds and the AFM speeds only.
 - TDW NOTAM uses the FAA NOTAM Search website, which has no official app interface: if it changes,
   the widget says NOTAMs are unavailable. TFRs without a mapped area can't be placed.
 - iOS controls refresh timing, and a widget run is limited to about 30 seconds, so a slow
