@@ -159,3 +159,57 @@ test("model along the route: between two model points by distance; one missing o
   assert.equal(R.wxAt([A, gone], mpts, 70, T0, 5000), null);
   assert.equal(R.wxAt([point({ t: () => null }), point({ t: () => null })], mpts, 50, T0, 5000).t, null);  // unknown, not 0
 });
+
+// ---- Oxygen, magnetic course, saved copies (PR 3) ----
+const P3 = loadCore(["core/airport.js", "core/atmosphere.js", "core/flight-profile.js",
+  { file: W, from: "// ---------- Route settings ----------", to: "// ---------- Route colors ----------", raw: true },
+  { file: W, from: "// ---------- Profile ----------", to: "// ---------- Downloads ----------", raw: true }],
+  ["o2Exposure"], { args: { widgetParameter: "" }, config: { runsInWidget: false } });
+test("oxygen (91.211): cabin pressure altitude minutes from exact crossing times, never rounded before the 30-min test", () => {
+  const m = 60000;
+  // Climb 12,000 -> 13,000 over 10 min (crosses 12,500 at 5 min), level 13,000 for 25.2 min, down to 12,000 over 10 min
+  const pts = [{ ms: 0, pa: 12000 }, { ms: 10 * m, pa: 13000 }, { ms: 35.2 * m, pa: 13000 }, { ms: 45.2 * m, pa: 12000 }];
+  const o = P3.o2Exposure(pts);
+  near(o.a125.min, 5 + 25.2 + 5, 1e-9); near(o.a125.first, 5 * m, 1e-6);
+  assert.ok(o.a125.min > 30); assert.equal(o.a14.min, 0); assert.equal(o.a15.min, 0);
+  // 29.9 min: under the 30, even though it would round to 30
+  const q = P3.o2Exposure([{ ms: 0, pa: 13000 }, { ms: 29.9 * m, pa: 13000 }]);
+  near(q.a125.min, 29.9, 1e-9); assert.ok(!(q.a125.min > 30));
+  // Above 14,000 and 15,000, with their first crossing times
+  const h = P3.o2Exposure([{ ms: 0, pa: 10000 }, { ms: 20 * m, pa: 16000 }, { ms: 60 * m, pa: 16000 }]);
+  near(h.a14.first, ((14000 - 10000) / 6000) * 20 * m, 1e-6); near(h.a15.first, ((15000 - 10000) / 6000) * 20 * m, 1e-6);
+  assert.equal(h.top, 16000);
+});
+
+const V3 = loadCore(["core/airport.js",
+  { file: W, from: "// ---------- Geometry ----------", to: "// ---------- Airports ----------", raw: true },
+  { file: W, from: "const ftText = ", to: "\n", raw: true }], ["altRuleCheck"], {});
+test("magnetic course along the leg: a course that crosses 180 on the way isn't judged as one direction", () => {
+  // A long leg heading about due south, curving across 180 true (variation known both ends: 0)
+  const a = { id: "A", lat: 47, lon: -100.3, magVarEast: 0 }, b = { id: "B", lat: 30, lon: -99.7, magVarEast: 0 };
+  const r = V3.altRuleCheck(9500, [{ a, b, d: 1000 }], 8000);
+  assert.ok(r && /near 000°\/180°/.test(r.text));
+  // Variation known at one end only: judged with a wider margin, not as if the other end were 0
+  const c = { id: "C", lat: 35, lon: -101, magVarEast: 8 }, d = { id: "D", lat: 35.1, lon: -96, magVarEast: null };
+  assert.equal(V3.altRuleCheck(9500, [{ a: c, b: d, d: 250 }], 8000).need, "odd");
+});
+
+// sourceNote: "reused" isn't a warning; saved copies say how old
+const F3 = loadCore([{ file: W, from: "// Footer warning for sources", to: "// ---------- Run ----------", raw: true }], ["sourceNote"], {});
+test("sources: a reused recent guidance run isn't a warning; a saved copy after a failed download says its age", () => {
+  assert.equal(F3.sourceNote({ "lamp-KAMA": "reused", model: "live" }), "");
+  assert.equal(F3.sourceNote({ model: "cached" }, { model: 2 * 3600000 }), "⚠️ saved copy (up to 2 h old): model. ");
+});
+
+// withCache: never overwrites a newer saved copy written by another run meanwhile
+test("cache: a download that finishes after another run saved a newer copy doesn't overwrite it", async () => {
+  const files = {};
+  const fmStub = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
+    createDirectory() {}, readString: (p) => files[p], writeString: (p, v) => { files[p] = v; } };
+  const C = loadCore(["core/airport.js", { file: W, from: "function cachePath(name)", to: "// tmo: a shorter limit", raw: true }],
+    ["withCache"], { FileManager: { local: () => fmStub }, RUN_DONE: false, SOURCES: {}, SOURCE_AGE: {} });
+  const path = "/d/route-cache/x.json";
+  const r = await C.withCache("x", "k", 3, async () => { files[path] = JSON.stringify({ key: "k", t: Date.now() + 1000, d: [2] }); return [1]; }, Array.isArray);
+  assert.deepEqual([...r], [1]);
+  assert.deepEqual(JSON.parse(files[path]).d, [2]);     // the newer copy kept
+});

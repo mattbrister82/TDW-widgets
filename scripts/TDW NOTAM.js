@@ -241,7 +241,11 @@ function offlineRecord(rec, src) {
   return { lat: num(lat), lon: num(lon), elevFt: elevOk(ef) ? ef : null, magVarEast: 0, offline: true,
     runways: list, dropped: rwys.length - list.length, updated: dataUpdated(src),
     ident: typeof rec[4] === "string" ? rec[4] : null, gen: src.gen, schema: src.schema,
-    source: faa ? "faa" : "oa", faaCycle: faa && typeof rec[7] === "string" ? rec[7] : null };
+    source: faa ? "faa" : "oa", faaCycle: faa && typeof rec[7] === "string" ? rec[7] : null,
+    // The FAA's magnetic variation for the airport (east +), for widgets that need it (TDW Route's
+    // magnetic courses); null when not FAA data or not readable. magVarEast above stays 0 (headings
+    // here are already true).
+    faaMagVarEast: faa && magVar !== null && Math.abs(magVar) <= 30 ? magVar : null };
 }
 
 // Network limits for the code below. Each widget can set these to its own run budget:
