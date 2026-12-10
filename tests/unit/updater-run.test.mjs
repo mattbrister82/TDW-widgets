@@ -86,6 +86,17 @@ test("first install: every script checked, then installed; already up to date ne
   fs.rmSync(root, { recursive: true });
 });
 
+test("first run of a new updater whose scripts are already this release (installed by the old updater): up to date", async () => {
+  const root = tmp(), r1 = release(101);
+  for (const n of NAMES) fs.writeFileSync(path.join(root, `${n}.js`), META("deep-blue") + r1.files[`scripts/${n}.js`]);
+  assert.equal(fs.existsSync(path.join(root, "TDW Update")), false);
+  const a = await run(root, { releases: [r1] });
+  assert.equal(a[0].title, "Already up to date", a[0].message); assert.deepEqual(a[0].actions, ["OK"]);
+  assert.equal(state(root).installed, r1.v);
+  for (const n of NAMES) assert.equal(read(root, n), META("deep-blue") + r1.files[`scripts/${n}.js`]);
+  fs.rmSync(root, { recursive: true });
+});
+
 test("update: icons and colors kept, a complete previous version saved, undo offered", async () => {
   const root = tmp(), r1 = release(101), r2 = release(102);
   await run(root, { releases: [r1] });

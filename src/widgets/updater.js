@@ -203,6 +203,7 @@ function recover(F) {
 
 async function update(F) {
   const notes = [];
+  F.ensure(F.work);                        // first run: the folder doesn't exist yet, even with nothing to replace
   const r0 = recover(F);
   if (r0) notes.push(r0);
   const st = F.readJ(F.p(F.work, "state.json")) || {};
@@ -228,7 +229,6 @@ async function update(F) {
   // Installed release says this version, yet some scripts differ: iCloud behind, or changed by hand
   res.mixed = st.installed === rel.version;
   // Every changed script downloaded and checked before anything is replaced
-  F.ensure(F.work);
   const unlock = takeLock(F);
   try {
     const stage = F.p(F.work, "staging");
