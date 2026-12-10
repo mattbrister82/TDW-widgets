@@ -133,7 +133,9 @@ comparison tries altitudes that fit the rule when the direction is clear.
   and conditions aren't known); the altitude comparison gives each altitude its own full profile but
   uses model winds and the AFM speeds only; terrain is the highest of the route line and 2 nm each
 side (the actual spacing said when a long route spreads the samples), never an obstacle or
-minimum-altitude check; oxygen (14 CFR 91.211) uses the cabin pressure altitude with exact times.
+minimum-altitude check; oxygen (14 CFR 91.211) uses the cabin pressure altitude with exact times. Under the chart, lines compete for about 8 rows:
+  AFM limits, fuel, terrain and no-ETE warnings come first; what doesn't fit is counted. Full write-up:
+  `docs/route-upgrade-report.md`.
 - TDW NOTAM uses the FAA NOTAM Search website, which has no official app interface: if it changes,
   the widget says NOTAMs are unavailable. TFRs without a mapped area can't be placed.
 - iOS controls refresh timing, and a widget run is limited to about 30 seconds, so a slow
