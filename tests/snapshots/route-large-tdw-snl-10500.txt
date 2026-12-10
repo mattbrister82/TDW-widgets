@@ -6,7 +6,7 @@ case route-large-tdw-snl-10500: TDW Route, large, Parameter "TDW SNL 10500", at 
     <spacer>
     "ETE 1:14"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 963 calls, sha1 a5875e8a21dd>  {size 300x188.38}
+  <image drawing #1: 963 calls, sha1 59f66120f961>  {size 300x188.38}
   <spacer 3>
   "10,500: TW 30 kt avg · OAT -10/-10°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~23 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -16,8 +16,8 @@ case route-large-tdw-snl-10500: TDW Route, large, Parameter "TDW SNL 10500", at 
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near RQO (+2 more) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
-  "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · CST · SR22T AFM est. (cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
-drawing #1: 963 calls, sha1 a5875e8a21dd
+  "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
+drawing #1: 963 calls, sha1 59f66120f961
   text "SFC"
   text "5k"
   text "10k"

@@ -6,7 +6,7 @@ case route-large-tdw-snl-fl190-ifr-85-fuel60: TDW Route, large, Parameter "TDW S
     <spacer>
     "ETE 1:11"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 871 calls, sha1 466825bf70b6>  {size 300x188.38}
+  <image drawing #1: 871 calls, sha1 45582c2f9f76>  {size 300x188.38}
   <spacer 3>
   "FL190: TW 43 kt avg · OAT -27/-27°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~24 of 60 gal at 85% (18.3 gph) · lands ~36"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -17,8 +17,8 @@ case route-large-tdw-snl-fl190-ifr-85-fuel60: TDW Route, large, Parameter "TDW S
   "🛩️ PIREP MOD ICE 8,000 near CSM · 40 min ago"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "🧊 Model icing est. on your path · 45 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
-  "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · CST · SR22T AFM est. (cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
-drawing #1: 871 calls, sha1 466825bf70b6
+  "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
+drawing #1: 871 calls, sha1 45582c2f9f76
   text "SFC"
   text "10k"
   text "FL200"

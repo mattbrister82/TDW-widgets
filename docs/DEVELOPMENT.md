@@ -217,6 +217,32 @@ without an independent source.
   as the altitude, and said). A flight level is a pressure altitude. Terrain is compared with a
   cold-temperature true-altitude estimate (no credit when warmer than standard).
 
+### TDW Route: model weather and advisories (Dec 2026)
+- Feed shapes (no guessing by size): G-AIRMET `base`/`top`/`fzlbase`/`fzltop` are text in hundreds of
+  feet (`"180"`, `"SFC"`, base `"FZL"`); SIGMET `altitudeLow1/2`, `altitudeHi1/2` and CWA `base`/`top`
+  are feet (a SIGMET "BTN FL240 AND FL370" is Low1 24000, Hi2 37000). Checked against recorded
+  aviationweather.gov answers (github.com/Fraser-Isbester/airspace, test/fixtures/raw, Nov 2026) and
+  Navigraph's published SDK types (navigraph-js-sdk, packages/weather/src/api/types.ts); the live
+  feeds weren't reachable from the build workspace. The JSON G-AIRMET has `coords` with text lat/lon.
+  The test world (tests/harness/world.mjs) was corrected to these shapes.
+- Not verified: the G-AIRMET `fore=` parameter (the stored OpenAPI copy lists `date`, not `fore`);
+  the widget only counts a later snapshot when the answer really is for that time, so if `fore` is
+  ignored, coverage stops at the current snapshot (said under "Not checked").
+- Areas: `src/core/areas.js` (coords, GeoJSON Polygon/MultiPolygon with holes, WKT; across 180°;
+  a route segment crossing an area between two samples counts). Unreadable records and altitudes are
+  counted and shown; an unreadable altitude band is taken from the surface up.
+- G-AIRMET snapshots: each route point uses the answered snapshot nearest its time, within 90 min;
+  a snapshot with no area for a hazard means none then (never filled from an earlier one).
+  "FZL" bases use the lower of the G-AIRMET's own lowest freezing level and the model's.
+- Model (Open-Meteo pressure levels): values range-checked (temperature −90 to 60 °C, cloud 0–100%,
+  wind 0–300 kt, direction 0–360°, heights rising level by level); levels under the terrain dropped;
+  linear in time between the two hours around the passing time (no gap over 3 h bridged; up to
+  30 min past the last hour marked estimated) and in distance between the two model points around
+  it (16 to 32 points, ~40 nm apart). A value missing at one end is used from the other only when
+  that end is the nearer (marked partial).
+- Altitude candidates: each has its own profile, advisories at its own times, icing, freezing level,
+  oxygen and sampled terrain in every phase; one close to the terrain is left out (said).
+
 ### Combined corrections: basis and limits
 - The combination is a planning estimate, not a manufacturer-approved method.
 - From the AFM: the tables (dry, level, paved, zero wind, A/C off for takeoff) and the separate

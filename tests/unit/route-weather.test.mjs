@@ -1,0 +1,161 @@
+// TDW Route weather and hazards: model values (src/widgets/route.js "Model at a point"), advisory
+// areas (src/core/areas.js) and advisory reading (route.js "Hazards"). Feed shapes follow
+// recorded aviationweather.gov answers (Nov 2026) and Navigraph's published SDK types:
+// G-AIRMET altitudes are text in hundreds of feet; SIGMET and CWA altitudes are feet.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { loadCore } from "./load-core.mjs";
+
+const W = "widgets/route.js";
+const R = loadCore(["core/airport.js", "core/areas.js",
+  { file: W, from: "// ---------- Route settings ----------", to: "// ---------- Route colors ----------", raw: true },
+  { file: W, from: "// ---------- Model at a point ----------", to: "const headwind", raw: true },
+  { file: W, from: "// ---------- Hazards ----------", to: "// ---------- Surface strip ----------", raw: true }],
+  ["areaOf", "inArea", "segCrossesArea", "GAIR_HUNDREDS", "FEET", "hazardsAlong", "hzBase", "modelAt", "wxAt", "LEVELS", "tms"],
+  { args: { widgetParameter: "" }, config: { runsInWidget: false } });
+const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
+const sq = (la0, lo0, la1, lo1) => [[lo0, la0], [lo1, la0], [lo1, la1], [lo0, la1], [lo0, la0]];
+
+// ---- Areas ----
+test("areas: AWC coords (text lat/lon), GeoJSON polygon with a hole, MultiPolygon, WKT", () => {
+  const a = R.areaOf({ coords: [{ lat: "30", lon: "-100" }, { lat: "30", lon: "-90" }, { lat: "40", lon: "-90" }, { lat: "40", lon: "-100" }] });
+  assert.ok(R.inArea({ lat: 35, lon: -95 }, a)); assert.ok(!R.inArea({ lat: 45, lon: -95 }, a));
+  const h = R.areaOf({ geometry: { type: "Polygon", coordinates: [sq(30, -100, 40, -90), sq(34, -96, 36, -94)] } });
+  assert.ok(R.inArea({ lat: 32, lon: -98 }, h)); assert.ok(!R.inArea({ lat: 35, lon: -95 }, h));   // in the hole
+  const m = R.areaOf({ geometry: { type: "MultiPolygon", coordinates: [[sq(30, -100, 32, -98)], [sq(38, -92, 40, -90)]] } });
+  assert.ok(R.inArea({ lat: 31, lon: -99 }, m)); assert.ok(R.inArea({ lat: 39, lon: -91 }, m)); assert.ok(!R.inArea({ lat: 35, lon: -95 }, m));
+  const w = R.areaOf({ geometry: "POLYGON ((-100 30, -90 30, -90 40, -100 40, -100 30), (-96 34, -94 34, -94 36, -96 36, -96 34))" });
+  assert.ok(R.inArea({ lat: 32, lon: -98 }, w)); assert.ok(!R.inArea({ lat: 35, lon: -95 }, w));
+  const wm = R.areaOf({ geometry: "MULTIPOLYGON (((-100 30, -98 30, -98 32, -100 32, -100 30)), ((-92 38, -90 38, -90 40, -92 40, -92 38)))" });
+  assert.ok(R.inArea({ lat: 39, lon: -91 }, wm)); assert.ok(!R.inArea({ lat: 35, lon: -95 }, wm));
+});
+test("areas: across the 180° line stay one shape", () => {
+  const a = R.areaOf({ coords: [{ lat: 50, lon: 175 }, { lat: 50, lon: -175 }, { lat: 55, lon: -175 }, { lat: 55, lon: 175 }] });
+  assert.ok(R.inArea({ lat: 52, lon: 179 }, a)); assert.ok(R.inArea({ lat: 52, lon: -179 }, a)); assert.ok(!R.inArea({ lat: 52, lon: 170 }, a));
+});
+test("areas: unreadable shapes return null (counted by the caller), never an empty area", () => {
+  assert.equal(R.areaOf({ coords: [{ lat: 30, lon: -100 }, { lat: 31, lon: -100 }] }), null);
+  assert.equal(R.areaOf({ coords: [{ lat: "x", lon: -100 }, { lat: 31, lon: -100 }, { lat: 31, lon: -99 }] }), null);
+  assert.equal(R.areaOf({ geometry: "LINESTRING (-100 30, -90 30)" }), null);
+  assert.equal(R.areaOf({ geometry: { type: "Point", coordinates: [-100, 30] } }), null);
+  assert.equal(R.areaOf({}), null);
+});
+test("areas: a narrow area between two sample points is found by the segment test", () => {
+  const sliver = R.areaOf({ coords: [{ lat: 34, lon: -95.01 }, { lat: 34, lon: -94.99 }, { lat: 36, lon: -94.99 }, { lat: 36, lon: -95.01 }] });
+  const a = { lat: 35, lon: -95.2 }, b = { lat: 35, lon: -94.8 };
+  assert.ok(!R.inArea(a, sliver) && !R.inArea(b, sliver));
+  assert.ok(R.segCrossesArea(a, b, sliver));
+  assert.ok(!R.segCrossesArea({ lat: 37, lon: -95.2 }, { lat: 37, lon: -94.8 }, sliver));
+});
+
+// ---- Altitude units ----
+test("altitudes: G-AIRMET in hundreds of feet (text), SIGMET/CWA in feet; no guessing by size", () => {
+  assert.equal(R.GAIR_HUNDREDS("180"), 18000); assert.equal(R.GAIR_HUNDREDS("040"), 4000); assert.equal(R.GAIR_HUNDREDS("SFC"), 0);
+  assert.equal(R.GAIR_HUNDREDS("FZL"), "FZL"); assert.equal(R.GAIR_HUNDREDS(null), null);
+  assert.equal(R.GAIR_HUNDREDS(18000), undefined);             // feet where hundreds are due: unreadable
+  assert.equal(R.FEET(24000), 24000); assert.equal(R.FEET("37000"), 37000); assert.equal(R.FEET(0), 0); assert.equal(R.FEET(null), null);
+  assert.equal(R.FEET(240), undefined);                        // hundreds where feet are due: unreadable
+});
+
+// ---- Advisories along a route ----
+const T0 = Date.parse("2026-12-10T00:00:00Z");
+const line = (n = 21) => Array.from({ length: n }, (_, i) => ({ lat: 35, lon: -100 + i * 0.5, s: i * 25, ms: T0 + i * 10 * 60000, alt: 10000 }));
+const box = (la0, lo0, la1, lo1) => [{ lat: la0, lon: lo0 }, { lat: la0, lon: lo1 }, { lat: la1, lon: lo1 }, { lat: la1, lon: lo0 }];
+test("SIGMET: top from altitudeHi2 when Hi1 is null (BTN FL240 AND FL370); ISO or Unix times", () => {
+  const sig = { hazard: "TURB", validTimeFrom: "2026-12-09T23:00:00Z", validTimeTo: Math.floor((T0 + 4 * 3600000) / 1000),
+    altitudeLow1: 24000, altitudeLow2: null, altitudeHi1: null, altitudeHi2: 37000, coords: box(34, -98, 36, -96) };
+  const out = R.hazardsAlong(line(), { list: [], snaps: [] }, [sig], []);
+  assert.equal(out.length, 1); assert.equal(out[0].base, 24000); assert.equal(out[0].top, 37000);
+  assert.deepEqual({ ...out.unread }, { gair: 0, sig: 0, cwa: 0 });
+});
+test("malformed SIGMETs and CWAs are counted, not skipped; unreadable altitudes taken from the surface up", () => {
+  const bad = [{ hazard: "TURB", validTimeFrom: "x", validTimeTo: "y", coords: box(34, -98, 36, -96) },
+    { hazard: "TURB", validTimeFrom: T0 / 1000, validTimeTo: T0 / 1000 - 60, coords: box(34, -98, 36, -96) },   // ends before it starts
+    { hazard: "TURB", validTimeFrom: T0 / 1000, validTimeTo: T0 / 1000 + 7200, coords: [] }];
+  const cw = [{ hazard: "TS", validTimeFrom: T0 / 1000, validTimeTo: T0 / 1000 + 7200, base: 240, top: 450, coords: box(34, -98, 36, -96) }];
+  const out = R.hazardsAlong(line(), { list: [], snaps: [] }, bad, cw);
+  assert.equal(out.unread.sig, 3); assert.equal(out.altBad, 1);
+  const c = out.find((h) => h.src === "CWA");
+  assert.equal(c.base, 0); assert.equal(c.top, null);          // never narrowed by a guess
+});
+test("G-AIRMET: each point uses the snapshot nearest its time; an empty later snapshot isn't filled from an earlier one", () => {
+  const vt = (k) => new Date(T0 + k * 3 * 3600000).toISOString();
+  const ice0 = { hazard: "ICE", validTime: vt(0), base: "FZL", top: "180", fzlbase: "040", coords: box(34, -100.2, 36, -89) };
+  // Snapshots at 0 h and 3 h answered; only the 0 h one has the area
+  const fine = line(21).map((p, i) => ({ ...p, ms: T0 + i * 15 * 60000 }));     // 0 to 5 h
+  const out = R.hazardsAlong(fine, { list: [ice0], snaps: [T0, T0 + 3 * 3600000] }, [], []);
+  const h = out.find((x) => x.kind === "ICE");
+  assert.ok(h.idx.length > 0);
+  assert.ok(h.idx.every((i) => fine[i].ms - T0 <= 90 * 60000), "only points nearest the 0 h snapshot");
+  assert.equal(h.base, "FZL"); assert.equal(h.top, 18000); assert.equal(h.fzlFt, 4000);
+  assert.equal(R.hzBase(h, 6000), 4000); assert.equal(R.hzBase(h, 3000), 3000); assert.equal(R.hzBase({ base: "FZL", fzlFt: null }, null), 0);
+  // Points more than 90 min from any answered snapshot are counted as not covered
+  const late = R.hazardsAlong(fine.map((p) => ({ ...p, ms: p.ms + 6 * 3600000 })), { list: [ice0], snaps: [T0, T0 + 3 * 3600000] }, [], []);
+  assert.ok(late.gairUncovered > 0);
+});
+test("advisories: a narrow area between route samples is reported", () => {
+  const sliver = { hazard: "CONVECTIVE", validTimeFrom: T0 / 1000 - 600, validTimeTo: T0 / 1000 + 14400, altitudeLow1: null, altitudeHi1: 45000,
+    coords: [{ lat: 34, lon: -97.76 }, { lat: 34, lon: -97.74 }, { lat: 36, lon: -97.74 }, { lat: 36, lon: -97.76 }] };
+  const out = R.hazardsAlong(line(), { list: [], snaps: [] }, [sliver], []);
+  assert.equal(out.length, 1); assert.deepEqual([...out[0].idx], [4, 5]);
+});
+
+// ---- Model values ----
+// One model point: hourly times and per-level values; each level a function of the hour index
+const H0 = Math.floor(T0 / 1000);
+function point({ hours = 4, z = (L) => ({ 1000: 100, 975: 300, 950: 550, 925: 760, 900: 1000, 850: 1500, 800: 2000, 700: 3000, 600: 4200, 500: 5600, 400: 7200, 300: 9200 })[L],
+  t = (L, k) => 15 - (1000 - L) / 30 + k, c = () => 10, ws = (L, k) => 20 + k * 10, wd = () => 270, frz = () => 2500 } = {}) {
+  const h = { time: Array.from({ length: hours }, (_, k) => H0 + k * 3600) };
+  for (const L of R.LEVELS) {
+    h[`geopotential_height_${L}hPa`] = h.time.map((_, k) => z(L, k)); h[`temperature_${L}hPa`] = h.time.map((_, k) => t(L, k));
+    h[`cloud_cover_${L}hPa`] = h.time.map((_, k) => c(L, k)); h[`wind_speed_${L}hPa`] = h.time.map((_, k) => ws(L, k)); h[`wind_direction_${L}hPa`] = h.time.map((_, k) => wd(L, k));
+  }
+  h.freezing_level_height = h.time.map((_, k) => frz(k));
+  return { hourly: h };
+}
+test("model: between two forecast hours, values are interpolated in time (never the nearest hour)", () => {
+  const M = [point()];
+  const ft = 1500 * 3.28084;                                     // exactly the 850 hPa level
+  near(R.modelAt(M, 0, T0, ft).wind.spd, 20, 1e-6);
+  near(R.modelAt(M, 0, T0 + 30 * 60000, ft).wind.spd, 25, 1e-6);
+  near(R.modelAt(M, 0, T0 + 30 * 60000, ft).t, (15 - 150 / 30) + 0.5, 1e-6);
+  assert.equal(R.modelAt(M, 0, T0, ft, 0).q.est, false);
+  assert.equal(R.modelAt(M, 0, T0, ft).q.est, true);             // terrain unknown: estimated
+  // Past the last hour: up to 30 min marked estimated; beyond that, nothing
+  assert.equal(R.modelAt(M, 0, T0 + 3 * 3600000 + 20 * 60000, ft, 0).q.est, true);
+  assert.equal(R.modelAt(M, 0, T0 + 3 * 3600000 + 2 * 3600000, ft), null);
+  assert.equal(R.modelAt(M, 0, T0 - 2 * 3600000, ft), null);
+});
+test("model: a gap of more than 3 h between hours isn't bridged", () => {
+  const p = point({ hours: 2 }); p.hourly.time[1] = H0 + 5 * 3600;
+  assert.equal(R.modelAt([p], 0, T0 + 2 * 3600000, 5000), null);
+});
+test("model: levels under the terrain aren't air; out-of-range values are unknown, never 0", () => {
+  const M = [point({ t: (L) => (L >= 925 ? -999 : 5) })];        // filler at 1000-925 hPa
+  const m = R.modelAt(M, 0, T0, 2000, 3600);                     // ground 3,600 ft: 1000-925 hPa (< 2,500 ft) aren't air
+  assert.ok(m.levels.every((x) => x.z > 3600));
+  assert.equal(m.t, 5);                                          // lowest air level's value (surface layer)
+  const bad = [point({ c: () => 140, ws: () => -5 })];
+  const b = R.modelAt(bad, 0, T0, 5000);
+  assert.equal(b.c, null); assert.equal(b.wind, null);
+});
+test("model: geopotential heights out of order drop that level", () => {
+  const M = [point({ z: (L) => ({ 1000: 100, 975: 300, 950: 550, 925: 760, 900: 1000, 850: 800, 800: 2000, 700: 3000, 600: 4200, 500: 5600, 400: 7200, 300: 9200 })[L] })];
+  assert.ok(!R.modelAt(M, 0, T0, 5000).levels.some((x) => x.L === 850));
+});
+test("model: a value missing at one level is used from the other only within the nearer quarter (partial)", () => {
+  const M = [point({ t: (L) => (L === 850 ? null : 0) })];
+  const z9 = 1000 * 3.28084, z8 = 1500 * 3.28084;
+  const nearLow = R.modelAt(M, 0, T0, z9 + (z8 - z9) * 0.1);
+  assert.equal(nearLow.t, 0); assert.equal(nearLow.q.partial, true);
+  assert.equal(R.modelAt(M, 0, T0, z9 + (z8 - z9) * 0.5).t, null);
+});
+test("model along the route: between two model points by distance; one missing only if the other is nearer", () => {
+  const A = point({ ws: () => 10 }), B = point({ ws: () => 30 });
+  const mpts = [{ s: 0 }, { s: 100 }];
+  near(R.wxAt([A, B], mpts, 50, T0, 1500 * 3.28084).wind.spd, 20, 1e-6);
+  const gone = { hourly: { time: [] } };
+  assert.equal(R.wxAt([A, gone], mpts, 30, T0, 5000).q.partial, true);
+  assert.equal(R.wxAt([A, gone], mpts, 70, T0, 5000), null);
+  assert.equal(R.wxAt([point({ t: () => null }), point({ t: () => null })], mpts, 50, T0, 5000).t, null);  // unknown, not 0
+});
