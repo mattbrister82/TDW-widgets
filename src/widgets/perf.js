@@ -937,7 +937,7 @@ function build(ctx) {
     w.addSpacer(8);
     const nd = ctx.ev.ends.length && ctx.ev.ends.every((e) => e.noData);
     txt(w, ctx.ev.allInvalid ? (ctx.ev.ends.some((e) => e.distErr) ? `DECLARED DISTANCE ERROR · no valid runway distances for ${LABEL}` : `CALCULATION ERROR · no valid performance numbers for ${LABEL}`)
-      : nd ? `NO AFM DATA · ${LABEL} runways are dirt, gravel or unknown surface` : `No runway data for ${LABEL}`, 13, "semi", ctx.ev.allInvalid ? COL.redT : COL.orangeT);
+      : nd ? `NO AFM DATA · ${LABEL} runways are dirt, gravel or unknown surface` : SITE_TIMED_OUT || OFFLINE_SLOW ? `Airport data for ${LABEL} not loaded in time${SITE_TIMED_OUT ? "" : " (iCloud)"}: try again` : `No runway data for ${LABEL}`, 13, "semi", ctx.ev.allInvalid ? COL.redT : COL.orangeT);
     w.addSpacer();
     txt(w, "Advisory only · normal, ice-free AFM data · use the AFM and official airport data", 9, "", COL.label);
     return w;
@@ -1053,7 +1053,7 @@ try {
     if (NEAREST && !STATION_LOCKED) LABEL = "TDW (location timed out)";
   });
   STATION_LOCKED = true;
-  await withTimeout(loadSite(), Math.max(1, remainingS() - 10)).catch((e) => console.log(`Airport: ${e}`));
+  await withTimeout(loadSite(), Math.max(1, remainingS() - 10)).catch((e) => { console.log(`Airport: ${e}`); SITE_TIMED_OUT = true; });
   SITE_LOCKED = true;
   if (remainingS() > 8) await withTimeout(fillBackup(false), Math.max(1, remainingS() - 7)).catch((e) => console.log(`Backup: ${e}`));
   BACKUP_LOCKED = true;

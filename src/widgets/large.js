@@ -505,7 +505,7 @@ else {
     // This airport's TAF and METAR are asked for now, while its record and any backups load
     pTafP = loadTaf(STATION).catch(() => null);
     pMetP = loadMetar(STATION).catch(() => null);
-    await withTimeout(loadSite(), Math.max(1, remainingS() - 12)).catch((e) => console.log(`Airport: ${e}`));
+    await withTimeout(loadSite(), Math.max(1, remainingS() - 12)).catch((e) => { console.log(`Airport: ${e}`); SITE_TIMED_OUT = true; });
     SITE_LOCKED = true;
     if (remainingS() > 12) await withTimeout(fillBackup(true), Math.max(1, remainingS() - 10)).catch((e) => console.log(`Backup: ${e}`));
     BACKUP_LOCKED = true;

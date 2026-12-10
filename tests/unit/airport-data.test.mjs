@@ -302,3 +302,32 @@ test("install: a failed write leaves the data in use untouched and says so", asy
   assert.ok(!failing.dirs.has("/docs/Airport Data/gen-20261208T000000Z"));          // partial copy removed
   assert.equal((await R(failing).look("KAAA")).gen, "20261201T000000Z");
 });
+
+// Local copies (owner, 10 Dec 2026): an airport read from the iCloud data is saved on the device, so
+// a later run doesn't wait for iOS to download its file again; replaced when the data's current
+// generation (readable without a download) is a different one.
+test("reader: local copy used while iCloud's file isn't downloaded; a newer generation replaces it", async () => {
+  const icloud = memFS(), local = memFS();
+  gen(icloud, "20261201T000000Z", { KAAA: [35, -100, 3000, RW(), "KAAA"] });
+  put(icloud, "/docs/Airport Data/current.json", { schema: 2, gen: "20261201T000000Z", previous: null });
+  const mk = (ic) => loadCore(["core/airport.js"], ["loadOffline"],
+    { FileManager: { iCloud: () => ic, local: () => local }, args: { widgetParameter: "" }, Request: class {}, Date }).loadOffline;
+  assert.equal((await mk(icloud)("KAAA")).lat, 35);                        // read from iCloud, copy saved
+  assert.ok([...local.files.keys()].some((k) => k.endsWith("airport-copies/KAAA.json")));
+  // The same data, its A.json evicted by iOS and no download possible (and current.json too): the copy
+  const evicted = memFS({ icloudPending: ["A.json", "current.json"] });
+  for (const [k, v] of icloud.files) evicted.files.set(k, v);
+  for (const d of icloud.dirs) evicted.dirs.add(d);
+  const fromCopy = await mk(evicted)("KAAA");
+  assert.equal(fromCopy.lat, 35);
+  assert.equal(fromCopy.gen, "20261201T000000Z");
+  // Without the copy, the same situation finds nothing
+  const bare = loadCore(["core/airport.js"], ["loadOffline"],
+    { FileManager: { iCloud: () => evicted, local: () => memFS() }, args: { widgetParameter: "" }, Request: class {}, Date }).loadOffline;
+  assert.equal(await bare("KAAA"), null);
+  // A newer generation, its current.json on the device: the copy isn't used, the new record is read and saved
+  gen(icloud, "20261208T000000Z", { KAAA: [35.1, -100, 3000, RW(), "KAAA"] });
+  put(icloud, "/docs/Airport Data/current.json", { schema: 2, gen: "20261208T000000Z", previous: "20261201T000000Z" });
+  assert.equal((await mk(icloud)("KAAA")).lat, 35.1);
+  assert.equal(JSON.parse(local.files.get([...local.files.keys()].find((k) => k.endsWith("airport-copies/KAAA.json")))).gen, "20261208T000000Z");
+});

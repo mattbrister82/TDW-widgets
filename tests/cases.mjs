@@ -115,6 +115,9 @@ export const CASES = [
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),
   // Airport Directory data: schema 2 (new), schema 1 (old layout, still read), an ambiguous code
   c("TDW Perf", "large", "KLBB", { suffix: "dir2", files: LBB2 }), c("TDW Runway", "medium", "KLBB", { suffix: "dir2", files: LBB2 }),
+  // iCloud still downloading the airport data's file (iPhone, TDW Large at AMA, 10 Dec 2026): after
+  // 6 s the online airport feed is used (approximate headings, said), not "No runway data"
+  c("TDW Large", "large", "KLBB", { suffix: "dir2-icloud-slow", files: LBB2, slowShards: true }),
   c("TDW Runway", "medium", "KLBB", { suffix: "dir1", files: LBB1 }), c("TDW Runway", "medium", "TX99", { suffix: "dir2-ambiguous", files: LBB2 }),
   c("TDW NOTAM", "medium", "NEAREST", { suffix: "dir2", files: LBB2, location: [33.7, -101.8] }),
   c("TDW Route", "large", "TDW TX99 9500", { suffix: "dir2-ambiguous", files: LBB2 }),

@@ -131,7 +131,11 @@ const fileManager = (root) => ({
   readString: (p) => fs.readFileSync(p, "utf8"), writeString: (p, t) => fs.writeFileSync(p, t),
   createDirectory: (p) => fs.mkdirSync(p, { recursive: true }), remove: (p) => fs.rmSync(p, { recursive: true, force: true }),
   listContents: (p) => fs.readdirSync(p), modificationDate: (p) => new Date(fs.statSync(p).mtimeMs - t0 + base),
-  isFileStoredIniCloud: () => false, isFileDownloaded: () => true, downloadFileFromiCloud: async () => {},
+  // C.slowShards: the airport data's shard files ("Airport Data/gen-*/X.json") are in iCloud but not on
+  // the device, and downloading them takes 30 s (iOS still fetching them on a slow connection)
+  isFileStoredIniCloud: (p) => !!C.slowShards && /Airport Data\/gen-[^/]+\/[A-Z0-9]\.json$/.test(p),
+  isFileDownloaded: (p) => !(C.slowShards && /Airport Data\/gen-[^/]+\/[A-Z0-9]\.json$/.test(p)),
+  downloadFileFromiCloud: async () => { if (C.slowShards) await new Promise((r) => setTimeout(r, 30000)); },
 });
 const respond = makeWorld(base, C.world || {});
 class Request {

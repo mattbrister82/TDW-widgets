@@ -50,7 +50,7 @@ const withTimeout = (p, s) => {
 };
 let RUN_DONE = false;   // set once the widget's weather is final: a late answer saves nothing
 // Errors meant for the widget face (not a script fault)
-let SITE_TIMED_OUT = false;          // the airport lookup ran out of time (said so on the widget)
+// SITE_TIMED_OUT (core/airport.js): the airport lookup ran out of time (said so on the widget)
 const userErr = (msg) => Object.assign(new Error(msg), { user: true });
 
 // Parameter problems are shown, never quietly guessed around: two different elevations,
