@@ -89,6 +89,10 @@ export const CASES = [
   // Refused: two altitudes, IFR with VFR, 13PM, a plain altitude at 18,000+, a flight level off the 500 ft steps
   c("TDW Route", "large", "TDW SNL 9500 10500"), c("TDW Route", "large", "TDW SNL 9500 IFR VFR"), c("TDW Route", "large", "TDW SNL 9500 1PM 13PM"),
   c("TDW Route", "large", "TDW SNL 19000"), c("TDW Route", "large", "TDW SNL FL093"),
+  // Terrain requests failing (iPad, 10 Dec 2026): the ±2 nm side samples only (the route line kept,
+  // the unknown samples said), or every one of them (terrain unknown, altitudes not compared)
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "terrain-sides-fail", world: { elevFailFrom: 2 } }),
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "terrain-all-fail", world: { elevFailFrom: 1 } }),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),
   // Airport Directory data: schema 2 (new), schema 1 (old layout, still read), an ambiguous code
   c("TDW Perf", "large", "KLBB", { suffix: "dir2", files: LBB2 }), c("TDW Runway", "medium", "KLBB", { suffix: "dir2", files: LBB2 }),

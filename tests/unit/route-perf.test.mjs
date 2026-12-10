@@ -70,7 +70,12 @@ test("cruise TAS: 12,000 ft ISA 75% = 178 (AFM) - 2 A/C - 1 EVS = 175; 16.4 gph"
 
 test("cruise flags: gray cells, temperatures and altitudes outside the table, no temperature", () => {
   assert.equal(R.cruiseAt(75, 10000, 10000, R.isaTempC(10000) + 30).flags.gray, true);     // ISA+30 75%: gray
-  assert.equal(R.cruiseAt(75, 10000, 10000, R.isaTempC(10000) + 10).flags.gray, true);     // part of a gray cell
+  // Only where the gray value itself applies (owner, 10 Dec 2026): not between a gray and a clear column
+  assert.equal(R.cruiseAt(75, 10000, 10000, R.isaTempC(10000) + 10).flags.gray, undefined); // ISA+10: not yet
+  assert.equal(R.cruiseAt(75, 10500, 10500, R.isaTempC(10500) + 2).flags.gray, undefined);  // the iPad case (ISA+2)
+  assert.equal(R.cruiseAt(75, 10000, 10000, R.isaTempC(10000) + 29.9).flags.gray, undefined);
+  assert.equal(R.cruiseAt(75, 10000, 10000, R.isaTempC(10000) + 40).flags.gray, true);     // beyond ISA+30: still gray
+  assert.equal(R.cruiseAt(65, 19000, 19000, R.isaTempC(19000) + 30).flags.gray, true);     // between a gray and a clear row
   assert.equal(R.cruiseAt(55, 10000, 10000, R.isaTempC(10000) + 30).flags.gray, undefined); // 55%: never gray
   assert.equal(R.cruiseAt(85, 2000, 2000, R.isaTempC(2000)).flags.gray, true);             // 2,000 ft 85% ISA: gray
   assert.equal(R.cruiseAt(65, 21000, 21000, R.isaTempC(21000) + 30).flags.gray, undefined); // 65% gray only to 18,000
