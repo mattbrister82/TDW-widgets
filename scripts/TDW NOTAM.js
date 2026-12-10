@@ -112,9 +112,11 @@ const num = (v) => {
 // Surface -> null (paved) or "grass" / "dirt" / "gravel" / "water" / "unknown".
 // Codes seen in OurAirports and FAA data: ASPH, CONC, TURF, GRVL, DIRT, WATER, PEM, BIT, TRTD,
 // combinations ("ASPH-TURF", "CONC-GRVL") and condition suffixes ("ASPH-G" good, "-F", "-P").
-// Any unpaved part makes the whole runway unpaved (water, dirt and gravel before grass); paved only
-// when a part is a known asphalt or concrete code. Blank, PER (permanent, type unknown), BIT, MAC,
-// TRTD/COP/COM on their own and anything unrecognized: "unknown", never assumed paved.
+// Any unpaved part makes the whole runway unpaved (water, dirt and gravel before grass). Paved only
+// when every part is known: asphalt or concrete codes, plus (after one of them) TRTD (treated: the
+// owner's decision, 9 Dec 2026) or a condition letter E, G, F, P. Any other part (ROOF, MET, STEEL,
+// OLD, BLOCKS, L = failed, ...) makes it "unknown", as do blank, PER (permanent, type unknown), BIT,
+// MAC, TRTD/COP/COM on their own and anything unrecognized: uncertain is never assumed paved.
 function surfaceKind(s) {
   const u = String(s || "").toUpperCase().trim();
   if (/WATER/.test(u) || u === "W") return "water";
@@ -122,7 +124,9 @@ function surfaceKind(s) {
   if (/GVL|GRVL|GRAVEL|(^|[^A-Z])GRE([^A-Z]|$)/.test(u) || u === "G") return "gravel"; // GRE = OurAirports gravel
   if (/TURF|TORF|GRS|GRAS|SOD/.test(u) || u === "T") return "grass";
   const PAVED = ["A", "C", "ASP", "ASPH", "ASPHALT", "ASHPHALT", "CON", "CONC", "CONCRETE", "PEM", "PAVED", "TARMAC"];
-  if (u.split(/[^A-Z]+/).some((part) => PAVED.includes(part))) return null;
+  const AFTER = ["TRTD", "E", "G", "F", "P"];
+  const parts = u.split(/[^A-Z]+/).filter(Boolean);
+  if (parts.length && PAVED.includes(parts[0]) && parts.every((x, i) => PAVED.includes(x) || (i > 0 && AFTER.includes(x)))) return null;
   return "unknown";
 }
 

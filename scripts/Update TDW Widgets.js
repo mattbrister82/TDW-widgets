@@ -21,7 +21,9 @@ const REPO = "TDW-widgets";
 const TAG_PREFIX = "scripts-";
 const SELF = "Update TDW Widgets";
 const WORK = "TDW Update";                 // in Scriptable's folder; not a script, so not listed as one
-const LOCK_MINUTES = 5;                    // another device's update started this recently: wait
+const LOCK_MINUTES = 5;                    // a lock not renewed for this long is abandoned
+// Only these script names are ever written or removed: your own scripts (any other name) are never touched
+const NAME_OK = /^(TDW [A-Za-z0-9][A-Za-z0-9 -]{0,40}|Airport Directory|Update TDW Widgets)$/;
 
 // ---------- SHA-256 (no crypto in Scriptable) ----------
 // Used by Airport Directory (the FAA data set) and Update TDW Widgets (each script of a release),
@@ -116,6 +118,15 @@ function checkRelease(rel, want) {
   if (!rel || rel.format !== "tdw-release-1" || !Array.isArray(rel.scripts) || !rel.files || typeof rel.files !== "object") return "release.json isn't readable";
   if (rel.version !== want.version) return `release.json says ${rel.version}, the tag ${want.version}`;
   if (!rel.scripts.length || !rel.scripts.includes(SELF)) return "release.json lists no scripts";
+  // Names: TDW's own, each once (iCloud folders ignore case), no paths; files: exactly those scripts
+  const seen = new Set();
+  for (const n of rel.scripts) {
+    if (typeof n !== "string" || !NAME_OK.test(n)) return `release.json: unexpected script name ${JSON.stringify(n)}`;
+    if (seen.has(n.toLowerCase())) return `release.json: ${n} listed twice`;
+    seen.add(n.toLowerCase());
+  }
+  const extra = Object.keys(rel.files).filter((k) => !rel.scripts.includes(k));
+  if (extra.length) return `release.json: unexpected entries ${extra.map((k) => JSON.stringify(k)).join(", ")}`;
   for (const n of rel.scripts) {
     const f = rel.files[n];
     if (!f || f.path !== `scripts/${n}.js` || !Number.isInteger(f.bytes) || f.bytes < 500 || !hex64(f.sha256)) return `release.json: ${n} has no size or SHA-256`;
@@ -164,6 +175,15 @@ function files() {
   return { fm, icloud, dir, work, p, ensure, readJ, ready, script: (n) => p(dir, `${n}.js`),
     writeJ: (f, o) => { fm.writeString(f, JSON.stringify(o)); if (JSON.stringify(JSON.parse(fm.readString(f))) !== JSON.stringify(o)) throw new Error(`${f} not written`); } };
 }
+const nothing = (msg, extra = {}) => Object.assign(new Error(msg), { nothing: true }, extra);   // no script changed
+const partial = (msg) => Object.assign(new Error(msg), { partial: true });                       // some changed: msg says which
+
+// The journal ("TDW Update/state.json"), read only once it's on this device
+async function readState(F) {
+  const f = F.p(F.work, "state.json");
+  if (!(await F.ready(f))) throw nothing("The update record is still arriving from iCloud. Try again in a minute");
+  return F.readJ(f);
+}
 
 // The installed scripts of a release: { name: { text, body } } ; missing ones absent. Throws (nothing
 // changed) when one is still on its way from iCloud.
@@ -176,12 +196,13 @@ async function installed(F, names) {
     const text = F.fm.readString(f);
     out[n] = { text, body: bodyOf(text) };
   }
-  if (waiting.length) throw Object.assign(new Error(`${waiting.join(", ")} still downloading from iCloud. Try again in a minute`), { nothing: true });
+  if (waiting.length) throw nothing(`${waiting.join(", ")} still downloading from iCloud. Try again in a minute`);
   return out;
 }
 
 // Copies the installed set to "previous" (complete, checked), replacing the older copy only once the
-// new one is whole. info: its version and each script's SHA-256 (body, without the icon lines).
+// new one is whole. info: its version and each script's SHA-256 (body, without the icon lines); the
+// scripts it lists are the whole previous installation (one the update adds isn't in it).
 function saveBackup(F, inst, version) {
   const tmp = F.p(F.work, "previous-new"), prev = F.p(F.work, "previous");
   if (F.fm.fileExists(tmp)) F.fm.remove(tmp);
@@ -195,15 +216,19 @@ function saveBackup(F, inst, version) {
   F.writeJ(F.p(tmp, "info.json"), info);
   if (F.fm.fileExists(prev)) F.fm.remove(prev);
   F.fm.move(tmp, prev);
+  return Object.keys(info.files);
 }
-// The backup, checked: { version, files: { name: text } } or null
-function readBackup(F) {
-  const prev = F.p(F.work, "previous"), info = F.readJ(F.p(prev, "info.json"));
+// The backup, checked: { version, files: { name: text } } or null (missing, damaged, or not yet on
+// this device)
+async function readBackup(F) {
+  const prev = F.p(F.work, "previous"), inf = F.p(prev, "info.json");
+  if (!(await F.ready(inf))) return null;
+  const info = F.readJ(inf);
   if (!info || !info.files || typeof info.files !== "object" || !Object.keys(info.files).length) return null;
   const files = {};
   for (const [n, h] of Object.entries(info.files)) {
     const f = F.p(prev, `${n}.js`);
-    if (!F.fm.fileExists(f)) return null;
+    if (!NAME_OK.test(n) || !F.fm.fileExists(f) || !(await F.ready(f))) return null;
     const text = F.fm.readString(f);
     if (sha256Hex(bodyOf(text)) !== h) return null;
     files[n] = text;
@@ -211,172 +236,269 @@ function readBackup(F) {
   return { version: info.version, files };
 }
 
-// Writes scripts (icon lines of the installed copy kept), each read back. The updater itself last.
-function writeScripts(F, bodies) {
+// One script written (icon lines of the installed copy kept) and read back
+function writeOne(F, n, text) {
+  const f = F.script(n);
+  const old = F.fm.fileExists(f) ? F.fm.readString(f) : "";
+  const code = metaOf(old) + bodyOf(text);
+  F.fm.writeString(f, code);
+  if (F.fm.readString(f) !== code) throw new Error(`${n} not written`);
+}
+// Writes scripts, the updater itself last; the lock renewed before each. On failure the error
+// carries done: the scripts already (or perhaps half) written.
+function writeScripts(F, bodies, beat) {
   const names = Object.keys(bodies).sort((a, b) => (a === SELF) - (b === SELF));
   const done = [];
   for (const n of names) {
-    const f = F.script(n);
     try {
-      const old = F.fm.fileExists(f) ? F.fm.readString(f) : "";
-      const code = metaOf(old) + bodyOf(bodies[n]);
+      beat();
       done.push(n);                                    // counted before writing: a half-written file is put back too
-      F.fm.writeString(f, code);
-      if (F.fm.readString(f) !== code) throw new Error(`${n} not written`);
+      writeOne(F, n, bodies[n]);
     } catch (e) { throw Object.assign(e instanceof Error ? e : new Error(String(e)), { done }); }
   }
   return done;
 }
+// Puts scripts back as they were: each name from `before` ({name: text}); a name not in it didn't
+// exist before, so it's removed. Never stops at the first failure: { done, failed }.
+function putBack(F, before, names, beat) {
+  const done = [], failed = [];
+  for (const n of names) {
+    try {
+      beat();
+      if (Object.prototype.hasOwnProperty.call(before, n)) writeOne(F, n, before[n]);
+      else if (F.fm.fileExists(F.script(n))) {
+        F.fm.remove(F.script(n));
+        if (F.fm.fileExists(F.script(n))) throw new Error(`${n} not removed`);
+      }
+      done.push(n);
+    } catch (e) { if (e && e.lost) throw e; failed.push(n); }
+  }
+  return { done, failed };
+}
 
-// Lock: one update at a time across devices (iCloud shares this folder)
-function takeLock(F) {
-  const f = F.p(F.work, "lock.json"), l = F.readJ(f);
-  const age = l ? Date.now() - Date.parse(l.started) : NaN;
-  if (l && age >= 0 && age < LOCK_MINUTES * 60000) throw Object.assign(new Error("Another update started less than 5 minutes ago (on this or another device). Try again shortly"), { nothing: true });
-  const me = { started: new Date().toISOString(), id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+// Lock: one update (or undo) at a time. Renewed before every step, so a long update keeps it;
+// one not renewed for LOCK_MINUTES is abandoned and can be taken. iCloud shares this folder, but
+// delivers it late: two devices can still both take it (iCloud has no atomic lock). The journal,
+// the checks of every script and the repair of a mixed set are what keep that safe.
+async function takeLock(F) {
+  const f = F.p(F.work, "lock.json"), ms = LOCK_MINUTES * 60000;
+  if (!(await F.ready(f))) throw nothing("Couldn't check for another update (its lock is still arriving from iCloud). Try again shortly");
+  if (F.fm.fileExists(f)) {
+    const l = F.readJ(f);
+    let last = l ? Math.max(Date.parse(l.started) || 0, Date.parse(l.beat) || 0) : NaN;
+    if (!l) { try { last = F.fm.modificationDate(f).getTime(); } catch (e) { last = Date.now(); } }   // unreadable: by its file date
+    if (Math.abs(Date.now() - last) < ms) throw nothing(`Another update or undo is running (on this or another device; started or last active under ${LOCK_MINUTES} minutes ago). Try again shortly`);
+  }
+  const me = { started: new Date().toISOString(), beat: new Date().toISOString(), id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
   F.writeJ(f, me);
-  return () => { try { const c = F.readJ(f); if (c && c.id === me.id) F.fm.remove(f); } catch (e) { /* stale lock expires */ } };
+  return {
+    // Before every step: still ours (else another device took over: stop), then renewed
+    beat() {
+      const c = F.readJ(f);
+      if (!c || c.id !== me.id) throw Object.assign(new Error("Another device took over this update"), { lost: true });
+      me.beat = new Date().toISOString();
+      F.writeJ(f, me);
+    },
+    release() { try { const c = F.readJ(f); if (c && c.id === me.id) F.fm.remove(f); } catch (e) { /* expires */ } },
+  };
 }
 
 // ---------- Install ----------
-// An install the journal says was cut short: finished from the checked staging copies, else the
-// scripts already written are put back from the backup. Returns a line for the alert, or null.
-function recover(F) {
-  const sf = F.p(F.work, "state.json"), st = F.readJ(sf);
-  if (!st || st.phase !== "installing") return null;
+// What the journal says was cut short, put right first (under the lock). Returns { note, stop } or null.
+// - An install: finished from the checked copies in staging; else (not a repair) undone from the
+//   backup, scripts it added removed; a repair is simply redone by this run; with neither copy, this
+//   run installs the newest release over whatever is there.
+// - An undo: finished from the backup; then this run stops (it doesn't reinstall what was undone).
+async function recover(F, lock) {
+  const sf = F.p(F.work, "state.json"), st = await readState(F);
+  if (!st || (st.phase !== "installing" && st.phase !== "undoing")) return null;
+  const b = await readBackup(F);
+  if (st.phase === "undoing") {
+    const names = [...(st.restore || []), ...(st.remove || [])].filter((n) => NAME_OK.test(n) && n !== SELF);
+    if (!b) {
+      F.writeJ(sf, { phase: "done", installed: null, at: new Date().toISOString(), canUndo: false });
+      return { note: `An interrupted undo couldn't be finished (the saved version can't be read): installing the newest release instead.` };
+    }
+    const r = putBack(F, b.files, names, lock.beat);
+    if (r.failed.length) throw partial(`An interrupted undo is still unfinished: ${r.failed.join(", ")} couldn't be put back (${r.done.length} of ${names.length} done). Run Update TDW Widgets again to finish it.`);
+    F.writeJ(sf, { phase: "done", installed: b.version, undoneFrom: st.from || null, at: new Date().toISOString(), canUndo: false, scripts: Object.keys(b.files), added: [] });
+    return { note: `An interrupted undo was finished: ${b.version} is back. Run Update TDW Widgets again for the newest release.`, stop: true };
+  }
+  // An install
   const stage = F.p(F.work, "staging"), bodies = {};
-  let whole = Array.isArray(st.names) && st.names.length > 0 && st.files;
-  for (const n of whole ? st.names : []) {
+  const names = Array.isArray(st.names) ? st.names.filter((n) => NAME_OK.test(n)) : [];
+  let whole = names.length > 0 && names.length === (st.names || []).length && st.files && typeof st.files === "object";
+  for (const n of whole ? names : []) {
     const f = F.p(stage, `${n}.js`);
-    const t = F.fm.fileExists(f) ? F.fm.readString(f) : null;
-    if (!t || !matches(t, st.files[n])) { whole = false; break; }
+    const t = F.fm.fileExists(f) && (await F.ready(f)) ? F.fm.readString(f) : null;
+    if (!t || !st.files[n] || !matches(t, st.files[n])) { whole = false; break; }
     bodies[n] = t;
   }
   if (whole) {
-    writeScripts(F, bodies);
-    F.writeJ(sf, { phase: "done", installed: st.to, tag: st.tag, sha: st.sha, at: new Date().toISOString(), from: st.from, canUndo: true });
-    return `An interrupted update to ${st.to} was finished.`;
+    try { writeScripts(F, bodies, lock.beat); }
+    catch (e) { throw partial(`An interrupted update to ${st.to} is still unfinished (${e.message || e}). Run Update TDW Widgets again to finish it.`); }
+    F.writeJ(sf, { phase: "done", installed: st.to, tag: st.tag, sha: st.sha, at: new Date().toISOString(), from: st.from,
+      canUndo: st.repair ? !!st.canUndo : true, scripts: st.scripts || null, added: st.added || [] });
+    return { note: `An interrupted update to ${st.to} was finished.` };
   }
-  const b = readBackup(F);
+  if (st.repair) {
+    F.writeJ(sf, { phase: "done", installed: st.to, at: new Date().toISOString(), canUndo: !!st.canUndo, scripts: st.scripts || null, added: st.added || [] });
+    return { note: `An interrupted repair of ${st.to} is being redone.` };
+  }
   if (!b) {
-    F.writeJ(sf, { ...st, phase: "broken" });
-    return `An interrupted update to ${st.to} couldn't be finished or undone: run Update again.`;
+    F.writeJ(sf, { phase: "done", installed: null, at: new Date().toISOString(), canUndo: false });
+    return { note: `An interrupted update to ${st.to} couldn't be finished or undone from the saved copies: installing the newest release over it.` };
   }
-  writeScripts(F, Object.fromEntries(Object.entries(b.files).filter(([n]) => (st.names || []).includes(n))));
-  F.writeJ(sf, { phase: "done", installed: b.version, at: new Date().toISOString(), restored: true });
-  return `An interrupted update to ${st.to} was undone: ${b.version} is back.`;
+  const r = putBack(F, b.files, names, lock.beat);
+  if (r.failed.length) throw partial(`An interrupted update to ${st.to} couldn't be undone: ${r.failed.join(", ")} couldn't be put back. Run Update TDW Widgets again.`);
+  F.writeJ(sf, { phase: "done", installed: b.version, at: new Date().toISOString(), restored: true, canUndo: false, scripts: Object.keys(b.files), added: [] });
+  return { note: `An interrupted update to ${st.to} was undone: ${b.version} is back.` };
 }
 
-async function update(F) {
+async function update(F, lock) {
   const notes = [];
-  F.ensure(F.work);                        // first run: the folder doesn't exist yet, even with nothing to replace
-  const r0 = recover(F);
-  if (r0) notes.push(r0);
-  const st = F.readJ(F.p(F.work, "state.json")) || {};
+  const r0 = await recover(F, lock);
+  if (r0) notes.push(r0.note);
+  if (r0 && r0.stop) return { stopped: true, notes };
+  const sf = F.p(F.work, "state.json");
+  const st = (await readState(F)) || {};
   // The approved release
   let rel;
   try {
+    lock.beat();
     const refs = JSON.parse(await getText(`https://api.github.com/repos/${OWNER}/${REPO}/git/matching-refs/tags/${TAG_PREFIX}`, { Accept: "application/vnd.github+json" }));
     rel = pickRelease(refs);
-  } catch (e) { throw Object.assign(new Error(`Couldn't reach GitHub (${e.message || e})`), { nothing: true, net: true }); }
-  if (!rel) throw Object.assign(new Error("No approved release found on GitHub"), { nothing: true });
+  } catch (e) { if (e.lost) throw nothing(e.message); throw nothing(`Couldn't reach GitHub (${e.message || e})`, { net: true }); }
+  if (!rel) throw nothing("No approved release found on GitHub");
   let manifest;
-  try { manifest = JSON.parse(await fileAt(rel.sha, "release.json")); } catch (e) { throw Object.assign(new Error(`release.json for ${rel.version} couldn't be read (${e.message || e})`), { nothing: true }); }
+  try { lock.beat(); manifest = JSON.parse(await fileAt(rel.sha, "release.json")); } catch (e) { throw nothing(e.lost ? e.message : `release.json for ${rel.version} couldn't be read (${e.message || e})`); }
   const bad = checkRelease(manifest, rel);
-  if (bad) throw Object.assign(new Error(`${bad}: not installed`), { nothing: true });
+  if (bad) throw nothing(`${bad}: not installed`);
   // What's installed now (a script still syncing from iCloud stops here, nothing changed)
   const inst = await installed(F, manifest.scripts);
   const differ = manifest.scripts.filter((n) => !inst[n] || !matches(inst[n].body, manifest.files[n]));
   const res = { version: rel.version, notes, updated: [], added: [], same: manifest.scripts.filter((n) => !differ.includes(n)), mixed: false };
   if (!differ.length) {
-    if (st.installed !== rel.version) F.writeJ(F.p(F.work, "state.json"), { ...st, phase: "done", installed: rel.version, tag: rel.tag, sha: rel.sha, at: new Date().toISOString() });
+    if (st.installed !== rel.version || st.phase !== "done") F.writeJ(sf, { ...st, phase: "done", installed: rel.version, tag: rel.tag, sha: rel.sha, at: new Date().toISOString(), scripts: manifest.scripts });
     return res;
   }
   // Installed release says this version, yet some scripts differ: iCloud behind, or changed by hand
   res.mixed = st.installed === rel.version;
   // Every changed script downloaded and checked before anything is replaced
-  const unlock = takeLock(F);
+  const stage = F.p(F.work, "staging");
+  const bodies = {}, failed = [];
   try {
-    const stage = F.p(F.work, "staging");
     if (F.fm.fileExists(stage)) F.fm.remove(stage);
     F.ensure(stage);
-    const bodies = {}, failed = [];
     for (const n of differ) {
       try {
+        lock.beat();
         const t = await fileAt(rel.sha, manifest.files[n].path);
         if (!matches(t, manifest.files[n])) throw new Error("size or SHA-256 doesn't match the release");
         F.fm.writeString(F.p(stage, `${n}.js`), t);
         if (!matches(F.fm.readString(F.p(stage, `${n}.js`)), manifest.files[n])) throw new Error("not saved whole");
         bodies[n] = t;
-      } catch (e) { failed.push(`${n} (${e.message || e})`); }
+      } catch (e) { if (e.lost) throw e; failed.push(`${n} (${e.message || e})`); }
     }
-    if (failed.length) throw Object.assign(new Error(`Not all scripts of ${rel.version} could be downloaded and checked: ${failed.join("; ")}`), { nothing: true });
-    // The installed set kept whole first, then the journal, then the scripts. A repair (this release
-    // already installed, some scripts behind) keeps the existing backup: it's the last whole version
-    if (!(res.mixed && readBackup(F))) saveBackup(F, inst, st.installed || `the scripts before ${rel.version}`);
-    const sf = F.p(F.work, "state.json");
+  } catch (e) { throw nothing(e.lost ? e.message : `Couldn't prepare the update (${e.message || e})`); }
+  if (failed.length) throw nothing(`Not all scripts of ${rel.version} could be downloaded and checked: ${failed.join("; ")}`);
+  // The installed set kept whole first, then the journal, then the scripts. A repair keeps the
+  // existing backup: it's the last whole version. "added": scripts the previous installation hadn't.
+  let prevNames;
+  try {
+    lock.beat();
+    const kept = res.mixed ? await readBackup(F) : null;
+    prevNames = kept ? Object.keys(kept.files) : saveBackup(F, inst, st.installed || `the scripts before ${rel.version}`);
     F.writeJ(sf, { phase: "installing", to: rel.version, tag: rel.tag, sha: rel.sha, from: st.installed || null, names: differ,
-      files: Object.fromEntries(differ.map((n) => [n, manifest.files[n]])), started: new Date().toISOString() });
-    try { writeScripts(F, bodies); }
-    catch (e) {
-      // Put back what was written; the journal stays, so a later run finishes the job if this fails too
-      const b = readBackup(F);
-      const back = b ? Object.fromEntries((e.done || []).map((n) => [n, b.files[n] ?? null]).filter(([, t]) => t !== null)) : {};
-      writeScripts(F, back);
-      F.writeJ(sf, { phase: "done", installed: st.installed || null, at: new Date().toISOString(), restored: true });
-      throw Object.assign(new Error(`Writing the scripts failed (${e.message || e}); the previous scripts were put back`), { nothing: true });
-    }
-    F.writeJ(sf, { phase: "done", installed: rel.version, tag: rel.tag, sha: rel.sha, from: st.installed || null, at: new Date().toISOString(),
-      canUndo: res.mixed ? !!st.canUndo : true });
-    try { F.fm.remove(stage); } catch (e) { /* next run */ }
-    for (const n of differ) (inst[n] ? res.updated : res.added).push(n);
-    return res;
-  } finally { unlock(); }
+      files: Object.fromEntries(differ.map((n) => [n, manifest.files[n]])), started: new Date().toISOString(),
+      repair: res.mixed, canUndo: res.mixed ? !!st.canUndo : true, scripts: manifest.scripts,
+      added: manifest.scripts.filter((n) => !prevNames.includes(n)) });
+  } catch (e) { throw nothing(e.lost ? e.message : `Couldn't save the current scripts before updating (${e.message || e})`); }
+  try { writeScripts(F, bodies, lock.beat); }
+  catch (e) {
+    const done = e.done || [];
+    if (e.lost) throw partial(`Another device took over during the update (${done.length} of ${differ.length} scripts replaced). Its update finishes or undoes this one; until then the scripts may be mixed. Run Update TDW Widgets again later.`);
+    // Put back exactly what was there (in memory); a script that wasn't there is removed again
+    const before = Object.fromEntries(Object.entries(inst).map(([n, s]) => [n, s.text]));
+    let r;
+    try { r = putBack(F, before, done, lock.beat); } catch (e2) { r = { done: [], failed: done }; }
+    if (r.failed.length) throw partial(`Writing the scripts failed (${e.message || e}) after ${done.length} of ${differ.length}, and ${r.failed.join(", ")} couldn't be put back: they may be the new version. Run Update TDW Widgets again: it finishes the update.`);
+    try { F.writeJ(sf, { ...st, phase: "done", at: new Date().toISOString() }); }
+    catch (e3) { throw partial(`Writing the scripts failed (${e.message || e}); the scripts were put back, but the update record wasn't. Run Update TDW Widgets again: it finishes the update.`); }
+    throw nothing(`Writing the scripts failed (${e.message || e}); the ${done.length} already replaced ${done.length === 1 ? "was" : "were"} put back`);
+  }
+  F.writeJ(sf, { phase: "done", installed: rel.version, tag: rel.tag, sha: rel.sha, from: st.installed || null, at: new Date().toISOString(),
+    canUndo: res.mixed ? !!st.canUndo : true, scripts: manifest.scripts, added: manifest.scripts.filter((n) => !prevNames.includes(n)) });
+  try { F.fm.remove(stage); } catch (e) { /* next run */ }
+  for (const n of differ) (inst[n] ? res.updated : res.added).push(n);
+  return res;
 }
 
-// Undo: the saved previous set back (checked first); the updater itself stays as it is
-async function undo(F) {
-  const b = readBackup(F);
-  if (!b) throw Object.assign(new Error("No complete previous version saved"), { nothing: true });
-  const names = Object.keys(b.files).filter((n) => n !== SELF);
-  const now = await installed(F, names);
-  const unlock = takeLock(F);
-  try {
-    const back = Object.fromEntries(names.filter((n) => !now[n] || now[n].text !== b.files[n]).map((n) => [n, b.files[n]]));
-    writeScripts(F, back);
-    const st = F.readJ(F.p(F.work, "state.json")) || {};
-    F.writeJ(F.p(F.work, "state.json"), { phase: "done", installed: b.version, undoneFrom: st.installed || null, at: new Date().toISOString(), canUndo: false });
-    return { version: b.version, from: st.installed || null, count: Object.keys(back).length };
-  } finally { unlock(); }
+// Undo: the saved previous set back (checked first), scripts the update added removed; the updater
+// itself stays as it is. Journalled, so an interrupted undo is finished by the next run.
+async function undo(F, lock) {
+  const sf = F.p(F.work, "state.json"), st = await readState(F);
+  if (!st || st.phase !== "done" || !st.canUndo) throw nothing("Nothing to undo (another update or undo may have run meanwhile)");
+  const b = await readBackup(F);
+  if (!b) throw nothing("No complete previous version saved");
+  const keep = Object.keys(b.files).filter((n) => n !== SELF);
+  const extra = (Array.isArray(st.added) ? st.added : []).filter((n) => NAME_OK.test(n) && n !== SELF && !keep.includes(n));
+  const now = await installed(F, [...keep, ...extra]);
+  const restore = keep.filter((n) => !now[n] || now[n].body !== bodyOf(b.files[n]));
+  const remove = extra.filter((n) => now[n]);
+  lock.beat();
+  F.writeJ(sf, { phase: "undoing", to: b.version, from: st.installed || null, restore, remove, started: new Date().toISOString() });
+  let r;
+  try { r = putBack(F, b.files, [...restore, ...remove], lock.beat); }
+  catch (e) { throw partial(`Another device took over during the undo. Run Update TDW Widgets again later: it finishes the undo.`); }
+  if (r.failed.length) throw partial(`Undo stopped partway: ${r.failed.join(", ")} couldn't be put back (${r.done.length} of ${restore.length + remove.length} done). Run Update TDW Widgets again: it finishes the undo first.`);
+  F.writeJ(sf, { phase: "done", installed: b.version, undoneFrom: st.installed || null, at: new Date().toISOString(), canUndo: false, scripts: Object.keys(b.files), added: [] });
+  return { version: b.version, from: st.installed || null, restored: restore.length, removed: remove };
 }
 
 // "Undo last update" is offered after an update until it's used (and while the backup is whole)
-function undoable(F) {
-  const st = F.readJ(F.p(F.work, "state.json"));
-  return !!(st && st.phase === "done" && st.canUndo && readBackup(F));
+async function undoable(F) {
+  try {
+    const st = await readState(F);
+    return !!(st && st.phase === "done" && st.canUndo && (await readBackup(F)));
+  } catch (e) { return false; }
 }
+// Runs fn under the lock (taken before anything else, released after)
+async function locked(F, fn) {
+  F.ensure(F.work);
+  const lock = await takeLock(F);
+  try { return await fn(lock); } finally { lock.release(); }
+}
+// The last line of a failure: what state the scripts are in
+const after = (e) => e.nothing ? "Your scripts weren't changed." : e.partial ? "" :
+  "Some scripts may have been replaced. Run Update TDW Widgets again: it checks every script and finishes or undoes the update.";
 
 // ---------- Run ----------
 const F = files();
 const al = new Alert();
 let canUndo = false;
 try {
-  const r = await update(F);
-  canUndo = undoable(F);
-  al.title = r.mixed ? "TDW widgets repaired" : r.updated.length || r.added.length ? "TDW widgets updated" : "Already up to date";
-  const lines = [...r.notes, `Version ${r.version}`];
-  if (r.mixed) lines.push("Some scripts didn't match this version (iCloud still syncing, or changed): replaced.");
-  if (r.updated.length) lines.push(`Updated: ${r.updated.join(", ")}`);
-  if (r.added.length) lines.push(`New: ${r.added.join(", ")}`);
-  if (r.updated.length || r.added.length) {
-    lines.push("Every script was checked against the release before anything was replaced.");
-    lines.push(F.icloud ? "Your other devices get these through iCloud." : "iCloud is off for Scriptable: run this on your other devices too.");
+  const r = await locked(F, (lock) => update(F, lock));
+  canUndo = await undoable(F);
+  if (r.stopped) {
+    al.title = "Undo finished";
+    al.message = r.notes.join("\n");
+  } else {
+    al.title = r.mixed ? "TDW widgets repaired" : r.updated.length || r.added.length ? "TDW widgets updated" : "Already up to date";
+    const lines = [...r.notes, `Version ${r.version}`];
+    if (r.mixed) lines.push("Some scripts didn't match this version (iCloud still syncing, or changed): replaced.");
+    if (r.updated.length) lines.push(`Updated: ${r.updated.join(", ")}`);
+    if (r.added.length) lines.push(`New: ${r.added.join(", ")}`);
+    if (r.updated.length || r.added.length) {
+      lines.push("Every script was checked against the release before anything was replaced.");
+      lines.push(F.icloud ? "Your other devices get these through iCloud (it may take a few minutes; until then they can show a mix)." : "iCloud is off for Scriptable: run this on your other devices too.");
+    }
+    al.message = lines.join("\n");
   }
-  al.message = lines.join("\n");
 } catch (e) {
   al.title = "Update failed";
-  al.message = `${e.message || e}\n${e.nothing ? "Your scripts weren't changed." : "Run Update TDW Widgets again."}${e.net ? "\nCheck the internet connection and try again." : ""}`;
-  canUndo = undoable(F);
+  al.message = [e.message || String(e), after(e), e.net ? "Check the internet connection and try again." : ""].filter(Boolean).join("\n");
+  canUndo = await undoable(F);
 }
 al.addAction("OK");
 if (canUndo) al.addAction("Undo last update");
@@ -384,12 +506,12 @@ const choice = await al.present();
 if (canUndo && choice === 1) {
   const a2 = new Alert();
   try {
-    const u = await undo(F);
+    const u = await locked(F, (lock) => undo(F, lock));
     a2.title = "Last update undone";
-    a2.message = `Back to ${u.version} (${u.count} script${u.count === 1 ? "" : "s"} restored${u.from ? `, replacing ${u.from}` : ""}).\nRunning Update TDW Widgets again installs the newest release.`;
+    a2.message = `Back to ${u.version} (${u.restored} script${u.restored === 1 ? "" : "s"} restored${u.removed.length ? `; removed, new in the undone update: ${u.removed.join(", ")}` : ""}${u.from ? `; replacing ${u.from}` : ""}).\nRunning Update TDW Widgets again installs the newest release.`;
   } catch (e) {
     a2.title = "Undo failed";
-    a2.message = `${e.message || e}\nYour scripts weren't changed.`;
+    a2.message = [e.message || String(e), after(e)].filter(Boolean).join("\n");
   }
   a2.addAction("OK");
   await a2.present();

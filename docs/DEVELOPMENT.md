@@ -83,24 +83,41 @@ Full form (changes to shared code, behaviour changes, releases):
 - It installs only the newest `scripts-*` tag (highest release number), and every file from that
   tag's commit (raw links by commit), never the tip of `main`: unreleased changes are never
   installed, and one run never mixes versions. The tag must match `release.json`'s version.
+- `release.json` is refused when a script name is listed twice (case ignored: iCloud folders
+  ignore case), isn't one of TDW's ("TDW ...", "Airport Directory", "Update TDW Widgets"), its path
+  isn't exactly `scripts/<name>.js`, or `files` has an entry the list doesn't. The build checks the
+  same names (`SCRIPT_NAME` in `src/build.mjs`, `NAME_OK` in the updater; a test keeps them equal).
+  The owner's other scripts are never written or removed.
 - Every changed script is downloaded into "TDW Update/staging" and checked (size and SHA-256 from
   `release.json`, again after saving) before anything is replaced. Any failure: nothing changed.
 - The installed scripts (with their icon and color lines) are saved complete to
   "TDW Update/previous" first, written to a new folder and swapped in only when whole. A journal
   ("TDW Update/state.json") records the install; the scripts are replaced one by one, the updater
-  last, each read back. A write that fails puts back what was written. An install cut short (the
-  app closed) is finished from the checked copies on the next run, or undone from the backup.
+  last, each read back. The journal also records which scripts the previous installation had.
+- A write that fails: the scripts already written are put back exactly as they were (from memory),
+  and any the update added are removed; the alert says "weren't changed" only when that all
+  worked, and otherwise names the scripts that may be the new version.
+- Recovery, on the next run, under the lock and before anything else: an install cut short (the
+  app closed) is finished from the checked copies in staging; without them it's undone from the
+  backup (added scripts removed); a repair is simply redone; with neither copy, the newest release
+  is installed over whatever is there. An undo cut short is finished, and that run stops there.
 - Scriptable keeps a script's icon and color in its first three comment lines. The updater hashes
   the rest and keeps those lines when replacing a script.
-- iCloud: a script still downloading stops the update with nothing changed. A set whose scripts
-  don't all match the installed release (iCloud behind, or edited) is repaired ("TDW widgets
-  repaired"), keeping the last complete backup. "TDW Update/lock.json" stops a second update
-  (another device) for 5 minutes.
-- "Undo last update" (offered after an update until used): puts the previous scripts back, checked
-  against the backup's hashes first; the updater itself stays as it is. Running it again
-  reinstalls the newest release.
+- Lock ("TDW Update/lock.json"): taken before recovery, an update or an undo, renewed before every
+  download and every write, released at the end. One not renewed for 5 minutes is abandoned and can
+  be taken; an unreadable one counts by its file date. Before each step the updater checks it still
+  holds it; if another device took over, it stops at once and leaves the journal for that device.
+- iCloud: a script, the journal or the lock still downloading stops the run with nothing changed.
+  iCloud has no atomic operations and delivers files late, so **two devices can still both run at
+  once**, and another device can show a mix of versions until iCloud catches up. What keeps that
+  safe is not the lock alone: the journal, checking every script against `release.json`, and the
+  repair of a mixed set ("TDW widgets repaired", keeping the last complete backup) on the next run.
+- "Undo last update" (offered after an update until used): under the lock and journalled, puts the
+  previous scripts back (checked against the backup's hashes first) and removes the scripts the
+  update added; the updater itself stays as it is. An undo that fails partway says what wasn't
+  done, and the next run finishes it. Running the updater again reinstalls the newest release.
 - Tests: `tests/unit/updater-run.test.mjs` runs the built updater against a fake GitHub and a
-  temporary folder.
+  temporary folder (every case above, including the failures).
 - `backup/pre-core` is the state before the shared-core restructure (version #83 plus the Large
   change 4b16ee5). Never delete or force-push it.
 
@@ -223,10 +240,13 @@ without an independent source.
   place for scripts not yet updated.
 - Surfaces (`surfaceKind` in `src/core/airport-data.js`): a mixed code takes the first unpaved kind
   it contains, in the order water, dirt, gravel, grass (TURF-DIRT dirt, TURF-GRVL gravel, ASPH-TURF
-  grass). PEM (partially concrete, asphalt or
-  bitumen-bound macadam) and the treated combinations ASPH-TRTD and CONC-TRTD count as paved (owner,
-  9 Dec 2026; 51 and 26 runways in the 2026-11-26 set). Anything not recognised (TRTD alone, PSP,
-  ICE, CORAL, OIL&CHIP-T, TREATED) is "unknown", shown as such and never treated as paved.
+  grass). Paved only when every part of the code is known: asphalt or concrete codes, PEM
+  (partially concrete, asphalt or bitumen-bound macadam), and after one of them TRTD (treated) or a
+  condition letter E, G, F, P. PEM and ASPH-TRTD / CONC-TRTD count as paved by the owner's
+  decision (9 Dec 2026; 51 and 26 runways in the 2026-11-26 set). A code with any other part is
+  "unknown", shown as such and never treated as paved: TRTD alone, PSP, ICE, CORAL, OIL&CHIP-T,
+  TREATED, and compounds such as CON-ROOF, MET/CON, STEEL-CONC, "OLD ASP", ASPH-L (L: failed)
+  (December 2026 review: 9 OurAirports codes changed, no FAA code).
 - Import rules (`src/core/airport-import.js`): both files from one source; HTTP status, columns,
   complete records, counts, relationships and a 10% drop limit checked before anything is written.
   Blank displaced thresholds are unknown (never 0); TDW Perf then names "LDA = length". Headings
@@ -239,8 +259,11 @@ without an independent source.
 - Install (`src/widgets/directory.js`): write the generation, read every file back, write its
   manifest, then switch `current.json`; keep the previous generation; remove only older ones, and
   never one under an hour old (another device may be writing it). One update at a time:
-  "Airport Data/update-lock.json" (10 minutes). Before switching, `current.json` is read again: if
-  another device's update switched it meanwhile, that data is kept and this copy is dropped.
+  "Airport Data/update-lock.json", renewed at each stage and abandoned when not renewed for 10
+  minutes; just before switching, the lock must still be this run's, and `current.json` is read
+  again: if another device's update switched it meanwhile, that data is kept and this copy is
+  dropped. iCloud can still deliver another device's switch late; the reader never mixes
+  generations within one lookup.
 - Reader (`loadOffline`, TDW NOTAM's NEAREST index): current generation, else the previous one when
   a file is missing, not yet synced by iCloud or damaged, else schema 1. A complete generation that
   lacks a code ends the search (an airport removed from newer data never comes back from older

@@ -31,8 +31,12 @@ the release comes from one approved commit and is checked against the release's 
 SHA-256 hashes before anything is replaced; if a download fails, a script is still arriving from
 iCloud, or another update is running, nothing is changed. Each script keeps its icon and color.
 The scripts that were installed are kept, so **Undo last update** (shown after an update) puts them
-back; running the updater again reinstalls the newest release. With iCloud on for Scriptable, your
-other devices get the scripts too. Widgets pick up new code at their next refresh.
+back and removes any script the update added; running the updater again reinstalls the newest
+release. If an update or undo is interrupted, the next run finishes or undoes it first; when
+something couldn't be put back, the alert says which scripts. Only TDW's scripts are ever touched.
+With iCloud on for Scriptable, your other devices get the scripts too, after a few minutes; until
+iCloud catches up they can show a mix, which the next run there repairs. Widgets pick up new code
+at their next refresh.
 
 Then add a Scriptable widget to the Home Screen, choose the script, and (optionally) type a
 Parameter. Run **Airport Directory** once: the widgets look airports up there first (offline), and TDW NOTAM's

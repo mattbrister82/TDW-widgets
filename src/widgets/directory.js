@@ -97,22 +97,39 @@ async function inUse(fm) {
   return { oa: { airports: num(s.meta.airports), runways: s.schema === 2 ? num(s.meta.runways) : null }, faa: null, hasOa: true };
 }
 
-// One update at a time: a lock in the data folder (shared through iCloud), for UPDATE_LOCK_MIN
+// One update at a time: a lock in the data folder, renewed at each stage, abandoned when not renewed
+// for UPDATE_LOCK_MIN. iCloud delivers it late, so two devices can still both run: the re-check of
+// current.json before switching (install) is what keeps their data from mixing.
 const UPDATE_LOCK_MIN = 10;
 const KEEP_NEW_GEN_MS = 3600000;            // a generation under an hour old is never removed (another device's)
 function takeUpdateLock(fm) {
   const base = fm.joinPath(fm.documentsDirectory(), AIRPORT_DATA_DIR);
   if (!fm.fileExists(base)) fm.createDirectory(base, true);
   const f = fm.joinPath(base, "update-lock.json");
+  const busy = (m) => Object.assign(new Error(m), { stage: "busy" });
+  if (fm.fileExists(f) && fm.isFileStoredIniCloud && fm.isFileStoredIniCloud(f) && !fm.isFileDownloaded(f)) {
+    throw busy("Couldn't check for another update (its lock is still arriving from iCloud). Try again shortly");
+  }
   let l = null;
   try { l = fm.fileExists(f) ? JSON.parse(fm.readString(f)) : null; } catch (e) { l = null; }
-  const age = l ? Date.now() - Date.parse(l.started) : NaN;
-  if (l && age >= 0 && age < UPDATE_LOCK_MIN * 60000) {
-    throw Object.assign(new Error(`Another update started less than ${UPDATE_LOCK_MIN} minutes ago (on this or another device). Try again later`), { stage: "busy" });
+  let last = l ? Math.max(Date.parse(l.started) || 0, Date.parse(l.beat) || 0) : NaN;
+  if (!l && fm.fileExists(f)) { try { last = fm.modificationDate(f).getTime(); } catch (e) { last = Date.now(); } }   // unreadable: by its file date
+  if (Math.abs(Date.now() - last) < UPDATE_LOCK_MIN * 60000) {
+    throw busy(`Another update is running (on this or another device; started or last active under ${UPDATE_LOCK_MIN} minutes ago). Try again later`);
   }
-  const me = { started: new Date().toISOString(), id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+  const me = { started: new Date().toISOString(), beat: new Date().toISOString(), id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
   fm.writeString(f, JSON.stringify(me));
-  return () => { try { const c = JSON.parse(fm.readString(f)); if (c && c.id === me.id) fm.remove(f); } catch (e) { /* expires */ } };
+  return {
+    // Still ours (else another device took over: stop, nothing switched), then renewed
+    beat() {
+      let c = null;
+      try { c = JSON.parse(fm.readString(f)); } catch (e) { c = null; }
+      if (!c || c.id !== me.id) throw Object.assign(new Error("Another device took over the update"), { stage: "busy" });
+      me.beat = new Date().toISOString();
+      fm.writeString(f, JSON.stringify(me));
+    },
+    release() { try { const c = JSON.parse(fm.readString(f)); if (c && c.id === me.id) fm.remove(f); } catch (e) { /* expires */ } },
+  };
 }
 // A generation's time from its name ("20261209T220000Z" or, from now on, "20261209T220000123Z"); NaN if unreadable
 function genTime(g) {
@@ -122,7 +139,7 @@ function genTime(g) {
 
 // Writes a generation, reads it back, then switches current.json to it, unless another update
 // switched it meanwhile (startGen: current.json's generation when this run began). Returns the size.
-async function install(fm, built, startGen) {
+async function install(fm, built, startGen, beat = () => {}) {
   const base = fm.joinPath(fm.documentsDirectory(), AIRPORT_DATA_DIR);
   if (!fm.fileExists(base)) fm.createDirectory(base, true);
   const gen = built.manifest.gen, dir = fm.joinPath(base, `gen-${gen}`);
@@ -148,6 +165,7 @@ async function install(fm, built, startGen) {
   }
   // Switch: the previous generation stays as the fallback
   const ptrPath = fm.joinPath(base, "current.json");
+  try { beat(); } catch (e) { try { fm.remove(dir); } catch (e2) { /* removed later */ } throw e; }
   const old = await dataJson(fm, ptrPath);
   if ((old && genOk(old.gen) ? old.gen : null) !== (startGen || null)) {
     try { fm.remove(dir); } catch (e) { /* removed later */ }
@@ -182,11 +200,11 @@ async function run() {
   const now = Date.now();
   // Milliseconds in the name: two devices updating in the same second get different folders
   const gen = new Date(now).toISOString().replace(/[-:]/g, "").replace(/\.(\d{3})Z$/, "$1Z");
-  const unlock = takeUpdateLock(fm);
-  try { return await runLocked(fm, icloud, now, gen); } finally { unlock(); }
+  const lock = takeUpdateLock(fm);
+  try { return await runLocked(fm, icloud, now, gen, lock.beat); } finally { lock.release(); }
 }
 
-async function runLocked(fm, icloud, now, gen) {
+async function runLocked(fm, icloud, now, gen, beat) {
   const ptr = await dataJson(fm, fm.joinPath(fm.joinPath(fm.documentsDirectory(), AIRPORT_DATA_DIR), "current.json"));
   const startGen = ptr && genOk(ptr.gen) ? ptr.gen : null;
   const cur = await inUse(fm);
@@ -201,10 +219,12 @@ async function runLocked(fm, icloud, now, gen) {
     if (!built.ok) throw new Error(`OurAirports didn't pass the checks: ${built.problems.join("; ")}`);
     oa = built;
   } catch (e) { oaErr = e.message || String(e); }
+  beat();
   // FAA
   let faa = null, faaErr = null;
   let faaPending = null;
   try { faa = await downloadFaa(cur.faa && cur.faa.cycle, now); faaPending = faa.pending; } catch (e) { faaErr = e.message || String(e); faaPending = e.pending || null; }
+  beat();
   if (!oa && !faa) throw Object.assign(new Error(`${faaErr}\n${oaErr}`), { stage: "download" });
   // One failed: only when the data in use doesn't have that source either (never a downgrade)
   if (!faa && cur.faa) throw Object.assign(new Error(`${faaErr}\n(OurAirports alone would replace the FAA data in use: not installed)`), { stage: "validate" });
@@ -225,7 +245,7 @@ async function runLocked(fm, icloud, now, gen) {
     airports: st.faaAirports + st.oaAirports, runways: st.faaRunways + st.oaRunways, ambiguousCodes: st.ambiguous,
     files: Object.fromEntries(Object.entries(merged.shards).map(([c, x]) => [c, Object.keys(x).length])),
   };
-  const r = await install(fm, { shards: merged.shards, manifest }, startGen);
+  const r = await install(fm, { shards: merged.shards, manifest }, startGen, beat);
   return { m: manifest, oa, faa, bytes: r.bytes, icloud, faaPending };
 }
 

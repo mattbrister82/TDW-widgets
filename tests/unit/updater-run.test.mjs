@@ -19,14 +19,14 @@ const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
 const body = (name, v) => `// ${name} ${v}\n${"// filler line to make the script long enough\n".repeat(15)}const V = "${v}";\nScript.complete();\n`;
 
 // A release on the fake GitHub: tag -> commit, files at that commit (release.json included)
-function release(n, { tamper = null, version = null, scripts = NAMES } = {}) {
+function release(n, { tamper = null, version = null, scripts = NAMES, patch = null } = {}) {
   const v = `2026-12-${String(n % 28 + 1).padStart(2, "0")} #${n}`;
   const commit = sha(`commit ${n}`).slice(0, 40);
   const files = {};
   for (const s of scripts) files[`scripts/${s}.js`] = body(s, v);
   const rel = { format: "tdw-release-1", version: version || v, scripts, files: Object.fromEntries(scripts.map((s) =>
     [s, { path: `scripts/${s}.js`, bytes: Buffer.byteLength(files[`scripts/${s}.js`]), sha256: sha(files[`scripts/${s}.js`]) }])) };
-  files["release.json"] = JSON.stringify(rel);
+  files["release.json"] = JSON.stringify(patch ? patch(rel) : rel);
   if (tamper) files[`scripts/${tamper}.js`] += "// changed after the release\n";
   return { n, v, commit, tag: `scripts-${v.replace(" #", "-")}`, files };
 }
@@ -38,9 +38,11 @@ async function run(root, gh, opts = {}) {
   const fsm = {
     documentsDirectory: () => root, joinPath: (a, b) => path.join(a, b), fileExists: (p) => fs.existsSync(p),
     isDirectory: (p) => fs.existsSync(p) && fs.statSync(p).isDirectory(), readString: (p) => fs.readFileSync(p, "utf8"),
-    writeString: (p, t) => { writes++; if (opts.failWrite && opts.failWrite(p, writes)) throw new Error("disk error"); fs.writeFileSync(p, t); },
-    createDirectory: (p) => fs.mkdirSync(p, { recursive: true }), remove: (p) => fs.rmSync(p, { recursive: true, force: true }),
-    move: (a, b) => fs.renameSync(a, b), listContents: (p) => fs.readdirSync(p),
+    writeString: (p, t) => { writes++; if (opts.failWrite && opts.failWrite(p, writes)) throw new Error("disk error"); fs.writeFileSync(p, t); if (opts.afterWrite) opts.afterWrite(p); },
+    _rm: null,
+    createDirectory: (p) => fs.mkdirSync(p, { recursive: true }),
+    remove: (p) => { if (opts.failRemove && opts.failRemove(p)) throw new Error("can't remove"); fs.rmSync(p, { recursive: true, force: true }); },
+    move: (a, b) => fs.renameSync(a, b), listContents: (p) => fs.readdirSync(p), modificationDate: (p) => fs.statSync(p).mtime,
     isFileStoredIniCloud: (p) => !!(opts.cloudOnly && opts.cloudOnly.has(p)), isFileDownloaded: (p) => !(opts.cloudOnly && opts.cloudOnly.has(p)),
     downloadFileFromiCloud: async (p) => { if (opts.cloudOnly && opts.cloudOnly.has(p)) throw new Error("offline"); },
   };
@@ -146,7 +148,7 @@ test("a write that fails partway: the scripts already written are put back", asy
   // Writes to the scripts themselves: the 2nd one fails
   let n = 0;
   const a = await run(root, { releases: [r1, r2] }, { failWrite: (p) => path.dirname(p) === root && p.endsWith(".js") && ++n === 2 });
-  assert.equal(a[0].title, "Update failed"); assert.match(a[0].message, /previous scripts were put back/);
+  assert.equal(a[0].title, "Update failed"); assert.match(a[0].message, /the 2 already replaced were put back\nYour scripts weren't changed/);
   assert.ok(installedAt(root, r1)); assert.equal(state(root).installed, r1.v);
   fs.rmSync(root, { recursive: true });
 });
@@ -183,7 +185,7 @@ test("undo last update: the previous scripts back (the updater itself kept), the
   await run(root, { releases: [r1, r2] });
   let a = await run(root, { releases: [r1, r2] }, { tap: 1 });         // "Already up to date", then Undo
   assert.deepEqual(a[0].actions, ["OK", "Undo last update"]);
-  assert.equal(a[1].title, "Last update undone"); assert.match(a[1].message, /Back to 2026-12-18 #101 \(3 scripts restored, replacing 2026-12-19 #102\)/);
+  assert.equal(a[1].title, "Last update undone"); assert.match(a[1].message, /Back to 2026-12-18 #101 \(3 scripts restored; replacing 2026-12-19 #102\)/);
   for (const n of NAMES.filter((x) => x !== "Update TDW Widgets")) assert.equal(read(root, n), r1.files[`scripts/${n}.js`]);
   assert.equal(read(root, "Update TDW Widgets"), r2.files["scripts/Update TDW Widgets.js"]);
   assert.equal(state(root).installed, r1.v);
@@ -213,7 +215,7 @@ test("a script still on its way from iCloud, or another update in progress: noth
   assert.ok(installedAt(root, r1));
   fs.writeFileSync(path.join(root, "TDW Update", "lock.json"), JSON.stringify({ started: new Date().toISOString(), id: "other" }));
   a = await run(root, { releases: [r1, r2] });
-  assert.match(a[0].message, /Another update started less than 5 minutes ago/); assert.ok(installedAt(root, r1));
+  assert.match(a[0].message, /Another update or undo is running/); assert.ok(installedAt(root, r1));
   fs.writeFileSync(path.join(root, "TDW Update", "lock.json"), JSON.stringify({ started: new Date(Date.now() - 600000).toISOString(), id: "old" }));
   a = await run(root, { releases: [r1, r2] });                          // a stale lock (10 min) doesn't block
   assert.equal(a[0].title, "TDW widgets updated");
@@ -235,5 +237,155 @@ test("the real release.json matches the real scripts (as the updater checks them
   for (const n of rel.scripts) {
     const t = fs.readFileSync(new URL(`../../${rel.files[n].path}`, import.meta.url));
     assert.equal(t.length, rel.files[n].bytes, n); assert.equal(sha(t), rel.files[n].sha256, n);
+  }
+});
+
+// ---------- Final reliability review (release after #103) ----------
+const NEW = [...NAMES.slice(0, 3), "TDW Sky", "Update TDW Widgets"];      // a release that adds a script
+const lockFile = (root) => path.join(root, "TDW Update", "lock.json");
+const exists = (root, n) => fs.existsSync(path.join(root, `${n}.js`));
+
+test("undo removes a script the undone update added (it wasn't in the previous installation)", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102, { scripts: NEW });
+  await run(root, { releases: [r1] });
+  fs.writeFileSync(path.join(root, "Daily Shots.js"), "// the owner's own script\n");
+  let a = await run(root, { releases: [r1, r2] });
+  assert.match(a[0].message, /New: TDW Sky/);
+  a = await run(root, { releases: [r1, r2] }, { tap: 1 });
+  assert.match(a[1].message, /removed, new in the undone update: TDW Sky/);
+  assert.equal(exists(root, "TDW Sky"), false);
+  assert.ok(exists(root, "Airport Directory"));                                // in the previous installation: kept
+  assert.equal(read(root, "Daily Shots"), "// the owner's own script\n");          // never touched
+  fs.rmSync(root, { recursive: true });
+});
+
+test("a failed write rolls back exactly: a script the update added is removed again", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102, { scripts: NEW });
+  await run(root, { releases: [r1] });
+  // Every script written, TDW Sky included, then the last (the updater itself) fails once; its put-back works
+  let tries = 0;
+  const a = await run(root, { releases: [r1, r2] }, { failWrite: (p) => p === path.join(root, "Update TDW Widgets.js") && ++tries === 1 && exists(root, "TDW Sky") });
+  assert.equal(tries, 2, "the failing write happened, then its put-back");
+  assert.equal(a[0].title, "Update failed", a[0].message); assert.match(a[0].message, /Your scripts weren't changed/);
+  assert.equal(exists(root, "TDW Sky"), false); assert.ok(installedAt(root, r1));
+  fs.rmSync(root, { recursive: true });
+});
+
+test("a failed write whose put-back also fails says which scripts may be new, and the next run finishes", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102);
+  await run(root, { releases: [r1] });
+  let n = 0;
+  const a = await run(root, { releases: [r1, r2] }, { failWrite: (p) => path.dirname(p) === root && p.endsWith(".js") && ++n >= 2 });
+  assert.equal(a[0].title, "Update failed");
+  assert.match(a[0].message, /couldn't be put back: they may be the new version/);
+  assert.doesNotMatch(a[0].message, /weren't changed/);
+  assert.equal(state(root).phase, "installing");
+  const b = await run(root, { releases: [r1, r2] });
+  assert.match(b[0].message, /An interrupted update to 2026-12-19 #102 was finished/); assert.ok(installedAt(root, r2));
+  fs.rmSync(root, { recursive: true });
+});
+
+test("the lock comes first: an unfinished install is not touched while another device's update runs", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102);
+  await run(root, { releases: [r1] });
+  let n = 0;
+  await run(root, { releases: [r1, r2] }, { failWrite: (p) => path.dirname(p) === root && p.endsWith(".js") && ++n >= 2 });
+  const mixed = NAMES.map((x) => read(root, x));
+  fs.writeFileSync(lockFile(root), JSON.stringify({ started: new Date().toISOString(), beat: new Date().toISOString(), id: "ipad" }));
+  const a = await run(root, { releases: [r1, r2] });
+  assert.match(a[0].message, /Another update or undo is running/);
+  assert.deepEqual(NAMES.map((x) => read(root, x)), mixed); assert.equal(state(root).phase, "installing");
+  assert.ok(fs.existsSync(lockFile(root)));                                     // someone else's lock stays
+  fs.rmSync(root, { recursive: true });
+});
+
+test("the lock is renewed while working: old start, recent activity still counts as running; unreadable by file date", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102);
+  await run(root, { releases: [r1] });
+  fs.writeFileSync(lockFile(root), JSON.stringify({ started: new Date(Date.now() - 3600000).toISOString(), beat: new Date().toISOString(), id: "ipad" }));
+  let a = await run(root, { releases: [r1, r2] });
+  assert.match(a[0].message, /Another update or undo is running/);
+  fs.writeFileSync(lockFile(root), "{\"started\":");                            // half-synced: its file is new
+  a = await run(root, { releases: [r1, r2] });
+  assert.match(a[0].message, /Another update or undo is running/);
+  const old = new Date(Date.now() - 600000);
+  fs.utimesSync(lockFile(root), old, old);                                      // and 10 minutes old: abandoned
+  a = await run(root, { releases: [r1, r2] });
+  assert.equal(a[0].title, "TDW widgets updated");
+  // Our own lock was renewed during the run (beat written after the start) and released at the end
+  const beats = [];
+  await run(root, { releases: [r1, r2, release(103)] }, { afterWrite: (p) => { if (p === lockFile(root)) beats.push(JSON.parse(fs.readFileSync(p, "utf8")).beat); } });
+  assert.ok(beats.length >= 5, `lock renewed ${beats.length} times`);
+  assert.equal(fs.existsSync(lockFile(root)), false);
+  fs.rmSync(root, { recursive: true });
+});
+
+test("another device takes the lock mid-install: this run stops at once, says so, and leaves the journal for it", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102);
+  await run(root, { releases: [r1] });
+  let n = 0;
+  const a = await run(root, { releases: [r1, r2] }, { afterWrite: (p) => {
+    if (path.dirname(p) === root && p.endsWith(".js") && ++n === 2) fs.writeFileSync(lockFile(root), JSON.stringify({ started: new Date().toISOString(), beat: new Date().toISOString(), id: "ipad" }));
+  } });
+  assert.equal(a[0].title, "Update failed");
+  assert.match(a[0].message, /Another device took over during the update \(2 of 4 scripts replaced\)/);
+  assert.doesNotMatch(a[0].message, /weren't changed/);
+  assert.equal(state(root).phase, "installing");
+  assert.equal(JSON.parse(fs.readFileSync(lockFile(root), "utf8")).id, "ipad");    // not removed: it isn't ours
+  // That device (or this one later) finishes it
+  fs.rmSync(lockFile(root));
+  const b = await run(root, { releases: [r1, r2] });
+  assert.match(b[0].message, /was finished/); assert.ok(installedAt(root, r2));
+  fs.rmSync(root, { recursive: true });
+});
+
+test("an interrupted undo is journalled, reported as partial, and finished by the next run (which then stops)", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102, { scripts: NEW });
+  await run(root, { releases: [r1] });
+  await run(root, { releases: [r1, r2] });
+  const a = await run(root, { releases: [r1, r2] }, { tap: 1, failRemove: (p) => p === path.join(root, "TDW Sky.js") });
+  assert.equal(a[1].title, "Undo failed");
+  assert.match(a[1].message, /Undo stopped partway: TDW Sky couldn't be put back \(3 of 4 done\)/);
+  assert.doesNotMatch(a[1].message, /weren't changed/);
+  assert.equal(state(root).phase, "undoing");
+  const b = await run(root, { releases: [r1, r2] });
+  assert.equal(b[0].title, "Undo finished"); assert.match(b[0].message, /An interrupted undo was finished: 2026-12-18 #101 is back/);
+  assert.equal(exists(root, "TDW Sky"), false);
+  for (const n of NAMES.filter((x) => x !== "Update TDW Widgets")) assert.equal(read(root, n), r1.files[`scripts/${n}.js`]);
+  assert.equal(state(root).installed, r1.v);
+  const c = await run(root, { releases: [r1, r2] });                          // only now the newest again
+  assert.equal(c[0].title, "TDW widgets updated");
+  fs.rmSync(root, { recursive: true });
+});
+
+test("iCloud: the update record or the lock not yet on this device stops the run with nothing changed", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102);
+  await run(root, { releases: [r1] });
+  let a = await run(root, { releases: [r1, r2] }, { cloudOnly: new Set([path.join(root, "TDW Update", "state.json")]) });
+  assert.match(a[0].message, /update record is still arriving from iCloud/); assert.match(a[0].message, /weren't changed/);
+  fs.writeFileSync(lockFile(root), "{}");
+  a = await run(root, { releases: [r1, r2] }, { cloudOnly: new Set([lockFile(root)]) });
+  assert.match(a[0].message, /its lock is still arriving from iCloud/);
+  assert.ok(installedAt(root, r1));
+  fs.rmSync(root, { recursive: true });
+});
+
+test("release.json refused: duplicate, case-duplicate, unexpected or unsafe names and paths, extra entries", async () => {
+  const cases = [
+    [{ patch: (r) => ({ ...r, scripts: [...r.scripts, "TDW Runway"] }) }, /TDW Runway listed twice/],
+    [{ scripts: [...NAMES, "tdw runway"] }, /unexpected script name "tdw runway"/],
+    [{ scripts: [...NAMES, "TDW RUNWAY"] }, /TDW RUNWAY listed twice/],
+    [{ scripts: [...NAMES, "Daily Shots"] }, /unexpected script name "Daily Shots"/],
+    [{ scripts: [...NAMES, "TDW ../../etc"] }, /unexpected script name/],
+    [{ patch: (r) => ({ ...r, files: { ...r.files, "TDW Runway": { ...r.files["TDW Runway"], path: "scripts/../TDW Runway.js" } } }) }, /TDW Runway has no size or SHA-256/],
+    [{ patch: (r) => ({ ...r, files: { ...r.files, "Daily Shots": r.files["TDW Perf"] } }) }, /unexpected entries "Daily Shots"/],
+  ];
+  for (const [o, re] of cases) {
+    const root = tmp();
+    fs.writeFileSync(path.join(root, "Daily Shots.js"), "// mine\n");
+    const a = await run(root, { releases: [release(102, o)] });
+    assert.equal(a[0].title, "Update failed", JSON.stringify(o.scripts)); assert.match(a[0].message, re);
+    assert.deepEqual(fs.readdirSync(root).filter((f) => f.endsWith(".js")), ["Daily Shots.js"]);
+    fs.rmSync(root, { recursive: true });
   }
 });
