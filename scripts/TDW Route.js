@@ -2550,8 +2550,11 @@ function cruiseAt(power, ind, pa, oat) {
   // Columns used: ISA-30/ISA when colder, ISA/ISA+30 when warmer; and their weights
   const [c0, c1, g] = d >= 0 ? [2, 3, d / 30] : [2, 1, -d / 30];
   const col = (k) => A[k] + (B[k] - A[k]) * f;
-  const used = [[A, 1 - f], [B, f]].flatMap(([r, w]) => [[r[c0 + 3], w * (1 - g)], [r[c1 + 3], w * g]]);
-  if (used.some(([gray, w]) => gray && w > 1e-9)) flags.gray = true;
+  // Gray ("may not be achievable") only where the gray value itself applies (owner, 10 Dec 2026): at
+  // a row in use, every temperature column used is gray, e.g. ISA+30 or warmer when only the ISA+30
+  // column is gray. Between a gray and a clear column (ISA+2 at 75%) it isn't flagged.
+  const tw = [[c0, 1 - g], [c1, g]].filter(([, w]) => w > 1e-9);
+  if ([[A, 1 - f], [B, f]].some(([r, w]) => w > 1e-9 && tw.every(([k]) => r[k + 3]))) flags.gray = true;
   const tas = col(c0) + (col(c1) - col(c0)) * g - AC_CRUISE_LOSS_KT - EVS_CRUISE_LOSS_KT;
   return { tas, gph: CRUISE[power].gph, flags };
 }
@@ -2648,19 +2651,27 @@ async function getJSON(url, tmo) {
 }
 
 // Terrain along the route (Open-Meteo elevation, 90 m model, meters): feet MSL
-// Asked for 100 points at a time (Open-Meteo's elevation API takes a list per request). A point it
-// doesn't return stays null (unknown), never 0.
-async function loadTerrain(pts, key) {
-  return withCache("terrain", key, 24 * 365, async () => {
+// Asked for 100 points at a time (Open-Meteo's elevation API takes a list per request), all requests
+// at once. A point it doesn't return stays null (unknown), never 0. A request that fails leaves only
+// its own points unknown: the others are kept (used for this run, not saved), and a complete saved
+// copy is preferred when there is one. name: the cache ("terrain" = the route line, as in #104, so
+// its saved copies are still used; "terrain-side" = the corridor samples).
+async function loadTerrain(pts, key, name = "terrain") {
+  let partial = null;
+  const d = await withCache(name, key, 24 * 365, async () => {
+    const chunks = [];
+    for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
+    const res = await Promise.all(chunks.map((c) => getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${c.map((p) => p.lat.toFixed(4)).join(",")}&longitude=${c.map((p) => p.lon.toFixed(4)).join(",")}`)
+      .then((j) => (j && Array.isArray(j.elevation) ? j.elevation : null), (e) => { console.log(`${name}: ${e}`); return null; })));
     const out = [];
-    for (let i = 0; i < pts.length; i += 100) {
-      const c = pts.slice(i, i + 100);
-      const d = await getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${c.map((p) => p.lat.toFixed(4)).join(",")}&longitude=${c.map((p) => p.lon.toFixed(4)).join(",")}`);
-      const e = d && Array.isArray(d.elevation) ? d.elevation : [];
-      c.forEach((_, k) => { const m = num(e[k]); out.push(m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084)); });
-    }
+    res.forEach((e, ci) => chunks[ci].forEach((_, k) => { const m = e ? num(e[k]) : null; out.push(m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084)); }));
+    if (res.some((e) => e === null)) { partial = out; throw new Error(`${res.filter((e) => e === null).length} of ${res.length} requests failed`); }
     return out;
   }, (a) => Array.isArray(a) && a.length === pts.length && a.some((v) => v !== null));
+  if (d) return d;
+  // Nothing saved for this route: the points that did come in (the unknown ones are counted and said)
+  if (partial && partial.some((v) => v !== null)) { if (!RUN_DONE) delete SOURCES[name]; return partial; }
+  return null;
 }
 
 // Model forecast at points along the route: pressure-level temperature, cloud, height and wind
@@ -3812,15 +3823,18 @@ try {
     const has = (id) => sta && Array.isArray(sta.metars) && sta.metars.some((m) => m && m.icaoId === id);
     for (const model of ["LAV", "GFS"]) aps.forEach((a) => { if (has(a.id)) loadMos(model, a.id).catch(() => null); });
   }).catch(() => null);
-  const [terrainAll, model, gair, sigs, sta, cwas] = await Promise.all([
-    part(loadTerrain([...fine, ...side], `${key}-${fineN}-c${TERRAIN_CORRIDOR_NM}x${sideEvery}`), "terrain"),
+  const [terrain0, sideAll, model, gair, sigs, sta, cwas] = await Promise.all([
+    part(loadTerrain(fine, `${key}-${fineN}`), "terrain"),
+    // Corridor samples on their own: failing, they're only counted as unknown (said), never the route line
+    withTimeout(loadTerrain(side, `${key}-${fineN}-c${TERRAIN_CORRIDOR_NM}x${sideEvery}`, "terrain-side"), Math.max(1, remainingS() - 3))
+      .catch((e) => { console.log(`terrain-side: ${e}`); return null; }).finally(() => { delete SOURCES["terrain-side"]; }),
     part(loadModel(mpts, Math.min(48, hours), `${key}-${modelN}-${Math.floor(P.depMs / 3600000)}`), "model"),
     part(loadGairmets(key, fine, fine[fine.length - 1].ms + 20 * 60000), "gairmet"),
     part(loadSigmets(), "sigmet"),
     part(staP, "stations"),
     part(loadCwas(), "cwa"),
   ]);
-  const terrain = terrainAll ? terrainAll.slice(0, fineN) : null;   // the centerline
+  const terrain = terrain0;                                         // the centerline
   // The profile again with the model's winds and temperatures (every phase), from the altimeter
   // setting of the departure's METAR (or the nearest within 25 nm), else the destination's
   // Terrain at a distance along the route (null = unknown): model levels under it aren't air
@@ -3837,7 +3851,7 @@ try {
   // Terrain: unknown points stay unknown (counted); for drawing only, the nearest known value
   // The corridor's highest sample near each point (centerline, and the side samples within one
   // sampling step); centerline unknown: unknown (never 0). terrain = the centerline (drawn).
-  const sideVals = terrainAll ? terrainAll.slice(fineN) : null;
+  const sideVals = terrain ? sideAll || side.map(() => null) : null;   // unknown sides counted
   const corridorMax = (i) => {
     if (!terrain || terrain[i] === null) return null;
     let m = terrain[i];

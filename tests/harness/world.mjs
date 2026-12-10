@@ -102,6 +102,7 @@ export function makeWorld(nowMs, o = {}) {
     { lat: 38.4, lon: -104.4, fltLvl: 190, obsTime: NOW - 900, tbInt1: "LGT-MOD", rawOb: "PUB UA /FL190/TB LGT-MOD" },
   ];
 
+  let elevN = 0;
   // Answer one request: { status, text } or null (no answer at all: the request fails)
   return function respond(url, body) {
     const json = (v) => ({ status: 200, text: JSON.stringify(v) });
@@ -129,6 +130,9 @@ export function makeWorld(nowMs, o = {}) {
     }
     if (u.host === "api.open-meteo.com") {
       const la = (q.get("latitude") || "").split(",").map(Number), lo = (q.get("longitude") || "").split(",").map(Number);
+      // opts.elevFailFrom: the n-th elevation request and later ones get no answer (1 = all of them;
+      // 2 = all but the first, which is the route line: only the ±2 nm side samples are lost)
+      if (p.startsWith("/v1/elevation") && o.elevFailFrom && ++elevN >= o.elevFailFrom) return null;
       if (p.startsWith("/v1/elevation")) return json({ elevation: la.map((a, i) => terrainFt(a, lo[i]) / 3.28084) });
       if (p.startsWith("/v1/forecast")) return json(la.length > 1 ? la.map((a, i) => model(a, lo[i])) : model(la[0], lo[0]));
       return null;
