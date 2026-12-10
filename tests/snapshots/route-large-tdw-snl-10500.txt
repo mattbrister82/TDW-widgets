@@ -4,20 +4,20 @@ case route-large-tdw-snl-10500: TDW Route, large, Parameter "TDW SNL 10500", at 
     "TDW → SNL"  {boldSystemFont 14; #FFFFFF; lines 1}
     "  10,500 ft · 240 nm "  {systemFont 11; #94A3B8; lines 1}
     <spacer>
-    "ETE 1:13"  {semiboldSystemFont 11; #E2E8F0; lines 1}
+    "ETE 1:14"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 963 calls, sha1 4fdb534bcb22>  {size 300x188.38}
+  <image drawing #1: 963 calls, sha1 a5875e8a21dd>  {size 300x188.38}
   <spacer 3>
   "10,500: TW 30 kt avg · OAT -10/-10°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
-  "⛽ ~22 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
+  "⛽ ~23 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "⚠️ VFR alt (91.159): eastbound (078° mag) → odd thousands + 500: 9,500 or 11,500"  {semiboldSystemFont 10; #FBBF77; lines 2}
-  "⏱ Wind only: 17,500 ft 3 min faster · ICE AIRMET, model icing est. 40 nm, O2 required"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⏱ Wind only: no altitude 7,500–17,500 saves 3 min or more"  {systemFont 10; #94A3B8; lines 1}
   "🛩️ PIREP MOD ICE 8,000 near CSM · 40 min ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near RQO (+2 more) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
-  "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · CST · not a briefing"  {systemFont 8; #64748B; lines 2}
-drawing #1: 963 calls, sha1 4fdb534bcb22
+  "Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · CST · SR22T AFM est. (cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
+drawing #1: 963 calls, sha1 a5875e8a21dd
   text "SFC"
   text "5k"
   text "10k"
@@ -55,10 +55,10 @@ drawing #1: 963 calls, sha1 4fdb534bcb22
   text "BKN"
   text "BKN"
   text "Dep now 8:00 PM"
-  text "Arr ~9:13 PM CST"
+  text "Arr ~9:14 PM CST"
 requests:
   GET https://api.open-meteo.com/v1/elevation?latitude=35.1700,35.1730,35.1760,35.1789,35.1818,35.1847,35.1876,35.1905,35.1933,35.1962,35.1990,35.2017,35.2045,35.2072,35.2099,35.2126,35.2153,35.2180,35.2206,35.2232,35.2258,35.2284,35.2309,35.2334,35.2359,35.2384,35.2409,35.2433,35.2457,35.2481,35.2505,35.2529,35.2552,35.2575,35.2598,35.2621,35.2643,35.2665,35.2687,35.2709,35.2731,35.2752,35.2773,35.2794,35.2815,35.2836,35.2856,35.2876,35.2896,35.2916,35.2935,35.2954,35.2974,35.2992,35.3011,35.3029,35.3048,35.3066,35.3083,35.3101,35.3118,35.3135,35.3152,35.3169,35.3186,35.3202,35.3218,35.3234,35.3249,35.3265,35.3280,35.3295,35.3310,35.3324,35.3339,35.3353,35.3367,35.3380,35.3394,35.3407,35.3420,35.3433,35.3446,35.3458,35.3470,35.3482,35.3494,35.3506,35.3517,35.3528,35.3539,35.3550,35.3560,35.3570,35.3581,35.3590,35.3600&longitude=-101.8300,-101.7792,-101.7284,-101.6776,-101.6268,-101.5760,-101.5251,-101.4743,-101.4235,-101.3727,-101.3218,-101.2710,-101.2202,-101.1693,-101.1185,-101.0676,-101.0168,-100.9659,-100.9151,-100.8642,-100.8133,-100.7625,-100.7116,-100.6607,-100.6098,-100.5590,-100.5081,-100.4572,-100.4063,-100.3554,-100.3045,-100.2536,-100.2027,-100.1518,-100.1009,-100.0500,-99.9991,-99.9481,-99.8972,-99.8463,-99.7954,-99.7444,-99.6935,-99.6426,-99.5916,-99.5407,-99.4898,-99.4388,-99.3879,-99.3369,-99.2860,-99.2350,-99.1841,-99.1331,-99.0821,-99.0312,-98.9802,-98.9292,-98.8783,-98.8273,-98.7763,-98.7253,-98.6744,-98.6234,-98.5724,-98.5214,-98.4704,-98.4194,-98.3685,-98.3175,-98.2665,-98.2155,-98.1645,-98.1135,-98.0625,-98.0115,-97.9605,-97.9094,-97.8584,-97.8074,-97.7564,-97.7054,-97.6544,-97.6034,-97.5523,-97.5013,-97.4503,-97.3993,-97.3483,-97.2972,-97.2462,-97.1952,-97.1441,-97.0931,-97.0421,-96.9910,-96.9400
-  GET https://api.open-meteo.com/v1/forecast?latitude=35.170,35.189,35.207,35.224,35.240,35.255,35.270,35.283,35.296,35.308,35.319,35.329,35.338,35.346,35.353,35.360&longitude=-101.830,-101.505,-101.179,-100.854,-100.528,-100.203,-99.877,-99.551,-99.225,-98.899,-98.572,-98.246,-97.920,-97.593,-97.267,-96.940&hourly=temperature_1000hPa,cloud_cover_1000hPa,geopotential_height_1000hPa,wind_speed_1000hPa,wind_direction_1000hPa,temperature_975hPa,cloud_cover_975hPa,geopotential_height_975hPa,wind_speed_975hPa,wind_direction_975hPa,temperature_950hPa,cloud_cover_950hPa,geopotential_height_950hPa,wind_speed_950hPa,wind_direction_950hPa,temperature_925hPa,cloud_cover_925hPa,geopotential_height_925hPa,wind_speed_925hPa,wind_direction_925hPa,temperature_900hPa,cloud_cover_900hPa,geopotential_height_900hPa,wind_speed_900hPa,wind_direction_900hPa,temperature_850hPa,cloud_cover_850hPa,geopotential_height_850hPa,wind_speed_850hPa,wind_direction_850hPa,temperature_800hPa,cloud_cover_800hPa,geopotential_height_800hPa,wind_speed_800hPa,wind_direction_800hPa,temperature_700hPa,cloud_cover_700hPa,geopotential_height_700hPa,wind_speed_700hPa,wind_direction_700hPa,temperature_600hPa,cloud_cover_600hPa,geopotential_height_600hPa,wind_speed_600hPa,wind_direction_600hPa,temperature_500hPa,cloud_cover_500hPa,geopotential_height_500hPa,wind_speed_500hPa,wind_direction_500hPa,temperature_400hPa,cloud_cover_400hPa,geopotential_height_400hPa,wind_speed_400hPa,wind_direction_400hPa,temperature_300hPa,cloud_cover_300hPa,geopotential_height_300hPa,wind_speed_300hPa,wind_direction_300hPa,freezing_level_height&wind_speed_unit=kn&timeformat=unixtime&past_hours=1&forecast_hours=5
+  GET https://api.open-meteo.com/v1/forecast?latitude=35.170,35.189,35.207,35.224,35.240,35.255,35.270,35.283,35.296,35.308,35.319,35.329,35.338,35.346,35.353,35.360&longitude=-101.830,-101.505,-101.179,-100.854,-100.528,-100.203,-99.877,-99.551,-99.225,-98.899,-98.572,-98.246,-97.920,-97.593,-97.267,-96.940&hourly=temperature_1000hPa,cloud_cover_1000hPa,geopotential_height_1000hPa,wind_speed_1000hPa,wind_direction_1000hPa,temperature_975hPa,cloud_cover_975hPa,geopotential_height_975hPa,wind_speed_975hPa,wind_direction_975hPa,temperature_950hPa,cloud_cover_950hPa,geopotential_height_950hPa,wind_speed_950hPa,wind_direction_950hPa,temperature_925hPa,cloud_cover_925hPa,geopotential_height_925hPa,wind_speed_925hPa,wind_direction_925hPa,temperature_900hPa,cloud_cover_900hPa,geopotential_height_900hPa,wind_speed_900hPa,wind_direction_900hPa,temperature_850hPa,cloud_cover_850hPa,geopotential_height_850hPa,wind_speed_850hPa,wind_direction_850hPa,temperature_800hPa,cloud_cover_800hPa,geopotential_height_800hPa,wind_speed_800hPa,wind_direction_800hPa,temperature_700hPa,cloud_cover_700hPa,geopotential_height_700hPa,wind_speed_700hPa,wind_direction_700hPa,temperature_600hPa,cloud_cover_600hPa,geopotential_height_600hPa,wind_speed_600hPa,wind_direction_600hPa,temperature_500hPa,cloud_cover_500hPa,geopotential_height_500hPa,wind_speed_500hPa,wind_direction_500hPa,temperature_400hPa,cloud_cover_400hPa,geopotential_height_400hPa,wind_speed_400hPa,wind_direction_400hPa,temperature_300hPa,cloud_cover_300hPa,geopotential_height_300hPa,wind_speed_300hPa,wind_direction_300hPa,freezing_level_height&wind_speed_unit=kn&timeformat=unixtime&past_hours=1&forecast_hours=6
   GET https://api.weather.gov/gridpoints/AMA/352,1017
   GET https://api.weather.gov/gridpoints/AMA/353,992
   GET https://api.weather.gov/gridpoints/AMA/354,969

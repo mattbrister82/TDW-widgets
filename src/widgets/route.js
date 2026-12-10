@@ -1,5 +1,5 @@
 // TDW Route — large Home Screen widget for Scriptable: weather along your route
-// Parameter: FROM [WAYPOINTS] TO ALTITUDE [departure] [IFR], e.g. "T82 MTJ 14000", "TDW CDS SNL 9500",
+// Parameter: FROM [WAYPOINTS] TO ALTITUDE [departure] [IFR] [power] [FUEL] [RES], e.g. "T82 MTJ 14000", "TDW CDS SNL 9500",
 // "TDW SAF FL150 +2H", "TDW LBB 9500 7:30PM" (up to 4 waypoint airports; straight legs between).
 // Run in the Scriptable app, it asks for the route instead.
 // Shows a cross-section of the route (terrain, your estimated climb/cruise/descent, model clouds,
@@ -13,10 +13,11 @@
 // The icing shown from the model is a rough estimate (cloud at 0 to -16 °C), NOT the FAA icing
 // forecast (CIP/FIP); turbulence comes only from G-AIRMETs, SIGMETs, CWAs and PIREPs (no GTG).
 // Climb and cruise follow the SR22T AFM (P/N 44767-001 Rev 1) Section 5 tables: cruise climb at
-// 120 KIAS (5-38/39) and cruise at 75% power (5-40 to 5-42), with the model's temperatures; fuel is
-// estimated from the same tables. Those pages are marked NOT FAA APPROVED (manufacturer data). The
-// descent (no AFM table) is a planning estimate. Ground speed uses the wind triangle with the
-// model's winds in every phase.
+// 120 KIAS (5-38/39) and cruise at 75% power (55/65/85% by Parameter; 5-40 to 5-42), flown as one
+// time-stepped profile (core/flight-profile.js) with the model's winds and temperatures, so ETE,
+// fuel and weather passing times all come from the same profile. Those pages are marked NOT FAA
+// APPROVED (manufacturer data). The descent (no AFM table) is a planning estimate.
+// Options: 55% / 65% / 85% power, FUEL80 (usable gal at start), RES60 (reserve minutes, 45 default).
 // Terrain is the 90 m elevation model sampled every ~2.5 nm on the route line: no obstacles and
 // nothing off the line, so it never establishes terrain or obstacle clearance.
 // The altitude comparison is by the model's winds only: not a recommendation, and not a check of
@@ -43,30 +44,57 @@
 
 // ---------- Route settings ----------
 // SR22T performance from the AFM, P/N 44767-001 Rev 1, Section 5 (those pages: Original Issue
-// 01 Aug 2023, marked NOT FAA APPROVED: Cirrus's data, not an FAA-approved limitation). Checked
-// against the AFM PDF on 8 Dec 2026; tests/unit/route-perf.test.mjs compares the numbers.
-// Cruise climb (5-38/39): 120 KIAS, 30.5" MAP, 3,600 lb, zero wind. From sea level, by pressure
-// altitude (1,000 ft steps): [time min, fuel gal, distance nm]. AFM note: add 10% to time, fuel and
-// distance per 10 °C above standard. 1.5 gal for start, taxi and takeoff (separate).
+// 01 Aug 2023, marked NOT FAA APPROVED: Cirrus's data, not an FAA-approved limitation; the
+// interpolation and the flight model are the widget's own, not Cirrus's). Checked against the AFM
+// PDF on 9 Dec 2026; tests/unit/route-perf.test.mjs compares every number with
+// tests/unit/fixtures/afm-sr22t-climb-cruise.json (transcribed from the AFM, not from here).
+// Owner's aircraft: 2025 SR22T G7, TSIO-550-K, 3,600 lb max gross, 92 gal usable, factory air
+// conditioning (always counted ON: owner's choice), Enhanced Vision System and wheel pants fitted.
+// Cruise climb (5-38/39): 120 KIAS, 30.5" MAP, 3,600 lb, zero wind. From sea level, by PRESSURE
+// altitude (1,000 ft steps): [time min, fuel gal, still-air distance nm]. AFM note: add 10% to time,
+// fuel and distance per 10 °C above standard (no credit below standard). 1.5 gal for start, taxi
+// and takeoff (separate). The AFM's ~50 fpm A/C note is on the full-throttle rate-of-climb pages,
+// not this cruise-climb table, so it isn't applied (no Cirrus guidance for this table).
 const CLIMB_KIAS = 120;
+const CLIMB_HOT_PCT_PER_10C = 10;
 const CLIMB_TABLE = [[0, 0, 0], [1.1, 0.3, 2.2], [2.2, 0.7, 4.4], [3.3, 1.0, 6.7], [4.4, 1.3, 9.1], [5.5, 1.7, 11.5],
   [6.7, 2.0, 14.0], [7.8, 2.4, 16.6], [9.0, 2.7, 19.2], [10.2, 3.1, 21.9], [11.4, 3.5, 24.7], [12.6, 3.8, 27.6],
   [13.8, 4.2, 30.6], [15.1, 4.6, 33.6], [16.3, 5.0, 36.8], [17.6, 5.4, 40.0], [18.9, 5.8, 43.3], [20.2, 6.2, 46.8],
   [21.6, 6.6, 50.3], [22.9, 7.0, 53.8], [24.1, 7.4, 57.3], [25.4, 7.7, 60.7], [26.7, 8.1, 64.5], [28.2, 8.6, 68.7],
   [29.7, 9.1, 73.3], [31.5, 9.6, 78.6]];
-// Cruise at 75% power (5-40 to 5-42): 16.4 gal/h; KTAS at ISA -30 °C, ISA, ISA +30 °C, by altitude
-// (3,400 lb, zero wind, wheel pants on). AFM note: A/C on reduces cruise by 2 kt (yours: on).
-const CRUISE_POWER_PCT = 75;
-const CRUISE_GPH = 16.4;
-const AC_CRUISE_LOSS_KT = 2;
-const CRUISE_TABLE = [[2000, 157, 162, 167], [4000, 160, 165, 170], [6000, 163, 168, 174], [8000, 166, 171, 177],
-  [10000, 169, 175, 180], [12000, 172, 178, 183], [14000, 175, 181, 187], [16000, 178, 185, 191], [18000, 181, 188, 194],
-  [20000, 185, 192, 198], [22000, 188, 195, 202], [24000, 192, 199, 206], [25000, 194, 201, 208]];
+// Cruise (5-40 to 5-42): 3,400 lb (no weight correction exists or is made), zero wind, wheel
+// pants on. By altitude (the table's column is "ft MSL"): [alt, KTAS at ISA -30 °C, ISA, ISA +30 °C,
+// then 1 where that cell is gray: "may not be achievable for engine temperature management reasons"].
+// 80% is published only from 20,000 ft, so it isn't offered. Default 75%; Parameter 55%, 65%, 85%.
+const CRUISE = {
+  85: { gph: 18.3, rows: [[2000, 164, 170, 176, 0, 1, 1], [4000, 168, 174, 179, 0, 0, 1], [6000, 171, 177, 183, 0, 0, 1], [8000, 174, 180, 186, 0, 0, 1],
+    [10000, 177, 184, 190, 0, 0, 1], [12000, 181, 187, 193, 0, 0, 1], [14000, 184, 191, 197, 0, 0, 1], [16000, 187, 194, 201, 0, 0, 1],
+    [18000, 191, 198, 205, 0, 0, 1], [20000, 195, 202, 209, 0, 0, 1], [22000, 199, 206, 213, 0, 0, 1], [24000, 202, 210, 218, 0, 0, 1],
+    [25000, 204, 213, 220, 0, 0, 1]] },
+  75: { gph: 16.4, rows: [[2000, 157, 162, 167, 0, 0, 1], [4000, 160, 165, 170, 0, 0, 1], [6000, 163, 168, 174, 0, 0, 1], [8000, 166, 171, 177, 0, 0, 1],
+    [10000, 169, 175, 180, 0, 0, 1], [12000, 172, 178, 183, 0, 0, 1], [14000, 175, 181, 187, 0, 0, 1], [16000, 178, 185, 191, 0, 0, 1],
+    [18000, 181, 188, 194, 0, 0, 1], [20000, 185, 192, 198, 0, 0, 1], [22000, 188, 195, 202, 0, 0, 1], [24000, 192, 199, 206, 0, 0, 1],
+    [25000, 194, 201, 208, 0, 0, 1]] },
+  65: { gph: 14.6, rows: [[2000, 148, 154, 158, 0, 0, 1], [4000, 151, 156, 161, 0, 0, 1], [6000, 153, 159, 163, 0, 0, 1], [8000, 156, 161, 166, 0, 0, 1],
+    [10000, 159, 164, 169, 0, 0, 1], [12000, 162, 167, 172, 0, 0, 1], [14000, 165, 170, 175, 0, 0, 1], [16000, 167, 173, 179, 0, 0, 1],
+    [18000, 171, 176, 182, 0, 0, 1], [20000, 174, 180, 185, 0, 0, 0], [22000, 177, 183, 188, 0, 0, 0], [24000, 180, 186, 191, 0, 0, 0],
+    [25000, 181, 188, 193, 0, 0, 0]] },
+  55: { gph: 12.7, rows: [[2000, 138, 143, 147, 0, 0, 0], [4000, 140, 145, 149, 0, 0, 0], [6000, 143, 147, 152, 0, 0, 0], [8000, 145, 150, 154, 0, 0, 0],
+    [10000, 148, 152, 157, 0, 0, 0], [12000, 150, 155, 159, 0, 0, 0], [14000, 153, 157, 162, 0, 0, 0], [16000, 155, 160, 164, 0, 0, 0],
+    [18000, 158, 162, 167, 0, 0, 0], [20000, 160, 165, 169, 0, 0, 0], [22000, 163, 168, 172, 0, 0, 0], [24000, 165, 170, 174, 0, 0, 0],
+    [25000, 166, 171, 176, 0, 0, 0]] },
+};
+const DEFAULT_POWER = 75;
+const AC_CRUISE_LOSS_KT = 2;     // AFM 5-40: optional air conditioning, 2 kt
+const EVS_CRUISE_LOSS_KT = 1;    // AFM 5-40: optional Enhanced Vision System, "up to 1 knot" (the full 1 kt used)
 const TAXI_GAL = 1.5;            // AFM 5-38: start, taxi and takeoff
 const USABLE_GAL = 92;           // AFM 2: total usable fuel
-// Descent: no AFM table, a planning estimate (fuel: cruise flow, the cautious choice)
-const DESCENT_FPM = 500;         // average descent rate
-const DESCENT_KTAS = 170;        // average true airspeed in the descent
+const MAX_PA_FT = 25000;         // AFM 2 (FAA APPROVED): maximum operating altitude FL250
+const MAX_AIRPORT_ELEV_FT = 10000; // AFM 2 (FAA APPROVED): maximum airport elevation
+const DEFAULT_RESERVE_MIN = 45;  // owner's personal reserve (not a regulatory finding); Parameter RES30 etc.
+// Descent: no AFM table, planning estimates (fuel: the cruise flow of the chosen power, the cautious choice)
+const DESCENT_FPM = 500;         // average descent rate (estimate)
+const DESCENT_KTAS = 170;        // average true airspeed in the descent (estimate)
 const DEFAULT_ALT_FT = 12000;    // when Parameter gives no altitude (shown as assumed)
 const CORRIDOR_NM = 25;          // weather stations this close to the route line are used
 const MAX_STATIONS = 10;         // stations in the surface strip (departure and destination included)
@@ -115,7 +143,7 @@ const ROUTE_TOKENS = await (async () => {
   try { if (fm.fileExists(path)) last = fm.readString(path).trim(); } catch (e) { /* none yet */ }
   const a = new Alert();
   a.title = "TDW Route";
-  a.message = "From, [waypoints,] to, altitude, optionally a departure time and IFR\n(e.g. TDW SNL 9500, TDW CDS SNL 9500, TDW SAF 11500 +2H or TDW SNL 9000 IFR)";
+  a.message = "From, [waypoints,] to, altitude, optionally a departure time and IFR\n(e.g. TDW SNL 9500, TDW CDS SNL 9500, TDW SAF 11500 +2H or TDW SNL 9000 IFR)\nOptions: 55%, 65%, 85% power (75% default); FUEL80 = usable gal at start; RES60 = reserve minutes (45 default)";
   a.addTextField("TDW SNL 10500", last);
   a.addAction("Show");
   a.addCancelAction("Cancel");
@@ -131,11 +159,18 @@ const ROUTE_TOKENS = await (async () => {
 // "+2H" / "+90M" from now, or a clock time (the phone's time zone; tomorrow if already past).
 const ROUTE_PARAM = (() => {
   const toks = ROUTE_TOKENS || [];
-  let alt = null, dep = null, bad = null, ifr = false;
-  const codes = [];
+  let alt = null, fl = false, dep = null, bad = null, ifr = false, power = null, fuel = null, res = null;
+  const codes = [], dup = [];
+  // The same option twice with different values is refused (never a silent pick)
+  const pick = (name, cur, v) => { if (cur !== null && cur !== v) dup.push(name); return v; };
   for (const t of toks) {
     let m;
-    if (t === "IFR") ifr = true;                 // cruising altitudes by the IFR rule (91.179); default VFR
+    if ((m = t.match(/^(\d{1,3})%$/))) {
+      if (!CRUISE[Number(m[1])]) bad = `power "${t}" (55%, 65%, 75% or 85%)`; else power = pick("power", power, Number(m[1]));
+    }
+    else if ((m = t.match(/^FUEL(\d{1,3}(?:\.\d)?)$/))) fuel = pick("FUEL", fuel, Number(m[1]));
+    else if ((m = t.match(/^RES(\d{1,3})$/))) res = pick("RES", res, Number(m[1]));
+    else if (t === "IFR") ifr = true;                 // cruising altitudes by the IFR rule (91.179); default VFR
     else if (t === "VFR") ifr = false;
     else if ((m = t.match(/^\+(\d{1,2}(?:\.\d)?)H$/))) dep = { rel: Number(m[1]) * 60 };
     else if ((m = t.match(/^\+(\d{1,4})M$/))) dep = { rel: Number(m[1]) };
@@ -145,17 +180,20 @@ const ROUTE_PARAM = (() => {
       if (m[3] === "AM" && h === 12) h = 0;
       if (h > 23 || mi > 59) bad = `time "${t}"`; else dep = { h, mi };
     }
-    else if ((m = t.match(/^FL(\d{2,3})$/))) alt = Number(m[1]) * 100;
+    else if ((m = t.match(/^FL(\d{2,3})$/))) { alt = Number(m[1]) * 100; fl = true; }
     else if (/^\d{3,5}$/.test(t)) alt = Number(t);
     else if (/^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(t)) codes.push(/^[A-Z]{3}$/.test(t) ? "K" + t : t);
     else bad = `"${t}"`;
   }
   if (bad) return { err: `not understood: ${bad}` };
+  if (dup.length) return { err: `${dup.join(", ")} given twice with different values` };
+  if (fuel !== null && !(fuel > 0 && fuel <= USABLE_GAL)) return { err: `FUEL must be 1 to ${USABLE_GAL} usable gal` };
+  if (res !== null && res > 240) return { err: "RES must be 0 to 240 minutes" };
   // Two airports, or up to 4 waypoints between them (airport codes), e.g. "TDW CDS SNL 9500"
   if (codes.length < 2) return { err: "needs two airports, e.g. \"T82 MTJ 14000\"" };
   if (codes.length > 6) return { err: "at most 4 waypoints between the airports" };
   if (codes.some((c, i) => i && c === codes[i - 1])) return { err: `${codes.find((c, i) => i && c === codes[i - 1]).replace(/^K(?=[A-Z0-9]{3}$)/, "")} is listed twice in a row` };
-  if (alt !== null && (alt < 1000 || alt > 25000)) return { err: "altitude must be 1,000 to 25,000 ft" };
+  if (alt !== null && (alt < 1000 || alt > MAX_PA_FT)) return { err: "altitude must be 1,000 ft to FL250 (AFM limit)" };
   const now = Date.now();
   let depMs = now;
   if (dep && dep.rel !== undefined) depMs = now + dep.rel * 60000;
@@ -165,7 +203,8 @@ const ROUTE_PARAM = (() => {
     depMs = d.getTime();
   }
   if (depMs > now + MAX_AHEAD_H * 3600000) return { err: `departure more than ${MAX_AHEAD_H} h ahead` };
-  return { from: codes[0], to: codes[codes.length - 1], codes, alt: alt ?? DEFAULT_ALT_FT, altAssumed: alt === null, depMs, depGiven: !!dep, ifr };
+  return { from: codes[0], to: codes[codes.length - 1], codes, alt: alt ?? DEFAULT_ALT_FT, altAssumed: alt === null, fl, depMs, depGiven: !!dep, ifr,
+    power: power ?? DEFAULT_POWER, fuel, res: res ?? DEFAULT_RESERVE_MIN, resGiven: res !== null };
 })();
 
 // ---------- Time budget ----------
@@ -286,64 +325,60 @@ async function airportInfo(id) {
 }
 
 // ---------- Profile ----------
-// Altitude (ft MSL) at distance s along a route of length D: climb, cruise, descent. A short
-// route that can't reach the altitude peaks lower.
-// Cruise-climb table from sea level at a pressure altitude (ft; MSL used): { min, gal, nm }
-function climbAt(ft) {
-  const h = Math.min(25000, Math.max(0, ft)), i = Math.min(24, Math.floor(h / 1000)), f = (h - i * 1000) / 1000;
+//@include {"file": "core/atmosphere.js"}
+//@include {"file": "core/flight-profile.js"}
+// Cruise-climb table from sea level at a pressure altitude (ft): { min, gal, nm }
+function climbAt(pa) {
+  const h = Math.min(25000, Math.max(0, pa)), i = Math.min(24, Math.floor(h / 1000)), f = (h - i * 1000) / 1000;
   const r = (k) => CLIMB_TABLE[i][k] + (CLIMB_TABLE[i + 1][k] - CLIMB_TABLE[i][k]) * f;
   return { min: r(0), gal: r(1), nm: r(2) };
 }
-// Altitude reached after a table climb distance (nm from sea level): the inverse of climbAt
-function climbAltAtNm(nm) {
-  for (let i = 1; i < CLIMB_TABLE.length; i++) {
-    const a = CLIMB_TABLE[i - 1][2], b = CLIMB_TABLE[i][2];
-    if (nm <= b) return (i - 1) * 1000 + 1000 * Math.max(0, (nm - a) / (b - a));
-  }
-  return 25000;
-}
-const isaT = (ft) => 15 - (1.98 * ft) / 1000;              // standard temperature, °C
-// Climb TAS at 120 KIAS (standard atmosphere density; compressibility ignored at these speeds)
-const climbTas = (ft) => CLIMB_KIAS / Math.sqrt(Math.pow(1 - 6.87559e-6 * Math.max(0, ft), 4.2559));
-// Cruise TAS at 75% (AFM table), at altitude ft with temperature isaDev °C from standard, A/C on.
-// Below 2,000 ft the 2,000 ft row; ISA deviation limited to the table's ±30 °C (no extrapolation).
-function cruiseTas(ft, isaDev) {
-  const h = Math.min(25000, Math.max(2000, ft));
-  let i = CRUISE_TABLE.findIndex((r) => r[0] >= h);
+// Cruise at a power setting: AFM table by altitude (ft MSL; indicated altitude used) and the
+// temperature's deviation from standard at the pressure altitude, minus the A/C and EVS losses.
+// Flags (never silent): gray = a gray (may not be achievable) cell takes part; tempOut = colder
+// or hotter than the table's ±30 °C (the edge column used); altOut = below 2,000 or above 25,000
+// (the edge row used); noTemp = no temperature (standard used).
+function cruiseAt(power, ind, pa, oat) {
+  const T = CRUISE[power].rows, flags = {};
+  if (ind < T[0][0] || ind > T[T.length - 1][0]) flags.altOut = true;
+  const h = Math.min(T[T.length - 1][0], Math.max(T[0][0], ind));
+  let i = T.findIndex((r) => r[0] >= h);
   if (i <= 0) i = 1;
-  const a = CRUISE_TABLE[i - 1], b = CRUISE_TABLE[i], f = (h - a[0]) / (b[0] - a[0]);
-  const col = (k) => a[k] + (b[k] - a[k]) * f;
-  const d = Math.max(-30, Math.min(30, Number.isFinite(isaDev) ? isaDev : 0));
-  const tas = d >= 0 ? col(2) + ((col(3) - col(2)) * d) / 30 : col(2) + ((col(2) - col(1)) * d) / 30;
-  return tas - AC_CRUISE_LOSS_KT;
+  const A = T[i - 1], B = T[i], f = (h - A[0]) / (B[0] - A[0]);
+  if (oat === null || oat === undefined || !Number.isFinite(oat)) flags.noTemp = true;
+  const dev0 = flags.noTemp ? 0 : oat - isaTempC(pa);
+  if (dev0 < -30 || dev0 > 30) flags.tempOut = true;
+  const d = Math.max(-30, Math.min(30, dev0));
+  // Columns used: ISA-30/ISA when colder, ISA/ISA+30 when warmer; and their weights
+  const [c0, c1, g] = d >= 0 ? [2, 3, d / 30] : [2, 1, -d / 30];
+  const col = (k) => A[k] + (B[k] - A[k]) * f;
+  const used = [[A, 1 - f], [B, f]].flatMap(([r, w]) => [[r[c0 + 3], w * (1 - g)], [r[c1 + 3], w * g]]);
+  if (used.some(([gray, w]) => gray && w > 1e-9)) flags.gray = true;
+  const tas = col(c0) + (col(c1) - col(c0)) * g - AC_CRUISE_LOSS_KT - EVS_CRUISE_LOSS_KT;
+  return { tas, gph: CRUISE[power].gph, flags };
 }
-
-// Altitude (ft MSL) at distance s along a route of length D: climb (AFM cruise-climb table, cf =
-// the AFM's temperature factor), cruise, descent. A short route that can't reach the altitude peaks lower.
-function profile(D, alt, e0, e1, cf = 1) {
-  const cNm = (top) => Math.max(0, climbAt(top).nm - climbAt(e0).nm) * cf;   // still-air nm to climb
-  const dNm = (ft) => (ft / DESCENT_FPM / 60) * DESCENT_KTAS;      // nm to descend ft
-  const fits = (top) => cNm(top) + dNm(Math.max(0, top - e1)) <= D;
-  let top = alt;
-  if (!fits(top)) {
-    // Peak where climb and descent meet (the highest that fits)
-    let lo = Math.max(e0, e1) + 500, hi = alt;
-    for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
-    top = Math.min(alt, lo);
-  }
-  const toc = cNm(top), tod = D - dNm(Math.max(0, top - e1));
-  const n0 = climbAt(e0).nm;
-  const altAt = (s) => (s <= toc ? Math.min(top, toc ? climbAltAtNm(n0 + s / cf) : top) : s >= tod ? e1 + (top - e1) * (D - tod ? (D - s) / (D - tod) : 1) : top);
-  const phase = (s) => (s < toc ? "climb" : s > tod ? "desc" : "cruise");
-  // Climb time and fuel from the table (from e0 to top), with the temperature factor
-  const climb = { min: Math.max(0, climbAt(top).min - climbAt(e0).min) * cf, gal: Math.max(0, climbAt(top).gal - climbAt(e0).gal) * cf };
-  return { top, toc, tod, altAt, phase, capped: top < alt - 1, cf, climb };
+// The SR22T's performance for the flight model
+function sr22tPerf(power) {
+  return {
+    climbTable: CLIMB_TABLE,
+    hotFactor: (dev) => 1 + (CLIMB_HOT_PCT_PER_10C / 100) * (Math.max(0, dev) / 10),
+    cruise: (ind, pa, oat) => cruiseAt(power, ind, pa, oat),
+    descent: { fpm: DESCENT_FPM, tas: DESCENT_KTAS, gph: CRUISE[power].gph },
+  };
 }
-// True airspeed for the phase at s (oat: the model's temperature there, °C, or null = standard)
-const tasFor = (pr, s, oat) => {
-  const ph = pr.phase(s), a = pr.altAt(s);
-  return ph === "climb" ? climbTas(a) : ph === "desc" ? DESCENT_KTAS : cruiseTas(a, oat === null || oat === undefined ? 0 : oat - isaT(a));
-};
+// Fuel (gal) from the profile: start/taxi/takeoff, climb, cruise, descent; then what's left and
+// the reserve. start = usable fuel at engine start (null: not given, full tanks assumed and said).
+function fuelPlan(pr, power, start, resMin) {
+  const f = { taxi: TAXI_GAL, climb: pr.fuel.climb, cruise: pr.fuel.cruise, descent: pr.fuel.descent };
+  f.total = f.taxi + f.climb + f.cruise + f.descent;
+  f.start = start ?? USABLE_GAL; f.assumedFull = start === null || start === undefined;
+  f.land = f.start - f.total;
+  f.gph = CRUISE[power].gph;
+  f.resMin = resMin; f.resGal = (CRUISE[power].gph * resMin) / 60;
+  f.enduranceMin = (Math.max(0, f.land) / CRUISE[power].gph) * 60;   // at the chosen power
+  f.short = f.land < 0; f.underRes = !f.short && f.land < f.resGal;
+  return f;
+}
 
 // ---------- Downloads ----------
 const SOURCES = {};          // name -> "live" | "cached" | "failed"
@@ -510,6 +545,15 @@ async function loadPireps(centers, key, fine) {
   return { list, unread: all.length > 0 && read.length === 0, partial: parts.some((x) => x === null) };
 }
 // METARs and TAFs in boxes along the route
+// Altimeter setting (hPa) for an airport: its own current METAR, else the nearest current one
+// within 25 nm; { id, hpa } or null. The feed gives the altimeter in hPa (checked: 850-1100).
+function altimFor(metars, ap) {
+  if (!Array.isArray(metars) || !ap) return null;
+  const ok = metars.filter((m) => m && posOk(m.lat, m.lon) && usableAge(m, OBS_MAX_AGE_MINUTES) && paOffsetFt(num(m.altim)) !== null);
+  const own = ok.find((m) => [ap.id, shortId(ap.id), `K${shortId(ap.id)}`].includes(m.icaoId));
+  const m = own || ok.map((x) => ({ x, d: distNm({ lat: num(x.lat), lon: num(x.lon) }, ap) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d).map((o) => o.x)[0];
+  return m ? { id: m.icaoId, hpa: num(m.altim) } : null;
+}
 async function loadStations(pts, key, extraIds = []) {
   // Boxes about 150 nm long, padded by the corridor width
   const n = Math.max(1, Math.ceil(pts.length / 15)), boxes = [];
@@ -711,15 +755,7 @@ function modelAt(model, j, ms, ft, groundFt = null) {
   return { t: lerp(a.t, b.t), c: lerp(a.c, b.c), wind, levels: lv, frzFt: fz !== null ? fz * 3.28084 : null, frzN, warmAloft };
 }
 const headwind = (wind, crs) => (wind ? wind.spd * Math.cos((wind.dir - crs) * RAD) : 0);   // + = headwind
-// Ground speed along the course (true) with the wind (from, true; kt), with the crosswind correction:
-// sqrt(TAS² - crosswind²) - headwind. null = no wind data; 0 or less = the track can't be held or
-// no progress (crosswind at or above TAS, or headwind at or above what's left)
-function groundSpeed(tas, wind, crs) {
-  if (!wind || !Number.isFinite(wind.spd) || !Number.isFinite(wind.dir) || !(tas > 0)) return null;
-  const a = (wind.dir - crs) * RAD, xw = wind.spd * Math.sin(a), hw = wind.spd * Math.cos(a);
-  if (Math.abs(xw) >= tas) return 0;
-  return Math.sqrt(tas * tas - xw * xw) - hw;
-}
+// Ground speed (the wind triangle): groundSpeed() in core/flight-profile.js
 
 // ---------- Hazards ----------
 // Altitude in feet from the feeds: plain feet, or hundreds of feet when small (e.g. 120 = 12,000)
@@ -1120,10 +1156,12 @@ function buildRoute(ctx) {
   // Header: route, altitude, departure, time en route
   const h = w.addStack(); h.centerAlignContent();
   rtxt(h, P.codes.map(disp).join(" → "), 14, "bold", R.white);
-  rtxt(h, `  ${ftText(ctx.prof.top)} ft${P.ifr ? " IFR" : ""}${P.altAssumed ? " (assumed)" : ctx.prof.capped ? " (peak: short route)" : ""} · ${Math.round(ctx.D)} nm `, 11, "", P.altAssumed || ctx.prof.capped ? R.warn : R.label);
+  const altTxt = P.fl && !ctx.prof.capped ? `FL${Math.round(P.alt / 100)}` : `${ftText(ctx.prof.top)} ft`;
+  rtxt(h, `  ${altTxt}${P.ifr ? " IFR" : ""}${P.altAssumed ? " (assumed)" : ctx.prof.capped ? " (peak: short route)" : ""} · ${Math.round(ctx.D)} nm `, 11, "", P.altAssumed || ctx.prof.capped ? R.warn : R.label);
   h.addSpacer();
   // No ETE when part of the route can't be flown against the wind (never a made-up time)
-  rtxt(h, ctx.wstat && ctx.wstat.noProgress ? "ETE ?" : `ETE ${hm(ctx.eteMin)}${ctx.wstat && ctx.wstat.noWind ? "*" : ""}`, 11, "semi", ctx.wstat && (ctx.wstat.noProgress || ctx.wstat.noWind) ? R.warn : R.text);
+  // Times that didn't settle between passes are marked approximate (~)
+  rtxt(h, ctx.wstat && ctx.wstat.noProgress ? "ETE ?" : `ETE ${ctx.approx ? "~" : ""}${hm(ctx.eteMin)}${ctx.wstat && ctx.wstat.noWind ? "*" : ""}`, 11, "semi", ctx.wstat && (ctx.wstat.noProgress || ctx.wstat.noWind) || ctx.approx ? R.warn : R.text);
   w.addSpacer(2);
   const img = drawRoute(ctx);
   const ss = typeof Device !== "undefined" && Device.screenSize ? Device.screenSize() : null;
@@ -1139,24 +1177,31 @@ function buildRoute(ctx) {
   if (cr.length) {
     const avg = cr.reduce((s, p) => s + p.hw, 0) / cr.length, max = Math.max(...cr.map((p) => p.hw)), minT = Math.min(...cr.map((p) => p.oat)), maxT = Math.max(...cr.map((p) => p.oat));
     const fz = ctx.frz.filter((f) => f.ft !== null).map((f) => f.ft);
-    rtxt(w, `${ftText(ctx.prof.top)}: ${avg >= 0 ? "HW" : "TW"} ${Math.abs(Math.round(avg))} kt avg${max >= 5 && max - avg >= 5 ? `, HW max ${Math.round(max)}` : ""} · OAT ${Math.round(minT)}/${Math.round(maxT)}°C${fz.length ? ` · 0°C ${ftText(Math.min(...fz))}–${ftText(Math.max(...fz))}` : ""}`,
+    rtxt(w, `${P.fl && !ctx.prof.capped ? `FL${Math.round(P.alt / 100)}` : ftText(ctx.prof.top)}: ${avg >= 0 ? "HW" : "TW"} ${Math.abs(Math.round(avg))} kt avg${max >= 5 && max - avg >= 5 ? `, HW max ${Math.round(max)}` : ""} · OAT ${Math.round(minT)}/${Math.round(maxT)}°C${fz.length ? ` · 0°C ${ftText(Math.min(...fz))}–${ftText(Math.max(...fz))}` : ""}`,
       10, "semi", max >= 30 ? R.warn : R.text);
   } else rtxt(w, "Winds aloft unavailable: ETE without wind", 10, "semi", R.warn);
   const ws = ctx.wstat;
   if (ws && ws.noProgress) rtxt(w, `⚠️ Wind at or above airspeed on ${Math.round((ws.noProgress / ws.segs) * 100)}% of the route: no ETE`, 10, "semi", R.warn);
   else if (ws && ws.noWind && ctx.model) rtxt(w, `* No model winds on ${Math.round((ws.noWind / ws.segs) * 100)}% of the route: no-wind time used there`, 9, "", R.warn);
-  // Fuel estimate (AFM tables; no reserve or alternate checked)
-  const fu = ctx.fuel;
-  // Compared with full tanks only (your actual fuel isn't known): over the usable fuel, or less than
-  // a 45-minute reserve at the 75% flow left, is flagged
-  const res45 = (CRUISE_GPH * 45) / 60;
-  // Two lines allowed (iPhone width): never cut off
-  // Owner's choice: total only (taxi, climb and cruise/descent parts not shown); the full-tank
-  // warnings are added only when they apply
-  if (fu) rtxt(w, `⛽ ~${Math.ceil(fu.total)} gal${fu.est ? "*" : ""} at ${CRUISE_POWER_PCT}% (${CRUISE_GPH} gph)` +
-    (fu.total > USABLE_GAL ? ` · MORE THAN ${USABLE_GAL} USABLE` : fu.total + res45 > USABLE_GAL ? ` · under 45 min reserve even from full tanks` : ""),
-    10, "semi", fu.total > USABLE_GAL ? R.red : fu.total + res45 > USABLE_GAL ? R.warn : R.text, 2);
+  else if (ws && ws.slow) rtxt(w, `⚠️ Ground speed under ${FP_SLOW_KT} kt on ${Math.max(1, Math.round((ws.slow / ws.segs) * 100))}% of the route`, 10, "semi", R.warn);
+  // Fuel (AFM climb and cruise, descent estimate; from the same profile as the times). Owner's
+  // choice: the total only; what's left, and warnings, only when they say something. Without FUEL,
+  // compared with full tanks (said). The reserve is the personal one chosen (RES, 45 min default),
+  // at the chosen power's flow: not a finding of 14 CFR 91.151/91.167 fuel compliance (alternate,
+  // conditions and actual fuel aren't known here).
+  const fu = ctx.fuel, cf = ctx.cruiseFlags || {};
+  // AFM cruise table: gray cells or outside the table are said, never shown as sure numbers
+  const afmNote = cf.gray ? " · AFM: may not be achievable (hot)" : cf.tempOut ? " · temp outside AFM table" : cf.altOut ? " · alt outside AFM table" : "";
+  const pw = `${P.power}% (${fu ? fu.gph : CRUISE[P.power].gph} gph)`;
+  if (fu && fu.assumedFull) rtxt(w, `⛽ ~${Math.ceil(fu.total)} gal${fu.est ? "*" : ""} at ${pw}` +
+    (fu.short ? ` · MORE THAN ${USABLE_GAL} USABLE` : fu.underRes ? ` · under ${fu.resMin} min reserve even from full tanks` : "") + afmNote,
+    10, "semi", fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text, 2);
+  else if (fu) rtxt(w, `⛽ ~${Math.ceil(fu.total)} of ${fu.start} gal${fu.est ? "*" : ""} at ${pw} · lands ~${Math.max(0, Math.floor(fu.land))}` +
+    (fu.short ? " · NOT ENOUGH FUEL" : fu.underRes ? ` · under ${fu.resMin} min reserve` : "") + afmNote,
+    10, "semi", fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text, 2);
   else rtxt(w, "⛽ Fuel: can't compute (wind ≥ airspeed in part)", 10, "semi", R.warn);
+  // AFM limitations (Section 2)
+  if (ctx.limits && ctx.limits.length) rtxt(w, `⚠️ ${ctx.limits.join(" · ")}`, 10, "semi", R.red, 2);
   // Cruising altitude rule (VFR 91.159 / IFR 91.179): only when the altitude doesn't fit the direction, or can't be judged
   if (ctx.vfr && ctx.vfr.text) rtxt(w, `⚠️ ${ctx.vfr.text}`, 10, "semi", R.warn, 2);
   // Oxygen (14 CFR 91.211; altitudes here are MSL, close to but not the cabin pressure altitude)
@@ -1176,7 +1221,7 @@ function buildRoute(ctx) {
   // Hazards
   const lines = hazardLines(ctx);
   // the "Not checked" line always keeps its room; the altitude-rule line takes one hazard line's room
-  const room = (ctx.gaps && ctx.gaps.length ? 3 : 4) - (ctx.vfr && ctx.vfr.text ? 1 : 0);
+  const room = (ctx.gaps && ctx.gaps.length ? 3 : 4) - (ctx.vfr && ctx.vfr.text ? 1 : 0) - (ctx.limits && ctx.limits.length ? 1 : 0);
   if (!lines.length) rtxt(w, ctx.gaps && ctx.gaps.length ? "Nothing found in the sources that loaded (see Not checked): not an all-clear"
     : "None found: G-AIRMETs, SIGMETs, CWAs, PIREPs, model icing est. Not an all-clear.", 10, "", R.label);
   lines.slice(0, room).forEach((l, i) => rtxt(w, i === room - 1 && lines.length > room ? `${l.text} · +${lines.length - room} more` : l.text, 10, "semi", l.sev === "warn" ? R.warn : R.text));
@@ -1186,7 +1231,9 @@ function buildRoute(ctx) {
   const srcNote = sourceNote(SOURCES);
   if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
   // The data sources always used (a credit, not a status): labelled so they never read as part of the warning
-  rtxt(w, `${srcNote}Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · ${zone()} · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
+  // The performance assumptions, always said: AFM cruise table weight, descent estimate, and the
+  // pressure altitude when no altimeter setting was found
+  rtxt(w, `${srcNote}Data: Model · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS · ${zone()} · SR22T AFM est. (cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length ? R.warn : R.faint, 2);
   return w;
 }
 
@@ -1197,7 +1244,7 @@ function routeError(msg) {
   w.addSpacer(8);
   rtxt(w, `⚠️ ${msg}`, 12, "", R.warn, 4);
   w.addSpacer();
-  rtxt(w, "Parameter: FROM [VIA ...] TO ALTITUDE [time] [IFR], e.g. \"T82 MTJ 14000\", \"TDW CDS SNL 9500\" or \"TDW SNL 9000 IFR\"", 9, "", R.label, 2);
+  rtxt(w, "Parameter: FROM [VIA ...] TO ALTITUDE [time] [IFR] [55%/65%/85%] [FUEL80] [RES60], e.g. \"T82 MTJ 14000\", \"TDW CDS SNL 9500\" or \"TDW SNL 9000 IFR 65% FUEL70\"", 9, "", R.label, 3);
   rtxt(w, "Advisory only · get a full briefing", 9, "", R.faint);
   w.refreshAfterDate = new Date(Date.now() + 10 * 60000);
   return w;
@@ -1244,35 +1291,36 @@ try {
   const noElev = [A, B].filter((ap) => num(ap.elevFt) === null).map((ap) => disp(ap.id));
   if (noElev.length) throw Object.assign(new Error(`No field elevation for ${noElev.join(" or ")} (try again with a connection, or run the Airport Directory script)`), { user: true });
   const e0 = num(A.elevFt), e1 = num(B.elevFt);
-  let prof = profile(D, P.alt, e0, e1);
-  // Points along the route, with altitude and (first, no wind, standard temperature) passing time
-  const speedAt = (s, oat = null) => tasFor(prof, s, oat);
+  if (!P.fl && P.alt < Math.max(e0, e1) + 500) throw Object.assign(new Error(`Altitude ${ftText(P.alt)} ft is less than 500 ft above ${e0 >= e1 ? disp(A.id) : disp(B.id)} (${ftText(Math.max(e0, e1))} ft)`), { user: true });
+  // Points along the route (passing times and altitudes come from the flight profile)
   const mk = (n) => Array.from({ length: n }, (_, i) => { const s = (i / (n - 1)) * D; return { ...pointAt(s), s }; });
   const fineN = Math.min(400, Math.max(FINE_POINTS, Math.ceil(D / FINE_SPACING_NM) + 1));
   const fine = mk(fineN), mpts = mk(MODEL_POINTS);
-  // Passing times. gsFn gives the ground speed for a segment, null when there's no wind data (then
-  // true airspeed is used there and counted), 0 or less when no progress can be made (counted)
-  const wstat = { segs: 0, noWind: 0, noProgress: 0 };
-  const timeAlong = (pts, gsFn) => {
-    let t = P.depMs;
-    Object.assign(wstat, { segs: 0, noWind: 0, noProgress: 0 });
-    pts.forEach((p, i) => {
-      if (i) {
-        const ds = p.s - pts[i - 1].s, sm = (p.s + pts[i - 1].s) / 2;
-        let gs = gsFn(pts[i - 1], sm, i - 1);
-        wstat.segs++;
-        if (gs === null) { wstat.noWind++; gs = speedAt(sm, pts[i - 1].oatHere ?? null); }
-        else if (!(gs >= 20)) { wstat.noProgress++; gs = speedAt(sm, pts[i - 1].oatHere ?? null); }
-        t += (ds / gs) * 3600000;
-      }
-      p.ms = t;
-    });
-  };
-  timeAlong(fine, (p, s) => speedAt(s));
+  const crs = fine.map((p, i) => course(i < fine.length - 1 ? p : fine[i - 1], i < fine.length - 1 ? fine[i + 1] : p));
+  const crsAt = (s) => crs[Math.min(fine.length - 1, Math.max(0, Math.round((s / D) * (fine.length - 1))))];
+  // Pressure altitude = indicated + paOff, from an altimeter setting once the METARs are in (until
+  // then, and when none is found: 0, i.e. PA taken as the altitude, and said)
+  let paOff = 0, paSrc = null;
+  const perf = sr22tPerf(P.power);
+  const topInd = () => (P.fl ? P.alt - paOff : P.alt);    // a flight level is a pressure altitude
+  const fly = (top, env) => flyProfile({ D, e0, e1, top, paOff, depMs: P.depMs, crsAt, guessKt: 160 }, perf, env);
+  const profileError = (pr) => Object.assign(new Error(pr.why === "descent" ? `Route too short to descend to ${disp(B.id)} at ${DESCENT_FPM} fpm (planning estimate): no profile`
+    : pr.why === "climb" ? `Can't climb to ${disp(B.id)}'s elevation within the route (AFM cruise climb): no profile`
+    : pr.why === "too long" ? `Flight time over ${FP_MAX_HOURS} h: no profile` : "Flight profile check failed: not drawn"), { user: true });
+  const wstat = { segs: 0, noWind: 0, noProgress: 0, slow: 0 };
   const syncTimes = () => mpts.forEach((p) => { const f = fine.reduce((a, b) => (Math.abs(b.s - p.s) < Math.abs(a.s - p.s) ? b : a)); p.ms = f.ms; });
-  syncTimes();
+  const applyProfile = (pr) => {
+    fine.forEach((p) => { p.alt = pr.altAt(p.s); p.ms = pr.msAt(p.s); p.phase = pr.phaseAt(p.s); p.pa = p.alt + paOff; });
+    syncTimes();
+    Object.assign(wstat, { segs: pr.stats.steps, noWind: pr.stats.noWind, noProgress: pr.stats.impossible, slow: pr.stats.slow });
+  };
+  // First: still air, standard temperature (for which forecast hours to fetch)
+  let prof = fly(topInd(), () => null);
+  if (!prof.ok) throw profileError(prof);
+  applyProfile(prof);
   const key = P.codes.join("-");
-  const hours = Math.max(2, Math.ceil((fine[fine.length - 1].ms - Date.now()) / 3600000) + 3);
+  // Forecast hours: the still-air time plus 60% (a strong headwind) and 3 h
+  const hours = Math.max(2, Math.ceil(((prof.arrMs - Date.now()) / 3600000) * 1.6) + 3);
   // Everything at once, each part on its own (one failing never stops the others)
   const part = (p, name) => withTimeout(p, Math.max(1, remainingS() - 3)).catch((e) => { console.log(`${name}: ${e}`); SOURCES[name] = SOURCES[name] || "failed"; return null; });
   // LAMP and GFS MOS for the airports you named that report weather start as soon as the reports
@@ -1290,30 +1338,16 @@ try {
     part(staP, "stations"),
     part(loadCwas(), "cwa"),
   ]);
-  // Times again with the model's winds (cruise), then the values along your path
-  const crs = fine.map((p, i) => course(i < fine.length - 1 ? p : fine[i - 1], i < fine.length - 1 ? fine[i + 1] : p));
+  // The profile again with the model's winds and temperatures (every phase), from the altimeter
+  // setting of the departure's METAR (or the nearest within 25 nm), else the destination's
   const nearestM = (s) => mpts.reduce((a, b, j) => (Math.abs(b.s - s) < Math.abs(mpts[a].s - s) ? j : a), 0);
-  // Climb temperature factor (AFM: +10% per 10 °C above standard), from the model's temperatures
-  // along the standard-day climb; none above standard (or no model): 1
-  if (model) {
-    const devs = fine.filter((p) => prof.phase(p.s) === "climb").map((p) => {
-      const m = modelAt(model, nearestM(p.s), p.ms, prof.altAt(p.s));
-      return m && m.t !== null ? m.t - isaT(prof.altAt(p.s)) : null;
-    }).filter((v) => v !== null);
-    const dev = devs.length ? devs.reduce((a, b) => a + b, 0) / devs.length : 0;
-    if (dev > 0) prof = profile(D, P.alt, e0, e1, 1 + (0.10 * dev) / 10);
-  }
-  fine.forEach((p) => { p.alt = prof.altAt(p.s); p.phase = prof.phase(p.s); });
-  if (model) {
-    // Winds in every phase (climb and descent too), with the wind triangle; cruise speed with the
-    // model's temperature there (AFM table)
-    timeAlong(fine, (p, s, i) => {
-      const m = modelAt(model, nearestM(s), p.ms, prof.altAt(s));
-      p.oatHere = m ? m.t : null;
-      return groundSpeed(speedAt(s, p.oatHere), m && m.wind, crs[i]);
-    });
-    syncTimes();
-  } else { wstat.noWind = wstat.segs; }
+  const am = sta ? altimFor(sta.metars, A) || altimFor(sta.metars, B) : null;
+  if (am) { paOff = paOffsetFt(am.hpa); paSrc = am.id; }
+  const env = model ? (s, ms, ind) => { const m = modelAt(model, nearestM(s), ms, ind); return m ? { wind: m.wind, oat: m.t } : null; } : () => null;
+  prof = fly(topInd(), env);
+  if (!prof.ok) throw profileError(prof);
+  applyProfile(prof);
+  const cruiseFlags = prof.stats.cruise;
   // Terrain: unknown points stay unknown (counted); for drawing only, the nearest known value
   const terrMissing = terrain ? terrain.filter((v) => v === null).length : fine.length;
   fine.forEach((p, i) => {
@@ -1452,19 +1486,16 @@ try {
     return { top, m125: Math.round(m125) };
   };
   if (model && !prof.capped && !terrMissing && wstat.noWind === 0 && wstat.noProgress === 0) {
+    // Each candidate gets its own complete profile: climb and descent, passing times, ground speed,
+    // ETE; icing, advisories and oxygen are judged along that profile at its own times
     const eteAt = (alt) => {
-      const pr = profile(D, alt, e0, e1, prof.cf);
-      const pts = fine.map((p) => ({ s: p.s, alt: pr.altAt(p.s) }));
-      let t = P.depMs, ice = 0, miss = 0, bad = 0;
-      pts[0].ms = t;
+      const pr = fly(alt, env);
+      if (!pr.ok) return { alt, ok: false, capped: true };
+      const pts = fine.map((p) => ({ s: p.s, alt: pr.altAt(p.s), ms: pr.msAt(p.s) }));
+      let ice = 0;
       for (let i = 1; i < pts.length; i++) {
-        const sm = (pts[i].s + pts[i - 1].s) / 2, ph = pr.phase(sm), ds = pts[i].s - pts[i - 1].s;
-        const m = modelAt(model, nearestM(sm), t, pr.altAt(sm));
-        const tas = tasFor(pr, sm, m ? m.t : null);
-        let gs = groundSpeed(tas, m && m.wind, crs[i - 1]);
-        if (gs === null) { miss++; gs = tas; } else if (!(gs >= 20)) { bad++; gs = tas; }
-        t += (ds / gs) * 3600000;
-        pts[i].ms = t;
+        const sm = (pts[i].s + pts[i - 1].s) / 2, ds = pts[i].s - pts[i - 1].s;
+        const m = modelAt(model, nearestM(sm), (pts[i].ms + pts[i - 1].ms) / 2, pr.altAt(sm));
         if (m && m.c !== null && m.t !== null && m.c >= ICE_CLOUD_PCT && m.t >= ICE_T_MIN_C && m.t <= ICE_T_MAX_C) ice += ds;
       }
       // Official advisories this profile goes through (at the points they cover, by altitude)
@@ -1474,7 +1505,7 @@ try {
         if (h.idx.some((i) => { const a2 = pts[i].alt, lo = h.base === "FZL" ? (fine[i].frzFt ?? 0) : h.base ?? 0, hi = h.top ?? 99999; return a2 >= lo - 500 && a2 <= hi + 500; }))
           hz.add(h.src === "G-AIRMET" ? `${h.label} AIRMET` : h.label);
       }
-      return { alt, min: (t - P.depMs) / 60000, ice: Math.round(ice), capped: pr.capped, ok: !miss && !bad, hz: [...hz], o2: o2(pts) };
+      return { alt, min: pr.arrMin, ice: Math.round(ice), capped: pr.capped, ok: pr.stats.noWind === 0 && pr.stats.impossible === 0, hz: [...hz], o2: o2(pts) };
     };
     const hiTerr = Math.max(e0, e1, ...terrain);
     const alts = [];
@@ -1482,7 +1513,7 @@ try {
     // every leg's direction is clear, else 2,000 ft steps from yours
     const start = vfr && vfr.need ? (P.ifr ? (vfr.need === "odd" ? 1000 : 0) : vfr.need === "odd" ? 1500 : 500) : P.alt % 2000;
     for (let a = start; a <= 17500; a += 2000) if (a >= Math.max(3000, hiTerr + 2000) && a !== P.alt) alts.push(a);
-    const mine = eteAt(P.alt), tried = alts.map(eteAt).filter((x) => !x.capped && x.ok);
+    const mine = eteAt(topInd()), tried = alts.map(eteAt).filter((x) => !x.capped && x.ok);
     if (tried.length && mine.ok) {
       const fast = tried.reduce((a, b) => (b.min < a.min ? b : a));
       best = { mine, fast, lo: Math.min(...alts), hi: Math.max(...alts) };
@@ -1491,19 +1522,31 @@ try {
   // Estimated profile against the sampled terrain (90 m elevation model, centerline only, no
   // obstacles), away from the airports (3 nm): below it, or within 1,000 ft (500 in climb/descent)
   const nearAp = (sv) => apS.some((x) => Math.abs(sv - x) < 3);
-  const tc = fine.filter((p) => p.ground !== null && !nearAp(p.s)).map((p) => ({ p, c: p.alt - p.ground })).filter((x) => x.c < (x.p.phase === "cruise" ? 1000 : 500));
+  // Compared as true altitude: colder than standard, lower than indicated (estimate; no credit when warmer)
+  const stationFt = Math.min(e0, e1);
+  const tc = fine.filter((p) => p.ground !== null && !nearAp(p.s)).map((p) => ({ p, c: coldTrueAltFt(p.alt, stationFt, p.oat, p.pa) - p.ground })).filter((x) => x.c < (x.p.phase === "cruise" ? 1000 : 500));
   const terrWarn = tc.length ? tc.reduce((a, b) => (b.c < a.c ? b : a)) : null;
   const allTop = Math.max(prof.top + 5000, ...(terrain || [0]).map((v) => (v || 0) + 5000));
   const topFt = Math.min(30000, Math.max(12000, Math.ceil(allTop / 5000) * 5000));
-  const arrMs = fine[fine.length - 1].ms;
-  // Fuel (AFM): start/taxi/takeoff, climb (table, temperature factor), then cruise and descent at the
-  // 75% flow for the time from top of climb to landing. null when the time can't be worked out.
-  const tocMs = (fine.find((p) => p.s >= prof.toc) || fine[fine.length - 1]).ms;
-  const fuel = wstat.noProgress ? null : { taxi: TAXI_GAL, climb: prof.climb.gal, cruise: (CRUISE_GPH * Math.max(0, arrMs - tocMs)) / 3600000, est: wstat.noWind > 0 };
-  if (fuel) fuel.total = fuel.taxi + fuel.climb + fuel.cruise;
+  const arrMs = prof.arrMs;
+  // Fuel from the same profile (AFM climb, cruise at the chosen power, descent estimate); none
+  // when part of the route can't be flown against the wind
+  const fuel = wstat.noProgress ? null : fuelPlan(prof, P.power, P.fuel, P.res);
+  if (fuel) fuel.est = wstat.noWind > 0;
+  // AFM limitations (Section 2): maximum operating altitude FL250, maximum airport elevation 10,000 ft
+  const limits = [];
+  const paTop = prof.top + paOff;
+  if (paTop > MAX_PA_FT + 1) limits.push(`above FL250 (pressure alt ${ftText(paTop)}): AFM limit`);
+  const hiAp = [A, B].filter((ap) => num(ap.elevFt) > MAX_AIRPORT_ELEV_FT).map((ap) => disp(ap.id));
+  if (hiAp.length) limits.push(`${hiAp.join(", ")} above 10,000 ft elevation: AFM airport limit`);
+  // Run in the app: the details in the log
+  if (!config.runsInWidget) console.log(`Profile: top ${Math.round(prof.top)} ft (PA offset ${Math.round(paOff)} ft${paSrc ? ` from ${paSrc}` : ", no altimeter"}), TOC ${prof.toc.toFixed(1)} nm, TOD ${prof.tod.toFixed(1)} nm, ` +
+    `climb ${prof.climbMin.toFixed(1)} min, ETE ${prof.arrMin.toFixed(1)} min, passes ${prof.passes}${prof.converged ? "" : " (not settled)"}` +
+    (fuel ? ` · fuel: taxi ${fuel.taxi} + climb ${fuel.climb.toFixed(1)} + cruise ${fuel.cruise.toFixed(1)} + descent ${fuel.descent.toFixed(1)} = ${fuel.total.toFixed(1)} gal; ` +
+      `start ${fuel.start}${fuel.assumedFull ? " (full tanks assumed)" : ""}, lands ${fuel.land.toFixed(1)}, reserve ${fuel.resMin} min = ${fuel.resGal.toFixed(1)} gal` : " · fuel: can't compute"));
   const hzComplete = coverage.gair && coverage.sig && !coverage.gairShort && !coverage.sigShort && coverage.model;
   widget = buildRoute({ D, prof, fine, mpts, model, terrain, hazards, topFt, stations: stations.length ? stations : [{ id: A.id, s: 0, end: true, cat: { cat: "UNK" } }, { id: B.id, s: D, end: true, cat: { cat: "UNK" } }],
-    frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage, pireps: pireps ? pireps.list : [], best, terrWarn, o2: o2(fine), wstat, fuel, vfr,
+    frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage, pireps: pireps ? pireps.list : [], best, terrWarn, o2: o2(fine), wstat, fuel, vfr, limits, cruiseFlags, paSrc, approx: !prof.converged,
     depText: `${P.depGiven ? "Dep" : "Dep now"} ${clockText(P.depMs)}`, arrText: wstat.noProgress ? "Arr: can't compute (wind ≥ airspeed)" : `Arr ~${clockText(arrMs)} ${zone()}` });
 } catch (e) {
   console.log(String(e && e.stack || e));
