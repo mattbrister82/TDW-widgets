@@ -133,7 +133,8 @@ export function makeWorld(nowMs, o = {}) {
     }
     if (u.host === "api.open-meteo.com") {
       // opts.openMeteo429: every Open-Meteo request answered "limit reached", with its reason
-      if (o.openMeteo429) return { status: 429, text: JSON.stringify({ error: true, reason: "Daily API request limit exceeded. Please try again tomorrow." }) };
+      // (a string: that reason instead, e.g. the per-minute one)
+      if (o.openMeteo429) return { status: 429, text: JSON.stringify({ error: true, reason: typeof o.openMeteo429 === "string" ? o.openMeteo429 : "Daily API request limit exceeded. Please try again tomorrow." }) };
       const la = (q.get("latitude") || "").split(",").map(Number), lo = (q.get("longitude") || "").split(",").map(Number);
       // opts.elevFailFrom: the n-th elevation request and later ones get no answer (1 = all of them;
       // 2 = all but the first, which is the route line: only the ±2 nm side samples are lost)

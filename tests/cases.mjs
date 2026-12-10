@@ -97,10 +97,19 @@ export const CASES = [
   // high, then down within 1,000 fpm; other altitudes still compared), and a 6,000 ft ridge 6 nm
   // before it (more than 1,000 fpm needed after it: said)
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "ridge-25nm", world: { ridge: { lat: 35.34, lon: -97.45, nm: 2.5, ft: 5000 } } }),
+  // A hill 2 nm beside the final approach, 1.5 nm before SNL (in the side samples, not under the
+  // route), like SAF on the iPhone: the final 3 nm are checked against the route line only (owner,
+  // 10 Dec 2026), so no "BELOW terrain" (the old code said 1,900 ft below); the descent held over the
+  // hill just outside 3 nm needs ~1,700 fpm after it (said)
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "hill-beside-final", world: { ridge: { lat: 35.392, lon: -96.975, nm: 1.2, ft: 3000 } } }),
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "ridge-6nm", world: { ridge: { lat: 35.355, lon: -97.06, nm: 2, ft: 6000 } } }),
   // Open-Meteo's limit (HTTP 429, iPad 10 Dec 2026): reached in this run (said, back-off saved), and a
   // run during the back-off (Open-Meteo not asked at all; no saved copies here)
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "openmeteo-429", world: { openMeteo429: true } }),
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "openmeteo-429-minute", world: { openMeteo429: "Minutely API request limit exceeded. Please try again in one minute." } }),
+  // A second refresh (iPhone, 10 Dec 2026): terrain and model come from the saved copies, so
+  // Open-Meteo is asked nothing at all
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "second-refresh", runs: 2 }),
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "openmeteo-backoff",
     files: { "route-cache/openmeteo-limit.json": JSON.stringify({ until: Date.parse(NOW) + 40 * 60000, reason: "Hourly API request limit exceeded. Please try again in the next hour.", t: Date.parse(NOW) - 20 * 60000 }) } }),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),

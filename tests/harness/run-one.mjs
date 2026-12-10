@@ -172,8 +172,13 @@ if (C.knownPatch) {
   code = code.replace(anchor, `\n${C.knownPatch}${anchor}`);
 }
 let crash = null;
-try { await new (Object.getPrototypeOf(async function () {}).constructor)("console", code)(G.console); }
-catch (e) { crash = String(e && e.stack || e).split("\n").slice(0, 3).join(" | "); }
+// C.runs: run the script this many times on the same saved files (e.g. a refresh that reuses saved
+// data); only the last run is recorded
+for (let run = 1; run <= (C.runs || 1); run++) {
+  if (run > 1) { requests.length = 0; drawings.length = 0; log.length = 0; unanswered.length = 0; shown = null; crash = null; }
+  try { await new (Object.getPrototypeOf(async function () {}).constructor)("console", code)(G.console); }
+  catch (e) { crash = String(e && e.stack || e).split("\n").slice(0, 3).join(" | "); }
+}
 
 const out = [`case ${C.name}: ${C.widget}, ${C.family}, Parameter ${JSON.stringify(C.param ?? "")}, at ${C.now}`];
 if (crash) out.push(`CRASH ${crash}`);

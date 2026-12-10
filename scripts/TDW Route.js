@@ -2675,8 +2675,8 @@ async function withCache(name, key, maxH, load, ok, freshH = 0) {
 }
 // Open-Meteo's free service allows 10,000 calls a day, 5,000 an hour and 600 a minute, shared by every
 // device on the same connection, and weighs each request (each location, and each 10 variables,
-// counts). After it answers HTTP 429 (limit reached), nothing more is asked of it for OM_BLOCK_MIN
-// (owner, 10 Dec 2026): saved copies are used, and the widget says the limit was reached and when it
+// counts). After it answers HTTP 429 (limit reached), nothing more is asked of it for a while (by the
+// limit hit: see getJSON; owner, 10 Dec 2026): saved copies are used, and the widget says the limit was reached and when it
 // asks again. OM_LIMIT: { until, reason } while backing off.
 const OM_BLOCK_MIN = 60;
 let OM_LIMIT = null;
@@ -2684,7 +2684,7 @@ const omFile = () => cachePath("openmeteo-limit");
 function omBlocked() {
   const b = readJson(FileManager.local(), omFile()), u = b ? num(b.until) : null;
   // A time further ahead than the back-off itself (clock changed) is not trusted
-  return u !== null && u > Date.now() && u <= Date.now() + (OM_BLOCK_MIN + 1) * 60000 ? { until: u, reason: String(b.reason || "") } : null;
+  return u !== null && u > Date.now() && u <= Date.now() + 25 * 3600000 ? { until: u, reason: String(b.reason || "") } : null;
 }
 // "daily", "hourly", "per-minute" from Open-Meteo's own reason, else ""
 const omKind = (r) => (/daily/i.test(r) ? "daily" : /hourly/i.test(r) ? "hourly" : /minut/i.test(r) ? "per-minute" : "");
@@ -2704,7 +2704,12 @@ async function getJSON(url, tmo) {
   if (om && code === 429) {
     let reason = "";
     try { const j = JSON.parse(text); reason = String((j && j.reason) || "").slice(0, 120); } catch (e) { /* no reason given */ }
-    OM_LIMIT = { until: Date.now() + OM_BLOCK_MIN * 60000, reason };
+    // How long, by the limit hit (owner, 10 Dec 2026): per-minute 2 min, hourly 60 min, daily until the
+    // daily count resets (0:00 UTC), unknown 60 min
+    const kind = omKind(reason), now = Date.now(), d = new Date(now);
+    const until = kind === "per-minute" ? now + 2 * 60000 : kind === "daily"
+      ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) : now + OM_BLOCK_MIN * 60000;
+    OM_LIMIT = { until, reason };
     if (!RUN_DONE) writeJson(FileManager.local(), omFile(), { ...OM_LIMIT, t: Date.now() });
     throw new Error(`HTTP 429${reason ? ` (${reason})` : ""}`);
   }
@@ -2719,8 +2724,12 @@ async function getJSON(url, tmo) {
 // its own points unknown: the others are kept (used for this run, not saved), and a complete saved
 // copy is preferred when there is one. name: the cache ("terrain" = the route line, as in #104, so
 // its saved copies are still used; "terrain-side" = the corridor samples).
-async function loadTerrain(pts, key, name = "terrain") {
+// Terrain doesn't change: a complete saved copy for the same route and points is always used without
+// asking again (one file per route, so several Route widgets don't replace each other's).
+const keyHash = (k) => { let h = 5381; for (let i = 0; i < k.length; i++) h = ((h * 33) ^ k.charCodeAt(i)) >>> 0; return h.toString(36); };
+async function loadTerrain(pts, key, base = "terrain") {
   let partial = null;
+  const name = `${base}-${keyHash(key)}`;
   const d = await withCache(name, key, 24 * 365, async () => {
     const chunks = [];
     for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
@@ -2730,7 +2739,8 @@ async function loadTerrain(pts, key, name = "terrain") {
     res.forEach((e, ci) => chunks[ci].forEach((_, k) => { const m = e ? num(e[k]) : null; out.push(m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084)); }));
     if (res.some((e) => e === null)) { partial = out; throw new Error(`${res.filter((e) => e === null).length} of ${res.length} requests failed`); }
     return out;
-  }, (a) => Array.isArray(a) && a.length === pts.length && a.some((v) => v !== null));
+  }, (a) => Array.isArray(a) && a.length === pts.length && a.some((v) => v !== null), 24 * 365);
+  if (base !== "terrain" && !RUN_DONE) delete SOURCES[name];   // side samples: unknown ones are counted, not listed
   if (d) return d;
   // Nothing saved for this route: the points that did come in (the unknown ones are counted and said)
   if (partial && partial.some((v) => v !== null)) { if (!RUN_DONE) delete SOURCES[name]; return partial; }
@@ -3899,7 +3909,7 @@ try {
     part(loadTerrain(fine, `${key}-${fineN}`), "terrain"),
     // Corridor samples on their own: failing, they're only counted as unknown (said), never the route line
     withTimeout(loadTerrain(side, `${key}-${fineN}-c${TERRAIN_CORRIDOR_NM}x${sideEvery}`, "terrain-side"), Math.max(1, remainingS() - 3))
-      .catch((e) => { console.log(`terrain-side: ${e}`); return null; }).finally(() => { delete SOURCES["terrain-side"]; }),
+      .catch((e) => { console.log(`terrain-side: ${e}`); return null; }),
     part(loadModel(mpts, Math.min(48, hours), `${key}-${modelN}-${Math.floor(P.depMs / 3600000)}`), "model"),
     part(loadGairmets(key, fine, fine[fine.length - 1].ms + 20 * 60000), "gairmet"),
     part(loadSigmets(), "sigmet"),
@@ -4097,10 +4107,13 @@ try {
     const f = sv < 3 ? e0 : D - sv < 3 ? e1 : null;
     return f !== null && ground <= f + 300 && c >= -100;
   };
+  // Within END_ZONE_NM of the destination (the final approach): the ground under the route only
+  // (owner, 10 Dec 2026), not the samples 2 nm to the side, which are often higher on a normal final
   const terrClose = (q, alt, oat, pa, phase) => {
-    if (q.groundMax === null || q.groundMax === undefined) return null;
-    const c = coldTrueAltFt(alt, stationFt, oat, pa) - q.groundMax;
-    return c < (phase === "cruise" ? 1000 : 500) && !endExempt(q.s, q.groundMax, c) ? c : null;
+    const gnd = D - q.s < END_ZONE_NM ? q.ground : q.groundMax;
+    if (gnd === null || gnd === undefined) return null;
+    const c = coldTrueAltFt(alt, stationFt, oat, pa) - gnd;
+    return c < (phase === "cruise" ? 1000 : 500) && !endExempt(q.s, gnd, c) ? c : null;
   };
   // Oxygen (14 CFR 91.211) by CABIN pressure altitude: unpressurized, so the outside pressure
   // altitude. Time above each threshold worked from the exact crossing times (straight-line between
