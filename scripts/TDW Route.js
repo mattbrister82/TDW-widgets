@@ -367,6 +367,62 @@ async function stationsNear(loc, kind) {
   return [];
 }
 
+// Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
+function bestCode(keys) {
+  return keys.find((k) => /^[KP][A-Z]{3}$/.test(k)) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
+    keys.find((k) => /^[A-Z0-9]{3,4}$/.test(k)) || keys[0];
+}
+// Every airport in the Airport Directory data, as [code, lat, lon]: for NEAREST (the nearest airport,
+// any kind), in TDW NOTAM and (owner, 12 Dec 2026) the weather widgets. Saved on the device and built
+// again only when the data changes (the same file TDW NOTAM has used since December 2026).
+const AIRPORT_INDEX_V = 2;
+// Built from one generation of the airport data only (never a mix): the current one, else the
+// previous one, else the schema 1 files (see core/airport-data.js); a generation with a file
+// missing or not yet synced is skipped as a whole. Codes shared by several airports aren't indexed.
+async function airportIndex() {
+  const spots = [];
+  try { spots.push(FileManager.iCloud()); } catch (e) { /* iCloud off */ }
+  spots.push(FileManager.local());
+  for (const fm of spots) {
+    let sources = [];
+    try { sources = await airportDataSources(fm); } catch (e) { continue; }
+    for (const src of sources) {
+      try {
+        if (!src.meta) continue;
+        const stamp = src.gen || src.meta.updated;
+        const lf = FileManager.local(), idxP = lf.joinPath(lf.documentsDirectory(), "notam-airport-index.json");
+        const idx = readJson(lf, idxP);
+        if (idx && idx.v === AIRPORT_INDEX_V && idx.updated === stamp && Array.isArray(idx.a) && idx.a.length &&
+            idx.a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180)) return idx.a;
+        const files = src.schema >= 2 ? Object.keys(src.meta.files).map((c) => `${c}.json`)
+          : fm.listContents(src.dir).filter((f) => /^[A-Z0-9]\.json$/.test(f));
+        // Build: one entry per airport (the same airport appears under several codes)
+        const seen = new Map();
+        let complete = true;
+        for (const f of files) {
+          if (typeof remainingS === "function" ? remainingS() < 8 : !NET_OK()) return null;   // not enough time: next run
+          const pth = fm.joinPath(src.dir, f);
+          if (!(await dataFileReady(fm, pth))) { complete = false; break; }
+          const shard = JSON.parse(fm.readString(pth));
+          for (const [k, rec] of Object.entries(shard)) {
+            const la = num(rec && rec[0]), lo = num(rec && rec[1]);
+            if (!Array.isArray(rec) || la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || !/^[A-Z0-9]{2,7}$/.test(k)) continue;
+            const id = typeof rec[4] === "string" ? rec[4] : `${la},${lo}`;
+            (seen.get(id) || seen.set(id, { la, lo, keys: [] }).get(id)).keys.push(k);
+          }
+        }
+        if (!complete) continue;                                    // part not synced: an older generation
+        const a = [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
+        // Complete only if it covers about all the airports the directory says it saved
+        const want = num(src.meta.airports);
+        if (want && a.length < want * 0.95) { console.log(`Airport index: ${a.length} of ${want}`); continue; }
+        writeJson(lf, idxP, { v: AIRPORT_INDEX_V, updated: stamp, a });
+        return a;
+      } catch (e) { console.log(`Airport index: ${e}`); }
+    }
+  }
+  return null;
+}
 // STATION_LOCKED: set when a widget stops waiting for the NEAREST search; a search that
 // finishes later can't change the airport mid-run
 let STATION_LOCKED = false;
@@ -379,8 +435,8 @@ function setStation(id, backup, tafBackup = backup) {
   LABEL = "📍" + shortId(id) + (LOCATION_OLD ? " (last fix)" : ""); // last fix = saved location, up to 12 h old
 }
 
-// For "NEAREST": find where you are and pick the nearest airport with a current
-// METAR (the search only returns airports reporting now). Its METAR backup is the
+// For "NEAREST": find where you are and pick the nearest airport (Airport Directory data; else the
+// nearest with a current METAR: the search only returns airports reporting now). Its METAR backup is the
 // next nearest one; with needTaf, the TAF backup is the nearest TAF airport.
 // No location: the last known one is used; failing that, TDW.
 async function resolveNearest(needTaf) {
@@ -414,6 +470,36 @@ async function resolveNearest(needTaf) {
       setStation(h.station, h.backup);
       NEAREST_NM = distNm(loc, h);
       return;
+    }
+  }
+  // The nearest airport of any kind in the Airport Directory data (owner, 12 Dec 2026), with weather
+  // from its own report or the nearest reporting airport within 60 nm of it (said as an estimate,
+  // with its distance, as when the airport is typed in). No data, or no weather within 60 nm: the
+  // nearest airport that reports weather, as before.
+  const idx = await airportIndex().catch(() => null);
+  if (STATION_LOCKED) return;
+  if (idx && idx.length) {
+    let best = null, bd = Infinity;
+    for (const [code, la, lo] of idx) { const d = distNm(loc, { lat: la, lon: lo }); if (d < bd) { bd = d; best = { code, lat: la, lon: lo }; } }
+    if (best) {
+      const ap = { lat: best.lat, lon: best.lon };
+      const near = await stationsNear(ap, "metar");
+      if (STATION_LOCKED) return;
+      const self = (x) => x.id === best.code || shortId(x.id) === shortId(best.code);
+      const own = near.find(self), others = near.filter((x) => !self(x) && x.d <= 60);
+      if (own || others.length) {
+        let tafBackup = null;
+        if (needTaf) {
+          const tafs = await stationsNear(ap, "taf");
+          const t = tafs.find((x) => !self(x) && x.d <= 60);
+          tafBackup = t ? t.id : null;
+        }
+        if (STATION_LOCKED) return;
+        setStation(best.code, others.length ? others[0].id : null, tafBackup);
+        NEAREST_NM = bd;
+        if (bd > 3) LABEL += ` ${Math.round(bd)}nm`;
+        return;
+      }
     }
   }
   const mets = await stationsNear(loc, "metar");
