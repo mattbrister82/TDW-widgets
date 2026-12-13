@@ -1899,7 +1899,7 @@ function footer(w, ctx) {
   if (ctx.newer) notes.unshift(`newer ${shortId(ctx.newer._source || ctx.m._source)} METAR ${clock(ctx.newer)} incomplete: ${clock(ctx.m)} used`);
   if (WT_INTERP(ctx.weight)) {
     const r = b && b.toRef;
-    notes.unshift(`TO ${ctx.weight.toLocaleString("en-US")} lb interpolated (estimate, not AFM)` +
+    notes.unshift(`TO ${ctx.weight.toLocaleString("en-US")} lb interp. (est., not AFM)` +
       (r && Number.isFinite(r.pct) ? ` · 3,600 lb TO ${pctText(r.pct)}` : ""));
   }
   if (ctx.weight < 3600) notes.push("LDG tables 3,600 lb");
@@ -1909,7 +1909,7 @@ function footer(w, ctx) {
   if (!SITE.known) notes.push("rwy data approx: no slope or displaced thresholds");
   if (!SITE.known && SITE.rwyPartial) notes.push("some rwy records unusable");
   else if (!rwyVerified()) notes.push(!SITE.known.offline ? "rwy record not checked recently"
-    : SITE.known.source === "faa" ? `rwy data FAA ${SITE.known.faaCycle || ""} via Airport Directory: not verified`.replace("  ", " ")
+    : SITE.known.source === "faa" ? `rwy data FAA ${SITE.known.faaCycle || ""}: unverified`.replace("  ", " ")
     : "rwy data from Airport Directory: not verified");
   else if (b && !b.slopeKnown) notes.push("slope unknown (level used)");
   if (SITE.notCompared && SITE.notCompared.length) {
@@ -1919,7 +1919,7 @@ function footer(w, ctx) {
   }
   // FAA data: where the best end's declared distances come from (owner's rules, 9 Dec 2026)
   if (b && b.declSrc) notes.push({ pub: "decl. dist: FAA published", part: "decl. dist: FAA published (part; rest from rwy length)",
-    len: "decl. dist: from rwy length (AIM 4-3-6)", fix: "decl. dist: FAA data conflict, shorter used" }[b.declSrc]);
+    len: "decl. dist = rwy length (AIM 4-3-6)", fix: "decl. dist: FAA data conflict, shorter used" }[b.declSrc]);
   if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx (from runway number, ±5° assumed)");
   if (ctx.ev.ends.some((e) => e.w.rangeBad)) notes.push("wind range unreadable: any direction assumed");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);
@@ -1927,8 +1927,17 @@ function footer(w, ctx) {
   // DA is in the chip row at the top. At most MAX_NOTES notes, then a count, so a note is never
   // lost off the end of a line (most important first)
   const MAX_NOTES = 6;
+  // ...and only as many as fit in the 4 lines beside the assumptions (about 46 characters a line on a
+  // 430-point iPhone, less a little for word wrap): the rest counted, never cut off mid-word
+  const sw0 = (typeof Device !== "undefined" && Device.screenSize) ? num(Device.screenSize().width) : null;
+  const sw = sw0 !== null && sw0 > 200 ? sw0 : 430;                  // unreadable: a 430-point iPhone
+  const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
+  const room = Math.round((pad ? 400 : sw) * 0.107) * 4 - 12;
+  const fits = (n) => (n < notes.length ? `+${notes.length - n} more · ` : "").length + notes.slice(0, n).join(" · ").length <= room;
+  let k = notes.length > MAX_NOTES ? MAX_NOTES - 1 : notes.length;
+  while (k > 1 && !fits(k)) k--;
   // The count goes first ("+2 more ·"), so a line iOS cuts at the end never loses it (as TDW Runway)
-  const shown = notes.length > MAX_NOTES ? [`+${notes.length - MAX_NOTES + 1} more`, ...notes.slice(0, MAX_NOTES - 1)] : notes;
+  const shown = k < notes.length ? [`+${notes.length - k} more`, ...notes.slice(0, k)] : notes;
   const nt = txt(f, shown.join(" · "), 10, "", COL.orangeT);
   nt.lineLimit = 4; // warnings wrap rather than get cut off (narrow iPhones need 4)
   f.addSpacer();
