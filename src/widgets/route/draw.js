@@ -1,0 +1,465 @@
+// ---------- Drawing ----------
+// Width (pt) to show the chart at: the large widget's width less 24 pt padding. Scriptable doesn't
+// report a widget's size, so it's taken from the screen (Apple's large widget sizes): phones 336 on
+// the biggest, 312 on 6.1-inch, 300 smaller. iPads by their shorter side (orientation doesn't
+// matter): 12.9/13-inch 379 pt widget -> 355; 11-inch and Air 342 -> 318; 10.2-inch 320 -> 296;
+// smaller and mini 305 -> 281.
+function chartWidth(sw, sh, pad) {
+  if (!pad) return sw >= 428 ? 336 : sw >= 390 ? 312 : 300;
+  const s = Math.min(sw, sh);
+  return s >= 1024 ? 355 : s >= 820 ? 318 : s >= 810 ? 296 : 281;
+}
+const CW = 680, CH = 427;                        // canvas (shown at about half size)
+const SX0 = 46, SX1 = CW - 8, SY0 = 26, SY1 = 268; // cross-section box
+const STRIP_Y = 278, STRIP_H = 30;
+function dashedLine(dc, x0, y0, x1, y1, on = 7, off = 5) {
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  if (!len) return;
+  const p = new Path();
+  for (let s = 0; s < len; s += on + off) {
+    const e = Math.min(len, s + on);
+    p.move(new Point(x0 + ((x1 - x0) * s) / len, y0 + ((y1 - y0) * s) / len));
+    p.addLine(new Point(x0 + ((x1 - x0) * e) / len, y0 + ((y1 - y0) * e) / len));
+  }
+  dc.addPath(p); dc.strokePath();
+}
+// Wind barb at (x, y): staff toward where the wind comes from (north up, true), a full barb per
+// 10 kt, half per 5, a pennant per 50
+function windBarb(dc, x, y, dir, spd, color, len = 22) {
+  if (!(spd >= 2.5)) { dc.setStrokeColor(color); dc.setLineWidth(1.3); dc.strokeEllipse(new Rect(x - 3, y - 3, 6, 6)); return; }   // calm
+  const a = (dir * Math.PI) / 180, dx = Math.sin(a), dy = -Math.cos(a), px = -dy, py = dx;
+  const x2 = x + dx * len, y2 = y + dy * len;
+  const st = new Path(); st.move(new Point(x, y)); st.addLine(new Point(x2, y2));
+  let n = Math.round(spd / 5), pos = 0;
+  const flags = new Path();
+  while (n >= 10) { const bx = x2 - dx * pos, by = y2 - dy * pos;
+    flags.move(new Point(bx, by)); flags.addLine(new Point(bx + px * 10 - dx * 3, by + py * 10 - dy * 3)); flags.addLine(new Point(bx - dx * 7, by - dy * 7)); flags.closeSubpath(); pos += 9; n -= 10; }
+  while (n >= 2) { const bx = x2 - dx * pos, by = y2 - dy * pos; st.move(new Point(bx, by)); st.addLine(new Point(bx + px * 10 + dx * 3, by + py * 10 + dy * 3)); pos += 5; n -= 2; }
+  if (n === 1) { const bx = x2 - dx * (pos || 5), by = y2 - dy * (pos || 5); st.move(new Point(bx, by)); st.addLine(new Point(bx + px * 6 + dx * 2, by + py * 6 + dy * 2)); }
+  dc.addPath(st); dc.setStrokeColor(new Color("#0B1220", 0.85)); dc.setLineWidth(4); dc.strokePath();   // dark edge: readable over clouds
+  dc.addPath(st); dc.setStrokeColor(color); dc.setLineWidth(2); dc.strokePath();
+  if (pos && Math.round(spd / 5) >= 10) { dc.addPath(flags); dc.setFillColor(color); dc.fillPath(); }
+}
+function dashedRect(dc, x, y, w, h, color, width = 2) {
+  dc.setStrokeColor(new Color(color, 0.95)); dc.setLineWidth(width);
+  dashedLine(dc, x, y, x + w, y); dashedLine(dc, x + w, y, x + w, y + h); dashedLine(dc, x + w, y + h, x, y + h); dashedLine(dc, x, y + h, x, y);
+}
+function label(dc, str, x, y, size, color, align = "left", w = 200) {
+  dc.setFont(Font.semiboldSystemFont(size)); dc.setTextColor(color);
+  if (align === "center") { dc.setTextAlignedCenter(); dc.drawTextInRect(str, new Rect(x - w / 2, y, w, size + 6)); }
+  else if (align === "right") { dc.setTextAlignedRight(); dc.drawTextInRect(str, new Rect(x - w, y, w, size + 6)); }
+  else { dc.setTextAlignedLeft(); dc.drawTextInRect(str, new Rect(x, y, w, size + 6)); }
+}
+function drawRoute(ctx) {
+  const { D, prof, fine, mpts, model, terrain, hazards, topFt, stations, frz } = ctx;
+  const dc = new DrawContext();
+  dc.size = new Size(CW, CH); dc.opaque = false; dc.respectScreenScale = true;
+  const X = (s) => SX0 + ((SX1 - SX0) * s) / D;
+  const Y = (ft) => SY1 - ((SY1 - SY0) * Math.max(0, Math.min(topFt, ft))) / topFt;
+  // Grid and altitude labels
+  for (let a = 0; a <= topFt; a += topFt > 20000 ? 10000 : 5000) {
+    dc.setFillColor(R.grid); dc.fillRect(new Rect(SX0, Y(a), SX1 - SX0, 1));
+    label(dc, a === 0 ? "SFC" : a >= 18000 ? `FL${a / 100}` : `${a / 1000}k`, 2, Math.max(SY0 + 1, Y(a) - 9), 15, R.faint, "left", 42);
+  }
+  // Model clouds (gray) and estimated icing (blue), per model point and level band
+  const colW = (SX1 - SX0) / mpts.length;
+  mpts.forEach((p, j) => {
+    const m = modelAt(model || [], j, p.ms, 0, p.ground ?? null);   // air levels only (none under the terrain)
+    if (!m) return;
+    const lv = m.levels;
+    lv.forEach((L, k) => {
+      if (L.c === null || L.c < 20) return;
+      const lo = k === 0 ? L.z - 400 : (lv[k - 1].z + L.z) / 2, hi = k === lv.length - 1 ? L.z + 1500 : (L.z + lv[k + 1].z) / 2;
+      const x = Math.max(SX0, X(p.s) - colW / 2), w = Math.min(SX1, X(p.s) + colW / 2) - x;
+      const icy = L.c >= ICE_CLOUD_PCT && L.t !== null && L.t >= ICE_T_MIN_C && L.t <= ICE_T_MAX_C;
+      dc.setFillColor(new Color(icy ? R.ice : R.cloud, (icy ? 0.30 : 0.10) + (L.c / 100) * (icy ? 0.35 : 0.30)));
+      dc.fillRect(new Rect(x, Y(hi), w, Math.max(1, Y(lo) - Y(hi))));
+    });
+  });
+  // Freezing level (0 °C)
+  const fz = frz.filter((f) => f.ft !== null);
+  if (fz.length > 1) {
+    dc.setStrokeColor(R.frz); dc.setLineWidth(2);
+    for (let i = 1; i < fz.length; i++) dashedLine(dc, X(fz[i - 1].s), Y(fz[i - 1].ft), X(fz[i].s), Y(fz[i].ft), 5, 4);
+    const lf = fz[Math.floor(fz.length / 2)];
+    label(dc, "0°C", X(lf.s) + 4, Y(lf.ft) - 18, 14, R.frz);
+  }
+  // Hazard areas with altitudes (G-AIRMET ice/turbulence, SIGMETs)
+  const step = D / (fine.length - 1);
+  const runs = (idx) => { const r = []; let a = null, b = null; for (const i of idx) { if (a === null) { a = b = i; } else if (i === b + 1) b = i; else { r.push([a, b]); a = b = i; } } if (a !== null) r.push([a, b]); return r; };
+  for (const h of hazards) {
+    const cwa = h.kind.startsWith("CWA");
+    if (!["ICE", "TURB-HI", "TURB-LO"].includes(h.kind) && !h.kind.startsWith("SIG-") && !cwa) continue;
+    const color = h.kind === "ICE" ? R.ice : h.kind.startsWith("SIG-") ? R.sigmet : cwa ? R.cwa : R.turb;
+    for (const [a, b] of runs(h.idx)) {
+      const s0 = Math.max(0, a * step - step / 2), s1 = Math.min(D, b * step + step / 2);
+      const baseFt = Math.min(...h.idx.map((i) => hzBase(h, fine[i].frzFt)));
+      const topH = h.top ?? topFt;
+      dashedRect(dc, X(s0), Y(topH), X(s1) - X(s0), Y(baseFt) - Y(topH), color, h.kind.startsWith("SIG-") || cwa ? 3 : 2);
+      if (X(s1) - X(s0) > 40) label(dc, h.kind === "ICE" ? "ICE" : h.kind.startsWith("SIG-") ? h.label.replace(" SIGMET", "") : cwa ? h.label : h.kind.replace("TURB-", "TURB "),
+        X(s0) + 4, Y(topH) + 2, 14, new Color(color));
+    }
+  }
+  // Terrain
+  const tp = new Path();
+  tp.move(new Point(X(0), Y(0)));
+  fine.forEach((p, i) => tp.addLine(new Point(X(p.s), Y(p.ground ?? p.groundNear ?? 0))));
+  tp.addLine(new Point(X(D), Y(0))); tp.closeSubpath();
+  dc.addPath(tp); dc.setFillColor(new Color("#8B5E34", 0.9)); dc.fillPath();
+  // Mountain obscuration: hatched band above the terrain where the AIRMET applies
+  for (const h of hazards.filter((x) => x.kind === "MT_OBSC")) {
+    dc.setStrokeColor(new Color(R.obsc, 0.85)); dc.setLineWidth(1.5);
+    const every = Math.max(1, Math.round(fine.length / 80));      // same hatch spacing on any route length
+    for (const i of h.idx.filter((i) => i % every === 0)) {
+      const x = X(fine[i].s), g = fine[i].ground ?? fine[i].groundNear ?? 0;
+      for (let k = 0; k < 3; k++) dashedLine(dc, x - 4, Y(g + 600 + k * 900), x + 4, Y(g + 1300 + k * 900), 20, 0);
+    }
+    const mid = fine[h.idx[Math.floor(h.idx.length / 2)]];
+    if (mid) label(dc, "Mtn obscn", X(mid.s) - 30, Y((terrain && terrain[h.idx[0]]) || 0) - 64, 13, new Color(R.obsc));
+  }
+  // Winds aloft: barbs every 3,000 ft (5,000 on tall pictures) at every other model point, at the
+  // time you'd pass it, so other altitudes can be compared at a glance
+  if (model) {
+    const stepFt = topFt > 20000 ? 5000 : 3000, barbCol = new Color("#E2E8F0", 0.95);
+    mpts.forEach((p, j) => {
+      if (j % 2 === 0 || j === mpts.length - 1) return;
+      const fi = fine.reduce((a, b, i) => (Math.abs(b.s - p.s) < Math.abs(fine[a].s - p.s) ? i : a), 0);
+      const g = terrain && terrain[fi] !== null ? terrain[fi] : 0;
+      for (let a = stepFt; a < topFt; a += stepFt) {
+        if (a < g + 800) continue;
+        const m = modelAt(model, j, p.ms, a, terrain && terrain[fi] !== null ? terrain[fi] : null);
+        if (m && m.wind) windBarb(dc, X(p.s), Y(a), m.wind.dir, m.wind.spd, barbCol);
+      }
+    });
+  }
+  // Headwind band around your route line: red = headwind, green = tailwind, width = strength
+  for (let i = 1; i < fine.length; i++) {
+    const a = fine[i - 1], b = fine[i];
+    if (a.hw === null || b.hw === null) continue;
+    const h = (a.hw + b.hw) / 2, wd = Math.min(14, Math.abs(h) * 0.3) + 1;
+    const q = new Path();
+    q.move(new Point(X(a.s), Y(a.alt) - wd)); q.addLine(new Point(X(b.s), Y(b.alt) - wd));
+    q.addLine(new Point(X(b.s), Y(b.alt) + wd)); q.addLine(new Point(X(a.s), Y(a.alt) + wd)); q.closeSubpath();
+    dc.addPath(q); dc.setFillColor(new Color(h >= 0 ? "#E24B4A" : "#22A447", 0.5)); dc.fillPath();
+  }
+  // Route (your climb, cruise and descent) with dots at the stations
+  const rp = new Path();
+  fine.forEach((p, i) => (i ? rp.addLine(new Point(X(p.s), Y(p.alt))) : rp.move(new Point(X(p.s), Y(p.alt)))));
+  dc.addPath(rp); dc.setStrokeColor(new Color("#0B1220", 0.9)); dc.setLineWidth(5); dc.strokePath();   // dark edge: visible over clouds
+  dc.addPath(rp); dc.setStrokeColor(R.route); dc.setLineWidth(3); dc.strokePath();
+  label(dc, `${Math.round(prof.top).toLocaleString("en-US")} ft${prof.capped ? " (peak)" : ""}`, X(D / 2) - 60, Y(prof.top) - 22, 15, R.white, "left", 160);
+  // PIREPs: icing = blue dot, turbulence = yellow triangle; moderate or worse larger, white edge
+  for (const r of ctx.pireps || []) {
+    const x = X(r.s), y = Y(r.ft);
+    if (r.ice > 0) {
+      const big = r.ice >= 2, rad = big ? 7 : 5, xi = r.turb > 0 ? x - 5 : x;
+      dc.setFillColor(new Color(R.ice, big ? 1 : 0.75)); dc.fillEllipse(new Rect(xi - rad, y - rad, rad * 2, rad * 2));
+      if (big) { dc.setStrokeColor(R.white); dc.setLineWidth(1.5); dc.strokeEllipse(new Rect(xi - rad, y - rad, rad * 2, rad * 2)); }
+    }
+    if (r.turb > 0) {
+      const big = r.turb >= 2, a = big ? 8 : 6, xt = r.ice > 0 ? x + 5 : x;
+      const tri = new Path();
+      tri.move(new Point(xt, y - a)); tri.addLine(new Point(xt + a, y + a * 0.8)); tri.addLine(new Point(xt - a, y + a * 0.8)); tri.closeSubpath();
+      dc.addPath(tri); dc.setFillColor(new Color(R.turb, big ? 1 : 0.75)); dc.fillPath();
+      if (big) { dc.addPath(tri); dc.setStrokeColor(R.white); dc.setLineWidth(1.5); dc.strokePath(); }
+    }
+  }
+  // Stations along the top, ticks on the route
+  let lastX = -99;
+  for (const st of stations) {
+    const x = X(st.s);
+    dc.setFillColor(new Color("#FFFFFF", 0.25)); dc.fillRect(new Rect(x, SY0, 1, SY1 - SY0));
+    // End airports aligned inward so they're never cut off at the edges
+    const al = st.s === 0 ? "left" : st.s >= D ? "right" : "center";
+    if (x - lastX > 44 || st.end || st.wp) { label(dc, disp(st.id), al === "left" ? x - 4 : al === "right" ? x + 4 : x, 2, 14, st.end || st.wp ? R.white : R.label, al, 70); lastX = x; }
+  }
+  // Surface category strip (TAF at your passing time; METAR near now); TEMPO worse: lower third
+  for (let k = 0; k < stations.length; k++) {
+    const st = stations[k];
+    const x0 = k === 0 ? SX0 : (X(stations[k - 1].s) + X(st.s)) / 2;
+    const x1 = k === stations.length - 1 ? SX1 : (X(st.s) + X(stations[k + 1].s)) / 2;
+    dc.setFillColor(new Color(CATCOL[st.cat.cat] || CATCOL.UNK)); dc.fillRect(new Rect(x0 + 1, STRIP_Y, x1 - x0 - 2, STRIP_H));
+    if (st.cat.tempo) { dc.setFillColor(new Color(CATCOL[st.cat.tempo])); dc.fillRect(new Rect(x0 + 1, STRIP_Y + STRIP_H * 0.62, x1 - x0 - 2, STRIP_H * 0.38)); }
+    const txt = st.cat.cat === "UNK" ? (st.none ? "no wx" : st.m && !st.taf ? "no TAF" : "N/A") : `${st.cat.cat}${st.via ? ` ${disp(st.via)}` : ""}`;
+    if (x1 - x0 > 52) label(dc, txt, (x0 + x1) / 2, STRIP_Y + 5, txt.length > 7 ? 12 : 14, R.white, "center", x1 - x0);
+  }
+  // IFR AIRMET: purple line under the strip
+  for (const h of hazards.filter((x) => x.kind === "IFR")) {
+    dc.setFillColor(new Color(CATCOL.LIFR));
+    for (const [a, b] of runs(h.idx)) dc.fillRect(new Rect(X(Math.max(0, a * step - step / 2)), STRIP_Y + STRIP_H + 3, X(Math.min(D, b * step + step / 2)) - X(Math.max(0, a * step - step / 2)), 5));
+  }
+  label(dc, "TAF", 2, STRIP_Y + 6, 14, R.faint, "left", 42);
+  // Guidance rows: LAMP, GFS MOS, NWS at each station's passing time (dark = no data)
+  const ROWS = [["METAR", "metar"], ["LAMP", "lamp"], ["MOS", "mos"], ["NWS", "nws"]];   // METAR: now, not at your passing time
+  ROWS.forEach(([name, k], r) => {
+    const y = STRIP_Y + STRIP_H + 12 + r * 15;
+    label(dc, name, 2, y - 2, 12, R.faint, "left", 42);
+    for (let i = 0; i < stations.length; i++) {
+      const st = stations[i], g = st.guide && st.guide[k];
+      const x0 = i === 0 ? SX0 : (X(stations[i - 1].s) + X(st.s)) / 2;
+      const x1 = i === stations.length - 1 ? SX1 : (X(st.s) + X(stations[i + 1].s)) / 2;
+      const col = !g ? new Color(CATCOL.UNK, 0.45) : g.sky ? new Color("#94A3B8", 0.15 + (g.pct / 100) * 0.5) : new Color(CATCOL[g.cat] || CATCOL.UNK, g.cat === "UNK" ? 0.45 : 1);
+      dc.setFillColor(col); dc.fillRect(new Rect(x0 + 1, y, x1 - x0 - 2, 11));
+      if (g && g.sky && x1 - x0 > 40) label(dc, g.sky, (x0 + x1) / 2, y - 2, 11, R.white, "center", x1 - x0);
+      if (k === "lamp" && g && g.lp >= 20 && x1 - x0 > 16) label(dc, x1 - x0 > 50 ? `⚡${g.lp}%` : "⚡", (x0 + x1) / 2, y - 2, 11, R.white, "center", x1 - x0);
+    }
+  });
+  // Times: departure, arrival
+  label(dc, ctx.depText, SX0, STRIP_Y + STRIP_H + 73, 15, R.label, "left", 260);
+  label(dc, ctx.arrText, SX1, STRIP_Y + STRIP_H + 73, 15, R.label, "right", 300);
+  return dc.getImage();
+}
+
+// ---------- Text ----------
+const clockText = (ms) => { const df = new DateFormatter(); df.dateFormat = new Date(ms).toDateString() === new Date().toDateString() ? "h:mm a" : "EEE h:mm a"; return df.string(new Date(ms)); };
+const zone = (ms = Date.now()) => { const df = new DateFormatter(); df.dateFormat = "zzz"; return df.string(new Date(ms)); };   // CST/CDT at that time
+const hm = (min) => { if (!Number.isFinite(min) || min < 0) return "?"; const m = Math.round(min); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`; };
+const ftText = (ft) => (ft === null || ft === undefined ? "?" : ft >= 18000 ? `FL${Math.round(ft / 100)}` : `${Math.round(ft / 100) * 100}`.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
+
+function rtxt(stack, str, size, weight, color, lines = 1) {
+  const t = stack.addText(str);
+  t.font = weight === "mono" ? Font.regularMonospacedSystemFont(size) : weight === "bold" ? Font.boldSystemFont(size) : weight === "semi" ? Font.semiboldSystemFont(size) : Font.systemFont(size);
+  t.textColor = color; t.lineLimit = lines; t.minimumScaleFactor = 0.7;
+  return t;
+}
+
+// Hazard lines, worst first: at your altitude, then near it, then elsewhere along the route
+function hazardLines(ctx) {
+  const { hazards, fine, D } = ctx;
+  const step = D / (fine.length - 1);
+  const out = [];
+  for (const h of hazards) {
+    const nm = Math.round(h.idx.length * step);
+    // At the altitude you'd be flying there
+    const hit = h.idx.filter((i) => {
+      const a = fine[i].alt, base = hzBase(h, fine[i].frzFt), top = h.top ?? 99999;
+      return h.kind === "IFR" || h.kind === "MT_OBSC" ? a - (fine[i].ground ?? 0) < 3000 : a >= base - 500 && a <= top + 500;
+    });
+    const band = h.kind === "IFR" ? "surface" : h.kind === "MT_OBSC" ? "terrain" :
+      `${h.base === "FZL" ? "FZL" : h.base === 0 ? "SFC" : ftText(h.base)}–${h.top ? ftText(h.top) : "?"}`;
+    const rank = (h.kind.startsWith("SIG-") || h.kind.startsWith("CWA") ? 30 : h.kind === "ICE" ? 20 : h.kind.startsWith("TURB") ? 15 : 10) + (hit.length ? 10 : 0);
+    out.push({ rank, sev: hit.length ? "warn" : "info",
+      text: `${h.kind.startsWith("SIG-") ? "⚡️" : h.kind.startsWith("CWA") ? "📢" : h.kind === "ICE" ? "🧊" : h.kind.startsWith("TURB") ? "〰️" : h.kind === "IFR" ? "☁️" : "⛰️"} ` +
+        `${h.label}${h.src === "G-AIRMET" ? " AIRMET" : ""} ${band} · ${nm} nm${hit.length && !["IFR", "MT_OBSC"].includes(h.kind) ? " · at your altitude" : hit.length ? " · on your climb/descent" : ""}` });
+  }
+  // What couldn't be checked (always listed, so "nothing found" is never read as "all clear")
+  const cv = ctx.coverage || {};
+  const gaps = [];
+  if (!cv.gair) gaps.push("G-AIRMETs unavailable");
+  else if (cv.gairShort) gaps.push(`G-AIRMETs end ${clockText(cv.gairEnd)}`);
+  if (!cv.sig) gaps.push("SIGMETs unavailable");
+  else if (cv.sigShort) gaps.push("SIGMETs: only those in effect now");
+  if (!cv.model) gaps.push("no model data (clouds, icing est., winds)");
+  if (!cv.cwa) gaps.push("CWAs unavailable");
+  // Records that couldn't be read are counted, never skipped as if they weren't there
+  const ur = hazards.unread || {};
+  if (cv.cwa && ur.cwa) gaps.push(`${ur.cwa} CWA${ur.cwa > 1 ? "s" : ""} unreadable`);
+  if (cv.sig && ur.sig) gaps.push(`${ur.sig} SIGMET${ur.sig > 1 ? "s" : ""} unreadable`);
+  if (cv.gair && ur.gair) gaps.push(`${ur.gair} G-AIRMET area${ur.gair > 1 ? "s" : ""} unreadable`);
+  if (hazards.altBad) gaps.push(`${hazards.altBad} advisory altitude${hazards.altBad > 1 ? "s" : ""} unreadable (shown from SFC)`);
+  if (cv.gair && hazards.gairUncovered && !cv.gairShort) gaps.push(`G-AIRMETs miss ${Math.round((hazards.gairUncovered / fine.length) * 100)}% of the route times`);
+  if (!cv.pirep) gaps.push("PIREPs unavailable");
+  else if (cv.pirepUnread) gaps.push("PIREPs couldn't be read");
+  if (cv.lampNoTs) gaps.push("no LAMP thunderstorm chance");
+  if (cv.cwa && cv.cwaShort) gaps.push("CWAs: only those in effect now");
+  if (cv.terrMissing) gaps.push(`terrain: ${cv.terrMissing} of ${fine.length} points unknown`);
+  if (cv.terrSpacing > FINE_SPACING_NM * 1.05) gaps.push(`terrain every ${cv.terrSpacing.toFixed(1)} nm`);
+  if (cv.corridorMissing) gaps.push(`terrain ±${TERRAIN_CORRIDOR_NM} nm: ${cv.corridorMissing} samples unknown`);
+  if (cv.elevEst && cv.elevEst.length) gaps.push(`${cv.elevEst.join(", ")} elevation est. (terrain model)`);
+  if (cv.apOld && cv.apOld.length) gaps.push(`airport data over a year old: ${cv.apOld.join(", ")}`);
+  // Model values: unavailable, partly missing, or estimated (outside its hours / ground unknown)
+  if (cv.model && cv.modelGap) gaps.push(`model data missing at ${Math.max(1, Math.round((cv.modelGap / fine.length) * 100))}% of points`);
+  if (cv.model && cv.modelPartial) gaps.push(`model data partial at ${Math.max(1, Math.round((cv.modelPartial / fine.length) * 100))}%`);
+  if (cv.model && cv.modelEst) gaps.push(`model data estimated at ${Math.max(1, Math.round((cv.modelEst / fine.length) * 100))}%`);
+  if (cv.model && cv.iceUnknownNm && !cv.modelGap) gaps.push(`icing est. unknown ${cv.iceUnknownNm} nm`);
+  ctx.gaps = gaps;                      // shown on the bottom line (never pushed out by hazards)
+  // PIREPs: the worst icing and the worst turbulence report, and how many more
+  const pl = ctx.pireps || [];
+  const nearSt = (sv) => (ctx.stations || []).reduce((a, b) => (!a || Math.abs(b.s - sv) < Math.abs(a.s - sv) ? b : a), null);
+  for (const k of ["ice", "turb"]) {
+    const rs = pl.filter((r) => r[k] >= 1);
+    if (!rs.length) continue;
+    const r = rs.reduce((a, b) => (b[k] > a[k] || (b[k] === a[k] && Math.abs(b.ft - fine[b.i].alt) < Math.abs(a.ft - fine[a.i].alt)) ? b : a));
+    const atAlt = Math.abs(r.ft - fine[r.i].alt) <= 3000, st = nearSt(r.s);
+    const ago = r.ms ? Math.max(0, Math.round((Date.now() - r.ms) / 60000)) : null;
+    out.push({ rank: 12 + r[k] * 5 + (atAlt ? 10 : 0), sev: r[k] >= 2 && atAlt ? "warn" : "info",
+      text: `🛩️ PIREP ${SEV_TEXT[r[k]] || ""} ${k === "ice" ? "ICE" : "TURB"} ${ftText(r.ft)}${st ? ` near ${disp(st.id)}` : ""}` +
+        `${ago !== null ? ` · ${ago < 60 ? `${ago} min` : `${Math.floor(ago / 60)} h ${ago % 60} min`} ago` : ""}${rs.length > 1 ? ` · ${rs.length} reports` : ""}` });
+  }
+  // LAMP thunderstorm chance (20% or more) at a station, at your passing time
+  const ts = (ctx.stations || []).filter((st) => st.guide && st.guide.lamp && st.guide.lamp.lp >= 20);
+  if (ts.length) {
+    const t = ts.reduce((a, b) => (b.guide.lamp.lp > a.guide.lamp.lp ? b : a));
+    out.push({ rank: 26, sev: "warn", text: `⚡ LAMP thunderstorm ${t.guide.lamp.lp}% near ${disp(t.id)}${ts.length > 1 ? ` (+${ts.length - 1} more)` : ""}` });
+  }
+  // Estimated profile close to (or below) the sampled terrain
+  const tw = ctx.terrWarn;
+  if (tw) { const st = nearSt(tw.p.s);
+    out.push({ rank: 50, sev: "warn", text: `⛰️ Est. profile ${tw.c < 0 ? `${ftText(-tw.c)} ft BELOW` : `only ${ftText(tw.c)} ft above`} sampled terrain${st ? ` near ${disp(st.id)}` : ""} (±${TERRAIN_CORRIDOR_NM} nm, no obstacles)` }); }
+  // Descent held high over terrain, then steeper than DESCENT_MAX_FPM to reach the field: said
+  // (not when the profile is already below the terrain somewhere: that warning says what matters)
+  const steep = tw && tw.c < 0 ? null : ctx.descSteep;
+  if (steep) out.push({ rank: 52, sev: "warn", text: `⛰️ Descent into ${disp(ctx.destId)}: ~${ftText(Math.round(steep / 50) * 50)} fpm after terrain (>${ftText(DESCENT_MAX_FPM)} planned; held ${ftText(DESCENT_CLEAR_FT)} ft above)` });   // short: one line
+  // More than one freezing level in the model (a warm layer aloft): freezing rain or drizzle possible
+  const mf = fine.filter((p) => p.multiFrz);
+  if (mf.length) { const st = nearSt(mf[0].s); out.push({ rank: 19, sev: "warn", text: `🌡️ Model: warm layer aloft with cloud${st ? ` near ${disp(st.id)}` : ""}: freezing rain/drizzle possible` }); }
+  // Model icing estimate along your flight path
+  const iceNm = Math.round(fine.filter((p) => p.iceEst).length * step);
+  if (iceNm) out.push({ rank: 18, sev: "warn", text: `🧊 Model icing est. on your path · ${iceNm} nm (cloud ${ICE_T_MIN_C} to ${ICE_T_MAX_C}°C; rough rule, not CIP/FIP)` });
+  return out.sort((a, b) => b.rank - a.rank);
+}
+
+function buildRoute(ctx) {
+  const w = new ListWidget();
+  const g = new LinearGradient(); g.colors = [R.bg1, R.bg2]; g.locations = [0, 1];
+  w.backgroundGradient = g;
+  w.setPadding(12, 12, 10, 12);
+  w.refreshAfterDate = new Date(Date.now() + ROUTE_REFRESH_MINUTES * 60000);
+  w.url = `https://aviationweather.gov/gfa/`;
+  const P = ROUTE_PARAM;
+  // Header: route, altitude, departure, time en route
+  const h = w.addStack(); h.centerAlignContent();
+  rtxt(h, P.codes.map(disp).join(" → "), 14, "bold", R.white);
+  const altTxt = P.fl && !ctx.prof.capped ? `FL${Math.round(P.alt / 100)}` : `${ftText(ctx.prof.top)} ft`;
+  rtxt(h, `  ${altTxt}${P.ifr ? " IFR" : ""}${P.altAssumed ? " (assumed)" : ctx.prof.capped ? " (peak: short route)" : ""} · ${Math.round(ctx.D)} nm `, 11, "", P.altAssumed || ctx.prof.capped ? R.warn : R.label);
+  h.addSpacer();
+  // No ETE when part of the route can't be flown against the wind (never a made-up time)
+  // Times that didn't settle between passes are marked approximate (~)
+  rtxt(h, ctx.wstat && ctx.wstat.noProgress ? "ETE ?" : `ETE ${ctx.approx ? "~" : ""}${hm(ctx.eteMin)}${ctx.wstat && ctx.wstat.noWind ? "*" : ""}`, 11, "semi", ctx.wstat && (ctx.wstat.noProgress || ctx.wstat.noWind) || ctx.approx ? R.warn : R.text);
+  w.addSpacer(2);
+  const img = drawRoute(ctx);
+  const ss = typeof Device !== "undefined" && Device.screenSize ? Device.screenSize() : null;
+  const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
+  const iw = chartWidth(ss ? ss.width : 390, ss ? ss.height : 844, pad);
+  const wi = w.addImage(img);
+  wi.imageSize = new Size(iw, (iw * CH) / CW);
+  w.addSpacer(3);
+  // The lines under the chart compete for a fixed space (about 8 rows on a phone; "Not checked"
+  // takes 2 when shown). Each gets a priority; the most important are shown, in this order on
+  // screen, and what didn't fit is counted ("+N more", or "N lines not shown"), so a critical
+  // warning (AFM limits, fuel, below-terrain, no ETE) is never pushed out by lower-priority lines.
+  const items = [];   // { pri, hz?, draw(extra) }
+  const add = (pri, draw, hz = false) => items.push({ pri, draw, hz });
+  // Winds and temperatures at cruise
+  // At cruise; a route too short to level off: around its peak
+  const hasCruise = ctx.fine.some((p) => p.phase === "cruise");
+  const cr = ctx.fine.filter((p) => (hasCruise ? p.phase === "cruise" : p.alt >= ctx.prof.top - 500) && p.hw !== null);
+  if (cr.length) {
+    // Temperatures: only those known (an unknown one is never 0 °C)
+    const ts = cr.map((p) => p.oat).filter((v) => v !== null && Number.isFinite(v));
+    const avg = cr.reduce((s, p) => s + p.hw, 0) / cr.length, max = Math.max(...cr.map((p) => p.hw)), minT = ts.length ? Math.min(...ts) : null, maxT = ts.length ? Math.max(...ts) : null;
+    const fz = ctx.frz.filter((f) => f.ft !== null).map((f) => f.ft);
+    add(90, () => rtxt(w, `${P.fl && !ctx.prof.capped ? `FL${Math.round(P.alt / 100)}` : ftText(ctx.prof.top)}: ${avg >= 0 ? "HW" : "TW"} ${Math.abs(Math.round(avg))} kt avg${max >= 5 && max - avg >= 5 ? `, HW max ${Math.round(max)}` : ""} · OAT ${minT === null ? "?" : `${Math.round(minT)}/${Math.round(maxT)}°C`}${fz.length ? ` · 0°C ${ftText(Math.min(...fz))}–${ftText(Math.max(...fz))}` : ""}`,
+      10, "semi", max >= 30 ? R.warn : R.text));
+  } else add(90, () => rtxt(w, "Winds aloft unavailable: ETE without wind", 10, "semi", R.warn));
+  const ws = ctx.wstat;
+  if (ws && ws.noProgress) add(98, () => rtxt(w, `⚠️ Wind at or above airspeed on ${Math.round((ws.noProgress / ws.segs) * 100)}% of the route: no ETE`, 10, "semi", R.warn));
+  else if (ws && ws.noWind && ctx.model) add(70, () => rtxt(w, `* No model winds on ${Math.round((ws.noWind / ws.segs) * 100)}% of the route: no-wind time used there`, 9, "", R.warn));
+  else if (ws && ws.slow) add(85, () => rtxt(w, `⚠️ Ground speed under ${FP_SLOW_KT} kt on ${Math.max(1, Math.round((ws.slow / ws.segs) * 100))}% of the route`, 10, "semi", R.warn));
+  // Fuel (AFM climb and cruise, descent estimate; from the same profile as the times). Owner's
+  // choice: the total only; what's left, and warnings, only when they say something. Without FUEL,
+  // compared with full tanks (said). The reserve is the personal one chosen (RES, 45 min default),
+  // at the chosen power's flow: not a finding of 14 CFR 91.151/91.167 fuel compliance (alternate,
+  // conditions and actual fuel aren't known here).
+  const fu = ctx.fuel, cf = ctx.cruiseFlags || {};
+  // AFM cruise table: gray cells or outside the table are said, never shown as sure numbers
+  const afmNote = cf.gray ? " · AFM: may not be achievable (hot)" : cf.tempOut ? " · temp outside AFM table" : cf.altOut ? " · alt outside AFM table" : "";
+  const pw = `${P.power}% (${fu ? fu.gph : CRUISE[P.power].gph} gph)`;
+  if (fu && fu.assumedFull) add(95, () => rtxt(w, `⛽ ~${Math.ceil(fu.total)} gal${fu.est ? "*" : ""} at ${pw}` +
+    (fu.short ? ` · MORE THAN ${USABLE_GAL} USABLE` : fu.underRes ? ` · under ${fu.resMin} min reserve even from full tanks` : "") + afmNote,
+    10, "semi", fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text, 2));
+  else if (fu) add(95, () => rtxt(w, `⛽ ~${Math.ceil(fu.total)} of ${fu.start} gal${fu.est ? "*" : ""} at ${pw} · lands ~${Math.max(0, Math.floor(fu.land))}` +
+    (fu.short ? " · NOT ENOUGH FUEL" : fu.underRes ? ` · under ${fu.resMin} min reserve` : "") + afmNote,
+    10, "semi", fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text, 2));
+  else add(95, () => rtxt(w, "⛽ Fuel: can't compute (wind ≥ airspeed in part)", 10, "semi", R.warn));
+  // AFM limitations (Section 2)
+  if (ctx.limits && ctx.limits.length) add(100, () => rtxt(w, `⚠️ ${ctx.limits.join(" · ")}`, 10, "semi", R.red, 2));
+  // Cruising altitude rule (VFR 91.159 / IFR 91.179): only when the altitude doesn't fit the direction, or can't be judged
+  if (ctx.vfr && ctx.vfr.text) add(60, () => rtxt(w, `⚠️ ${ctx.vfr.text}`, 10, "semi", R.warn, 2));
+  // Oxygen (14 CFR 91.211), by cabin pressure altitude (= pressure altitude here: unpressurized).
+  // Crew must USE oxygen; above 15,000 each occupant must be PROVIDED with it. Minutes compared
+  // unrounded; shown rounded up when over 30.
+  const ox = ctx.o2;
+  if (ox && ox.a125.min > 0) {
+    const t = (ms) => clockText(ms);
+    if (ox.a14.min > 0) add(84, () => rtxt(w, `🫁 Cabin >14,000 ${t(ox.a14.first)}, ${Math.ceil(ox.a14.min)} min: crew O2 throughout${ox.a15.min > 0 ? "; >15,000 O2 for each occupant" : ""} (91.211)`, 10, "semi", R.warn));
+    else if (ox.a125.min > 30) add(84, () => rtxt(w, `🫁 Cabin >12,500 ${t(ox.a125.first)}, ${Math.ceil(ox.a125.min)} min: crew O2 after 30 min (91.211)`, 10, "semi", R.warn));
+    else add(30, () => rtxt(w, `🫁 Cabin >12,500 ${Math.floor(ox.a125.min)} min (crew O2 after 30 min, 91.211)`, 10, "semi", R.text));
+  }
+  // Best altitude from the model's winds
+  // Wind-only time comparison (not a recommendation); what the faster altitude passes through
+  const b = ctx.best;
+  if (b && b.skipped) add(35, () => rtxt(w, `⏱ Altitude comparison skipped: ${b.skipped}`, 10, "", R.label));
+  else if (b && b.none) add(40, () => rtxt(w, `⏱ Wind only: ${ftText(b.lo)}–${ftText(b.hi)} not compared: ${b.none}`, 10, "", R.warn));
+  else if (b) {
+    const save = Math.round(b.mine.min - b.fast.min);
+    const notes = [...b.fast.hz, ...(b.fast.ice ? [`model icing est. ${b.fast.ice} nm`] : []), ...(b.fast.o2.a14.min > 0 ? ["O2 required"] : b.fast.o2.a125.min > 30 ? ["crew O2 >30 min"] : b.fast.o2.a125.min > 0 ? ["O2 if >30 min"] : [])];
+    // "Nothing found there" only when the advisories and the icing estimate covered it all
+    const none = b.hzComplete && !b.fast.incomplete ? " · no advisories or icing est. found there" : " · advisory/icing coverage incomplete there";
+    if (save >= 3) add(40, () => rtxt(w, `⏱ Wind only: ${ftText(b.fast.alt)} ft ${save} min faster${notes.length ? ` · ${notes.join(", ")}` : none}`, 10, "semi", b.fast.hz.length || b.fast.ice > b.mine.ice || !notes.length && none.includes("incomplete") ? R.warn : R.text));
+    else add(35, () => rtxt(w, `⏱ Wind only: no altitude ${ftText(b.lo)}–${ftText(b.hi)} saves 3 min or more`, 10, "", R.label));
+  }
+  // Hazards, worst first: below/near terrain (92), at your altitude (80), elsewhere (45)
+  const lines = hazardLines(ctx);
+  if (!lines.length) add(50, () => rtxt(w, ctx.gaps && ctx.gaps.length ? "Nothing found in the sources that loaded (see Not checked): not an all-clear"
+    : "None found: G-AIRMETs, SIGMETs, CWAs, PIREPs, model icing est. Not an all-clear.", 10, "", R.label));
+  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? 80 : 45, (extra) => rtxt(w, `${l.text}${extra || ""}`, 10, "semi", l.sev === "warn" ? R.warn : R.text), true));
+  // Fit: the highest priorities first (the order lines were added breaks ties), drawn in screen order
+  const budget = (gaps) => (gaps ? ROUTE_ROWS - 2 : ROUTE_ROWS);
+  let gapsShown = !!(ctx.gaps && ctx.gaps.length);
+  const pickRows = (n) => new Set(items.map((x, i) => [x, i]).sort((x, y) => y[0].pri - x[0].pri || x[1] - y[1]).slice(0, n).map(([x]) => x));
+  let shown = pickRows(budget(gapsShown));
+  if (shown.size < items.length && !gapsShown && items.some((x) => !shown.has(x) && !x.hz)) { gapsShown = true; shown = pickRows(budget(true)); }
+  const hidden = items.filter((x) => !shown.has(x)), hidHz = hidden.filter((x) => x.hz).length, hidOther = hidden.length - hidHz;
+  const lastHz = [...items].reverse().find((x) => x.hz && shown.has(x));
+  for (const x of items) if (shown.has(x)) x.draw(x === lastHz && hidHz ? ` · +${hidHz} more` : "");
+  if (hidOther) ctx.gaps = [...(ctx.gaps || []), `${hidOther} lower-priority line${hidOther > 1 ? "s" : ""} not shown`];
+  w.addSpacer();
+  // Sources and the advisory
+  const src = Object.entries(SOURCES).filter(([, v]) => v !== "live" && v !== "reused");
+  const srcNote = sourceNote(SOURCES, SOURCE_AGE);
+  if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
+  // The data sources always used (a credit, not a status): labelled so they never read as part of the warning
+  // The performance assumptions, always said: AFM cruise table weight, descent estimate, and the
+  // pressure altitude when no altimeter setting was found
+  // Open-Meteo limit reached: said, with when it's asked again
+  const omNote = OM_LIMIT ? `⚠️ Open-Meteo limit reached${omKind(OM_LIMIT.reason) ? ` (${omKind(OM_LIMIT.reason)})` : ""}: asked again after ${clockText(OM_LIMIT.until)}. ` : "";
+  // Saved copies reused this run without asking again: the oldest one's age said (terrain and grid
+  // positions don't change, so they aren't counted)
+  const reusedAges = Object.entries(SOURCES).filter(([k, v]) => v === "reused" && !/^(terrain|nwspt)/.test(k)).map(([k]) => Number(SOURCE_AGE[k]) || 0);
+  const reusedMax = reusedAges.length ? Math.max(...reusedAges) : 0;
+  const reusedTxt = reusedMax >= 60000 ? `; this refresh reused copies up to ${reusedMax >= 3600000 ? `${(reusedMax / 3600000).toFixed(1).replace(/\.0$/, "")} h` : `${Math.round(reusedMax / 60000)} min`} old` : "";
+  rtxt(w, `${omNote}${srcNote}Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length || OM_LIMIT ? R.warn : R.faint, OM_LIMIT ? 3 : 2);
+  return w;
+}
+
+function routeError(msg) {
+  const w = new ListWidget();
+  w.backgroundColor = R.bg1;
+  rtxt(w, "✈️ TDW Route", 13, "bold", R.label);
+  w.addSpacer(8);
+  rtxt(w, `⚠️ ${msg}`, 12, "", R.warn, 4);
+  w.addSpacer();
+  rtxt(w, "Parameter: FROM [VIA ...] TO ALTITUDE [time] [IFR] [55%/65%/85%] [FUEL80] [RES60], e.g. \"T82 MTJ 14000\", \"TDW CDS SNL 9500\" or \"TDW SNL 9000 IFR 65% FUEL70\"", 9, "", R.label, 3);
+  rtxt(w, "Advisory only · get a full briefing", 9, "", R.faint);
+  w.refreshAfterDate = new Date(Date.now() + 10 * 60000);
+  return w;
+}
+
+// Footer warning for sources that weren't live: "" when all were. A source can be split by area
+// (several MOS or TAF requests): partly saved copy, partly missing, said once.
+// "reused" (a recent saved guidance run or airport position, by design) isn't a warning; the data
+// credit says guidance runs are reused. ages: name -> ms; the oldest saved copy is said.
+function sourceNote(sources, ages = {}) {
+  const src = Object.entries(sources).filter(([, v]) => v !== "live" && v !== "reused");
+  const NAMES = { stations: "METAR/TAF", cwa: "CWA", pirep: "PIREP", gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model", lamp: "LAMP", mos: "GFS MOS", nws: "NWS" };
+  const grp = (st) => [...new Set(src.filter(([, v]) => v === st).map(([k]) => NAMES[k.replace(/-.*$/, "")] || k))];
+  const cached = grp("cached"), failed = grp("failed"), both = cached.filter((n) => failed.includes(n)), time = grp("time").filter((n) => !failed.includes(n));
+  const onlyC = cached.filter((n) => !both.includes(n)), onlyF = failed.filter((n) => !both.includes(n));
+  const oldest = Math.max(0, ...src.filter(([, v]) => v === "cached").map(([k]) => Number(ages[k]) || 0));
+  const ageTxt = oldest >= 3600000 ? ` (up to ${Math.round(oldest / 3600000)} h old)` : oldest >= 60000 ? ` (up to ${Math.round(oldest / 60000)} min old)` : "";
+  return src.length ? `⚠️ ${[onlyC.length ? `saved copy${ageTxt}: ${onlyC.join(", ")}` : "",
+    both.length ? `${both.join(", ")}: part saved copy, part didn't load` : "",
+    onlyF.length ? `didn't load: ${onlyF.join(", ")}` : "", time.length ? `out of time: ${time.join(", ")}` : ""].filter(Boolean).join(" · ")}${time.length || failed.some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}. ` : "";
+}
+

@@ -8,9 +8,9 @@ import { loadCore } from "./load-core.mjs";
 
 const W = "widgets/route.js";
 const R = loadCore(["core/airport.js", "core/areas.js",
-  { file: W, from: "// ---------- Route settings ----------", to: "// ---------- Route colors ----------", raw: true },
-  { file: W, from: "// ---------- Model at a point ----------", to: "const headwind", raw: true },
-  { file: W, from: "// ---------- Hazards ----------", to: "// ---------- Surface strip ----------", raw: true }],
+  { file: "widgets/route/setup.js", from: "// ---------- Route settings ----------", to: "// ---------- Route colors ----------", raw: true },
+  { file: "widgets/route/evaluate.js", from: "// ---------- Model at a point ----------", to: "const headwind", raw: true },
+  { file: "widgets/route/evaluate.js", from: "// ---------- Hazards ----------", to: "// ---------- Surface strip ----------", raw: true }],
   ["areaOf", "inArea", "segCrossesArea", "GAIR_HUNDREDS", "FEET", "hazardsAlong", "advisoriesCover", "hzBase", "modelAt", "wxAt", "LEVELS", "tms"],
   { args: { widgetParameter: "" }, config: { runsInWidget: false } });
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
@@ -170,8 +170,8 @@ test("model along the route: between two model points by distance; one missing o
 
 // ---- Oxygen, magnetic course, saved copies (PR 3) ----
 const P3 = loadCore(["core/airport.js", "core/atmosphere.js", "core/flight-profile.js",
-  { file: W, from: "// ---------- Route settings ----------", to: "// ---------- Route colors ----------", raw: true },
-  { file: W, from: "// ---------- Profile ----------", to: "// ---------- Downloads ----------", raw: true }],
+  { file: "widgets/route/setup.js", from: "// ---------- Route settings ----------", to: "// ---------- Route colors ----------", raw: true },
+  { file: W, from: "// ---------- Profile ----------", to: "//@include {\"file\": \"widgets/route/load.js\"}", raw: true }],
   ["o2Exposure"], { args: { widgetParameter: "" }, config: { runsInWidget: false } });
 test("oxygen (91.211): cabin pressure altitude minutes from exact crossing times, never rounded before the 30-min test", () => {
   const m = 60000;
@@ -190,8 +190,8 @@ test("oxygen (91.211): cabin pressure altitude minutes from exact crossing times
 });
 
 const V3 = loadCore(["core/airport.js",
-  { file: W, from: "// ---------- Geometry ----------", to: "// ---------- Airports ----------", raw: true },
-  { file: W, from: "const ftText = ", to: "\n", raw: true }], ["altRuleCheck"], {});
+  { file: "widgets/route/setup.js", from: "// ---------- Geometry ----------", to: "// ---------- Airports ----------", raw: true },
+  { file: "widgets/route/draw.js", from: "const ftText = ", to: "\n", raw: true }], ["altRuleCheck"], {});
 test("magnetic course along the leg: a course that crosses 180 on the way isn't judged as one direction", () => {
   // A long leg heading about due south, curving across 180 true (variation known both ends: 0)
   const a = { id: "A", lat: 47, lon: -100.3, magVarEast: 0 }, b = { id: "B", lat: 30, lon: -99.7, magVarEast: 0 };
@@ -203,7 +203,7 @@ test("magnetic course along the leg: a course that crosses 180 on the way isn't 
 });
 
 // sourceNote: "reused" isn't a warning; saved copies say how old
-const F3 = loadCore([{ file: W, from: "// Footer warning for sources", to: "// ---------- Run ----------", raw: true }], ["sourceNote"], {});
+const F3 = loadCore([{ file: "widgets/route/draw.js", from: "// Footer warning for sources", raw: true }], ["sourceNote"], {});
 test("sources: a reused recent guidance run isn't a warning; a saved copy after a failed download says its age", () => {
   assert.equal(F3.sourceNote({ "lamp-KAMA": "reused", model: "live" }), "");
   assert.equal(F3.sourceNote({ model: "cached" }, { model: 2 * 3600000 }), "⚠️ saved copy (up to 2 h old): model. ");
@@ -214,7 +214,7 @@ test("cache: a download that finishes after another run saved a newer copy doesn
   const files = {};
   const fmStub = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
     createDirectory() {}, readString: (p) => files[p], writeString: (p, v) => { files[p] = v; } };
-  const C = loadCore(["core/airport.js", { file: W, from: "function cachePath(name)", to: "// tmo: a shorter limit", raw: true }],
+  const C = loadCore(["core/airport.js", { file: "widgets/route/load.js", from: "function cachePath(name)", to: "// tmo: a shorter limit", raw: true }],
     ["withCache"], { FileManager: { local: () => fmStub }, RUN_DONE: false, SOURCES: {}, SOURCE_AGE: {} });
   const path = "/d/route-cache/x.json";
   const r = await C.withCache("x", "k", 3, async () => { files[path] = JSON.stringify({ key: "k", t: Date.now() + 1000, d: [2] }); return [1]; }, Array.isArray);
@@ -224,7 +224,7 @@ test("cache: a download that finishes after another run saved a newer copy doesn
 
 // G-AIRMET coverage for each hazard (review, Dec 2026): one hazard answered for a later time with
 // four answers for the wrong time must not advance coverage for all five
-const loadGair = (answer) => loadCore([{ file: W, from: "async function loadGairmets", to: "// Domestic SIGMETs", raw: true }], ["loadGairmets"],
+const loadGair = (answer) => loadCore([{ file: "widgets/route/load.js", from: "async function loadGairmets", to: "// Domestic SIGMETs", raw: true }], ["loadGairmets"],
   { withCache: async (n, k, h, load, ok) => { const d = await load(); return ok(d) ? d : null; },
     getJSON: async (u) => answer(u), remainingS: () => 20, FRESH_H: {}, ROUTE_CACHE_HOURS: 3,
     num: (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v)) });

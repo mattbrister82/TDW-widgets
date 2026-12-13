@@ -22,7 +22,7 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
 ## How it works
 
 - `unit/load-core.mjs` loads source code for unit tests: whole files (`"core/areas.js"`), or a
-  slice of a file cut by literal text markers (`{ file, from, to }`). **Prefer whole files**: a
+  slice of a file cut by literal text markers (`{ file, from, to }`; no `to`: to the end of the file). **Prefer whole files**: a
   slice breaks when a comment or heading it is cut by is renamed. New shared code goes in its own
   `src/core/` module and is tested by loading that whole file; slices are for code not yet moved
   out of a widget template. The simulated runs and snapshots below still cover the built scripts.

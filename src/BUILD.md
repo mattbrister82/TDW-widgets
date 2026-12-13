@@ -48,7 +48,11 @@ generated: `Airport Directory.js` from `src/widgets/directory.js`, `Update TDW W
 | `src/widgets/taf.js` | TDW TAF | |
 | `src/widgets/large.js` | TDW Large's own code; everything shared comes from `src/core/` | |
 | `src/widgets/perf.js` | TDW Perf (POH tables and performance code included) | |
-| `src/widgets/route.js` | TDW Route's own code; everything shared comes from `src/core/` | |
+| `src/widgets/route.js` | TDW Route's own code: header, aircraft profile and the run; everything shared comes from `src/core/`. Its other parts are in `src/widgets/route/`, each included where it was cut out (the built script is unchanged by the split) | |
+| `src/widgets/route/setup.js` | Settings, colors, Parameter, time budget, route geometry, airports | Route |
+| `src/widgets/route/load.js` | Downloads (saved copies, model, terrain, advisories, METAR/TAF, PIREP) and the LAMP/MOS/NWS guidance | Route |
+| `src/widgets/route/evaluate.js` | Model values at a point, hazards along the route, the surface strip | Route |
+| `src/widgets/route/draw.js` | The chart and the text lines, the footer | Route |
 | `src/widgets/notam.js` | TDW NOTAM | |
 | `src/widgets/directory.js` | Airport Directory: downloads, versioned install, message | |
 | `src/widgets/updater.js` | Update TDW Widgets: the approved release, checks, backup, journal, undo | |
