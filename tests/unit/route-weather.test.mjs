@@ -11,7 +11,7 @@ const R = loadCore(["core/airport.js", "core/areas.js",
   { file: W, from: "// ---------- Route settings ----------", to: "// ---------- Route colors ----------", raw: true },
   { file: W, from: "// ---------- Model at a point ----------", to: "const headwind", raw: true },
   { file: W, from: "// ---------- Hazards ----------", to: "// ---------- Surface strip ----------", raw: true }],
-  ["areaOf", "inArea", "segCrossesArea", "GAIR_HUNDREDS", "FEET", "hazardsAlong", "hzBase", "modelAt", "wxAt", "LEVELS", "tms"],
+  ["areaOf", "inArea", "segCrossesArea", "GAIR_HUNDREDS", "FEET", "hazardsAlong", "advisoriesCover", "hzBase", "modelAt", "wxAt", "LEVELS", "tms"],
   { args: { widgetParameter: "" }, config: { runsInWidget: false } });
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
 const sq = (la0, lo0, la1, lo1) => [[lo0, la0], [lo1, la0], [lo1, la1], [lo0, la1], [lo0, la0]];
@@ -130,6 +130,14 @@ test("model: a gap of more than 3 h between hours isn't bridged", () => {
   const p = point({ hours: 2 }); p.hourly.time[1] = H0 + 5 * 3600;
   assert.equal(R.modelAt([p], 0, T0 + 2 * 3600000, 5000), null);
 });
+// Review finding (Dec 2026): hours T, T+4h, T+5h: exactly T+4h was refused because of the gap before it
+test("model: a forecast hour right after a gap is used at that hour; times inside the gap aren't", () => {
+  const p = point({ hours: 3 }); p.hourly.time[1] = H0 + 4 * 3600; p.hourly.time[2] = H0 + 5 * 3600;
+  assert.notEqual(R.modelAt([p], 0, T0 + 4 * 3600000, 5000), null);
+  assert.notEqual(R.modelAt([p], 0, T0 + 4.5 * 3600000, 5000), null);
+  assert.equal(R.modelAt([p], 0, T0 + 2 * 3600000, 5000), null);
+  assert.equal(R.modelAt([p], 0, T0 + 4 * 3600000 - 60000, 5000), null);
+});
 test("model: levels under the terrain aren't air; out-of-range values are unknown, never 0", () => {
   const M = [point({ t: (L) => (L >= 925 ? -999 : 5) })];        // filler at 1000-925 hPa
   const m = R.modelAt(M, 0, T0, 2000, 3600);                     // ground 3,600 ft: 1000-925 hPa (< 2,500 ft) aren't air
@@ -212,4 +220,51 @@ test("cache: a download that finishes after another run saved a newer copy doesn
   const r = await C.withCache("x", "k", 3, async () => { files[path] = JSON.stringify({ key: "k", t: Date.now() + 1000, d: [2] }); return [1]; }, Array.isArray);
   assert.deepEqual([...r], [1]);
   assert.deepEqual(JSON.parse(files[path]).d, [2]);     // the newer copy kept
+});
+
+// G-AIRMET coverage for each hazard (review, Dec 2026): one hazard answered for a later time with
+// four answers for the wrong time must not advance coverage for all five
+const loadGair = (answer) => loadCore([{ file: W, from: "async function loadGairmets", to: "// Domestic SIGMETs", raw: true }], ["loadGairmets"],
+  { withCache: async (n, k, h, load, ok) => { const d = await load(); return ok(d) ? d : null; },
+    getJSON: async (u) => answer(u), remainingS: () => 20, FRESH_H: {}, ROUTE_CACHE_HOURS: 3,
+    num: (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v)) });
+test("G-AIRMET coverage is per hazard: one timed answer and four stale ones don't cover the later time", async () => {
+  const T3 = T0 + 3 * 3600000, at = (h, t) => ({ hazard: h, validTime: new Date(t).toISOString(), forecast: (t - T0) / 3600000, base: "SFC", top: "100", coords: box(34, -100.2, 36, -89) });
+  const H = { ice: "ICE", "turb-hi": "TURB-HI", "turb-lo": "TURB-LO", ifr: "IFR", mtn_obs: "MT_OBSC" };
+  const hz = (u) => u.match(/hazard=([a-z_-]+)/)[1];
+  const fine = line(21).map((p, i) => ({ ...p, ms: T0 + i * 15 * 60000 }));     // 0 to 5 h
+  // Later snapshot: icing answered for 3 h; the other four answered with the current (0 h) areas
+  const L = loadGair((u) => (u.includes("fore=3") ? [at(H[hz(u)], hz(u) === "ice" ? T3 : T0)] : [at(H[hz(u)], T0)]));
+  const g = await L.loadGairmets("k", fine, T0 + 5 * 3600000);
+  assert.equal(g.end, T0, "coverage stays at the 0 h snapshot");
+  assert.deepEqual([...g.snaps.ICE], [T0, T3]);
+  assert.deepEqual([...g.snaps.IFR], [T0]);
+  assert.equal(g.states[3].ICE, "time"); assert.equal(g.states[3].IFR, "wrong");
+  assert.ok(!g.list.some((x) => x.hazard === "IFR" && Date.parse(x.validTime) === T3));
+  const out = R.hazardsAlong(fine, g, [], []);
+  assert.ok(out.gairUncovered > 0, "points after 1.5 h not covered for IFR, turbulence, mountain obscuration");
+  // Every hazard answered for 3 h (icing with areas, the rest empty): covered; empty trusted
+  const L2 = loadGair((u) => (u.includes("fore=3") ? (hz(u) === "ice" ? [at("ICE", T3)] : []) : [at(H[hz(u)], T0)]));
+  const g2 = await L2.loadGairmets("k", fine, T0 + 5 * 3600000);
+  assert.equal(g2.end, T3); assert.equal(g2.states[3].IFR, "empty");
+  // All five empty for 3 h: nothing shows the feed answered for that time, so not covered
+  const L3 = loadGair((u) => (u.includes("fore=3") ? [] : [at(H[hz(u)], T0)]));
+  assert.equal((await L3.loadGairmets("k", fine, T0 + 5 * 3600000)).end, T0);
+  // One hazard failed for 3 h: not covered for it
+  const L4 = loadGair((u) => (u.includes("fore=3") && hz(u) === "turb-lo" ? null : u.includes("fore=3") ? [at(H[hz(u)], T3)] : [at(H[hz(u)], T0)]));
+  const g4 = await L4.loadGairmets("k", fine, T0 + 5 * 3600000);
+  assert.equal(g4.end, T0); assert.equal(g4.states[3]["TURB-LO"], "failed");
+});
+
+// Review finding (Dec 2026): the faster-altitude summary said "no advisories or icing est. found there"
+// with the CWAs unavailable; it checks every advisory feed, at that altitude's own arrival time
+test("advisory coverage: CWA failure, or an arrival past any feed's reach, is never 'nothing found'", () => {
+  const now = T0, cv = { gair: true, sig: true, cwa: true, gairEnd: now + 6 * 3600000 };
+  assert.equal(R.advisoriesCover(cv, now + 3600000, now), true);
+  assert.equal(R.advisoriesCover({ ...cv, cwa: false }, now + 3600000, now), false);       // CWA request failed
+  assert.equal(R.advisoriesCover({ ...cv, sig: false }, now + 3600000, now), false);
+  assert.equal(R.advisoriesCover({ ...cv, gair: false }, now + 3600000, now), false);
+  assert.equal(R.advisoriesCover(cv, now + 2.5 * 3600000, now), false);                    // past the CWAs' 2 h
+  assert.equal(R.advisoriesCover({ ...cv, gairEnd: now + 3600000 }, now + 1.5 * 3600000, now), false);   // past the G-AIRMETs
+  assert.equal(R.advisoriesCover(cv, NaN, now), false);
 });

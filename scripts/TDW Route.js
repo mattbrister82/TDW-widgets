@@ -2511,7 +2511,11 @@ function casToTasKt(casKt, paFt, oatC) {
 //   route.floor (optional, [{ s, ft }] ascending): the descent stays at or above each floor point
 //   until past it, then comes down at up to perf.descent.maxFpm (still-air gradient), so it's held
 //   high over terrain and steeper after it. Steeper than maxFpm still needed (the field too close
-//   after the terrain): flown, and counted (stats.descSteepFpm). Never above the requested altitude.
+//   after the terrain): the floor line from that point is steepened just enough to reach the field,
+//   so the drawn descent is one steady slope (no drop in the last step). The steepest slope actually
+//   drawn is counted (stats.descSteepFpm, at the still-air speed, so a tailwind alone never counts)
+//   and stats.descBeyond is set: the model's maximum rate can't accommodate it. Never above the
+//   requested altitude.
 // - Short routes: the climb and the descent meet below the requested altitude (the peak).
 // - Times: climb and cruise use the weather at the time reached; the descent, worked backwards,
 //   uses the times of the previous pass; passes repeat until the arrival time settles (bounded).
@@ -2547,7 +2551,7 @@ function climbRates(tbl, pa) {
 // One pass. tGuess(s) = time (ms) at s from the previous pass (used only by the descent).
 function fpPass(route, perf, env, tGuess) {
   const { D, e0, e1, top, paOff, depMs, crsAt } = route;
-  const st = { steps: 0, noWind: 0, impossible: 0, slow: 0, noTemp: 0, climbNoTemp: 0, belowTable: 0, descHeld: 0, descSteepFpm: 0, cruise: { gray: 0, tempOut: 0, altOut: 0, steps: 0 } };
+  const st = { steps: 0, noWind: 0, impossible: 0, slow: 0, noTemp: 0, climbNoTemp: 0, belowTable: 0, descHeld: 0, descSteepFpm: 0, descBeyond: false, cruise: { gray: 0, tempOut: 0, altOut: 0, steps: 0 } };
   const fail = (why) => ({ ok: false, why, stats: st });
   const step = (air, e, s) => {               // ground speed for one step, with the counts
     st.steps++;
@@ -2565,12 +2569,21 @@ function fpPass(route, perf, env, tGuess) {
   // gradient past it (ft/nm, still air); -Infinity before the first point (no floor yet)
   const fl = Array.isArray(route.floor) ? route.floor.filter((f) => f && Number.isFinite(f.s) && Number.isFinite(f.ft)).sort((x, y) => x.s - y.s) : [];
   const g = dc.maxFpm > 0 && dc.tas > 0 ? (dc.maxFpm * 60) / dc.tas : Infinity;
-  const env0 = [];
-  fl.forEach((f, i) => env0.push(i ? Math.max(f.ft, env0[i - 1] - g * (f.s - fl[i - 1].s)) : f.ft));
+  // Each floor point's line comes down at g, or steeper when g can't reach the field from it (so the
+  // floor never ends above the field, and no step has to make up the difference at the end)
+  const env0 = [], gi = [];
+  const lineAt = (i, s) => env0[i] - gi[i] * (s - fl[i].s);
+  fl.forEach((f, i) => {
+    let h = f.ft;
+    for (let j = 0; j < i; j++) h = Math.max(h, lineAt(j, f.s));
+    env0.push(h);
+    const d = D - f.s, need = d > 1e-9 ? (Math.min(top, h) - e1) / d : 0;
+    gi.push(Math.max(g, need));
+  });
   const floorAt = (s) => {
-    let lo = -1;
-    for (let i = 0; i < fl.length && fl[i].s <= s + 1e-9; i++) lo = i;
-    return lo < 0 ? -Infinity : env0[lo] - g * (s - fl[lo].s);
+    let lo = -Infinity;
+    for (let i = 0; i < fl.length && fl[i].s <= s + 1e-9; i++) lo = Math.max(lo, lineAt(i, s));
+    return lo;
   };
   {
     let s = D, a = e1, tau = 0;
@@ -2589,19 +2602,20 @@ function fpPass(route, perf, env, tGuess) {
       let need = floorAt(s);
       for (let i = 0; i < fl.length; i++) if (fl[i].s >= s - 1e-9 && fl[i].s <= s + ds + 1e-9) need = Math.max(need, env0[i]);
       need = Math.min(top, need);
-      if (need > an) { an = need; st.descHeld++; }
+      const held = need > an;
+      if (held) { an = need; st.descHeld++; }
       a = an;
-      desc.push({ s, alt: a, tau });
+      desc.push({ s, alt: a, tau, held });
       if (tau > FP_MAX_HOURS * 60) return fail("too long");
     }
     desc.reverse();                             // by distance, ascending
   }
-  // Steeper than planned after the terrain: the average angle from each floor point (capped at the
-  // requested altitude) down to the field, against the still-air gradient, so a tailwind alone never
-  // counts; given as the rate at the descent's still-air speed
-  for (const f of fl) {
-    const h = Math.min(top, f.ft) - e1, d = D - f.s;
-    if (h > 0 && d > 0 && h / d > g * 1.05) st.descSteepFpm = Math.max(st.descSteepFpm, ((h / d) * dc.tas) / 60);
+  // Steeper than planned after the terrain: the steepest slope actually drawn (ft per nm), against
+  // the still-air gradient, so a tailwind alone never counts; given as the rate at the descent's
+  // still-air speed (in still air, exactly the drawn rate)
+  if (fl.length) for (let i = 1; i < desc.length; i++) {
+    const ds = desc[i].s - desc[i - 1].s, dh = desc[i - 1].alt - desc[i].alt;
+    if (desc[i - 1].held && ds > 1e-6 && dh / ds > g * 1.05) { st.descSteepFpm = Math.max(st.descSteepFpm, ((dh / ds) * dc.tas) / 60); st.descBeyond = true; }
   }
   const reachedTop = desc[0].alt >= top - 1e-6;
   const dAt = (s, k) => {                       // descent path value (alt or tau) at s
@@ -2933,26 +2947,48 @@ async function loadGairmets(key, pts, arrMs) {
     const f0 = d.map((x) => { const v = Date.parse(x && x.validTime), f = num(x && (x.forecast ?? x.forecastHour)); return Number.isFinite(v) && f !== null ? v - f * 3600000 : null; }).filter((v) => v !== null);
     return { list: d.filter(near), times: [...new Set(vts)], base: f0.length ? Math.min(...f0) : vts.length ? Math.min(...vts) : null };
   }, (x) => !!x && Array.isArray(x.list) && Array.isArray(x.times), FRESH_H.gairmet);
+  // Coverage is tracked for each hazard (review, Dec 2026): one hazard's answer for a time never
+  // counts for another's. An answer is, for a snapshot time T: "time" (areas valid at T), "empty"
+  // (an empty list), "wrong" (areas, none valid at T: e.g. the fore setting ignored) or "failed".
+  const HZ = { ice: "ICE", "turb-hi": "TURB-HI", "turb-lo": "TURB-LO", ifr: "IFR", mtn_obs: "MT_OBSC" };
+  const stateAt = (x, T) => (x === null ? "failed" : !x.times.length ? "empty" : x.times.some((t) => Math.abs(t - T) < 5 * 60000) ? "time" : "wrong");
   const cur = await Promise.all(kinds.map((h) => one(h, 0)));
   const list = cur.filter(Boolean).flatMap((x) => x.list);
   const all = cur.filter(Boolean).flatMap((x) => x.times);
   const bases = cur.filter((x) => x && x.base !== null).map((x) => x.base);
-  // snaps: every snapshot time answered (a snapshot with no areas still counts: nothing then)
-  const snaps = new Set(all);
-  if (!all.length) return { list, partial: cur.some((x) => x === null), end: null, snaps: [] };
-  let end = Math.max(...all);
+  const partial = cur.some((x) => x === null);
+  // snaps: for each hazard, the snapshot times answered for it (an empty answer counts: none then)
+  const snaps = {};
+  if (!all.length) { kinds.forEach((h) => { snaps[HZ[h]] = []; }); return { list, partial, end: null, snaps, states: {} }; }
   const base = bases.length ? Math.min(...bases) : Math.min(...all);
+  kinds.forEach((h, i) => { const x = cur[i]; snaps[HZ[h]] = x === null ? [] : [...new Set([base, ...x.times])].sort((p, q) => p - q); });
+  // end: the last time every hazard is covered to (the least covered hazard decides)
+  const lastOf = (h) => { const t = snaps[HZ[h]]; return t.length ? t[t.length - 1] : null; };
+  const endNow = () => { const e = kinds.map(lastOf); return e.some((t) => t === null) ? base : Math.min(...e); };
+  let end = endNow();
+  const states = {};
   for (const f of [3, 6, 9, 12]) {
     if (end + 90 * 60000 >= arrMs || remainingS() < 8) break;      // covered, or no time left
     const T = base + f * 3600000;
     if (T <= end) continue;
     const got = await Promise.all(kinds.map((h) => one(h, f, T)));
-    if (got.some((x) => x === null)) break;                       // incomplete: not counted
-    if (!got.some((x) => x.times.some((t) => Math.abs(t - T) < 5 * 60000))) break;   // not that time
-    for (const x of got) list.push(...x.list.filter((g) => Math.abs(Date.parse(g.validTime) - T) < 5 * 60000));
-    end = T; snaps.add(T);
+    const st = got.map((x) => stateAt(x, T));
+    states[f] = Object.fromEntries(kinds.map((h, i) => [HZ[h], st[i]]));
+    // An empty answer is trusted only when another hazard's answer in the same round shows the feed
+    // answered for T (an empty list carries no time of its own)
+    const timed = st.includes("time");
+    let allCovered = true;
+    kinds.forEach((h, i) => {
+      const ok = st[i] === "time" || (st[i] === "empty" && timed);
+      if (!ok) { allCovered = false; return; }
+      if (lastOf(h) !== null && lastOf(h) < T - 3.5 * 3600000) { allCovered = false; return; }   // a gap before: not continuous
+      snaps[HZ[h]].push(T);
+      list.push(...got[i].list.filter((g) => Math.abs(Date.parse(g.validTime) - T) < 5 * 60000));
+    });
+    end = endNow();
+    if (!allCovered) break;                                       // incomplete for some hazard: stop here
   }
-  return { list, partial: cur.some((x) => x === null), end, snaps: [...snaps].sort((a, b) => a - b) };
+  return { list, partial, end, snaps, states };
 }
 // Domestic SIGMETs (convective, severe icing and turbulence ...)
 async function loadSigmets() {
@@ -3213,6 +3249,7 @@ function modelHours(model, j, ms) {
   let i = 1;
   while (T[i][0] < ms) i++;
   const [t0, k0] = T[i - 1], [t1, k1] = T[i];
+  if (t1 === ms) return { ks: [[k1, 1]], est: false };          // exactly a forecast hour: used, gap before or not
   if (t1 - t0 > 3 * 3600000) return null;                      // a gap in the hours: not bridged
   const f = (ms - t0) / (t1 - t0);
   return { ks: [[k0, 1 - f], [k1, f]], est: false };
@@ -3427,21 +3464,29 @@ function areaIdx(fine, area, when) {
   });
   return [...idx].sort((x, y) => x - y);
 }
+// The advisories a "nothing found" summary speaks for (G-AIRMET, SIGMET, CWA) all loaded and reaching
+// time ms: SIGMETs and CWAs are only those in effect now (about 4 h and 2 h), G-AIRMETs reach their
+// last snapshot covered for every hazard (+90 min). cv: the run's coverage ({ gair, sig, cwa, gairEnd })
+function advisoriesCover(cv, ms, now) {
+  return !!(cv && cv.gair && cv.sig && cv.cwa) && Number.isFinite(ms) && ms <= cv.gairEnd && ms <= now + 4 * 3600000 && ms <= now + 2 * 3600000;
+}
 // Every advisory area along the route at the time you'd be there:
 // [{ kind, label, base, top, fzlFt, idx: [fine point indexes], src }] plus counts of what
 // couldn't be read (unread: { gair, sig, cwa }, alt: altitudes unreadable) and of points no
 // G-AIRMET snapshot covers (gairUncovered).
-// gair: { list, snaps: [snapshot times] }. G-AIRMET snapshots are every 3 h; a point uses the
-// snapshot nearest its time, within 90 min; a snapshot with no area for a hazard means none then
+// gair: { list, snaps: { hazard: [snapshot times] } }. G-AIRMET snapshots are every 3 h; a point uses
+// that hazard's snapshot nearest its time, within 90 min; a snapshot with no area for a hazard means none then
 // (an earlier snapshot's area is never carried forward).
 function hazardsAlong(fine, gair, sigs, cwas) {
   const out = [], unread = { gair: 0, sig: 0, cwa: 0 };
   let altBad = 0;
   const hz = { ICE: "ICE", "TURB-HI": "TURB", "TURB-LO": "TURB", IFR: "IFR", MT_OBSC: "MTN OBSC" };
-  const snaps = gair && Array.isArray(gair.snaps) ? gair.snaps : [];
-  const snapOf = (ms) => { let best = null, d = Infinity; for (const t of snaps) { const dd = Math.abs(t - ms); if (dd < d) { d = dd; best = t; } } return d <= 90 * 60000 ? best : null; };
-  const ptSnap = fine.map((p) => snapOf(p.ms));
-  out.gairUncovered = snaps.length ? ptSnap.filter((t) => t === null).length : 0;
+  // Snapshot times answered, for each hazard ({ ICE: [...], ... }); a point is covered only when every
+  // hazard has a snapshot near its time (no times anywhere: no G-AIRMETs at all, nothing to cover)
+  const sn = gair && gair.snaps && !Array.isArray(gair.snaps) ? gair.snaps : { ALL: gair && Array.isArray(gair.snaps) ? gair.snaps : [] };
+  const snapOf = (h, ms) => { const t0 = sn[h] || sn.ALL || []; let best = null, d = Infinity; for (const t of t0) { const dd = Math.abs(t - ms); if (dd < d) { d = dd; best = t; } } return d <= 90 * 60000 ? best : null; };
+  const anyTimes = Object.values(sn).some((t) => t.length);
+  out.gairUncovered = anyTimes ? fine.filter((p) => Object.keys(sn).some((h) => snapOf(h, p.ms) === null)).length : 0;
   const bands = {};
   for (const g of (gair && gair.list) || []) {
     if (!g || !hz[g.hazard]) continue;
@@ -3450,7 +3495,7 @@ function hazardsAlong(fine, gair, sigs, cwas) {
     let base = GAIR_HUNDREDS(g.base), top = GAIR_HUNDREDS(g.top);
     const fzl = GAIR_HUNDREDS(g.fzlbase);
     if (base === undefined || top === undefined || top === "FZL") { altBad++; base = 0; top = null; }
-    const at = (ms) => { const sn = snapOf(ms); return sn !== null && Math.abs(sn - vt) < 5 * 60000; };
+    const at = (ms) => { const t = snapOf(g.hazard, ms); return t !== null && Math.abs(t - vt) < 5 * 60000; };
     const idx = areaIdx(fine, area, at);
     if (!idx.length) continue;
     const k = `${g.hazard}|${base}|${top}`;
@@ -3819,7 +3864,7 @@ function hazardLines(ctx) {
   // Descent held high over terrain, then steeper than DESCENT_MAX_FPM to reach the field: said
   // (not when the profile is already below the terrain somewhere: that warning says what matters)
   const steep = tw && tw.c < 0 ? null : ctx.descSteep;
-  if (steep) out.push({ rank: 52, sev: "warn", text: `⛰️ Descent into ${disp(ctx.destId)}: ~${ftText(Math.round(steep / 50) * 50)} fpm needed after the terrain (held ${ftText(DESCENT_CLEAR_FT)} ft above it)` });
+  if (steep) out.push({ rank: 52, sev: "warn", text: `⛰️ Descent into ${disp(ctx.destId)}: ~${ftText(Math.round(steep / 50) * 50)} fpm needed after the terrain, beyond the ${ftText(DESCENT_MAX_FPM)} fpm planned (held ${ftText(DESCENT_CLEAR_FT)} ft above it)` });
   // More than one freezing level in the model (a warm layer aloft): freezing rain or drizzle possible
   const mf = fine.filter((p) => p.multiFrz);
   if (mf.length) { const st = nearSt(mf[0].s); out.push({ rank: 19, sev: "warn", text: `🌡️ Model: warm layer aloft with cloud${st ? ` near ${disp(st.id)}` : ""}: freezing rain/drizzle possible` }); }
@@ -4249,6 +4294,7 @@ try {
   const nwsData = guide.map((g) => g.nws);
   const pireps = await pirP;
   coverage.cwa = !!cwas;
+  const advisoryCovered = (ms) => advisoriesCover(coverage, ms, Date.now());
   // LAMP loaded but without a thunderstorm column: said, so no ⚡ isn't read as "no storms"
   const lampAll = guide.filter((g) => Array.isArray(g.lamp) && g.lamp.length);
   coverage.lampNoTs = lampAll.length > 0 && lampAll.every((g) => g.lamp.every((x) => x.nolp));
@@ -4328,7 +4374,10 @@ try {
           hz.add(h.src === "G-AIRMET" ? `${h.label} AIRMET` : h.label);
       }
       const unreadHz = Object.values(hzList.unread || {}).some((n) => n > 0) || hzList.altBad > 0 || hzList.gairUncovered > 0;
-      return { alt, min: pr.arrMin, ice: Math.round(ice), iceUnknown: Math.round(iceUnknown), terr, capped: pr.capped,
+      // Every advisory feed the summary speaks for (G-AIRMET, SIGMET, CWA) loaded and reaching this
+      // profile's own arrival time (review, Dec 2026: CWAs were left out)
+      const advOk = advisoryCovered(pr.msAt(D));
+      return { advOk, alt, min: pr.arrMin, ice: Math.round(ice), iceUnknown: Math.round(iceUnknown), terr, capped: pr.capped,
         ok: pr.stats.noWind === 0 && pr.stats.impossible === 0, hz: [...hz], o2: o2(pts), incomplete: unreadHz || iceUnknown > 0 };
     };
     const hiTerr = Math.max(e0, e1, ...terrain);
@@ -4341,7 +4390,7 @@ try {
     const tried = all.filter((x) => !x.capped && x.ok && !x.terr);
     if (tried.length && mine.ok) {
       const fast = tried.reduce((a, b) => (b.min < a.min ? b : a));
-      best = { mine, fast, lo: Math.min(...alts), hi: Math.max(...alts), hzComplete: coverage.gair && coverage.sig && !coverage.gairShort && !coverage.sigShort,
+      best = { mine, fast, lo: Math.min(...alts), hi: Math.max(...alts), hzComplete: fast.advOk,
         terrOut: all.filter((x) => x.terr).length };
     } else if (alts.length && mine.ok && all.every((x) => !x.ok || x.capped || x.terr)) {
       // None could be compared: said (never just left out)
@@ -4371,7 +4420,7 @@ try {
     `climb ${prof.climbMin.toFixed(1)} min, ETE ${prof.arrMin.toFixed(1)} min, passes ${prof.passes}${prof.converged ? "" : " (not settled)"}` +
     (fuel ? ` · fuel: taxi ${fuel.taxi} + climb ${fuel.climb.toFixed(1)} + cruise ${fuel.cruise.toFixed(1)} + descent ${fuel.descent.toFixed(1)} = ${fuel.total.toFixed(1)} gal; ` +
       `start ${fuel.start}${fuel.assumedFull ? " (full tanks assumed)" : ""}, lands ${fuel.land.toFixed(1)}, reserve ${fuel.resMin} min = ${fuel.resGal.toFixed(1)} gal` : " · fuel: can't compute"));
-  const hzComplete = coverage.gair && coverage.sig && !coverage.gairShort && !coverage.sigShort && coverage.model;
+  const hzComplete = advisoryCovered(arrMs0) && coverage.model;
   widget = buildRoute({ D, prof, fine, mpts, model, terrain, hazards, topFt, stations: stations.length ? stations : [{ id: A.id, s: 0, end: true, cat: { cat: "UNK" } }, { id: B.id, s: D, end: true, cat: { cat: "UNK" } }],
     frz, eteMin: (arrMs - P.depMs) / 60000, hzComplete, coverage, pireps: pireps ? pireps.list : [], best, terrWarn, descSteep: prof.stats.descSteepFpm > 0 ? prof.stats.descSteepFpm : null, destId: B.id, o2: o2(fine), wstat, fuel, vfr, limits, cruiseFlags, paSrc, approx: !prof.converged,
     depText: `${P.depGiven ? "Dep" : "Dep now"} ${clockText(P.depMs)}`, arrText: wstat.noProgress ? "Arr: can't compute (wind ≥ airspeed)" : `Arr ~${clockText(arrMs)} ${zone(arrMs)}` });

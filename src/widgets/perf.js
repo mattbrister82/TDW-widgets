@@ -171,7 +171,12 @@ function runwayEnds() {
         elev: Array.isArray(r.elev) ? r.elev.map((v) => (num(v) !== null && num(v) > -1500 && num(v) < 15000 ? num(v) : null)) : [null, null] }));
     return ends;
   }
-  for (const r of (SITE.raw && SITE.raw.runways) || []) {
+  // Online feed: a malformed record (null, not an object) is counted and skipped; the valid runways
+  // are kept and the footer says some records were unusable (as the shared reader does)
+  const raw = SITE.raw && SITE.raw.runways;
+  if (raw !== undefined && raw !== null && !Array.isArray(raw)) SITE.rwyPartial = true;
+  for (const r of Array.isArray(raw) ? raw : []) {
+    if (!r || typeof r !== "object") { SITE.rwyPartial = true; continue; }
     const parts = String(r.id || "").split("/").map((p) => p.trim());
     const m = parts.map((p) => p.match(/^(\d{1,2})[LRC]?$/));
     const len = num((String(r.dimension || "").match(/(\d{3,5})\s*x/i) || [])[1]);
@@ -809,6 +814,7 @@ function keyNotes(ctx) {
   if (!rwyVerified()) n.push("rwy data approx");
   if (SITE.notCompared && SITE.notCompared.length) n.push(`${SITE.notCompared.join(",")} not evaluated`);
   else if (b && !b.slopeKnown) n.push("slope unknown");
+  if (!SITE.known && SITE.rwyPartial) n.push("some rwy records unusable");
   if (SITE.known && SITE.known.note) n.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits" : SITE.known.note.replace(" (use NIGHT)", ""));
   if (b && b.creditCapped) n.push("credit capped");
   if (ctx.defaultWeight) n.push("wt assumed");
@@ -879,6 +885,7 @@ function footer(w, ctx) {
   if (ctx.stale) notes.push("cached wx");
   if (SITE.known && SITE.known.note) notes.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits applied" : SITE.known.note);
   if (!SITE.known) notes.push("rwy data approx: no slope or displaced thresholds");
+  if (!SITE.known && SITE.rwyPartial) notes.push("some rwy records unusable");
   else if (!rwyVerified()) notes.push(!SITE.known.offline ? "rwy record not checked recently"
     : SITE.known.source === "faa" ? `rwy data FAA ${SITE.known.faaCycle || ""} via Airport Directory: not verified`.replace("  ", " ")
     : "rwy data from Airport Directory: not verified");

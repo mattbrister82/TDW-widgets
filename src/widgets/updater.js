@@ -178,6 +178,14 @@ function writeOne(F, n, text) {
   F.fm.writeString(f, code);
   if (F.fm.readString(f) !== code) throw new Error(`${n} not written`);
 }
+// One script put back exactly as saved: its saved text, icon and color lines included (review, Dec 2026:
+// a failed write can leave a file without its header, and the normal writer would copy that missing
+// header). Read back and compared with the saved text.
+function restoreOne(F, n, text) {
+  const f = F.script(n);
+  F.fm.writeString(f, text);
+  if (F.fm.readString(f) !== text) throw new Error(`${n} not restored`);
+}
 // Writes scripts, the updater itself last; the lock renewed before each. On failure the error
 // carries done: the scripts already (or perhaps half) written.
 function writeScripts(F, bodies, beat) {
@@ -192,14 +200,14 @@ function writeScripts(F, bodies, beat) {
   }
   return done;
 }
-// Puts scripts back as they were: each name from `before` ({name: text}); a name not in it didn't
-// exist before, so it's removed. Never stops at the first failure: { done, failed }.
+// Puts scripts back as they were: each name from `before` ({name: full saved text}), written exactly as
+// saved; a name not in it didn't exist before, so it's removed. Never stops at the first failure: { done, failed }.
 function putBack(F, before, names, beat) {
   const done = [], failed = [];
   for (const n of names) {
     try {
       beat();
-      if (Object.prototype.hasOwnProperty.call(before, n)) writeOne(F, n, before[n]);
+      if (Object.prototype.hasOwnProperty.call(before, n)) restoreOne(F, n, before[n]);
       else if (F.fm.fileExists(F.script(n))) {
         F.fm.remove(F.script(n));
         if (F.fm.fileExists(F.script(n))) throw new Error(`${n} not removed`);

@@ -8,7 +8,7 @@ import { loadCore, DateFormatter, Color } from "./load-core.mjs";
 const W = "widgets/perf.js";
 const load = (param) => loadCore(["core/airport.js",
   { file: W, from: "// ---------- Settings ----------", to: "// ---------- Widget ----------" }],
-  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY"],
+  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds"],
   { DateFormatter, Color, args: { widgetParameter: param }, config: { runsInWidget: false } });
 
 // Calm, 20 °C, altimeter 1013.25 hPa at a sea-level field: pressure altitude ~0, AFM SL/20 °C row
@@ -166,4 +166,21 @@ test("ROLL mode with declared distances: ground roll vs TORA, 50 ft vs TODA stil
   assert.equal(f.ends[0].invalid, true);
   const g = run(P, { ...ld, tora: [3000, 3000], toda: [3000, 3000] }).ends[0];
   assert.equal(g.to.pct, g.to.rollPct); assert.equal(g.obsTight, true);       // 50 ft 96%: never green
+});
+
+// Review finding (Dec 2026): in the online fallback, a valid runway followed by null threw a TypeError
+// and lost the valid runway. Malformed records are skipped and said ("some rwy records unusable").
+test("online runway feed: a null record is skipped, the valid runway kept, partial data flagged", () => {
+  const P = load("");
+  const site = { lat: 35, lon: -101, elevFt: 0, magVarEast: 0, runways: [], exact: false,
+    raw: { runways: [{ id: "18/36", dimension: "6000 x 100", surface: "ASPH" }, null, 7] } };
+  P.setSite(site);
+  const ends = P.runwayEnds();
+  assert.deepEqual([...ends.map((e) => e.id)], ["18", "36"]);
+  assert.equal(site.rwyPartial, true);
+  // All well-formed: not flagged
+  const ok = { ...site, raw: { runways: [{ id: "18/36", dimension: "6000 x 100", surface: "ASPH" }] }, rwyPartial: false };
+  P.setSite(ok);
+  assert.equal(P.runwayEnds().length, 2);
+  assert.equal(ok.rwyPartial, false);
 });

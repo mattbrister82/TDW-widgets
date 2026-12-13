@@ -389,3 +389,21 @@ test("release.json refused: duplicate, case-duplicate, unexpected or unsafe name
     fs.rmSync(root, { recursive: true });
   }
 });
+
+// Review finding (Dec 2026): a failed write that truncated a script's header (icon and color lines)
+// was rolled back with the normal writer, which copied the missing header from the damaged file
+test("a failed write that cut off a script's header: rollback restores the saved text, icon and color included", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102);
+  await run(root, { releases: [r1] });
+  for (const n of NAMES) fs.writeFileSync(path.join(root, `${n}.js`), META("deep-green") + read(root, n));
+  // The 2nd script write leaves a half-written file with no header, then fails
+  let n = 0;
+  const a = await run(root, { releases: [r1, r2] }, { failWrite: (p) => {
+    if (!(path.dirname(p) === root && p.endsWith(".js")) || ++n !== 2) return false;
+    fs.writeFileSync(p, "// half-written body, header gone\n");
+    return true;
+  } });
+  assert.equal(a[0].title, "Update failed", a[0].message); assert.match(a[0].message, /Your scripts weren't changed/);
+  for (const k of NAMES) assert.equal(read(root, k), META("deep-green") + r1.files[`scripts/${k}.js`], k);
+  fs.rmSync(root, { recursive: true });
+});

@@ -16,6 +16,9 @@ const SCRIPTS = {
   Garbage: `process.stdout.write("not a case record\\n"); process.exit(0);`,
   NoWidget: `Script.complete();`,
   Hang: `setInterval(() => {}, 1000); await new Promise(() => {});`,
+  // Output much larger than a pipe's buffer, and a timer left pending: the record must arrive whole
+  // and the harness must still exit (review, Dec 2026: output lost when exiting straight after write)
+  Big: `const w = new ListWidget(); for (let i = 0; i < 4000; i++) w.addText("line " + i + " " + "x".repeat(40)); Script.setWidget(w); setTimeout(() => {}, 600000); Script.complete();`,
 };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-runner-"));
 const dirs = { scripts: path.join(tmp, "scripts"), snaps: path.join(tmp, "snapshots") };
@@ -56,4 +59,11 @@ for (const [name, why] of Object.entries(failures)) {
 test("a filter that matches no case is an error", () => {
   const r = run("no-such-case");
   assert.equal(r.status, 1); assert.match(r.stderr, /No case name contains/);
+});
+
+test("a large record with a timer left pending arrives whole, and the harness still exits", () => {
+  assert.equal(run("--update", "big").status, 0);
+  const t = fs.readFileSync(snap("big"), "utf8");
+  assert.match(t, /line 3999 x{40}/);
+  assert.equal(run("big").status, 0);
 });
