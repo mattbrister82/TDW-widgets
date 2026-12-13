@@ -16,7 +16,7 @@ case route-large-tdw-snl-10500-openmeteo-backoff: TDW Route, large, Parameter "T
   "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Not checked: no model data (clouds, icing est., winds) · terrain: 97 of 97 points unknown"  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "⚠️ Open-Meteo limit reached (hourly): asked again after 8:40 PM. ⚠️ didn't load: model, terrain. Data: Model (reused ≤1 h) · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #FBBF77; lines 3}
+  "⚠️ Open-Meteo limit reached (hourly): asked again after 8:40 PM. ⚠️ didn't load: model, terrain. Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #FBBF77; lines 3}
 drawing #1: 271 calls, sha1 e53897edc435
   text "SFC"
   text "5k"

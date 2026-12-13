@@ -119,6 +119,12 @@ export const CASES = [
   // A second refresh (iPhone, 10 Dec 2026): terrain and model come from the saved copies, so
   // Open-Meteo is asked nothing at all
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "second-refresh", runs: 2 }),
+  // A refresh 20 min later: SIGMET, CWA, METAR and PIREP asked again; TAF, G-AIRMET, LAMP, MOS, NWS,
+  // model and terrain reused (owner's windows, 12 Dec 2026), and their age said
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "refresh-20min", runs: 2, gapMin: 20 }),
+  // The Mesonet too slow to answer before the widget's time ends (long routes, iPad 12 Dec 2026):
+  // LAMP and GFS MOS said "out of time", the rest of the widget complete
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "mesonet-slow", slowHosts: { "mesonet.agron.iastate.edu": 40000 } }),
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "openmeteo-backoff",
     files: { "route-cache/openmeteo-limit.json": JSON.stringify({ until: Date.parse(NOW) + 40 * 60000, reason: "Hourly API request limit exceeded. Please try again in the next hour.", t: Date.parse(NOW) - 20 * 60000 }) } }),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),

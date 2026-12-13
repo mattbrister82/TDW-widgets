@@ -18,10 +18,12 @@ const C = CASES.find((c) => c.name === caseName);
 if (!C) { console.error(`no case named ${caseName}`); process.exit(2); }
 
 // ---------- Clock: starts at the case's time and runs at normal speed ----------
+// C.gapMin: minutes the clock moves on between runs (see C.runs)
 const RealDate = Date, t0 = RealDate.now(), base = RealDate.parse(C.now);
+let skip = 0;
 class FakeDate extends RealDate {
-  constructor(...a) { if (a.length) super(...a); else super(base + (RealDate.now() - t0)); }
-  static now() { return base + (RealDate.now() - t0); }
+  constructor(...a) { if (a.length) super(...a); else super(base + skip + (RealDate.now() - t0)); }
+  static now() { return base + skip + (RealDate.now() - t0); }
 }
 globalThis.Date = FakeDate;
 
@@ -142,7 +144,9 @@ class Request {
   constructor(url) { this.url = url; this.method = "GET"; this.headers = {}; this.timeoutInterval = 60; this.response = null; }
   async _get() {
     requests.push(`${this.method} ${this.url}`);
-    await new Promise((r) => setTimeout(r, C.delayMs || 5));
+    // C.slowHosts: { host: ms } answers from these hosts take this long (e.g. a slow Mesonet)
+    const slow = C.slowHosts && Object.entries(C.slowHosts).find(([h]) => this.url.includes(`//${h}/`));
+    await new Promise((r) => setTimeout(r, slow ? slow[1] : C.delayMs || 5));
     const a = respond(this.url, this.body);
     if (!a) { unanswered.push(this.url); throw new Error("The Internet connection appears to be offline."); }
     this.response = { statusCode: a.status, headers: {} };
@@ -179,7 +183,7 @@ let crash = null;
 // C.runs: run the script this many times on the same saved files (e.g. a refresh that reuses saved
 // data); only the last run is recorded
 for (let run = 1; run <= (C.runs || 1); run++) {
-  if (run > 1) { requests.length = 0; drawings.length = 0; log.length = 0; unanswered.length = 0; shown = null; crash = null; }
+  if (run > 1) { skip += (C.gapMin || 0) * 60000; requests.length = 0; drawings.length = 0; log.length = 0; unanswered.length = 0; shown = null; crash = null; }
   try { await new (Object.getPrototypeOf(async function () {}).constructor)("console", code)(G.console); }
   catch (e) { crash = String(e && e.stack || e).split("\n").slice(0, 3).join(" | "); }
 }

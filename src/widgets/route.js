@@ -101,6 +101,10 @@ const END_ZONE_NM = 3;            // within this of the destination: the approac
 const DEFAULT_ALT_FT = 12000;    // when Parameter gives no altitude (shown as assumed)
 const CORRIDOR_NM = 25;          // weather stations this close to the route line are used
 const MAX_STATIONS = 10;         // stations in the surface strip (departure and destination included)
+// Saved copies used without asking again while younger than this (hours), by how often each source is
+// updated (owner, 12 Dec 2026): a refresh that runs out of time keeps what it got, and the next one
+// fills in the rest instead of starting over. Ages show in the footer when a copy is older.
+const FRESH_H = { sigmet: 10 / 60, cwa: 10 / 60, metar: 10 / 60, pirep: 0.25, taf: 0.5, gairmet: 0.5, lamp: 1, nws: 1, mos: 3, model: 1 };
 const MODEL_POINTS = 16;         // fewest points along the route for model clouds, temperatures and winds
 const MODEL_MAX_POINTS = 32;     // most (one request; ~1 MB answer at 32 points and 48 hours)
 const MODEL_SPACING_NM = 40;     // wanted spacing: long routes get more points, up to the most
@@ -586,7 +590,7 @@ async function loadGairmets(key, pts, arrMs) {
     // Snapshot 0's time: validTime minus the forecast hour when given, else the earliest time
     const f0 = d.map((x) => { const v = Date.parse(x && x.validTime), f = num(x && (x.forecast ?? x.forecastHour)); return Number.isFinite(v) && f !== null ? v - f * 3600000 : null; }).filter((v) => v !== null);
     return { list: d.filter(near), times: [...new Set(vts)], base: f0.length ? Math.min(...f0) : vts.length ? Math.min(...vts) : null };
-  }, (x) => !!x && Array.isArray(x.list) && Array.isArray(x.times));
+  }, (x) => !!x && Array.isArray(x.list) && Array.isArray(x.times), FRESH_H.gairmet);
   const cur = await Promise.all(kinds.map((h) => one(h, 0)));
   const list = cur.filter(Boolean).flatMap((x) => x.list);
   const all = cur.filter(Boolean).flatMap((x) => x.times);
@@ -610,11 +614,11 @@ async function loadGairmets(key, pts, arrMs) {
 }
 // Domestic SIGMETs (convective, severe icing and turbulence ...)
 async function loadSigmets() {
-  return withCache("sigmet", "all", ROUTE_CACHE_HOURS, () => getJSON("https://aviationweather.gov/api/data/airsigmet?format=json&type=sigmet"), Array.isArray);
+  return withCache("sigmet", "all", ROUTE_CACHE_HOURS, () => getJSON("https://aviationweather.gov/api/data/airsigmet?format=json&type=sigmet"), Array.isArray, FRESH_H.sigmet);
 }
 // Center Weather Advisories (short-notice warnings from the ARTCCs)
 async function loadCwas() {
-  return withCache("cwa", "all", ROUTE_CACHE_HOURS, () => getJSON("https://aviationweather.gov/api/data/cwa?format=json"), Array.isArray);
+  return withCache("cwa", "all", ROUTE_CACHE_HOURS, () => getJSON("https://aviationweather.gov/api/data/cwa?format=json"), Array.isArray, FRESH_H.cwa);
 }
 // PIREPs (last 2 h) around a few stations along the route: the feed searches by station and distance.
 // Reports kept: icing or turbulence, with a position and altitude, within the corridor.
@@ -639,7 +643,7 @@ function pirepOf(p) {
 }
 async function loadPireps(centers, key, fine) {
   const parts = await Promise.all(centers.map((c, i) => withCache(`pirep-${i}`, `${key}-${c.id}-${c.r}`, 1,
-    () => getJSON(`https://aviationweather.gov/api/data/pirep?id=${c.id}&distance=${c.r}&age=2&format=json`), Array.isArray)));
+    () => getJSON(`https://aviationweather.gov/api/data/pirep?id=${c.id}&distance=${c.r}&age=2&format=json`), Array.isArray, FRESH_H.pirep)));
   const all = parts.filter(Boolean).flat().filter((x) => x && typeof x === "object");
   const read = all.map(pirepOf).filter(Boolean);
   const seen = new Set(), list = [];
@@ -679,7 +683,7 @@ async function loadStations(pts, key, extraIds = []) {
     const url = `https://aviationweather.gov/api/data/${kind}?${ids ? `ids=${ids}` : `bbox=${b}`}&format=json`;
     return getJSON(url, 6).catch((e) => (remainingS() > 12 ? new Promise((r) => Timer.schedule(800, false, r)).then(() => getJSON(url, 5)) : Promise.reject(e)));
   };
-  const m = await Promise.all(boxes.map((b, i) => withCache(`metar-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("metar", b), Array.isArray)));
+  const m = await Promise.all(boxes.map((b, i) => withCache(`metar-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("metar", b), Array.isArray, FRESH_H.metar)));
   // TAFs by station (one request for the whole corridor, instead of one per box): the reporting
   // stations near the route, plus both airports. A box whose METARs didn't load: its TAFs by box.
   const ids = new Set(extraIds);
@@ -691,8 +695,8 @@ async function loadStations(pts, key, extraIds = []) {
   const list = [...ids].sort(), chunks = [];
   for (let i = 0; i < list.length; i += 30) chunks.push(list.slice(i, i + 30).join(","));
   const t = await Promise.all([
-    ...chunks.map((c, i) => withCache(`taf-${i}`, `${key}-${c}`, ROUTE_CACHE_HOURS, () => once("taf", null, c), Array.isArray)),
-    ...boxes.map((b, i) => (m[i] === null ? withCache(`taf-b${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("taf", b), Array.isArray) : [])),
+    ...chunks.map((c, i) => withCache(`taf-${i}`, `${key}-${c}`, ROUTE_CACHE_HOURS, () => once("taf", null, c), Array.isArray, FRESH_H.taf)),
+    ...boxes.map((b, i) => (m[i] === null ? withCache(`taf-b${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("taf", b), Array.isArray, FRESH_H.taf) : [])),
   ]);
   return { metars: m.flat().filter(Boolean), tafs: t.flat().filter(Boolean), partial: [...m, ...t].some((x) => x === null) };
 }
@@ -773,7 +777,7 @@ async function loadMos1(model, id) {
       await new Promise((r) => Timer.schedule(700, false, r));
       return get();
     }
-  }, Array.isArray, model === "LAV" ? 1.5 : 3);   // saved runs reused for a while (new runs every 1-6 h)
+  }, Array.isArray, model === "LAV" ? FRESH_H.lamp : FRESH_H.mos);   // saved runs reused while current
 }
 // The forecast nearest a time, if close enough (LAMP hourly: 40 min; MOS 3-hourly: 100 min)
 function seriesAt(series, ms, tolMin) { const p = seriesItem(series, ms, tolMin); return p ? p.cat : null; }
@@ -794,7 +798,13 @@ function nwsLayer(props, name) {
     .filter((x) => Number.isFinite(x.s) && x.v !== null && x.e > lo && x.s < hi);
 }
 const nwsAt = (layer, ms) => { const x = layer.find((p) => ms >= p.s && ms < p.e); return x ? x.v : null; };
-async function loadNws(st) {
+// Each station's grid asked for once per run (started early, used later)
+const NWS_MEMO = new Map();
+function loadNws(st) {
+  if (!NWS_MEMO.has(st.id)) NWS_MEMO.set(st.id, loadNws1(st));
+  return NWS_MEMO.get(st.id);
+}
+async function loadNws1(st) {
   // Grid location for this spot: saved for good (the grid doesn't move)
   const grid = await withCache(`nwspt-${st.id}`, `${st.lat.toFixed(3)},${st.lon.toFixed(3)}`, 24 * 365, async () => {
     const req = new Request(`https://api.weather.gov/points/${st.lat.toFixed(4)},${st.lon.toFixed(4)}`);
@@ -810,7 +820,7 @@ async function loadNws(st) {
     const d = await req.loadJSON();
     const p = d && d.properties;
     return p ? { sky: nwsLayer(p, "skyCover") } : null;
-  }, (x) => !!x && Array.isArray(x.sky) && x.sky.length > 0, 1.5);
+  }, (x) => !!x && Array.isArray(x.sky) && x.sky.length > 0, FRESH_H.nws);
 }
 // NWS at a time: a flight category when the grid has ceiling and visibility; else sky cover only
 function nwsCat(n, ms) {
@@ -1494,7 +1504,12 @@ function buildRoute(ctx) {
   // pressure altitude when no altimeter setting was found
   // Open-Meteo limit reached: said, with when it's asked again
   const omNote = OM_LIMIT ? `⚠️ Open-Meteo limit reached${omKind(OM_LIMIT.reason) ? ` (${omKind(OM_LIMIT.reason)})` : ""}: asked again after ${clockText(OM_LIMIT.until)}. ` : "";
-  rtxt(w, `${omNote}${srcNote}Data: Model (reused ≤1 h) · G-AIRMET/SIGMET · TAF · LAMP/MOS/NWS (reused ≤3 h) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length || OM_LIMIT ? R.warn : R.faint, OM_LIMIT ? 3 : 2);
+  // Saved copies reused this run without asking again: the oldest one's age said (terrain and grid
+  // positions don't change, so they aren't counted)
+  const reusedAges = Object.entries(SOURCES).filter(([k, v]) => v === "reused" && !/^(terrain|nwspt)/.test(k)).map(([k]) => Number(SOURCE_AGE[k]) || 0);
+  const reusedMax = reusedAges.length ? Math.max(...reusedAges) : 0;
+  const reusedTxt = reusedMax >= 60000 ? `; this refresh reused copies up to ${reusedMax >= 3600000 ? `${(reusedMax / 3600000).toFixed(1).replace(/\.0$/, "")} h` : `${Math.round(reusedMax / 60000)} min`} old` : "";
+  rtxt(w, `${omNote}${srcNote}Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length || OM_LIMIT ? R.warn : R.faint, OM_LIMIT ? 3 : 2);
   return w;
 }
 
@@ -1519,13 +1534,13 @@ function sourceNote(sources, ages = {}) {
   const src = Object.entries(sources).filter(([, v]) => v !== "live" && v !== "reused");
   const NAMES = { stations: "METAR/TAF", cwa: "CWA", pirep: "PIREP", gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model", lamp: "LAMP", mos: "GFS MOS", nws: "NWS" };
   const grp = (st) => [...new Set(src.filter(([, v]) => v === st).map(([k]) => NAMES[k.replace(/-.*$/, "")] || k))];
-  const cached = grp("cached"), failed = grp("failed"), both = cached.filter((n) => failed.includes(n));
+  const cached = grp("cached"), failed = grp("failed"), both = cached.filter((n) => failed.includes(n)), time = grp("time").filter((n) => !failed.includes(n));
   const onlyC = cached.filter((n) => !both.includes(n)), onlyF = failed.filter((n) => !both.includes(n));
   const oldest = Math.max(0, ...src.filter(([, v]) => v === "cached").map(([k]) => Number(ages[k]) || 0));
   const ageTxt = oldest >= 3600000 ? ` (up to ${Math.round(oldest / 3600000)} h old)` : oldest >= 60000 ? ` (up to ${Math.round(oldest / 60000)} min old)` : "";
   return src.length ? `⚠️ ${[onlyC.length ? `saved copy${ageTxt}: ${onlyC.join(", ")}` : "",
     both.length ? `${both.join(", ")}: part saved copy, part didn't load` : "",
-    onlyF.length ? `didn't load: ${onlyF.join(", ")}` : ""].filter(Boolean).join(" · ")}${failed.some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}. ` : "";
+    onlyF.length ? `didn't load: ${onlyF.join(", ")}` : "", time.length ? `out of time: ${time.join(", ")}` : ""].filter(Boolean).join(" · ")}${time.length || failed.some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}. ` : "";
 }
 
 // ---------- Run ----------
@@ -1603,7 +1618,71 @@ try {
   const part = (p, name) => withTimeout(p, Math.max(1, remainingS() - 3)).catch((e) => { console.log(`${name}: ${e}`); SOURCES[name] = SOURCES[name] || "failed"; return null; });
   // LAMP and GFS MOS for the airports you named that report weather start as soon as the reports
   // are in (the stations along the way are chosen later)
+  // Weather stations in the corridor, spread along the route; departure and destination always.
+  // Picked as soon as the station list is in (only the route's shape is needed), so their LAMP, MOS
+  // and NWS requests start then, alongside the model and terrain (owner, 12 Dec 2026)
+  const pickStations = (sta) => {
+    const byId = {};
+    for (const m of sta.metars) if (m && /^[A-Z0-9]{3,4}$/.test(String(m.icaoId || "")) && posOk(m.lat, m.lon) && usableAge(m, OBS_MAX_AGE_MINUTES)) {
+      const o = byId[m.icaoId] = byId[m.icaoId] || { id: m.icaoId, lat: num(m.lat), lon: num(m.lon) };
+      if (!o.m || reportAgeMin(m) < reportAgeMin(o.m)) o.m = m;
+    }
+    for (const t of sta.tafs) if (t && /^[A-Z0-9]{3,4}$/.test(String(t.icaoId || "")) && posOk(t.lat, t.lon)) {
+      const c = cleanGroups(t);
+      if (!tafUsable(c)) continue;
+      const o = byId[t.icaoId] = byId[t.icaoId] || { id: t.icaoId, lat: num(t.lat), lon: num(t.lon) };
+      if (!o.taf || (Date.parse(c.issueTime) || 0) > (Date.parse(o.taf.issueTime) || 0)) o.taf = c;
+    }
+    const cand = Object.values(byId).map((o) => {
+      let best = Infinity, s = 0;
+      for (const p of fine) { const d = distNm(o, p); if (d < best) { best = d; s = p.s; } }
+      return { ...o, d: best, s };
+    }).filter((o) => o.d <= CORRIDOR_NM);
+    // The airport's own weather only when the ID matches; another station nearby is a named stand-in
+    const isEnd = (o, ap) => [ap.id, shortId(ap.id)].includes(o.id) || o.id === `K${shortId(ap.id)}`;
+    // An airport with no weather of its own (e.g. TDW): the nearest one with a TAF or METAR within
+    // 15 nm stands in for it (as the other TDW widgets use AMA for TDW), and is named in the strip
+    const stand = (ap) => cand.filter((o) => (o.taf || o.m) && distNm(o, ap) <= 15).sort((x, y) => distNm(x, ap) - distNm(y, ap))[0];
+    // The airports you name (both ends and any waypoints) are always in the strip
+    const ends = aps.map((ap) => { const own = cand.find((o) => isEnd(o, ap)); if (own) return own; const sb = stand(ap); return sb ? { ...sb, via: sb.id } : null; });
+    const bins = Math.max(3, MAX_STATIONS - aps.length), picked = [];
+    const nearFixed = (o) => apS.some((s0, k) => k && k < aps.length - 1 && Math.abs(o.s - s0) < D / (bins + 1) / 2);
+    for (let b = 0; b < bins; b++) {
+      const lo = (D * (b + 0.5)) / (bins + 1), hi = (D * (b + 1.5)) / (bins + 1);
+      const inBin = cand.filter((o) => o.s >= lo && o.s < hi && !ends.includes(o) && !nearFixed(o) && (o.taf || o.m));
+      inBin.sort((x, y) => (y.taf ? 1 : 0) - (x.taf ? 1 : 0) || x.d - y.d);
+      if (inBin[0]) picked.push(inBin[0]);
+    }
+    const pk = picked.filter((o) => !ends.some((e) => e && e.id === o.id));     // a stand-in isn't listed twice
+    const fixed = aps.map((ap, k) => {
+      const e = ends[k], flag = { s: apS[k], end: k === 0 || k === aps.length - 1, wp: k > 0 && k < aps.length - 1 };
+      return e ? { ...e, id: e.via ? ap.id : e.id, ...flag } : { id: ap.id, none: true, ...flag };
+    });
+    return [...fixed, ...pk].sort((x, y) => x.s - y.s);
+  };
+  // PIREPs: searched around up to 6 reporting stations spread along the route
+  const pirCenters = (sta) => {
+    const nPir = Math.min(6, Math.max(1, Math.ceil(D / 200)));
+    const pool = sta ? sta.metars.filter((m) => m && /^[A-Z0-9]{3,4}$/.test(String(m.icaoId || "")) && posOk(m.lat, m.lon)).map((m) => ({ id: m.icaoId, lat: num(m.lat), lon: num(m.lon) })) : [];
+    if (!pool.length) aps.forEach((a) => pool.push({ id: a.id, lat: a.lat, lon: a.lon }));
+    return Array.from({ length: nPir }, (_, k) => {
+      const c = pointAt(((k + 0.5) * D) / nPir);
+      const near = pool.reduce((a, b) => (distNm(b, c) < distNm(a, c) ? b : a));
+      return { id: near.id, r: Math.ceil((D / nPir / 2 + CORRIDOR_NM + distNm(near, c)) * 1.2 + 10) };
+    });
+  };
+  let PIR_EARLY = null;   // PIREPs asked for as soon as the stations are in (before LAMP/MOS/NWS)
   const staP = loadStations(fine, key, aps.map((a) => a.id));
+  // Guidance for the picked stations started now: LAMP for all, then GFS MOS (3 Mesonet requests at
+  // a time), and the NWS grids; the same requests are used later (asked once per run)
+  staP.then((sta) => {
+    if (!sta || RUN_DONE) return;
+    try { PIR_EARLY = loadPireps(pirCenters(sta), key, fine); PIR_EARLY.catch(() => null); } catch (e) { console.log(`pirep: ${e}`); }
+    let early = [];
+    try { early = pickStations(sta).filter((st) => !st.none); } catch (e) { console.log(`stations: ${e}`); return; }
+    for (const model of ["LAV", "GFS"]) early.forEach((st) => loadMos(model, st.via || st.id).catch(() => null));
+    early.filter((st) => posOk(st.lat, st.lon)).slice(0, 2).forEach((st) => loadNws(st).catch(() => null));
+  }).catch(() => null);
   staP.then((sta) => {
     const has = (id) => sta && Array.isArray(sta.metars) && sta.metars.some((m) => m && m.icaoId === id);
     for (const model of ["LAV", "GFS"]) aps.forEach((a) => { if (has(a.id)) loadMos(model, a.id).catch(() => null); });
@@ -1692,46 +1771,10 @@ try {
     terrSpacing: D / (fineN - 1), corridorMissing,
     elevEst: [A, B].filter((a) => a.elevEst).map((a) => disp(a.id)),
     apOld: aps.filter((a) => Number.isFinite(a.updated) && Date.now() - a.updated > 365 * 86400000).map((a) => disp(a.id)) };
-  // Weather stations in the corridor, spread along the route; departure and destination always
+  // Weather stations in the corridor (picked above as soon as the stations were in)
   const stations = [];
   if (sta) {
-    const byId = {};
-    for (const m of sta.metars) if (m && /^[A-Z0-9]{3,4}$/.test(String(m.icaoId || "")) && posOk(m.lat, m.lon) && usableAge(m, OBS_MAX_AGE_MINUTES)) {
-      const o = byId[m.icaoId] = byId[m.icaoId] || { id: m.icaoId, lat: num(m.lat), lon: num(m.lon) };
-      if (!o.m || reportAgeMin(m) < reportAgeMin(o.m)) o.m = m;
-    }
-    for (const t of sta.tafs) if (t && /^[A-Z0-9]{3,4}$/.test(String(t.icaoId || "")) && posOk(t.lat, t.lon)) {
-      const c = cleanGroups(t);
-      if (!tafUsable(c)) continue;
-      const o = byId[t.icaoId] = byId[t.icaoId] || { id: t.icaoId, lat: num(t.lat), lon: num(t.lon) };
-      if (!o.taf || (Date.parse(c.issueTime) || 0) > (Date.parse(o.taf.issueTime) || 0)) o.taf = c;
-    }
-    const cand = Object.values(byId).map((o) => {
-      let best = Infinity, s = 0;
-      for (const p of fine) { const d = distNm(o, p); if (d < best) { best = d; s = p.s; } }
-      return { ...o, d: best, s };
-    }).filter((o) => o.d <= CORRIDOR_NM);
-    // The airport's own weather only when the ID matches; another station nearby is a named stand-in
-    const isEnd = (o, ap) => [ap.id, shortId(ap.id)].includes(o.id) || o.id === `K${shortId(ap.id)}`;
-    // An airport with no weather of its own (e.g. TDW): the nearest one with a TAF or METAR within
-    // 15 nm stands in for it (as the other TDW widgets use AMA for TDW), and is named in the strip
-    const stand = (ap) => cand.filter((o) => (o.taf || o.m) && distNm(o, ap) <= 15).sort((x, y) => distNm(x, ap) - distNm(y, ap))[0];
-    // The airports you name (both ends and any waypoints) are always in the strip
-    const ends = aps.map((ap) => { const own = cand.find((o) => isEnd(o, ap)); if (own) return own; const sb = stand(ap); return sb ? { ...sb, via: sb.id } : null; });
-    const bins = Math.max(3, MAX_STATIONS - aps.length), picked = [];
-    const nearFixed = (o) => apS.some((s0, k) => k && k < aps.length - 1 && Math.abs(o.s - s0) < D / (bins + 1) / 2);
-    for (let b = 0; b < bins; b++) {
-      const lo = (D * (b + 0.5)) / (bins + 1), hi = (D * (b + 1.5)) / (bins + 1);
-      const inBin = cand.filter((o) => o.s >= lo && o.s < hi && !ends.includes(o) && !nearFixed(o) && (o.taf || o.m));
-      inBin.sort((x, y) => (y.taf ? 1 : 0) - (x.taf ? 1 : 0) || x.d - y.d);
-      if (inBin[0]) picked.push(inBin[0]);
-    }
-    const pk = picked.filter((o) => !ends.some((e) => e && e.id === o.id));     // a stand-in isn't listed twice
-    const fixed = aps.map((ap, k) => {
-      const e = ends[k], flag = { s: apS[k], end: k === 0 || k === aps.length - 1, wp: k > 0 && k < aps.length - 1 };
-      return e ? { ...e, id: e.via ? ap.id : e.id, ...flag } : { id: ap.id, none: true, ...flag };
-    });
-    const list = [...fixed, ...pk].sort((x, y) => x.s - y.s);
+    const list = pickStations(sta);
     for (const st of list) {
       if (st.m) st.obs = obsOf({ ...st.m, _source: st.id });
       const f = fine.reduce((a, b) => (Math.abs(b.s - st.s) < Math.abs(a.s - st.s) ? b : a));
@@ -1739,16 +1782,7 @@ try {
       stations.push(st);
     }
   }
-  // PIREPs: searched around up to 6 reporting stations spread along the route
-  const nPir = Math.min(6, Math.max(1, Math.ceil(D / 200)));
-  const pool = sta ? sta.metars.filter((m) => m && /^[A-Z0-9]{3,4}$/.test(String(m.icaoId || "")) && posOk(m.lat, m.lon)).map((m) => ({ id: m.icaoId, lat: num(m.lat), lon: num(m.lon) })) : [];
-  if (!pool.length) aps.forEach((a) => pool.push({ id: a.id, lat: a.lat, lon: a.lon }));
-  const centers = Array.from({ length: nPir }, (_, k) => {
-    const c = pointAt(((k + 0.5) * D) / nPir);
-    const near = pool.reduce((a, b) => (distNm(b, c) < distNm(a, c) ? b : a));
-    return { id: near.id, r: Math.ceil((D / nPir / 2 + CORRIDOR_NM + distNm(near, c)) * 1.2 + 10) };
-  });
-  const pirP = part(loadPireps(centers, key, fine), "pirep");
+  const pirP = part(PIR_EARLY || loadPireps(pirCenters(sta), key, fine), "pirep");
   // Guidance at each station's passing time; NWS grids fetched now that the stations are known
   // Two stations at a time (each NWS grid download is large; fewer at once keeps memory down)
   const guide = stations.map(() => ({ lamp: null, mos: null, nws: null }));
@@ -1771,7 +1805,7 @@ try {
   const mosAll = [...mosQ.filter((q) => q.model === "LAV"), ...mosQ.filter((q) => q.model === "GFS")].map((q) => q.run());
   await withTimeout(Promise.all([...mosAll, worker(nwsQ)(), worker(nwsQ)()]), Math.max(1, remainingS() - 2)).catch(() => null);
   // Out of time before an answer came: said as not loaded (an empty cell isn't "nothing forecast")
-  mosQ.forEach((q) => { if (!SOURCES[q.name]) SOURCES[q.name] = "failed"; });
+  mosQ.forEach((q) => { if (!SOURCES[q.name]) SOURCES[q.name] = "time"; });   // no answer before the widget's time ran out
   const nwsData = guide.map((g) => g.nws);
   const pireps = await pirP;
   coverage.cwa = !!cwas;
