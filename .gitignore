@@ -1,0 +1,13 @@
+# Local outputs of the FAA airport-data job (.github/workflows/nasr-airports.yml), when it is run
+# by hand from the repository root. The job keeps them as a GitHub artifact, never in the repository.
+/apt.zip
+/apt.zip.sha256
+/nasr/
+/out/
+/prev/
+
+# Local working copy of the claude.ai project's ideas doc (kept in the project, not here)
+/.ideas.md
+
+# Everything else stays tracked: scripts/ (the installable deliverables), release.json,
+# manifest.json, tests/unit/fixtures/ and tests/snapshots/.

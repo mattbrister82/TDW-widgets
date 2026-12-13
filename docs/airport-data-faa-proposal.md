@@ -1,5 +1,8 @@
 # Proposal: FAA NASR as the primary source for US airport data
 
+> **Historical record (completed).** Approved and built in December 2026; kept for its reasoning and
+> the owner's rules. Current guidance: `docs/DEVELOPMENT.md` ("Airport data") and `tools/nasr/README.md`.
+
 Status: **approved 9 Dec 2026; all three stages built and released (#101, 9 Dec 2026; first set:
 cycle 2026-11-26).** Follow-ups (pull request after #101): a cycle is used only from 0901Z on its
 date; tag, manifest, set and FAA effective date must name the same cycle (phone and GitHub job).
@@ -80,7 +83,7 @@ directly.
 - Claude can't reach nfdc.faa.gov from its sessions (blocked), so the first real download and the
   field mapping would be checked in the Action's own run log, not here.
 
-## Decision needed
+## Decision needed (decided 9 Dec 2026: built, US only; see Status above)
 - Approve building this (in stages: Action and validation first, then schema 3, then the phone
   side), or stay on OurAirports with today's validation.
 - Countries: US only (NASR is US only), with OurAirports for any others in `COUNTRIES`.

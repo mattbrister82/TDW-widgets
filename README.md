@@ -22,9 +22,14 @@ iOS decides when a widget actually refreshes; the times above are requests.
 
 ## Installing and updating
 
-First time: in Scriptable, create a script named **Update TDW Widgets**, paste in
-[`scripts/Update TDW Widgets.js`](scripts/Update%20TDW%20Widgets.js) and run it (▶︎). It installs
-every script of the newest approved release.
+First time: in Scriptable, create a script named **Update TDW Widgets**, paste in its code **from
+the newest approved release** and run it (▶︎). It installs every script of that release.
+1. Open the [list of tags](https://github.com/mattbrister82/TDW-widgets/tags) and tap the newest
+   one named `scripts-…` (for example `scripts-2026-12-12-111`). Only an approved release gets
+   such a tag; it is made automatically when the owner merges a release.
+2. In that tag, open `scripts/Update TDW Widgets.js`, tap **Raw**, and copy all of it.
+
+Don't copy the updater from the `main` branch: `main` can hold changes that aren't released yet.
 
 To update: run **Update TDW Widgets** again. It shows the version and what changed. Every script of
 the release comes from one approved commit and is checked against the release's list of sizes and

@@ -32,6 +32,11 @@
 // differ on very new syntax, so a phone check is still the final word. It checks syntax only:
 // a name used but never defined is found by the snapshot tests (tests/run.mjs), not here.
 // --check also builds every widget twice (the output must be identical).
+//
+// Nothing is written unless everything checks out: every script is built and checked in memory,
+// WIDGETS is compared with manifest.json (every built script is released, or listed in NOT_RELEASED
+// with a reason), and release.json is worked out from the new scripts; only then are the scripts
+// and release.json written. A broken template leaves scripts/ and release.json as they were.
 
 import fs from "fs";
 import path from "path";
@@ -39,10 +44,9 @@ import vm from "vm";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
 
-// TDW_BUILD_SRC: another source folder (used only by the build's own tests)
+// TDW_BUILD_SRC, TDW_BUILD_ROOT: another source folder and repository root (the build's own tests only)
 const SRC = process.env.TDW_BUILD_SRC || path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const OUT = path.join(ROOT, "scripts");
+const ROOT = process.env.TDW_BUILD_ROOT || path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 // Generated scripts and their templates
 export const WIDGETS = {
@@ -55,6 +59,21 @@ export const WIDGETS = {
   "Airport Directory": "widgets/directory.js",
   "Update TDW Widgets": "widgets/updater.js",
 };
+// Built but deliberately not installed by Update TDW Widgets: name -> reason. Every other name in
+// WIDGETS must be in manifest.json's scripts, and every name there must be in WIDGETS, so a script
+// can't drop out of a release (or be released without being built) by accident.
+export const NOT_RELEASED = {};
+export function checkRegistries(scripts, widgets = WIDGETS, notReleased = NOT_RELEASED) {
+  const errs = [];
+  const listed = new Set(Array.isArray(scripts) ? scripts : []);
+  for (const n of Object.keys(widgets)) {
+    if (listed.has(n) && n in notReleased) errs.push(`${n} is in manifest.json and in NOT_RELEASED (src/build.mjs): pick one`);
+    else if (!listed.has(n) && !(n in notReleased)) errs.push(`${n} is built (WIDGETS in src/build.mjs) but not in manifest.json's scripts, and not listed in NOT_RELEASED`);
+  }
+  for (const n of listed) if (!(n in widgets)) errs.push(`manifest.json lists ${n}, which isn't in WIDGETS (src/build.mjs)`);
+  for (const n of Object.keys(notReleased)) if (!(n in widgets)) errs.push(`NOT_RELEASED lists ${n}, which isn't in WIDGETS`);
+  if (errs.length) throw new Error(errs.join("; "));
+}
 export const GENERATED_LINE = (tpl) =>
   `// Generated from src/${tpl} by src/build.mjs. Edit the files in src/, then run: node src/build.mjs\n`;
 
@@ -187,9 +206,11 @@ export function buildTemplate(tpl, name = tpl) {
   return out;
 }
 
-// release.json for the scripts in dir (default scripts/) and manifest.json: deterministic text
+// release.json for the scripts in dir (default scripts/) and manifest.json: deterministic text.
+// texts (optional): { name: script text } used instead of the files (the build's new scripts, before
+// any is written)
 export const SCRIPT_NAME = /^(TDW [A-Za-z0-9][A-Za-z0-9 -]{0,40}|Airport Directory|Update TDW Widgets)$/;
-export function releaseJson(root = ROOT) {
+export function releaseJson(root = ROOT, texts = null) {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
   if (!/^\d{4}-\d{2}-\d{2} #\d+$/.test(String(manifest.version))) throw new Error(`manifest.json: version "${manifest.version}" isn't "YYYY-MM-DD #N"`);
   // The names Update TDW Widgets accepts (NAME_OK in src/widgets/updater.js): TDW's own, each once
@@ -204,8 +225,10 @@ export function releaseJson(root = ROOT) {
   const files = {};
   for (const name of manifest.scripts) {
     const p = path.join(root, "scripts", `${name}.js`);
-    if (!fs.existsSync(p)) throw new Error(`manifest.json lists ${name}, but scripts/${name}.js is missing`);
-    const buf = fs.readFileSync(p);
+    let buf;
+    if (texts && Object.prototype.hasOwnProperty.call(texts, name)) buf = Buffer.from(texts[name], "utf8");
+    else if (!fs.existsSync(p)) throw new Error(`manifest.json lists ${name}, but scripts/${name}.js is missing`);
+    else buf = fs.readFileSync(p);
     files[name] = { path: `scripts/${name}.js`, bytes: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
   }
   return JSON.stringify({ format: "tdw-release-1", version: manifest.version, scripts: manifest.scripts, files }, null, 2) + "\n";
@@ -216,32 +239,42 @@ export const releaseTag = (version) => `scripts-${String(version).replace(" #", 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const check = process.argv.includes("--check");
+  const OUT = path.join(ROOT, "scripts");
   let bad = 0;
+  // 1. Every script built and checked in memory; nothing written yet
+  const built = {};
   for (const name of Object.keys(WIDGETS)) {
-    let code;
-    try { code = build(name); } catch (e) { console.error(`✗ ${e.message}`); bad++; continue; }
+    try { built[name] = build(name); } catch (e) { console.error(`✗ ${e.message}`); bad++; continue; }
+    if (check && build(name) !== built[name]) { console.error(`✗ ${name}: two builds differ (the build isn't deterministic)`); bad++; }
+  }
+  // 2. The registries agree, and release.json worked out from the new scripts
+  let rel;
+  if (!bad) {
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+      checkRegistries(manifest.scripts);
+      rel = releaseJson(ROOT, built);
+    } catch (e) { console.error(`✗ release: ${e.message}`); bad++; }
+  }
+  if (bad) {
+    console.error(check ? "Check failed." : "Nothing written: scripts/ and release.json are as they were.");
+    process.exit(1);
+  }
+  // 3. Compared (--check) or written: the scripts, then release.json last
+  const rp = path.join(ROOT, "release.json");
+  const cur = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null);
+  for (const [name, code] of Object.entries(built)) {
     const file = path.join(OUT, `${name}.js`);
-    const cur = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
     if (check) {
-      if (build(name) !== code) { console.error(`✗ ${name}: two builds differ (the build isn't deterministic)`); bad++; continue; }
-      if (cur !== code) { console.error(`✗ scripts/${name}.js differs from what src/ builds (edit src/ and run node src/build.mjs)`); bad++; }
+      if (cur(file) !== code) { console.error(`✗ scripts/${name}.js differs from what src/ builds (edit src/ and run node src/build.mjs)`); bad++; }
       else console.log(`✓ ${name}`);
-    } else if (cur !== code) { fs.writeFileSync(file, code); console.log(`wrote scripts/${name}.js (${code.split("\n").length} lines)`); }
+    } else if (cur(file) !== code) { fs.writeFileSync(file, code); console.log(`wrote scripts/${name}.js (${code.split("\n").length} lines)`); }
     else console.log(`unchanged scripts/${name}.js`);
   }
-  // release.json: only when every script built (it describes the scripts as they are)
-  if (!bad) {
-    const rp = path.join(ROOT, "release.json");
-    let rel;
-    try { rel = releaseJson(); } catch (e) { console.error(`✗ release.json: ${e.message}`); bad++; }
-    if (rel !== undefined) {
-      const cur = fs.existsSync(rp) ? fs.readFileSync(rp, "utf8") : null;
-      if (check) {
-        if (cur !== rel) { console.error("✗ release.json doesn't match the scripts and manifest.json (run node src/build.mjs)"); bad++; }
-        else console.log("✓ release.json");
-      } else if (cur !== rel) { fs.writeFileSync(rp, rel); console.log("wrote release.json"); }
-      else console.log("unchanged release.json");
-    }
-  }
+  if (check) {
+    if (cur(rp) !== rel) { console.error("✗ release.json doesn't match the scripts and manifest.json (run node src/build.mjs)"); bad++; }
+    else console.log("✓ release.json");
+  } else if (cur(rp) !== rel) { fs.writeFileSync(rp, rel); console.log("wrote release.json"); }
+  else console.log("unchanged release.json");
   if (bad) process.exit(1);
 }
