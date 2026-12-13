@@ -3864,7 +3864,7 @@ function hazardLines(ctx) {
   // Descent held high over terrain, then steeper than DESCENT_MAX_FPM to reach the field: said
   // (not when the profile is already below the terrain somewhere: that warning says what matters)
   const steep = tw && tw.c < 0 ? null : ctx.descSteep;
-  if (steep) out.push({ rank: 52, sev: "warn", text: `⛰️ Descent into ${disp(ctx.destId)}: ~${ftText(Math.round(steep / 50) * 50)} fpm needed after the terrain, beyond the ${ftText(DESCENT_MAX_FPM)} fpm planned (held ${ftText(DESCENT_CLEAR_FT)} ft above it)` });
+  if (steep) out.push({ rank: 52, sev: "warn", text: `⛰️ Descent into ${disp(ctx.destId)}: ~${ftText(Math.round(steep / 50) * 50)} fpm after terrain (>${ftText(DESCENT_MAX_FPM)} planned; held ${ftText(DESCENT_CLEAR_FT)} ft above)` });   // short: one line
   // More than one freezing level in the model (a warm layer aloft): freezing rain or drizzle possible
   const mf = fine.filter((p) => p.multiFrz);
   if (mf.length) { const st = nearSt(mf[0].s); out.push({ rank: 19, sev: "warn", text: `🌡️ Model: warm layer aloft with cloud${st ? ` near ${disp(st.id)}` : ""}: freezing rain/drizzle possible` }); }
