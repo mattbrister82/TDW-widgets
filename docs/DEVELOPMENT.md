@@ -315,7 +315,7 @@ without an independent source.
   as a release `airport-data-<cycle>`; stage 3 of `docs/airport-data-faa-proposal.md`), and
   OurAirports (public domain, community-maintained, **not FAA-verified**) for airports the FAA data
   doesn't have. Neither is verified by these scripts: Airport Directory data keeps TDW Perf's
-  numbers capped (orange at best). Built-in records (`KNOWN_AIRPORTS` in `core/airport.js`) are the
+  numbers capped (orange at best). Built-in records (`KNOWN_AIRPORTS` in `core/airport-lookup.js`) are the
   only checked ones; each has its check date, source and FAA effective date.
 - FAA cycles are 28 days apart (from 26 Nov 2026, `tools/nasr/cycle.mjs`) and take effect at 0901Z
   on the cycle date. The job may publish a cycle before then.

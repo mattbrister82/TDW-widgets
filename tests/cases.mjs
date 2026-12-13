@@ -135,6 +135,9 @@ export const CASES = [
   c("TDW Large", "large", "KLBB", { suffix: "dir2-icloud-slow", files: LBB2, slowShards: true }),
   c("TDW Runway", "medium", "KLBB", { suffix: "dir1", files: LBB1 }), c("TDW Runway", "medium", "TX99", { suffix: "dir2-ambiguous", files: LBB2 }),
   c("TDW NOTAM", "medium", "NEAREST", { suffix: "dir2", files: LBB2, location: [33.7, -101.8] }),
+  // No Airport Directory data: the nearest weather-reporting airport (review, Dec 2026: usableAge was
+  // stripped from NOTAM, so this search always found nothing and fell back to TDW)
+  c("TDW NOTAM", "medium", "NEAREST", { suffix: "no-data", location: [33.7, -101.8] }),
   c("TDW Route", "large", "TDW TX99 9500", { suffix: "dir2-ambiguous", files: LBB2 }),
   // Schema 3 (FAA data): declared distances and their source, the conflict rule, compass runways
   c("TDW Perf", "large", "KLBB", { suffix: "dir3", files: LBB3 }), c("TDW Perf", "medium", "KLBB", { suffix: "dir3", files: LBB3 }),

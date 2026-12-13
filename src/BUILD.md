@@ -22,12 +22,14 @@ generated: `Airport Directory.js` from `src/widgets/directory.js`, `Update TDW W
 
 | File | What it is | Used by |
 | --- | --- | --- |
-| `src/core/airport.js` | Airport and Parameter code, the aviationweather.gov User-Agent (`AWC_AGENT`): NEAREST, backups, airport records, Airport Directory data | Runway, TAF, Large, Perf, Route; NOTAM (a trimmed part) |
-| `src/core/airport-data.js` | Airport Directory data: layout and record formats, `num`, surface classification, the reader that picks the current, previous or schema 1 data (included inside `core/airport.js`). Schemas read: 2 (OurAirports) and 3 (FAA NASR merged with OurAirports: FAA runway records add declared distances and their source), plus the older schema 1 files as a fallback (`AIRPORT_DATA_SCHEMAS`) | Runway, TAF, Large, Perf, Route, NOTAM, Airport Directory |
+| `src/core/airport.js` | Two includes: `core/airport-lookup.js`, then `core/airport-site.js` | Runway, TAF, Large, Perf, Route |
+| `src/core/airport-lookup.js` | Parameter (airport codes, NEAREST), report ages (`usableAge`), the aviationweather.gov User-Agent (`AWC_AGENT`), the NEAREST search helpers (`stationsNear`, `airportIndex`, `setStation`), built-in records (`KNOWN_AIRPORTS`), Airport Directory lookups (`loadOffline`), `readJson`/`writeJson`/`distNm`/`shortId` | Runway, TAF, Large, Perf, Route (through `core/airport.js`); NOTAM (on its own) |
+| `src/core/airport-site.js` | Runways, field elevation and backups for the weather widgets: `resolveNearest`, `loadSite`, `applyRecord`, `runwaysFrom`, `fillBackup`, `useMetarElevation` | Runway, TAF, Large, Perf, Route |
+| `src/core/airport-data.js` | Airport Directory data: layout and record formats, `num`, surface classification, the reader that picks the current, previous or schema 1 data (included inside `core/airport-lookup.js`). Schemas read: 2 (OurAirports) and 3 (FAA NASR merged with OurAirports: FAA runway records add declared distances and their source), plus the older schema 1 files as a fallback (`AIRPORT_DATA_SCHEMAS`) | Runway, TAF, Large, Perf, Route, NOTAM, Airport Directory |
 | `src/core/airport-import.js` | Airport Directory importer: strict CSV reading, download and record validation, collisions, headings (pure functions) | Airport Directory |
 | `src/core/airport-faa.js` | FAA set on the phone: the release in effect, the set checked against its manifest and tag, the merge with OurAirports | Airport Directory |
 | `src/core/sha256.js` | SHA-256 and UTF-8 byte count (Scriptable has no crypto) | Airport Directory, Update TDW Widgets |
-| `src/core/wind-range.js` | METAR variable wind range and its worst case (included inside `core/airport.js`) | Runway, TAF, Large, Perf, Route |
+| `src/core/wind-range.js` | METAR variable wind range and its worst case (included inside `core/airport-site.js`) | Runway, TAF, Large, Perf, Route |
 | `src/core/atmosphere.js` | Standard atmosphere: ISA temperature, pressure altitude from the altimeter, cold-temperature true altitude, CAS to TAS | Route |
 | `src/core/flight-profile.js` | Time-stepped climb, cruise and descent (aircraft-neutral; the SR22T numbers stay in `route.js`), the descent floor over terrain | Route |
 | `src/core/areas.js` | Advisory areas (SIGMET, CWA, G-AIRMET): coords, GeoJSON and WKT shapes, point and segment tests | Route |
@@ -56,8 +58,10 @@ where; `src/build.mjs` explains them. The build refuses to finish if a top-level
 twice.
 
 Core files sit exactly where their code sat in the widgets, so moving code into `src/core/` changes
-no generated script. Small helpers (`readJson`, `writeJson`, `distNm`, `shortId`) are still inside
-`core/airport.js`; `num` moved to `core/airport-data.js` (December 2026).
+no generated script. Small helpers (`readJson`, `writeJson`, `distNm`, `shortId`) are inside
+`core/airport-lookup.js`; `num` moved to `core/airport-data.js` (December 2026). The airport code
+was split in December 2026 so TDW NOTAM includes only the lookup it needs (no strip list): the
+weather widgets got the same code reordered (lookup first, then site), with no other change.
 
 ## Rules
 
