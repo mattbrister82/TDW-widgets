@@ -9,7 +9,7 @@ import { loadCore, fixedDate, DateFormatter, Color } from "./load-core.mjs";
 const NOW = Date.UTC(2026, 11, 4, 18, 0, 30) / 1000, H = 3600;
 const C = loadCore([
   "core/airport.js",
-  { file: "widgets/taf.js", from: "// ---------- Settings ----------", to: "// ---------- Data ----------" },
+  "widgets/taf/settings.js", "core/taf-colors.js",   // TDW TAF's settings and colors
   "core/weather-data.js", "core/weather.js", "core/weather-text.js",
   // tafStart is used by the warnings but still sits in TDW TAF's display code (moves to core in Stage 3)
 ], ["category", "obsOf", "parseVis", "visQual", "skyKnown", "prevailingAt", "temporaryAhead", "collectWarnings",

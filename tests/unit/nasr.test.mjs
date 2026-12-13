@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { convertNasr, reportMarkdown, REQUIRED } from "../../tools/nasr/convert.mjs";
-import { cycleFor, parseCycle, cycleInfo } from "../../tools/nasr/cycle.mjs";
+import { cycleFor, parseCycle, cycleInfo, nextCycle } from "../../tools/nasr/cycle.mjs";
 import { buildSchema3, declared, headings, manifestFor } from "../../tools/nasr/schema3.mjs";
 
 const BASE_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "STATE_CODE", "ARPT_ID", "CITY", "ARPT_NAME", "ICAO_ID", "LAT_DECIMAL",
@@ -42,6 +42,8 @@ test("cycle dates: 28 days from 26 Nov 2026, download name as the FAA writes it"
   assert.equal(c.name, "24_Dec_2026");
   assert.equal(c.url, "https://nfdc.faa.gov/webContent/28DaySub/extra/24_Dec_2026_APT_CSV.zip");
   assert.equal(parseCycle("2026-12-25"), null, "not a cycle date");
+  assert.equal(nextCycle(parseCycle("2026-11-26")), "2026-12-24");
+  assert.equal(nextCycle(parseCycle("2026-12-24")), "2027-01-21");
   assert.equal(parseCycle("2026-02-30"), null, "impossible date");
   assert.equal(parseCycle("24_Dec_2026; rm -rf /"), null, "anything else refused");
 });

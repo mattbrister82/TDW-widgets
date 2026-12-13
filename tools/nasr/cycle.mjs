@@ -3,7 +3,8 @@
 // cycle is 28 days after the one before. The download address is the one the subscription page
 // links to (nfdc.faa.gov .../28DaySub/extra/<dd_Mon_yyyy>_APT_CSV.zip).
 //
-//   node tools/nasr/cycle.mjs [YYYY-MM-DD]   prints cycle=..., name=..., url=... (GitHub job outputs)
+//   node tools/nasr/cycle.mjs [YYYY-MM-DD]   prints cycle=..., name=..., url=..., next=... (GitHub job
+//   outputs; next = the cycle after it, named when there's nothing new to publish)
 // With a date: that exact cycle date (refused if it isn't one). Without: the cycle in effect today.
 import path from "path";
 import { fileURLToPath } from "url";
@@ -25,6 +26,8 @@ export function parseCycle(s) {
   if (d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) return null;
   return (t - ANCHOR) % CYCLE === 0 ? t : null;
 }
+// The cycle date after cycle t, as YYYY-MM-DD
+export const nextCycle = (t) => new Date(t + CYCLE).toISOString().slice(0, 10);
 export function cycleInfo(t) {
   const d = new Date(t);
   const iso = d.toISOString().slice(0, 10);
@@ -37,7 +40,7 @@ function main(argv) {
   const t = arg ? parseCycle(arg) : cycleFor(Date.now());
   if (t === null) { console.error(`Not a NASR cycle date: "${arg}" (cycles are 28 days apart from 2026-11-26)`); return 1; }
   const c = cycleInfo(t);
-  for (const [k, v] of Object.entries(c)) console.log(`${k}=${v}`);
+  for (const [k, v] of Object.entries({ ...c, next: nextCycle(t) })) console.log(`${k}=${v}`);
   return 0;
 }
 

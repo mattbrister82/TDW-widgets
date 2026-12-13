@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadCore, DateFormatter, fixedDate } from "./load-core.mjs";
 
-const W = "widgets/notam.js";
+const W = "widgets/notam";   // NOTAM's section files (widgets/notam.js includes them)
 let seen = [], timers = [];
 class Request {
   constructor(url) { this.url = url; this.headers = {}; }
@@ -14,11 +14,8 @@ const Timer = { schedule(ms, rep, fn) { const t = { ms, fired: false, cleared: f
   invalidate() { t.cleared = true; clearTimeout(t.h); } }; timers.push(t); return t; } };
 const FileManager = { local: () => ({ documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: () => false }),
   iCloud: () => { throw new Error("off"); } };
-const C = loadCore([
-  { file: W, from: "// ---------- Airport (the widget's Parameter field) ----------", to: "// ---------- Colors ----------" },
-  { file: W, from: "const withTimeout = (p, s) => {", to: "let LOCATION_WHY" },
-  { file: W, from: "// ---------- Airport position (NOTAM widget) ----------", to: "// ---------- Source status ----------" },
-], ["loadPosition", "withTimeout"], { Request, Timer, FileManager, args: { widgetParameter: "" }, config: {} });
+const C = loadCore(["core/airport-lookup.js", `${W}/settings.js`, `${W}/nearest.js`, `${W}/position.js`],
+  ["loadPosition", "withTimeout"], { Request, Timer, FileManager, args: { widgetParameter: "" }, config: {} });
 
 test("airport position lookup sends the aviationweather.gov User-Agent", async () => {
   const p = await C.loadPosition("KQQQ");
@@ -42,15 +39,11 @@ test("partial NOTAM download: unreadable live dates keep the saved copy's timing
     readString: (p) => files[p], writeString: (p, v) => { files[p] = v; } };
   const rec = (start, end) => ({ icaoId: "KTDW", facilityDesignator: "TDW", notamNumber: "12/001", transactionID: 1, status: "Active",
     startDate: start, endDate: end, traditionalMessageFrom4thWord: "RWY 17/35 CLSD" });
-  const N = loadCore(["core/airport.js",
-    { file: W, from: "// ---------- Settings ----------", to: "// ---------- Colors ----------" },
-    { file: W, from: "// Identity of one record in a download", to: "// ---------- TFRs (tfr.faa.gov) ----------" },
-    { file: W, from: "// ---------- Ordering and text ----------", to: "// ---------- Widget ----------" },
-    { file: W, from: "const ageText", to: "// \"NOTAMs 8:05 PM\"" }],
+  const N = loadCore(["core/airport-lookup.js", `${W}/settings.js`, `${W}/notams.js`, `${W}/text.js`, `${W}/status.js`],
     ["fetchNotams", "notamItems", "timeText"],
     { FileManager: { local: () => fm, iCloud: () => { throw new Error("off"); } }, DateFormatter, Date: fixedDate(NOW),
-      searchNotams: async () => ({ list: [rec("12/12/2026 1200", "garbled")], complete: false, total: 2, why: "page counts" }),
-      args: { widgetParameter: "" }, config: {} });
+      args: { widgetParameter: "" }, config: {} },
+    { searchNotams: async () => ({ list: [rec("12/12/2026 1200", "garbled")], complete: false, total: 2, why: "page counts" }) });
   files["/d/notam-KTDW.json"] = JSON.stringify({ v: 2, station: "KTDW", t: NOW - 2 * 3600000, complete: true, total: 1,
     list: [rec("12/12/2026 1200", "12/13/2026 2300")] });
   const r = await N.fetchNotams({ id: "KTDW" });

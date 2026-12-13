@@ -46,15 +46,32 @@ generated: `Airport Directory.js` from `src/widgets/directory.js`, `Update TDW W
 | `src/core/runway-display.js` | Runway grid and rows (best runway, caution color) | Runway, Large |
 | `src/widgets/runway.js` | TDW Runway | |
 | `src/widgets/taf.js` | TDW TAF | |
+| `src/widgets/taf/settings.js` | TDW TAF's settings | TAF |
 | `src/widgets/large.js` | TDW Large's own code; everything shared comes from `src/core/` | |
-| `src/widgets/perf.js` | TDW Perf (POH tables and performance code included) | |
-| `src/widgets/route.js` | TDW Route's own code: header, aircraft profile and the run; everything shared comes from `src/core/`. Its other parts are in `src/widgets/route/`, each included where it was cut out (the built script is unchanged by the split) | |
-| `src/widgets/route/setup.js` | Settings, colors, Parameter, time budget, route geometry, airports | Route |
+| `src/widgets/perf.js` | TDW Perf's widget drawing and run. Its other parts are in `src/widgets/perf/`, each included where it was cut out | |
+| `src/widgets/perf/settings.js` | Planning choices, Parameter and weight | Perf |
+| `src/widgets/perf/afm-tables.js` | SR22T AFM performance tables | Perf |
+| `src/widgets/perf/runway.js` | Runway details | Perf |
+| `src/widgets/perf/weather.js` | The METAR (download, saved copy, checks), pressure and density altitude | Perf |
+| `src/widgets/perf/performance.js` | Takeoff and landing performance from the tables | Perf |
+| `src/widgets/route.js` | TDW Route's header and run; everything shared comes from `src/core/`. Its other parts are in `src/widgets/route/`, each included where it was cut out (the built script is unchanged by the split) | |
+| `src/widgets/route/settings.js` | Settings and colors | Route |
+| `src/widgets/route/ask.js` | Asks for the route when run in the Scriptable app | Route |
+| `src/widgets/route/setup.js` | Parameter, time budget, route geometry, airports | Route |
+| `src/widgets/route/profile.js` | Aircraft profile: climb, cruise, fuel, oxygen | Route |
 | `src/widgets/route/load.js` | Downloads (saved copies, model, terrain, advisories, METAR/TAF, PIREP) and the LAMP/MOS/NWS guidance | Route |
 | `src/widgets/route/evaluate.js` | Model values at a point, hazards along the route, the surface strip | Route |
 | `src/widgets/route/draw.js` | The chart and the text lines, the footer | Route |
-| `src/widgets/notam.js` | TDW NOTAM | |
-| `src/widgets/directory.js` | Airport Directory: downloads, versioned install, message | |
+| `src/widgets/notam.js` | TDW NOTAM's widget drawing and run. Its other parts are in `src/widgets/notam/` | |
+| `src/widgets/notam/settings.js` | Settings | NOTAM |
+| `src/widgets/notam/notams.js` | NOTAMs from FAA NOTAM Search | NOTAM |
+| `src/widgets/notam/tfr.js` | TFRs (tfr.faa.gov) | NOTAM |
+| `src/widgets/notam/text.js` | Ordering and text | NOTAM |
+| `src/widgets/notam/nearest.js` | NEAREST: location, nearest airport, fallbacks | NOTAM |
+| `src/widgets/notam/position.js` | The airport's position (for TFR distances) | NOTAM |
+| `src/widgets/notam/status.js` | Source status lines | NOTAM |
+| `src/widgets/directory.js` | Airport Directory: downloads and message | |
+| `src/widgets/directory/install.js` | Airport Directory's update lock and versioned install | Airport Directory |
 | `src/widgets/updater.js` | Update TDW Widgets: the approved release, checks, backup, journal, undo | |
 
 A widget file is plain JavaScript plus `//@include` and `//@drop` lines that say which code goes

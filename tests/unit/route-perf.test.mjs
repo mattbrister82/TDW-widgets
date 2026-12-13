@@ -8,10 +8,7 @@ import fs from "fs";
 import { loadCore, DateFormatter, Color } from "./load-core.mjs";
 
 const AFM = JSON.parse(fs.readFileSync(new URL("./fixtures/afm-sr22t-climb-cruise.json", import.meta.url), "utf8"));
-const W = "widgets/route.js";
-const R = loadCore(["core/airport.js", "core/atmosphere.js", "core/flight-profile.js",
-  { file: "widgets/route/setup.js", from: "// ---------- Route settings ----------", to: "// ---------- Route colors ----------", raw: true },
-  { file: W, from: "// ---------- Profile ----------", to: "//@include {\"file\": \"widgets/route/load.js\"}", raw: true }],
+const R = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/profile.js"],
   ["CLIMB_TABLE", "CLIMB_KIAS", "CLIMB_HOT_PCT_PER_10C", "CRUISE", "DEFAULT_POWER", "AC_CRUISE_LOSS_KT", "EVS_CRUISE_LOSS_KT", "TAXI_GAL", "USABLE_GAL",
     "MAX_PA_FT", "MAX_AIRPORT_ELEV_FT", "DEFAULT_RESERVE_MIN", "DESCENT_FPM", "DESCENT_KTAS", "climbAt", "cruiseAt", "sr22tPerf", "fuelPlan",
     "flyProfile", "groundSpeed", "isaTempC", "paOffsetFt", "coldTrueAltFt", "casToTasKt", "FP_SLOW_KT"],
@@ -215,7 +212,7 @@ test("fuel plan: phases, landing fuel, reserve at the chosen power; full tanks o
 });
 
 test("chart width fills the large widget: phones unchanged, iPads by their shorter side", () => {
-  const C = loadCore([{ file: "widgets/route/draw.js", from: "// ---------- Drawing ----------", to: "const CW = ", raw: true }], ["chartWidth"], {});
+  const C = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/draw.js"], ["chartWidth"], { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } });
   assert.equal(C.chartWidth(430, 932, false), 336);
   assert.equal(C.chartWidth(393, 852, false), 312);
   assert.equal(C.chartWidth(375, 667, false), 300);
@@ -228,7 +225,7 @@ test("chart width fills the large widget: phones unchanged, iPads by their short
 });
 
 test("footer source warning: saved, partly saved and missing named once; data credit is separate", () => {
-  const C = loadCore([{ file: "widgets/route/draw.js", from: "// Footer warning for sources", raw: true }], ["sourceNote"], {});
+  const C = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/draw.js"], ["sourceNote"], { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } });
   assert.equal(C.sourceNote({ model: "live", taf: "live" }), "");
   // MOS split by area: one box saved, one missing -> said once, not under both headings
   assert.equal(C.sourceNote({ "mos-1": "cached", "mos-2": "failed", model: "live" }), "⚠️ GFS MOS: part saved copy, part didn't load. ");
@@ -236,9 +233,7 @@ test("footer source warning: saved, partly saved and missing named once; data cr
 });
 
 // ---- VFR cruising altitude (14 CFR 91.159) ----
-const V = loadCore(["core/airport.js",
-  { file: "widgets/route/setup.js", from: "// ---------- Geometry ----------", to: "// ---------- Airports ----------", raw: true },
-  { file: "widgets/route/draw.js", from: "const ftText = ", to: "\n", raw: true }], ["altRuleCheck"], {});
+const V = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/draw.js"], ["altRuleCheck"], { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } });
 const ap = (id, lat, lon, magVarEast = null) => ({ id, lat, lon, magVarEast });
 const leg = (a, b) => ({ a, b, d: 100 });
 const TDW = ap("KTDW", 35.17, -101.83, 8), SNL = ap("KSNL", 35.36, -96.94, 4), APA = ap("KAPA", 39.57, -104.85, 8);

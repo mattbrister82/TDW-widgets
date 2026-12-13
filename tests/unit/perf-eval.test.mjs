@@ -5,9 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadCore, DateFormatter, Color } from "./load-core.mjs";
 
-const W = "widgets/perf.js";
-const load = (param) => loadCore(["core/airport.js",
-  { file: W, from: "// ---------- Settings ----------", to: "// ---------- Widget ----------" }],
+const W = "widgets/perf";   // Perf's section files (widgets/perf.js includes them)
+const load = (param) => loadCore(["core/airport.js", ...["settings", "afm-tables", "runway", "weather", "performance"].map((f) => `${W}/${f}.js`)],
   ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds"],
   { DateFormatter, Color, args: { widgetParameter: param }, config: { runsInWidget: false } });
 

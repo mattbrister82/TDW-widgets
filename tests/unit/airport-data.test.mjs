@@ -212,7 +212,7 @@ test("reader: schema 1 data still read (and preferred over nothing); ambiguous c
 
 // ---- Install (widgets/directory.js) ----
 const D = (fm) => loadCore(["core/airport-data.js", "core/airport-import.js",
-  { file: "widgets/directory.js", from: "// One update at a time", to: "async function run()", raw: true }], ["install", "takeUpdateLock", "genTime"], { NET_OK: () => true });
+  "widgets/directory/install.js"], ["install", "takeUpdateLock", "genTime"], { NET_OK: () => true });
 const built = (g) => ({ shards: { A: { KAAA: [35, -100, 3000, RW(), "KAAA"] }, B: { KBBB: [36, -100, 3000, RW(), "KBBB"] } },
   manifest: { schema: 2, gen: g, files: { A: 1, B: 1 }, airports: 2 } });
 

@@ -8,6 +8,7 @@
 //            station), newerIncomplete (each station also has a newer report with no temperature),
 //            metarStatus: every METAR request answered with this HTTP status (204, 429, 500) }
 //   location [lat, lon] for NEAREST (none: location services off)
+//   locationError  the error iOS gives instead of a fix (default "Location services are off")
 //   knownPatch JavaScript run after KNOWN_AIRPORTS is defined (test-only runway records, e.g. declared distances)
 const NOW = "2026-12-04T02:00:30Z";
 // Airport Directory data written by the Airport Directory script (made up, not real data): schema 2
@@ -138,6 +139,12 @@ export const CASES = [
   // No Airport Directory data: the nearest weather-reporting airport (review, Dec 2026: usableAge was
   // stripped from NOTAM, so this search always found nothing and fell back to TDW)
   c("TDW NOTAM", "medium", "NEAREST", { suffix: "no-data", location: [33.7, -101.8] }),
+  // No location: the reason in words and the Settings change (Location Services off; not allowed
+  // for Scriptable, as Core Location's error 1), and any other iOS reason as given
+  c("TDW NOTAM", "medium", "NEAREST", { suffix: "no-location" }),
+  c("TDW NOTAM", "medium", "NEAREST", { suffix: "location-denied", locationError: "The operation couldn’t be completed. (kCLErrorDomain error 1.)" }),
+  c("TDW NOTAM", "small", "NEAREST", { suffix: "location-denied", locationError: "The operation couldn’t be completed. (kCLErrorDomain error 1.)" }),
+  c("TDW NOTAM", "medium", "NEAREST", { suffix: "location-other", locationError: "The operation couldn’t be completed. (kCLErrorDomain error 0.)" }),
   c("TDW Route", "large", "TDW TX99 9500", { suffix: "dir2-ambiguous", files: LBB2 }),
   // Schema 3 (FAA data): declared distances and their source, the conflict rule, compass runways
   c("TDW Perf", "large", "KLBB", { suffix: "dir3", files: LBB3 }), c("TDW Perf", "medium", "KLBB", { suffix: "dir3", files: LBB3 }),
