@@ -1,0 +1,414 @@
+// ---------- Downloads ----------
+const SOURCES = {};          // name -> "live" | "reused" (recent saved copy, not downloaded) | "cached" (download failed) | "failed"
+const SOURCE_AGE = {};       // name -> age (ms) of the saved copy used
+function cachePath(name) {
+  const fm = FileManager.local();
+  const dir = fm.joinPath(fm.documentsDirectory(), "route-cache");
+  try { if (!fm.fileExists(dir)) fm.createDirectory(dir, true); } catch (e) { /* optional */ }
+  return fm.joinPath(dir, `${name}.json`);
+}
+// A download with a saved copy: live if it answers and passes the check, else the saved copy
+// (up to maxH hours old, marked cached), else null
+// freshH: a saved copy this new is used without downloading again (data that only changes every
+// few hours: guidance, airport positions), so refreshes don't spend the run's time on it
+async function withCache(name, key, maxH, load, ok, freshH = 0) {
+  const fm = FileManager.local();
+  const path = cachePath(name);
+  if (freshH > 0) {
+    const c0 = readJson(fm, path), a0 = c0 ? Date.now() - num(c0.t) : NaN;
+    // A recent saved copy reused (guidance runs, airport positions): "reused", never "live"
+    if (c0 && c0.key === key && a0 >= 0 && a0 < freshH * 3600000 && ok(c0.d)) { if (!RUN_DONE) { SOURCES[name] = "reused"; SOURCE_AGE[name] = a0; } return c0.d; }
+  }
+  const started = Date.now();
+  try {
+    const d = await load();
+    if (ok(d)) {
+      // Saved unless the run has finished, or another run (widget and app at once) saved a newer copy
+      // since this download started
+      if (!RUN_DONE) { const cur = readJson(fm, path); if (!(cur && num(cur.t) > started)) writeJson(fm, path, { key, t: Date.now(), d }); }
+      if (!RUN_DONE) SOURCES[name] = "live";
+      return d;
+    }
+  } catch (e) { console.log(`${name}: ${e}`); }
+  const c = readJson(fm, path);
+  const age = c ? Date.now() - num(c.t) : NaN;
+  if (c && c.key === key && age >= 0 && age < maxH * 3600000 && ok(c.d)) { if (!RUN_DONE) { SOURCES[name] = "cached"; SOURCE_AGE[name] = age; } return c.d; }
+  if (!RUN_DONE) SOURCES[name] = "failed";
+  return null;
+}
+// Open-Meteo's free service allows 10,000 calls a day, 5,000 an hour and 600 a minute, shared by every
+// device on the same connection, and weighs each request (each location, and each 10 variables,
+// counts). After it answers HTTP 429 (limit reached), nothing more is asked of it for a while (by the
+// limit hit: see getJSON; owner, 10 Dec 2026): saved copies are used, and the widget says the limit was reached and when it
+// asks again. OM_LIMIT: { until, reason } while backing off.
+const OM_BLOCK_MIN = 60;
+let OM_LIMIT = null;
+const omFile = () => cachePath("openmeteo-limit");
+function omBlocked() {
+  const b = readJson(FileManager.local(), omFile()), u = b ? num(b.until) : null;
+  // A time further ahead than the back-off itself (clock changed) is not trusted
+  return u !== null && u > Date.now() && u <= Date.now() + 25 * 3600000 ? { until: u, reason: String(b.reason || "") } : null;
+}
+// "daily", "hourly", "per-minute" from Open-Meteo's own reason, else ""
+const omKind = (r) => (/daily/i.test(r) ? "daily" : /hourly/i.test(r) ? "hourly" : /minut/i.test(r) ? "per-minute" : "");
+
+// tmo: a shorter limit for this request (seconds), for downloads done one after another
+async function getJSON(url, tmo) {
+  if (!NET_OK()) throw new Error("no time");
+  const om = /^https:\/\/api\.open-meteo\.com\//.test(url);
+  if (om) { const b = omBlocked(); if (b) { OM_LIMIT = b; throw new Error("Open-Meteo limit reached: not asked"); } }
+  const req = new Request(url);
+  req.timeoutInterval = tmo ? Math.min(tmo, NET_TIMEOUT()) : NET_TIMEOUT();
+  // aviationweather.gov asks for a custom user agent (requests without one can be filtered out)
+  req.headers = { "User-Agent": "TDW Widgets (Scriptable; personal use)" };
+  // "Nothing to report" can come back empty (no list at all): that's an answer, an empty list
+  const text = await req.loadString();
+  const code = req.response && num(req.response.statusCode);
+  if (om && code === 429) {
+    let reason = "";
+    try { const j = JSON.parse(text); reason = String((j && j.reason) || "").slice(0, 120); } catch (e) { /* no reason given */ }
+    // How long, by the limit hit (owner, 10 Dec 2026): per-minute 2 min, hourly 60 min, daily until the
+    // daily count resets (0:00 UTC), unknown 60 min
+    const kind = omKind(reason), now = Date.now(), d = new Date(now);
+    const until = kind === "per-minute" ? now + 2 * 60000 : kind === "daily"
+      ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) : now + OM_BLOCK_MIN * 60000;
+    OM_LIMIT = { until, reason };
+    if (!RUN_DONE) writeJson(FileManager.local(), omFile(), { ...OM_LIMIT, t: Date.now() });
+    throw new Error(`HTTP 429${reason ? ` (${reason})` : ""}`);
+  }
+  if (code !== null && code >= 400) throw new Error(`HTTP ${code}`);
+  if (!String(text || "").trim()) return [];
+  return JSON.parse(text);
+}
+
+// Terrain along the route (Open-Meteo elevation, 90 m model, meters): feet MSL
+// Asked for 100 points at a time (Open-Meteo's elevation API takes a list per request), all requests
+// at once. A point it doesn't return stays null (unknown), never 0. A request that fails leaves only
+// its own points unknown: the others are kept (used for this run, not saved), and a complete saved
+// copy is preferred when there is one. name: the cache ("terrain" = the route line, as in #104, so
+// its saved copies are still used; "terrain-side" = the corridor samples).
+// Terrain doesn't change: a complete saved copy for the same route and points is always used without
+// asking again (one file per route, so several Route widgets don't replace each other's).
+const keyHash = (k) => { let h = 5381; for (let i = 0; i < k.length; i++) h = ((h * 33) ^ k.charCodeAt(i)) >>> 0; return h.toString(36); };
+async function loadTerrain(pts, key, base = "terrain") {
+  let partial = null;
+  const name = `${base}-${keyHash(key)}`;
+  const d = await withCache(name, key, 24 * 365, async () => {
+    const chunks = [];
+    for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
+    const res = await Promise.all(chunks.map((c) => getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${c.map((p) => p.lat.toFixed(4)).join(",")}&longitude=${c.map((p) => p.lon.toFixed(4)).join(",")}`)
+      .then((j) => (j && Array.isArray(j.elevation) ? j.elevation : null), (e) => { console.log(`${name}: ${e}`); return null; })));
+    const out = [];
+    res.forEach((e, ci) => chunks[ci].forEach((_, k) => { const m = e ? num(e[k]) : null; out.push(m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084)); }));
+    if (res.some((e) => e === null)) { partial = out; throw new Error(`${res.filter((e) => e === null).length} of ${res.length} requests failed`); }
+    return out;
+  }, (a) => Array.isArray(a) && a.length === pts.length && a.some((v) => v !== null), 24 * 365);
+  if (base !== "terrain" && !RUN_DONE) delete SOURCES[name];   // side samples: unknown ones are counted, not listed
+  if (d) return d;
+  // Nothing saved for this route: the points that did come in (the unknown ones are counted and said)
+  if (partial && partial.some((v) => v !== null)) { if (!RUN_DONE) delete SOURCES[name]; return partial; }
+  return null;
+}
+
+// Model forecast at points along the route: pressure-level temperature, cloud, height and wind
+async function loadModel(pts, hours, key) {
+  const vars = [];
+  for (const L of LEVELS) for (const v of ["temperature", "cloud_cover", "geopotential_height", "wind_speed", "wind_direction"]) vars.push(`${v}_${L}hPa`);
+  vars.push("freezing_level_height");
+  const lat = pts.map((p) => p.lat.toFixed(3)).join(","), lon = pts.map((p) => p.lon.toFixed(3)).join(",");
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=${vars.join(",")}` +
+    `&wind_speed_unit=kn&timeformat=unixtime&past_hours=1&forecast_hours=${hours}`;
+  // A saved copy under an hour old for the same route, points and departure hour is used without
+  // asking again (owner, 10 Dec 2026): the model updates hourly, and this halves the calls
+  return withCache("model", key, ROUTE_CACHE_HOURS, async () => {
+    const d = await getJSON(url);
+    return Array.isArray(d) ? d : d && d.hourly ? [d] : null;
+  }, (a) => Array.isArray(a) && a.length === pts.length && a.every((x) => x && x.hourly && Array.isArray(x.hourly.time) && x.hourly.time.length > 0), 1);
+}
+
+// G-AIRMETs (icing, turbulence, IFR, mountain obscuration). The feed gives the current snapshot by
+// default; later snapshots (every 3 h, up to 12 h after issuance) are asked for with fore=3, 6 ...
+// only as far as the flight needs. A later snapshot counts only when the answer really is for that
+// time (an answer for another time, e.g. the setting ignored, is never used as if it were).
+// Kept: areas near the route (saves memory and storage). end = the last snapshot time covered.
+async function loadGairmets(key, pts, arrMs) {
+  const kinds = ["ice", "turb-hi", "turb-lo", "ifr", "mtn_obs"];
+  const la = pts.map((p) => p.lat), lo = pts.map((p) => p.lon);
+  const B = [Math.min(...la) - 1.5, Math.max(...la) + 1.5, Math.min(...lo) - 2, Math.max(...lo) + 2];
+  const near = (g) => {
+    const c = g && Array.isArray(g.coords) ? g.coords.map((x) => ({ la: num(x.lat), lo: num(x.lon) })).filter((x) => x.la !== null && x.lo !== null) : [];
+    if (!c.length) return false;
+    const a = Math.min(...c.map((x) => x.la)), b = Math.max(...c.map((x) => x.la)), d = Math.min(...c.map((x) => x.lo)), e = Math.max(...c.map((x) => x.lo));
+    return a <= B[1] && b >= B[0] && d <= B[3] && e >= B[2];       // its box overlaps the route's
+  };
+  const one = (h, fore, T) => withCache(`gairmet-${h}${fore ? `-f${fore}` : ""}`, `${key}${fore ? `-${T}` : ""}`, ROUTE_CACHE_HOURS, async () => {
+    const d = await getJSON(`https://aviationweather.gov/api/data/gairmet?format=json&hazard=${h}${fore ? `&fore=${fore}` : ""}`);
+    if (!Array.isArray(d)) return null;
+    const vts = d.map((x) => Date.parse(x && x.validTime)).filter(Number.isFinite);
+    // Snapshot 0's time: validTime minus the forecast hour when given, else the earliest time
+    const f0 = d.map((x) => { const v = Date.parse(x && x.validTime), f = num(x && (x.forecast ?? x.forecastHour)); return Number.isFinite(v) && f !== null ? v - f * 3600000 : null; }).filter((v) => v !== null);
+    return { list: d.filter(near), times: [...new Set(vts)], base: f0.length ? Math.min(...f0) : vts.length ? Math.min(...vts) : null };
+  }, (x) => !!x && Array.isArray(x.list) && Array.isArray(x.times), FRESH_H.gairmet);
+  // Coverage is tracked for each hazard (review, Dec 2026): one hazard's answer for a time never
+  // counts for another's. An answer is, for a snapshot time T: "time" (areas valid at T), "empty"
+  // (an empty list), "wrong" (areas, none valid at T: e.g. the fore setting ignored) or "failed".
+  const HZ = { ice: "ICE", "turb-hi": "TURB-HI", "turb-lo": "TURB-LO", ifr: "IFR", mtn_obs: "MT_OBSC" };
+  const stateAt = (x, T) => (x === null ? "failed" : !x.times.length ? "empty" : x.times.some((t) => Math.abs(t - T) < 5 * 60000) ? "time" : "wrong");
+  const cur = await Promise.all(kinds.map((h) => one(h, 0)));
+  const list = cur.filter(Boolean).flatMap((x) => x.list);
+  const all = cur.filter(Boolean).flatMap((x) => x.times);
+  const bases = cur.filter((x) => x && x.base !== null).map((x) => x.base);
+  const partial = cur.some((x) => x === null);
+  // snaps: for each hazard, the snapshot times answered for it (an empty answer counts: none then)
+  const snaps = {};
+  if (!all.length) { kinds.forEach((h) => { snaps[HZ[h]] = []; }); return { list, partial, end: null, snaps, states: {} }; }
+  const base = bases.length ? Math.min(...bases) : Math.min(...all);
+  kinds.forEach((h, i) => { const x = cur[i]; snaps[HZ[h]] = x === null ? [] : [...new Set([base, ...x.times])].sort((p, q) => p - q); });
+  // end: the last time every hazard is covered to (the least covered hazard decides)
+  const lastOf = (h) => { const t = snaps[HZ[h]]; return t.length ? t[t.length - 1] : null; };
+  const endNow = () => { const e = kinds.map(lastOf); return e.some((t) => t === null) ? base : Math.min(...e); };
+  let end = endNow();
+  const states = {};
+  for (const f of [3, 6, 9, 12]) {
+    if (end + 90 * 60000 >= arrMs || remainingS() < 8) break;      // covered, or no time left
+    const T = base + f * 3600000;
+    if (T <= end) continue;
+    const got = await Promise.all(kinds.map((h) => one(h, f, T)));
+    const st = got.map((x) => stateAt(x, T));
+    states[f] = Object.fromEntries(kinds.map((h, i) => [HZ[h], st[i]]));
+    // An empty answer is trusted only when another hazard's answer in the same round shows the feed
+    // answered for T (an empty list carries no time of its own)
+    const timed = st.includes("time");
+    let allCovered = true;
+    kinds.forEach((h, i) => {
+      const ok = st[i] === "time" || (st[i] === "empty" && timed);
+      if (!ok) { allCovered = false; return; }
+      if (lastOf(h) !== null && lastOf(h) < T - 3.5 * 3600000) { allCovered = false; return; }   // a gap before: not continuous
+      snaps[HZ[h]].push(T);
+      list.push(...got[i].list.filter((g) => Math.abs(Date.parse(g.validTime) - T) < 5 * 60000));
+    });
+    end = endNow();
+    if (!allCovered) break;                                       // incomplete for some hazard: stop here
+  }
+  return { list, partial, end, snaps, states };
+}
+// Domestic SIGMETs (convective, severe icing and turbulence ...)
+async function loadSigmets() {
+  return withCache("sigmet", "all", ROUTE_CACHE_HOURS, () => getJSON("https://aviationweather.gov/api/data/airsigmet?format=json&type=sigmet"), Array.isArray, FRESH_H.sigmet);
+}
+// Center Weather Advisories (short-notice warnings from the ARTCCs)
+async function loadCwas() {
+  return withCache("cwa", "all", ROUTE_CACHE_HOURS, () => getJSON("https://aviationweather.gov/api/data/cwa?format=json"), Array.isArray, FRESH_H.cwa);
+}
+// PIREPs (last 2 h) around a few stations along the route: the feed searches by station and distance.
+// Reports kept: icing or turbulence, with a position and altitude, within the corridor.
+const SEV_TEXT = { 0.5: "TRC", 1: "LGT", 1.5: "LGT-MOD", 2: "MOD", 2.5: "MOD-SEV", 3: "SEV", 4: "EXTM" };
+function sevOf(v) {
+  const u = String(v || "").toUpperCase();
+  return /EXTM/.test(u) ? 4 : /MOD-SEV/.test(u) ? 2.5 : /SEV|HVY/.test(u) ? 3 : /LGT-MOD/.test(u) ? 1.5 : /MOD/.test(u) ? 2 : /LGT/.test(u) ? 1 : /TRC/.test(u) ? 0.5 : 0;
+}
+function pirepOf(p) {
+  if (!p || typeof p !== "object") return null;
+  const g = p.geometry && Array.isArray(p.geometry.coordinates) ? p.geometry.coordinates : null;
+  const lat = num(p.lat) ?? (g ? num(g[1]) : null), lon = num(p.lon) ?? (g ? num(g[0]) : null);
+  // Altitude in hundreds of feet: the field, else the report's own /FL080 (a 0 or blank field is
+  // treated as not given); none at all: not used (never drawn at the surface by mistake)
+  const raw = String(p.rawOb || "");
+  let fl = num(p.fltLvl ?? p.fltlvl);
+  if (fl === null || fl <= 0) { const m = raw.match(/\/FL(\d{3})\b/); fl = m ? Number(m[1]) : null; }
+  if (!posOk(lat, lon) || fl === null || fl <= 0 || fl > 600) return null;
+  const ms = tms(p.obsTime);
+  return { lat, lon, ft: fl * 100, ms: Number.isFinite(ms) ? ms : null, raw: String(p.rawOb || ""),
+    ice: Math.max(sevOf(p.icgInt1), sevOf(p.icgInt2)), turb: Math.max(sevOf(p.tbInt1), sevOf(p.tbInt2)) };
+}
+async function loadPireps(centers, key, fine) {
+  const parts = await Promise.all(centers.map((c, i) => withCache(`pirep-${i}`, `${key}-${c.id}-${c.r}`, 1,
+    () => getJSON(`https://aviationweather.gov/api/data/pirep?id=${c.id}&distance=${c.r}&age=2&format=json`), Array.isArray, FRESH_H.pirep)));
+  const all = parts.filter(Boolean).flat().filter((x) => x && typeof x === "object");
+  const read = all.map(pirepOf).filter(Boolean);
+  const seen = new Set(), list = [];
+  for (const r of read) {
+    if (!(r.ice > 0 || r.turb > 0) || seen.has(r.raw + r.lat + r.lon)) continue;
+    seen.add(r.raw + r.lat + r.lon);
+    let best = Infinity, s = 0, i0 = 0;
+    fine.forEach((p, i) => { const d = distNm(r, p); if (d < best) { best = d; s = p.s; i0 = i; } });
+    if (best <= CORRIDOR_NM + 10) list.push({ ...r, s, i: i0 });
+  }
+  return { list, unread: all.length > 0 && read.length === 0, partial: parts.some((x) => x === null) };
+}
+// METARs and TAFs in boxes along the route
+// Altimeter setting (hPa) for an airport: its own current METAR, else the nearest current one
+// within 25 nm; { id, hpa } or null. The feed gives the altimeter in hPa (checked: 850-1100).
+function altimFor(metars, ap) {
+  if (!Array.isArray(metars) || !ap) return null;
+  const ok = metars.filter((m) => m && posOk(m.lat, m.lon) && usableAge(m, OBS_MAX_AGE_MINUTES) && paOffsetFt(num(m.altim)) !== null);
+  const own = ok.find((m) => [ap.id, shortId(ap.id), `K${shortId(ap.id)}`].includes(m.icaoId));
+  const m = own || ok.map((x) => ({ x, d: distNm({ lat: num(x.lat), lon: num(x.lon) }, ap) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d).map((o) => o.x)[0];
+  return m ? { id: m.icaoId, hpa: num(m.altim) } : null;
+}
+async function loadStations(pts, key, extraIds = []) {
+  // Boxes about 150 nm long, padded by the corridor width
+  const n = Math.max(1, Math.ceil(pts.length / 15)), boxes = [];
+  for (let i = 0; i < n; i++) {
+    const seg = pts.slice(Math.floor((i * pts.length) / n), Math.ceil(((i + 1) * pts.length) / n) + 1);
+    const pad = CORRIDOR_NM / 60 + 0.1;
+    const la = seg.map((p) => p.lat), lo = seg.map((p) => p.lon);
+    const lp = pad / Math.max(0.3, Math.cos((la[0] * Math.PI) / 180));
+    boxes.push([Math.min(...la) - pad, Math.min(...lo) - lp, Math.max(...la) + pad, Math.max(...lo) + lp].map((v) => v.toFixed(2)).join(","));
+  }
+  // One retry for a failed box when there's time (a single failure left part of the strip empty)
+  // METARs, then TAFs: each request at most 6 s, retried once (5 s) only with 12 s or more left, so a
+  // slow server costs some cells (or uses saved copies), never the whole strip
+  const once = (kind, b, ids) => {
+    const url = `https://aviationweather.gov/api/data/${kind}?${ids ? `ids=${ids}` : `bbox=${b}`}&format=json`;
+    return getJSON(url, 6).catch((e) => (remainingS() > 12 ? new Promise((r) => Timer.schedule(800, false, r)).then(() => getJSON(url, 5)) : Promise.reject(e)));
+  };
+  const m = await Promise.all(boxes.map((b, i) => withCache(`metar-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("metar", b), Array.isArray, FRESH_H.metar)));
+  // TAFs by station (one request for the whole corridor, instead of one per box): the reporting
+  // stations near the route, plus both airports. A box whose METARs didn't load: its TAFs by box.
+  const ids = new Set(extraIds);
+  for (const x of m.flat()) {
+    if (!x || !/^[A-Z0-9]{3,4}$/.test(String(x.icaoId || "")) || !posOk(x.lat, x.lon)) continue;
+    const o = { lat: num(x.lat), lon: num(x.lon) };
+    if (pts.some((p) => distNm(o, p) <= CORRIDOR_NM + 5)) ids.add(x.icaoId);
+  }
+  const list = [...ids].sort(), chunks = [];
+  for (let i = 0; i < list.length; i += 30) chunks.push(list.slice(i, i + 30).join(","));
+  const t = await Promise.all([
+    ...chunks.map((c, i) => withCache(`taf-${i}`, `${key}-${c}`, ROUTE_CACHE_HOURS, () => once("taf", null, c), Array.isArray, FRESH_H.taf)),
+    ...boxes.map((b, i) => (m[i] === null ? withCache(`taf-b${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("taf", b), Array.isArray, FRESH_H.taf) : [])),
+  ]);
+  return { metars: m.flat().filter(Boolean), tafs: t.flat().filter(Boolean), partial: [...m, ...t].some((x) => x === null) };
+}
+
+
+// ---------- Guidance rows: LAMP, GFS MOS, NWS ----------
+// LAMP (hourly, out to 25 h) and GFS MOS (every 3 h, out to 3 days), one station at a time from the
+// Iowa Environmental Mesonet's copy of the NWS bulletins (a few KB each; the NWS's own files hold
+// every station, ~3 MB, too big for a widget). NWS: the weather.gov forecast grid at each station
+// (ceiling and visibility when it has them; otherwise sky cover only).
+const GUIDE_UA = { "User-Agent": "TDW Widgets (Scriptable; personal use)", Accept: "application/geo+json" };
+// Ceiling and visibility categories (LAMP and MOS use the same ones) -> flight category
+// CIG: 1 <200 ft, 2 200-400, 3 500-900, 4 1000-1900, 5 2000-3000, 6-8 above 3000
+// VIS: 1 <1/2 mi, 2 1/2-<1, 3 1-<2, 4 2-<3, 5 3-5, 6 6, 7 >6
+function catFromCodes(cig, vis) {
+  const c = cig === null ? null : cig <= 2 ? "LIFR" : cig === 3 ? "IFR" : cig <= 5 ? "MVFR" : "VFR";
+  const v = vis === null ? null : vis <= 2 ? "LIFR" : vis <= 4 ? "IFR" : vis === 5 ? "MVFR" : "VFR";
+  if (!c || !v) return "UNK";                                      // both needed: never VFR from half the data
+  return RANK[c] >= RANK[v] ? c : v;
+}
+// "2026-12-07 03:00:00+00", "2026-12-07T03:00Z", "2026-12-07 03:00" (UTC) -> ms
+const utcMs = (s) => {
+  let t = String(s || "").trim().replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00");
+  if (!/(Z|[+-]\d{2}:\d{2})$/.test(t)) t += "Z";
+  return Date.parse(t);
+};
+// The newest run's forecasts from the Mesonet's CSV: [{ ms, cat }] ([] = the station has none)
+function mosCsv(text) {
+  const lines = String(text || "").split(/\r?\n/).filter((l) => l.trim());
+  if (!lines.length) return null;
+  const head = lines[0].toLowerCase().split(",").map((x) => x.trim());
+  const ix = (n) => head.indexOf(n);
+  const [ir, iF, ic, iv] = [ix("runtime"), ix("ftime"), ix("cig"), ix("vis")];
+  // LAMP: chance of lightning (thunderstorm) in the hour, %: LP1 (newer LAMP), else TP2/TP1 (older)
+  const il = ["lp1", "tp2", "tp1"].map(ix).find((i) => i >= 0) ?? -1;
+  if (ir < 0 || iF < 0 || ic < 0 || iv < 0) return null;             // not the table: treated as a failure
+  const code = (v) => (/^\d+$/.test(String(v).trim()) ? Number(v) : null);
+  const rows = lines.slice(1).map((l) => l.split(",")).map((c) => ({ run: utcMs(c[ir]), ms: utcMs(c[iF]), cig: code(c[ic]), vis: code(c[iv]), lp: il >= 0 ? code(c[il]) : null }))
+    .filter((r) => Number.isFinite(r.run) && Number.isFinite(r.ms));
+  if (!rows.length) return [];
+  const run = Math.max(...rows.map((r) => r.run));
+  return rows.filter((r) => r.run === run).map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis), lp: r.lp, ...(il < 0 ? { nolp: true } : {}) })).sort((a, b) => a.ms - b.ms);
+}
+// model: "LAV" (LAMP) or "GFS" (MOS). Runs from the last few hours; the newest is used.
+// At most 3 Mesonet requests at once (it turns away many at once), each limited to 6 s so one
+// slow answer can't hold the others; each station and model is asked once per run (shared).
+const IEM = { busy: 0, wait: [], memo: new Map() };
+async function iemSlot(fn) {
+  while (IEM.busy >= 3) await new Promise((r) => IEM.wait.push(r));
+  IEM.busy++;
+  try { return await fn(); } finally { IEM.busy--; const n = IEM.wait.shift(); if (n) n(); }
+}
+function loadMos(model, id) {
+  const k = `${model}-${id}`;
+  if (!IEM.memo.has(k)) IEM.memo.set(k, loadMos1(model, id));
+  return IEM.memo.get(k);
+}
+async function loadMos1(model, id) {
+  const iso = (ms) => new Date(ms).toISOString().slice(0, 19) + "Z";
+  const back = model === "LAV" ? 8 : 14;
+  const name = `${model === "LAV" ? "lamp" : "mos"}-${id}`;
+  const get = () => iemSlot(async () => {
+    if (!NET_OK()) throw new Error("no time");
+    const req = new Request(`https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=${encodeURIComponent(id)}&model=${model}` +
+      `&sts=${iso(Date.now() - back * 3600000)}&ets=${iso(Date.now() + 3600000)}&format=csv`);
+    req.timeoutInterval = Math.min(6, NET_TIMEOUT());
+    const text = await req.loadString();
+    const code = req.response && num(req.response.statusCode);
+    if (code >= 400) throw new Error(`HTTP ${code}`);
+    const d = mosCsv(text);
+    if (!Array.isArray(d)) throw new Error("not the table");
+    return d;
+  });
+  return withCache(name, id, model === "LAV" ? 3 : 9, async () => {
+    try { return await get(); }
+    catch (e) {   // one retry, if there's time for it
+      if (remainingS() <= 6) throw e;
+      await new Promise((r) => Timer.schedule(700, false, r));
+      return get();
+    }
+  }, Array.isArray, model === "LAV" ? FRESH_H.lamp : FRESH_H.mos);   // saved runs reused while current
+}
+// The forecast nearest a time, if close enough (LAMP hourly: 40 min; MOS 3-hourly: 100 min)
+function seriesAt(series, ms, tolMin) { const p = seriesItem(series, ms, tolMin); return p ? p.cat : null; }
+function seriesItem(series, ms, tolMin) {
+  if (!series) return null;
+  let best = null;
+  for (const p of series) if (!best || Math.abs(p.ms - ms) < Math.abs(best.ms - ms)) best = p;
+  return best && Math.abs(best.ms - ms) <= tolMin * 60000 ? best : null;
+}
+// NWS forecast grid at a station: ceiling, visibility and sky cover by hour
+const isoDur = (s) => { const m = String(s || "").match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/); return m ? ((+m[1] || 0) * 24 + (+m[2] || 0) + (+m[3] || 0) / 60) * 3600000 : 0; };
+// Only the hours that matter (the next two days) are kept
+function nwsLayer(props, name) {
+  const L = props && props[name];
+  if (!L || !Array.isArray(L.values)) return [];
+  const lo = Date.now() - 3 * 3600000, hi = Date.now() + 50 * 3600000;
+  return L.values.map((v) => { const [a, d] = String(v.validTime || "").split("/"); const s = Date.parse(a); return { s, e: s + isoDur(d), v: num(v.value) }; })
+    .filter((x) => Number.isFinite(x.s) && x.v !== null && x.e > lo && x.s < hi);
+}
+const nwsAt = (layer, ms) => { const x = layer.find((p) => ms >= p.s && ms < p.e); return x ? x.v : null; };
+// Each station's grid asked for once per run (started early, used later)
+const NWS_MEMO = new Map();
+function loadNws(st) {
+  if (!NWS_MEMO.has(st.id)) NWS_MEMO.set(st.id, loadNws1(st));
+  return NWS_MEMO.get(st.id);
+}
+async function loadNws1(st) {
+  // Grid location for this spot: saved for good (the grid doesn't move)
+  const grid = await withCache(`nwspt-${st.id}`, `${st.lat.toFixed(3)},${st.lon.toFixed(3)}`, 24 * 365, async () => {
+    const req = new Request(`https://api.weather.gov/points/${st.lat.toFixed(4)},${st.lon.toFixed(4)}`);
+    req.headers = GUIDE_UA; req.timeoutInterval = NET_TIMEOUT();
+    const d = await req.loadJSON();
+    return d && d.properties && typeof d.properties.forecastGridData === "string" ? d.properties.forecastGridData : null;
+  }, (u) => typeof u === "string" && /^https:\/\/api\.weather\.gov\/gridpoints\//.test(u), 24 * 365);
+  delete SOURCES[`nwspt-${st.id}`];
+  if (!grid) return null;
+  return withCache(`nws-${st.id}`, grid, 2, async () => {
+    const req = new Request(grid);
+    req.headers = GUIDE_UA; req.timeoutInterval = NET_TIMEOUT();
+    const d = await req.loadJSON();
+    const p = d && d.properties;
+    return p ? { sky: nwsLayer(p, "skyCover") } : null;
+  }, (x) => !!x && Array.isArray(x.sky) && x.sky.length > 0, FRESH_H.nws);
+}
+// NWS at a time: a flight category when the grid has ceiling and visibility; else sky cover only
+function nwsCat(n, ms) {
+  if (!n) return null;
+  // Sky cover only: the grid's ceiling and visibility layers gave LIFR where every other source said
+  // MVFR (#63), and their meaning isn't documented well enough to turn into a flight category
+  const sk = nwsAt(n.sky, ms);
+  if (sk === null) return null;
+  return { sky: sk < 6 ? "CLR" : sk < 25 ? "FEW" : sk < 50 ? "SCT" : sk < 88 ? "BKN" : "OVC", pct: sk };
+}
+
