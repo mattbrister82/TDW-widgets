@@ -78,3 +78,55 @@ test("release.json: every listed script with its UTF-8 size and SHA-256; the tag
   assert.equal(upd, String(B.SCRIPT_NAME));
   fs.rmSync(root, { recursive: true });
 });
+
+// The build as a whole (node src/build.mjs) in a throwaway source folder and repository root
+// (review, Dec 2026): nothing written unless every script and release.json check out, and WIDGETS
+// and manifest.json must agree
+test("whole build: a broken template writes nothing; a script left out of manifest.json is refused", async () => {
+  const { spawnSync } = await import("child_process");
+  const BUILD = new URL("../../src/build.mjs", import.meta.url).pathname;
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-wsrc-")), root = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-wroot-"));
+  const names = Object.keys(B.WIDGETS);
+  const putT = (name, body) => { const f = path.join(src, B.WIDGETS[name]); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
+  for (const n of names) putT(n, `const NAME = ${JSON.stringify(n)};\nScript.complete();\n`);
+  fs.mkdirSync(path.join(root, "scripts"));
+  const manifest = (scripts) => fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "2026-12-12 #111", scripts }));
+  manifest(names);
+  const run = (...a) => spawnSync(process.execPath, [BUILD, ...a], { encoding: "utf8", env: { ...process.env, TDW_BUILD_SRC: src, TDW_BUILD_ROOT: root } });
+  assert.equal(run().status, 0);
+  assert.equal(run("--check").status, 0);
+  const snapshot = () => Object.fromEntries([...fs.readdirSync(path.join(root, "scripts")).map((f) => [f, fs.readFileSync(path.join(root, "scripts", f), "utf8")]),
+    ["release.json", fs.readFileSync(path.join(root, "release.json"), "utf8")]]);
+  const before = snapshot();
+  // A valid Runway edit and a broken Route include: Runway isn't rewritten, release.json unchanged
+  putT("TDW Runway", "const NAME = \"TDW Runway\"; // edited\nScript.complete();\n");
+  putT("TDW Route", '//@include {"file": "core/none.js"}\nScript.complete();\n');
+  const r = run();
+  assert.equal(r.status, 1); assert.match(r.stderr, /missing source: src\/core\/none\.js/); assert.match(r.stderr, /Nothing written/);
+  assert.deepEqual(snapshot(), before);
+  // Route fixed: both written, release.json with them
+  putT("TDW Route", "const NAME = \"TDW Route\";\nScript.complete();\n");
+  assert.equal(run().status, 0);
+  assert.match(fs.readFileSync(path.join(root, "scripts", "TDW Runway.js"), "utf8"), /\/\/ edited/);
+  assert.equal(run("--check").status, 0);
+  // TDW TAF removed from manifest.json: build and --check both refuse, nothing written
+  const before2 = snapshot();
+  manifest(names.filter((n) => n !== "TDW TAF"));
+  for (const a of [[], ["--check"]]) {
+    const x = run(...a);
+    assert.equal(x.status, 1, a.join(" ")); assert.match(x.stderr, /TDW TAF is built .* but not in manifest\.json's scripts/);
+  }
+  assert.deepEqual(snapshot(), before2);
+  // A name in manifest.json that isn't built: refused
+  manifest([...names, "TDW Sky"]);
+  assert.match(run("--check").stderr, /manifest\.json lists TDW Sky, which isn't in WIDGETS/);
+  fs.rmSync(src, { recursive: true }); fs.rmSync(root, { recursive: true });
+});
+test("registries: an intentional exclusion is listed once, with its reason", () => {
+  const W = { "TDW A": "a.js", "TDW B": "b.js", "Update TDW Widgets": "u.js" };
+  assert.doesNotThrow(() => B.checkRegistries(["TDW A", "Update TDW Widgets"], W, { "TDW B": "not ready" }));
+  assert.throws(() => B.checkRegistries(["TDW A", "TDW B", "Update TDW Widgets"], W, { "TDW B": "not ready" }), /pick one/);
+  assert.throws(() => B.checkRegistries(["TDW A", "Update TDW Widgets"], W, {}), /TDW B is built/);
+  assert.throws(() => B.checkRegistries(["TDW A", "TDW B", "Update TDW Widgets"], W, { "TDW C": "x" }), /NOT_RELEASED lists TDW C/);
+  assert.deepEqual(B.NOT_RELEASED, {});
+});

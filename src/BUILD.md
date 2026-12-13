@@ -1,6 +1,6 @@
 # How the scripts are built
 
-The six widget scripts in `scripts/` are **generated**. Their first line says so. Edit the files in
+All eight scripts in `scripts/` (six widgets, Airport Directory and Update TDW Widgets) are **generated**. Their first line says so. Edit the files in
 `src/`, then run the build from the repository root:
 
 ```
@@ -11,7 +11,10 @@ node tests/run.mjs            # runs every test case and compares with tests/sna
 ```
 
 For a release, bump `version` in `manifest.json` (with the owner's approval) and build again: the build
-also writes `release.json` (each script's size and SHA-256), which `--check` compares. Every script is
+also writes `release.json` (each script's size and SHA-256), which `--check` compares. What is built
+(`WIDGETS` in `src/build.mjs`) and what is released (`scripts` in `manifest.json`) must agree; a
+script built on purpose but not released is listed in `NOT_RELEASED` in `src/build.mjs` with its
+reason (none today). Nothing is written unless every script and `release.json` check out. Every script is
 generated: `Airport Directory.js` from `src/widgets/directory.js`, `Update TDW Widgets.js` from
 `src/widgets/updater.js` (both since December 2026).
 
@@ -20,11 +23,14 @@ generated: `Airport Directory.js` from `src/widgets/directory.js`, `Update TDW W
 | File | What it is | Used by |
 | --- | --- | --- |
 | `src/core/airport.js` | Airport and Parameter code, the aviationweather.gov User-Agent (`AWC_AGENT`): NEAREST, backups, airport records, Airport Directory data | Runway, TAF, Large, Perf, Route; NOTAM (a trimmed part) |
-| `src/core/airport-data.js` | Airport Directory data: layout and record format (schema 2), `num`, surface classification, the reader that picks the current, previous or schema 1 data (included inside `core/airport.js`) | Runway, TAF, Large, Perf, Route, NOTAM, Airport Directory |
+| `src/core/airport-data.js` | Airport Directory data: layout and record formats, `num`, surface classification, the reader that picks the current, previous or schema 1 data (included inside `core/airport.js`). Schemas read: 2 (OurAirports) and 3 (FAA NASR merged with OurAirports: FAA runway records add declared distances and their source), plus the older schema 1 files as a fallback (`AIRPORT_DATA_SCHEMAS`) | Runway, TAF, Large, Perf, Route, NOTAM, Airport Directory |
 | `src/core/airport-import.js` | Airport Directory importer: strict CSV reading, download and record validation, collisions, headings (pure functions) | Airport Directory |
 | `src/core/airport-faa.js` | FAA set on the phone: the release in effect, the set checked against its manifest and tag, the merge with OurAirports | Airport Directory |
 | `src/core/sha256.js` | SHA-256 and UTF-8 byte count (Scriptable has no crypto) | Airport Directory, Update TDW Widgets |
 | `src/core/wind-range.js` | METAR variable wind range and its worst case (included inside `core/airport.js`) | Runway, TAF, Large, Perf, Route |
+| `src/core/atmosphere.js` | Standard atmosphere: ISA temperature, pressure altitude from the altimeter, cold-temperature true altitude, CAS to TAS | Route |
+| `src/core/flight-profile.js` | Time-stepped climb, cruise and descent (aircraft-neutral; the SR22T numbers stay in `route.js`), the descent floor over terrain | Route |
+| `src/core/areas.js` | Advisory areas (SIGMET, CWA, G-AIRMET): coords, GeoJSON and WKT shapes, point and segment tests | Route |
 | `src/core/wind.js` | Runway wind components (cautious rounding), wind checks, variable-range checks, runway ranking | Runway, Large |
 | `src/core/density-altitude.js` | Density altitude (station pressure, virtual temperature) | Runway, Large |
 | `src/core/net.js` | aviationweather.gov requests: User-Agent, HTTP 204 (no data), 429 (rate limit), errors, timeouts (included inside `core/weather-data.js`; Perf includes it directly) | TAF, Large, Route, Perf |
@@ -57,10 +63,10 @@ no generated script. Small helpers (`readJson`, `writeJson`, `distNm`, `shortId`
 
 - Never edit a generated script in `scripts/` by hand: the next build overwrites it, and
   `--check` (run by GitHub on every push) reports it.
-- The build stops with a clear error, writing nothing for that widget, when a step can't be done
+- The build stops with a clear error, writing nothing at all, when a step can't be done
   exactly: a marker ("from", "replace", "strip", "drop") not found exactly once, a missing file, an
   include loop, a name declared twice, a leftover directive, or a generated script that doesn't
-  parse as JavaScript. `--check` also builds each widget twice (must be identical) and compares
+  parse as JavaScript, or when `WIDGETS` and `manifest.json` disagree. `--check` also builds each widget twice (must be identical) and compares
   `release.json` with the scripts and `manifest.json`. The full list is at the
   top of `src/build.mjs`; the build's own tests are `tests/unit/build.test.mjs`.
 - A change in `src/core/` can change several widgets.
