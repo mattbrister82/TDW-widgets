@@ -33,11 +33,17 @@ const LBB_FAA_RWYS = [
   ["08", "26", 86.5, 266.5, 8000, 8000, 8000, 3270, 3260, null, 0, null, null, "faa", [8000, 8000, 8000, 8000], [8000, 8000, 8000, 8000], "len", "len", "ASPH"],
   ["NE", "SW", null, null, 2500, 2500, 2500, null, null, "grass", 0, null, null, "none", [2500, 2500, 2500, 2500], [2500, 2500, 2500, 2500], "len", "len", "TURF"]];
 const LBB_FAA = [33.66, -101.82, 3282, LBB_FAA_RWYS, "LBB", 8, "faa", "2026-11-26"];
+// NEAREST near Memphis, TX (made-up records): F21 (no weather of its own) 7 nm away, CDS (reports
+// weather) about 21 nm from F21 (owner, 12 Dec 2026: the nearest airport, CDS weather as an estimate)
+const RW_ONE = (a, b, h) => [[a, b, h, (h + 180) % 360, 5000, 5000, 5000, null, null, null, 0, null, null, "faa", [5000, 5000, 5000, 5000], [5000, 5000, 5000, 5000], "len", "len", "ASPH"]];
+const F21_FAA = [34.7396, -100.5297, 2102, RW_ONE("17", "35", 181), "F21", 8, "faa", "2026-11-26"];
+const CDS_FAA = [34.4338, -100.2879, 1957, RW_ONE("18", "36", 180), "CDS", 8, "faa", "2026-11-26"];
 const dir3 = (shards) => ({
   "Airport Data/current.json": JSON.stringify({ schema: 3, gen: "20261209T000000Z", previous: null }),
   "Airport Data/gen-20261209T000000Z/manifest.json": JSON.stringify({ schema: 3, gen: "20261209T000000Z", downloaded: "2026-12-01T00:00:00Z",
     sources: { faa: { cycle: "2026-11-26" }, oa: null }, airports: 1, files: Object.fromEntries(Object.entries(shards).map(([c, v]) => [c, Object.keys(v).length])) }),
   ...Object.fromEntries(Object.entries(shards).map(([c, v]) => [`Airport Data/gen-20261209T000000Z/${c}.json`, JSON.stringify(v)])) });
+const MEMPHIS = dir3({ 1: { F21: F21_FAA }, S: { CDS: CDS_FAA, KCDS: CDS_FAA } });
 const LBB3 = dir3({ B: { KLBB: LBB_FAA, LBB: LBB_FAA } });
 // KAPA with one test runway 17/35 (made up, not real data) and declared distances, for TDW Perf
 const kapaDecl = (tora, toda, len = 9000) => `KNOWN_AIRPORTS.KAPA = { ...KNOWN_AIRPORTS.KAPA, runways: [{ ids: ["17", "35"], hdg: [170, 350], len: ${len}, lda: [${len}, ${len}], elev: [5850, 5850], paved: true, tora: ${tora}, toda: ${toda} }] };`;
@@ -126,5 +132,8 @@ export const CASES = [
   c("TDW Perf", "large", "KLBB", { suffix: "dir3-north", files: LBB3, world: { wind: { dir: 350, spd: 15, gst: 0 } } }),
   c("TDW Runway", "medium", "KLBB", { suffix: "dir3", files: LBB3 }), c("TDW Large", "large", "KLBB", { suffix: "dir3", files: LBB3 }),
   c("TDW Perf", "medium", "KLBB", { suffix: "dir3-north", files: LBB3, world: { wind: { dir: 350, spd: 15, gst: 0 } } }),
+  // NEAREST 7 nm from F21 (iPhone, 12 Dec 2026, was CDS 26 nm): F21's runways, CDS weather as an estimate
+  ...["TDW Runway medium", "TDW Large large", "TDW Perf large", "TDW TAF medium"].map((x) => { const [w1, w2, size] = x.split(" ");
+    return c(`${w1} ${w2}`, size, "NEAREST", { suffix: "near-f21", files: MEMPHIS, location: [34.83, -100.62] }); }),
   c("TDW NOTAM", "medium", "NEAREST", { suffix: "dir3", files: LBB3, location: [33.7, -101.8] }),
 ];

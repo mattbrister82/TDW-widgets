@@ -16,7 +16,7 @@ const FileManager = { local: () => ({ documentsDirectory: () => "/d", joinPath: 
   iCloud: () => { throw new Error("off"); } };
 const C = loadCore([
   { file: W, from: "// ---------- Airport (the widget's Parameter field) ----------", to: "// ---------- Colors ----------" },
-  { file: W, from: "const withTimeout = (p, s) => {", to: "// Preferred code for an airport" },
+  { file: W, from: "const withTimeout = (p, s) => {", to: "let LOCATION_WHY" },
   { file: W, from: "// ---------- Airport position (NOTAM widget) ----------", to: "// ---------- Source status ----------" },
 ], ["loadPosition", "withTimeout"], { Request, Timer, FileManager, args: { widgetParameter: "" }, config: {} });
 
