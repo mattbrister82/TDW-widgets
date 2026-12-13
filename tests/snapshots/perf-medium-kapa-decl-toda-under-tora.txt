@@ -11,13 +11,12 @@ case perf-medium-kapa-decl-toda-under-tora: TDW Perf, medium, Parameter "KAPA", 
       <spacer>
       "153%"  {boldSystemFont 12; #F87171; lines 1}
     <spacer 2>
-    [stack]  {bg #FFFFFF@0.08; size NaNx8}
-      [stack]  {bg #EF4444; size NaNx8}
-      [stack]  {bg #EF4444@0.55; size NaNx8}
-      [stack]  {bg #EF4444@0.25; size NaNx8}
+    [stack]  {bg #FFFFFF@0.08; size 290x8}
+      [stack]  {bg #EF4444; size 261.63x8}
+      [stack]  {bg #EF4444@0.55; size 28.37x8}
       <spacer>
     <spacer 1>
-    [stack]  {size NaNx0}
+    [stack]  {size 290x0}
       "Over 50′ 6,081′ ×1.25 = 7,601′ of TODA 5,000′"  {systemFont 10; #F87171; lines 1}
       <spacer>
       "2,601′ short"  {semiboldSystemFont 10; #F87171; lines 1}
@@ -27,13 +26,13 @@ case perf-medium-kapa-decl-toda-under-tora: TDW Perf, medium, Parameter "KAPA", 
       <spacer>
       "85%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    [stack]  {bg #FFFFFF@0.08; size NaNx8}
-      [stack]  {bg #F59E0B; size NaNx8}
-      [stack]  {bg #F59E0B@0.55; size NaNx8}
-      [stack]  {bg #F59E0B@0.25; size NaNx8}
+    [stack]  {bg #FFFFFF@0.08; size 290x8}
+      [stack]  {bg #F59E0B; size 95.23x8}
+      [stack]  {bg #F59E0B@0.55; size 99.89x8}
+      [stack]  {bg #F59E0B@0.25; size 48.78x8}
       <spacer>
     <spacer 1>
-    [stack]  {size NaNx0}
+    [stack]  {size 290x0}
       "From 50′ 6,056′ ×1.25 = 7,570′ of LDA 9,000′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "1,430′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}

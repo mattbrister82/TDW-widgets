@@ -11,13 +11,13 @@ case perf-medium-klbb-dir3: TDW Perf, medium, Parameter "KLBB", at 2026-12-04T02
       <spacer>
       "43%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    [stack]  {bg #FFFFFF@0.08; size NaNx8}
-      [stack]  {bg #F59E0B; size NaNx8}
-      [stack]  {bg #F59E0B@0.55; size NaNx8}
-      [stack]  {bg #F59E0B@0.25; size NaNx8}
+    [stack]  {bg #FFFFFF@0.08; size 290x8}
+      [stack]  {bg #F59E0B; size 72.86x8}
+      [stack]  {bg #F59E0B@0.55; size 26.62x8}
+      [stack]  {bg #F59E0B@0.25; size 24.87x8}
       <spacer>
     <spacer 1>
-    [stack]  {size NaNx0}
+    [stack]  {size 290x0}
       "Over 50′ 2,230′ ×1.25 = 2,788′ of TODA 6,500′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "3,712′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
@@ -27,13 +27,13 @@ case perf-medium-klbb-dir3: TDW Perf, medium, Parameter "KLBB", at 2026-12-04T02
       <spacer>
       "53%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    [stack]  {bg #FFFFFF@0.08; size NaNx8}
-      [stack]  {bg #F59E0B; size NaNx8}
-      [stack]  {bg #F59E0B@0.55; size NaNx8}
-      [stack]  {bg #F59E0B@0.25; size NaNx8}
+    [stack]  {bg #FFFFFF@0.08; size 290x8}
+      [stack]  {bg #F59E0B; size 58.4x8}
+      [stack]  {bg #F59E0B@0.55; size 64.4x8}
+      [stack]  {bg #F59E0B@0.25; size 30.7x8}
       <spacer>
     <spacer 1>
-    [stack]  {size NaNx0}
+    [stack]  {size 290x0}
       "From 50′ 2,414′ ×1.25 = 3,018′ of LDA 5,700′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "2,682′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}

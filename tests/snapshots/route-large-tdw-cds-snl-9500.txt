@@ -6,7 +6,7 @@ case route-large-tdw-cds-snl-9500: TDW Route, large, Parameter "TDW CDS SNL 9500
     <spacer>
     "ETE 1:22"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 787 calls, sha1 ccbb76c72d7e>  {size 300x188.38}
+  <image drawing #1: 787 calls, sha1 ccbb76c72d7e>  {size 336x210.99}
   <spacer 3>
   "9,500: TW 26 kt avg · OAT -8/-7°C · 0°C 5,300–6,000"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~25 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
