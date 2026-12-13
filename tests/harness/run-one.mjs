@@ -81,8 +81,15 @@ const font = (name) => (size) => ({ name, size });
 const Font = new Proxy({}, { get: (t, k) => font(String(k)) });
 class LinearGradient { constructor() { this.gradient = true; this.colors = []; this.locations = []; } }
 class Point { constructor(x, y) { this.x = x; this.y = y; } }
-class Size { constructor(w, h) { this.w = w; this.h = h; } }
-class Rect { constructor(x, y, w, h) { this.x = x; this.y = y; this.w = w; this.h = h; } }
+// As Scriptable's: Size has width and height, Rect x, y, width, height (and min/max). w and h are
+// kept for the snapshot records (review, Dec 2026: widths read by the scripts were undefined here)
+class Size { constructor(w, h) { this.w = w; this.h = h; } get width() { return this.w; } get height() { return this.h; } }
+class Rect {
+  constructor(x, y, w, h) { this.x = x; this.y = y; this.w = w; this.h = h; }
+  get width() { return this.w; } get height() { return this.h; }
+  get minX() { return this.x; } get minY() { return this.y; } get maxX() { return this.x + this.w; } get maxY() { return this.y + this.h; }
+  get size() { return new Size(this.w, this.h); } get origin() { return new Point(this.x, this.y); }
+}
 class Path { constructor() { this.ops = []; } move(p) { this.ops.push(["m", r2(p.x), r2(p.y)]); } addLine(p) { this.ops.push(["l", r2(p.x), r2(p.y)]); } closeSubpath() { this.ops.push(["c"]); } }
 class DrawContext {
   constructor() { this.ops = []; this.texts = []; }

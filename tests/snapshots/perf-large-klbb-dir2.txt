@@ -40,12 +40,12 @@ case perf-large-klbb-dir2: TDW Perf, large, Parameter "KLBB", at 2026-12-04T02:0
       <spacer>
       "18%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    [stack]  {bg #FFFFFF@0.08; size NaNx10}
-      [stack]  {bg #F59E0B; size NaNx10}
-      [stack]  {bg #F59E0B@0.25; size NaNx10}
+    [stack]  {bg #FFFFFF@0.08; size 316x10}
+      [stack]  {bg #F59E0B; size 43.54x10}
+      [stack]  {bg #F59E0B@0.25; size 10.88x10}
       <spacer>
     <spacer 2>
-    [stack]  {size NaNx0}
+    [stack]  {size 316x0}
       "Roll 1,585′ × 1.25 = 1,981′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "9,519′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
@@ -55,13 +55,13 @@ case perf-large-klbb-dir2: TDW Perf, large, Parameter "KLBB", at 2026-12-04T02:0
       <spacer>
       "24%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    [stack]  {bg #FFFFFF@0.08; size NaNx10}
-      [stack]  {bg #F59E0B; size NaNx10}
-      [stack]  {bg #F59E0B@0.55; size NaNx10}
-      [stack]  {bg #F59E0B@0.25; size NaNx10}
+    [stack]  {bg #FFFFFF@0.08; size 316x10}
+      [stack]  {bg #F59E0B; size 43.54x10}
+      [stack]  {bg #F59E0B@0.55; size 16.31x10}
+      [stack]  {bg #F59E0B@0.25; size 14.96x10}
       <spacer>
     <spacer 2>
-    [stack]  {size NaNx0}
+    [stack]  {size 316x0}
       "Over 50′ 2,178′ × 1.25 = 2,723′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "8,777′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
@@ -71,13 +71,13 @@ case perf-large-klbb-dir2: TDW Perf, large, Parameter "KLBB", at 2026-12-04T02:0
       <spacer>
       "28%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    [stack]  {bg #FFFFFF@0.08; size NaNx10}
-      [stack]  {bg #F59E0B; size NaNx10}
-      [stack]  {bg #F59E0B@0.55; size NaNx10}
-      [stack]  {bg #F59E0B@0.25; size NaNx10}
+    [stack]  {bg #FFFFFF@0.08; size 316x10}
+      [stack]  {bg #F59E0B; size 33.83x10}
+      [stack]  {bg #F59E0B@0.55; size 34.59x10}
+      [stack]  {bg #F59E0B@0.25; size 17.11x10}
       <spacer>
     <spacer 2>
-    [stack]  {size NaNx0}
+    [stack]  {size 316x0}
       "Roll 1,232′ · 50′ 2,491′ × 1.25 = 3,113′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "8,387′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}

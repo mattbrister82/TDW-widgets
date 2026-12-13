@@ -11,13 +11,13 @@ case perf-medium-default: TDW Perf, medium, Parameter "", at 2026-12-04T02:00:30
       <spacer>
       "55%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    [stack]  {bg #FFFFFF@0.08; size NaNx8}
-      [stack]  {bg #F59E0B; size NaNx8}
-      [stack]  {bg #F59E0B@0.55; size NaNx8}
-      [stack]  {bg #F59E0B@0.25; size NaNx8}
+    [stack]  {bg #FFFFFF@0.08; size 290x8}
+      [stack]  {bg #F59E0B; size 92.84x8}
+      [stack]  {bg #F59E0B@0.55; size 34.31x8}
+      [stack]  {bg #F59E0B@0.25; size 31.79x8}
       <spacer>
     <spacer 1>
-    [stack]  {size NaNx0}
+    [stack]  {size 290x0}
       "Over 50′ 2,236′ ×1.25 = 2,795′ of TODA 5,098′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "2,303′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
@@ -27,13 +27,13 @@ case perf-medium-default: TDW Perf, medium, Parameter "", at 2026-12-04T02:00:30
       <spacer>
       "65%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
-    [stack]  {bg #FFFFFF@0.08; size NaNx8}
-      [stack]  {bg #F59E0B; size NaNx8}
-      [stack]  {bg #F59E0B@0.55; size NaNx8}
-      [stack]  {bg #F59E0B@0.25; size NaNx8}
+    [stack]  {bg #FFFFFF@0.08; size 290x8}
+      [stack]  {bg #F59E0B; size 73.61x8}
+      [stack]  {bg #F59E0B@0.55; size 76.39x8}
+      [stack]  {bg #F59E0B@0.25; size 37.5x8}
       <spacer>
     <spacer 1>
-    [stack]  {size NaNx0}
+    [stack]  {size 290x0}
       "From 50′ 2,487′ ×1.25 = 3,109′ of LDA 4,808′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "1,699′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}

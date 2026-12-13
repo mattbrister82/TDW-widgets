@@ -6,7 +6,7 @@ case route-large-tdw-snl-10500-openmeteo-backoff: TDW Route, large, Parameter "T
     <spacer>
     "ETE 1:25*"  {semiboldSystemFont 11; #FBBF77; lines 1}
   <spacer 2>
-  <image drawing #1: 271 calls, sha1 e53897edc435>  {size 300x188.38}
+  <image drawing #1: 271 calls, sha1 e53897edc435>  {size 336x210.99}
   <spacer 3>
   "Winds aloft unavailable: ETE without wind"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⛽ ~26 gal* at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}

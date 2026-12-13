@@ -6,7 +6,7 @@ case route-large-tdw-snl-10500-refresh-20min: TDW Route, large, Parameter "TDW S
     <spacer>
     "ETE 1:14"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 963 calls, sha1 e9591db80801>  {size 300x188.38}
+  <image drawing #1: 963 calls, sha1 e9591db80801>  {size 336x210.99}
   <spacer 3>
   "10,500: TW 30 kt avg · OAT -10/-10°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~23 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
