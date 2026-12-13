@@ -108,6 +108,9 @@ export const CASES = [
   // 10 Dec 2026), so no "BELOW terrain" (the old code said 1,900 ft below); the descent held over the
   // hill just outside 3 nm needs ~1,700 fpm after it (said)
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "hill-beside-final", world: { ridge: { lat: 35.392, lon: -96.975, nm: 1.2, ft: 3000 } } }),
+  // The same 2 nm beside the climb-out, 1.5 nm after TDW (iPad, TDW->STL, 12 Dec 2026: "100 ft BELOW
+  // sampled terrain near TDW" and every other altitude skipped): the route line only there too
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "hill-beside-climb", world: { ridge: { lat: 35.205, lon: -101.80, nm: 1.2, ft: 4600 } } }),
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "ridge-6nm", world: { ridge: { lat: 35.355, lon: -97.06, nm: 2, ft: 6000 } } }),
   // Open-Meteo's limit (HTTP 429, iPad 10 Dec 2026): reached in this run (said, back-off saved), and a
   // run during the back-off (Open-Meteo not asked at all; no saved copies here)

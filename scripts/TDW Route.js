@@ -4250,10 +4250,11 @@ try {
     const f = sv < 3 ? e0 : D - sv < 3 ? e1 : null;
     return f !== null && ground <= f + 300 && c >= -100;
   };
-  // Within END_ZONE_NM of the destination (the final approach): the ground under the route only
-  // (owner, 10 Dec 2026), not the samples 2 nm to the side, which are often higher on a normal final
+  // Within END_ZONE_NM of the destination (the final approach; owner, 10 Dec 2026) or of the departure
+  // (the initial climb; 12 Dec 2026, same reason): the ground under the route only, not the samples
+  // 2 nm to the side, which are often higher than a normal climb-out or final
   const terrClose = (q, alt, oat, pa, phase) => {
-    const gnd = D - q.s < END_ZONE_NM ? q.ground : q.groundMax;
+    const gnd = D - q.s < END_ZONE_NM || q.s < END_ZONE_NM ? q.ground : q.groundMax;
     if (gnd === null || gnd === undefined) return null;
     const c = coldTrueAltFt(alt, stationFt, oat, pa) - gnd;
     return c < (phase === "cruise" ? 1000 : 500) && !endExempt(q.s, gnd, c) ? c : null;
