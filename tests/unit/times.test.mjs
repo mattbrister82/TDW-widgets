@@ -3,8 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadCore } from "./load-core.mjs";
 
-const C = loadCore(["core/obs-date.js",
-  { file: "core/weather.js", from: "// When the TAF's forecast starts", to: "// First gust at or above" }],
+const C = loadCore(["core/obs-date.js", "core/weather.js"],
   ["obsDate", "tafStart"], {});
 
 test("obsDate: observation time (seconds) first, then the report time, else an invalid date", () => {

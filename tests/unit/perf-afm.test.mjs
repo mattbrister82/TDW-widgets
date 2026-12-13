@@ -7,10 +7,8 @@ import fs from "fs";
 import { loadCore, DateFormatter, Color } from "./load-core.mjs";
 
 const AFM = JSON.parse(fs.readFileSync(new URL("./fixtures/afm-sr22t-tables.json", import.meta.url), "utf8"));
-const W = "widgets/perf.js";
-const load = (param) => loadCore(["core/airport.js",
-  { file: W, from: "// ---------- Settings ----------", to: "// ---------- Runway details" },
-  { file: W, from: "// ---------- Performance ----------", to: "// ---------- Widget ----------" }],
+const W = "widgets/perf";   // Perf's section files (widgets/perf.js includes them)
+const load = (param) => loadCore(["core/airport.js", `${W}/settings.js`, `${W}/afm-tables.js`, `${W}/performance.js`],
   ["POH", "lookup", "takeoff", "landing", "weightBlend", "windOn", "slopePct", "WT_INTERP", "AC_ON", "LDG_FLAPS",
     "SAFETY_FACTOR", "MAX_CREDIT", "MAX_TAKEOFF_WEIGHT_LB", "MAX_AIRPORT_ELEV_FT", "MIN_TAKEOFF_TEMP_C", "TW_LIMIT_KT", "XW_LIMIT_KT"],
   { DateFormatter, Color, args: { widgetParameter: param }, config: { runsInWidget: false } });

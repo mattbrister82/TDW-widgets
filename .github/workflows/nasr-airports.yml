@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       cycle:
-        description: "Cycle date, YYYY-MM-DD (blank = the cycle in effect today)"
+        description: "Cycle date, YYYY-MM-DD (blank = the cycle in effect today; type the next cycle's date to publish it early)"
         required: false
         default: ""
       publish:
@@ -38,6 +38,24 @@ jobs:
         env:
           CYCLE_INPUT: ${{ inputs.cycle }}
         run: node tools/nasr/cycle.mjs "$CYCLE_INPUT" | tee -a "$GITHUB_OUTPUT"
+      # A publish run for a cycle that's already published would change nothing: stop now, in red,
+      # and name the next cycle (e.g. the date box left blank when the next cycle was meant)
+      - name: Stop if this cycle is already published
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CYCLE: ${{ steps.cycle.outputs.cycle }}
+          NEXT: ${{ steps.cycle.outputs.next }}
+        run: |
+          if gh release view "airport-data-$CYCLE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if gh release view "airport-data-$NEXT" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              then_what="The next cycle, $NEXT, is already published too: nothing to do."
+            else
+              then_what="The next cycle is $NEXT: to publish it, run again with $NEXT in the Cycle date box."
+            fi
+            msg="Nothing to publish: airport-data-$CYCLE is already published. $then_what"
+            echo "::error::$msg"; echo "$msg" >> "$GITHUB_STEP_SUMMARY"; exit 1
+          fi
       - name: Download the FAA APT CSV files
         env:
           URL: ${{ steps.cycle.outputs.url }}

@@ -11,7 +11,8 @@ approves every merge and release. The reasoning behind these rules is in `docs/D
   `src/widgets/updater.js`), and so is `release.json`: never edit them by hand.
 - Shared behaviour belongs in `src/core/`. Don't copy shared code into a widget; a widget keeps its
   own version only for a documented reason (see "Intentional differences" in `docs/DEVELOPMENT.md`).
-- Keep SR22T performance math (POH tables, corrections, limitations) in `src/widgets/perf.js`,
+- Keep SR22T performance math (POH tables, corrections, limitations) in TDW Perf's own files
+  (`src/widgets/perf.js` and `src/widgets/perf/`),
   separate from general aviation math. Don't change POH data or aircraft assumptions without an
   independent source, documented in the change.
 - Each script must run on its own in Scriptable: no runtime downloads of code, no shared runtime state

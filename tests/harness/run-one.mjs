@@ -168,7 +168,7 @@ const G = {
   ListWidget: class { constructor() { return recorder(new Element("widget")); } },
   Color, Font, LinearGradient, Point, Size, Rect, Path, DrawContext: DC, DateFormatter, Request,
   FileManager: { local: () => fileManager(tmp), iCloud: () => { if (!C.icloud) throw new Error("iCloud is off"); return fileManager(path.join(tmp, "icloud")); } },
-  Location: { setAccuracyToThreeKilometers() {}, setAccuracyToHundredMeters() {}, async current() { if (!C.location) throw new Error("Location services are off"); return { latitude: C.location[0], longitude: C.location[1], horizontalAccuracy: 50 }; } },
+  Location: { setAccuracyToThreeKilometers() {}, setAccuracyToHundredMeters() {}, async current() { if (!C.location) throw new Error(C.locationError || "Location services are off"); return { latitude: C.location[0], longitude: C.location[1], horizontalAccuracy: 50 }; } },
   Timer: { schedule(ms, repeats, fn) { const h = (repeats ? setInterval : setTimeout)(fn, ms); return { invalidate() { clearTimeout(h); clearInterval(h); } }; } },
   Device: { screenSize: () => new Size(430, 932), isPad: () => false, isPhone: () => true, locale: () => "en_US" },
   Alert: class { addTextField() {} addAction() {} addCancelAction() {} async presentAlert() { return -1; } async present() { return 0; } textFieldValue() { return ""; } },

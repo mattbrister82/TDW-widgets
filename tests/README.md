@@ -21,11 +21,11 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
 
 ## How it works
 
-- `unit/load-core.mjs` loads source code for unit tests: whole files (`"core/areas.js"`), or a
-  slice of a file cut by literal text markers (`{ file, from, to }`; no `to`: to the end of the file). **Prefer whole files**: a
-  slice breaks when a comment or heading it is cut by is renamed. New shared code goes in its own
-  `src/core/` module and is tested by loading that whole file; slices are for code not yet moved
-  out of a widget template. The simulated runs and snapshots below still cover the built scripts.
+- `unit/load-core.mjs` loads source code for unit tests as whole files (`"core/areas.js"`,
+  `"widgets/route/load.js"`). Code a test needs lives in its own file: shared code in `src/core/`,
+  a widget's parts in `src/widgets/<widget>/`. A fourth argument (`stubs`) replaces functions the
+  loaded files define (e.g. a download) after loading. Slices cut by text markers (`{ file, from,
+  to }`) still work but none are used: they break when a heading is renamed. The simulated runs and snapshots below still cover the built scripts.
 - `cases.mjs` lists the cases: widget, size, Parameter, clock time and weather options.
 - `harness/run-one.mjs` runs one widget script in a stand-in for Scriptable. It records the
   widget it builds (each text with its font and color, stacks, spacers, refresh time) and every

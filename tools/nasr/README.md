@@ -22,7 +22,8 @@ Stages 1 and 2 of `docs/airport-data-faa-proposal.md`. Runs on GitHub
    passed. It checks the manifest against the file again, and that the job's cycle, the
    manifest's, the set's and the FAA effective date in it are one cycle, then creates the GitHub release
    `airport-data-<cycle>` (not marked "latest", so it never stands in for anything else) with
-   `airport-data.json`, the manifest and `report.json`. A cycle already published is left alone.
+   `airport-data.json`, the manifest and `report.json`. A run with "publish" on for a cycle that's already published stops at once, in red, and
+   names the next cycle (a blank date box means the cycle in effect today, not the next one).
    Scheduled runs never publish.
 
 What convert.mjs checks: every required column present (the report lists every header found);

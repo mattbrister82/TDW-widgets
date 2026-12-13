@@ -1212,6 +1212,24 @@ const withTimeout = (p, s) => {
     .finally(() => { try { if (tm && tm.invalidate) tm.invalidate(); } catch (e) { /* already fired */ } });
 };
 let LOCATION_WHY = "";   // why the location fix failed, when it did
+let LOCATION_FIX = "";   // what to change in Settings, when the cause is a setting
+// iOS's reason for no fix, in words, with the Settings change when that's the cause. Location
+// Services off for the whole phone, or not allowed for Scriptable (iOS's "denied" error, Core
+// Location error 1), or no position yet (error 0); anything else is shown as iOS gave it.
+function locationWhy(msg) {
+  if (/^timeout$/.test(msg)) return "no fix in 9 s";
+  if (/bad fix/.test(msg)) return "invalid position";
+  if (/location services (are |is )?(off|disabled)/i.test(msg)) {
+    LOCATION_FIX = "Settings › Privacy & Security › Location Services";
+    return "Location Services off";
+  }
+  if (/denied|not (been )?(authori[sz]ed|allowed)|kCLErrorDomain error 1\b/i.test(msg)) {
+    LOCATION_FIX = "Settings › Apps › Scriptable › Location";
+    return "Location not allowed for Scriptable";
+  }
+  if (/kCLErrorDomain error 0\b/.test(msg)) return "no GPS fix yet";
+  return `iOS: ${msg.replace(/\s+/g, " ").slice(0, 60) || "no reason given"}`;
+}
 async function resolveNearestAirport() {
   if (!NEAREST) return;
   const fm = FileManager.local();
@@ -1228,8 +1246,7 @@ async function resolveNearestAirport() {
     // Why there's no fix, shown on the widget: iOS's own message (e.g. permission denied), a bad
     // position, or no answer in time
     const msg = String(e && e.message || e || "");
-    LOCATION_WHY = /^timeout$/.test(msg) ? "no fix in 9 s" : /bad fix/.test(msg) ? "invalid position"
-      : `iOS: ${msg.replace(/\s+/g, " ").slice(0, 60) || "no reason given"}`;
+    LOCATION_WHY = locationWhy(msg);
     console.log(`Location: ${msg}`);
     const s = readJson(fm, cache);
     const age = s ? Date.now() - num(s.t) : NaN, la = s ? num(s.lat) : null, lo = s ? num(s.lon) : null;
@@ -1239,7 +1256,14 @@ async function resolveNearestAirport() {
     }
   }
   if (SEARCH_DONE) return;
-  if (!loc) { LABEL = "TDW (no GPS)"; NEAREST_NOTE = `No location (${LOCATION_WHY || "unknown"}): showing TDW`; return; }
+  if (!loc) {
+    LABEL = "TDW (no GPS)";
+    // The Settings path only fits beside the reason on the medium and large widgets
+    const small = (config.runsInWidget ? config.widgetFamily : PREVIEW_SIZE) === "small";
+    const fix = LOCATION_FIX && !small ? ` · fix: ${LOCATION_FIX}` : "";
+    NEAREST_NOTE = LOCATION_FIX ? `${LOCATION_WHY}: showing TDW${fix}` : `No location (${LOCATION_WHY || "unknown"}): showing TDW`;
+    return;
+  }
   for (const h of HOME_BASES) {
     if (distNm(loc, h) <= 3) {
       if (pick(h.station, null)) { NEAREST_NM = distNm(loc, h); if (LOCATION_OLD) NEAREST_NOTE = `Using last saved location (${LOCATION_WHY || "no GPS fix"})`; }

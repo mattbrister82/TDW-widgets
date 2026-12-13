@@ -18,7 +18,7 @@ class Request {
 }
 const C = loadCore([
   "core/airport.js",
-  { file: "widgets/taf.js", from: "// ---------- Settings ----------", to: "// ---------- Data ----------" },
+  "widgets/taf/settings.js", "core/taf-colors.js",   // TDW TAF's settings and colors
   "core/weather-data.js", "core/weather.js",
 ], ["awcList", "loadTaf", "loadMetar", "ANSWERED", "WX_FAIL"], { Request, Date: fixedDate(NOW * 1000), DateFormatter, Color });
 const plain = (o) => JSON.parse(JSON.stringify(o));

@@ -14,10 +14,8 @@ class Request {
     return { toRawString: () => reply.body ?? "" };
   }
 }
-const W = "widgets/perf.js";
-const C = loadCore(["core/airport.js",
-  { file: W, from: "// ---------- Settings ----------", to: "// ---------- SR22T AFM performance tables" },
-  { file: W, from: "// ---------- Weather ----------", to: "async function fetchMetar() {" }],
+const W = "widgets/perf";   // Perf's section files (widgets/perf.js includes them)
+const C = loadCore(["core/airport.js", `${W}/settings.js`, `${W}/weather.js`],
   ["loadMetar", "ANSWERED", "WX_FAIL", "RECENT"], { Request, Date: fixedDate(NOW * 1000), DateFormatter, Color,
     args: { widgetParameter: "" }, config: { runsInWidget: false } });
 const ok = { icaoId: "KAMA", obsTime: NOW - 600, temp: 5, dewp: -3, altim: 1019, wdir: 200, wspd: 14 };
