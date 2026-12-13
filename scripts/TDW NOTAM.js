@@ -20,7 +20,7 @@
 // ADVISORY ONLY. Always get a full briefing before flight.
 
 // ---------- Airport (the widget's Parameter field) ----------
-// Shared with the other TDW widgets, minus the weather/wind/elevation parts this widget doesn't use.
+// Shared with the other TDW widgets: the airport lookup only (core/airport-lookup.js).
 // Leave Parameter blank for Tradewind (TDW). Or type an airport code, e.g.
 // "KLBB" or "LBB" (3-letter US codes get a K added). A second code is a backup
 // station for weather when the first has no report, e.g. "KHHF KAMA".
@@ -56,6 +56,16 @@ let STATION = CUSTOM ? PARAM_CODES[0] : TDW.station;
 // A second code is always used, Tradewind included ("TDW LBB" = LBB as backup).
 let BACKUP_STATION = PARAM_CODES[1] || (CUSTOM ? null : TDW.backup);   // METAR backup
 let BACKUP_TAF_STATION = BACKUP_STATION;                               // TAF backup
+// Minutes since a weather report was issued, from its own time; NaN if it has none
+// or it can't be read. usableAge: a real time, at most 5 min in the future (clock
+// differences), and no older than maxMin. Used for live and saved reports alike.
+function reportAgeMin(m) {
+  // obsTime: whole seconds as a plain number; reportTime: an ISO date. Anything else: no time.
+  const o = m ? num(m.obsTime) : null;
+  const t = o !== null && o > 0 ? o * 1000 : (m && typeof m.reportTime === "string" ? Date.parse(m.reportTime) : NaN);
+  return (Date.now() - t) / 60000;
+}
+const usableAge = (m, maxMin) => { const a = reportAgeMin(m); return isFinite(a) && a >= -5 && a <= maxMin; };
 
 // ---------- Airport data (Airport Directory) ----------
 // Shared by the Airport Directory script (which builds the data) and every widget (which reads it),
@@ -384,7 +394,6 @@ function setStation(id, backup, tafBackup = backup) {
   LABEL = "📍" + shortId(id) + (LOCATION_OLD ? " (last fix)" : ""); // last fix = saved location, up to 12 h old
 }
 
-
 // Where the airport is, its elevation, variation and runways. TDW's are set
 // above; any other airport's come from aviationweather.gov airport info
 // (saved for 30 days). There, runway headings are runway number x 10.
@@ -461,12 +470,8 @@ const KNOWN_AIRPORTS = {
   ] },
 };
 
-
-
 let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
   runways: TDW.runways, exact: true };
-
-
 
 // A runway record is usable: two end names numbered 01-36 (L/R/C), or a compass-named pair from
 // the FAA data (N/S, NE/SW ...), headings 0-360 that are reciprocal (180° apart, ±10°), and not a
@@ -490,7 +495,6 @@ function rwyRecordOk(r) {
   const s = String(r.surf || "").trim().toUpperCase();
   return diff <= 10 && !/WATER/.test(s) && s !== "W";
 }
-// SITE from a full airport record (KNOWN_AIRPORTS, or the offline airport data).
 // Offline Airport Directory data older than this (or of unknown age) is marked old
 const AIRPORT_DATA_MAX_DAYS = 365;
 // Built-in airport records (KNOWN_AIRPORTS) checked longer ago than this, or never: marked
@@ -589,19 +593,6 @@ async function loadOffline(id) {
 function writeJson(fm, path, obj) {
   try { fm.writeString(path, JSON.stringify(obj)); } catch (e) { console.log(`Couldn't save ${path}: ${e}`); }
 }
-
-
-// "17R/35L" -> two ends, heading = runway number x 10. Helipads and
-// water lanes without numbers are skipped. Parallel runways have the same
-// wind, so they're merged: 17L/35R + 17R/35L -> "17L/R" and "35L/R".
-let RWY_DROPPED = 0;   // runway records in the online feed that couldn't be read
-
-
-// AUTO_BACKUP: the saved file behind each automatic backup, so a widget can drop it when that
-// backup stops reporting (the next run looks again instead of waiting 30 days)
-const AUTO_BACKUP = {};
-let BACKUP_AUTO = false;   // the METAR backup was picked automatically (not typed in)
-let BACKUP_TAF_AUTO = false;   // ...and the TAF backup
 
 // ---------- Settings ----------
 const REFRESH_MINUTES = 30;

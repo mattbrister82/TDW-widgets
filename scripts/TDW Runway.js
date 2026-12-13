@@ -20,6 +20,9 @@
 // Refresh: asks iOS for every 10 minutes; iOS decides when it actually refreshes.
 // Tradewind (KTDW) by default; any airport via the widget's Parameter field.
 
+// Shared airport code for the weather widgets (TDW Runway, TAF, Large, Perf, Route): the lookup
+// (Parameter, airport data, NEAREST, built-in records, offline data) and then the site (runways,
+// elevation, backups). TDW NOTAM includes core/airport-lookup.js alone.
 // ---------- Airport (the widget's Parameter field) ----------
 // Leave Parameter blank for Tradewind (TDW). Or type an airport code, e.g.
 // "KLBB" or "LBB" (3-letter US codes get a K added). A second code is a backup
@@ -67,38 +70,6 @@ function reportAgeMin(m) {
 }
 const usableAge = (m, maxMin) => { const a = reportAgeMin(m); return isFinite(a) && a >= -5 && a <= maxMin; };
 
-// Variable wind direction from the raw METAR, e.g. "18015G25KT 120V240" -> { from: 120,
-// to: 240 } (true degrees, clockwise from -> to), else null. The decoded feed gives only
-// the prevailing direction, so this is read from the report text.
-function windRange(m) {
-  const g = String((m && m.rawOb) || "").match(/\b(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS)\s+(\d{3})V(\d{3})\b/);
-  return g ? { from: Number(g[1]), to: Number(g[2]) } : null;
-}
-const rangeText = (m) => {
-  const r = windRange(m);
-  return r ? ` ${String(r.from).padStart(3, "0")}V${String(r.to).padStart(3, "0")}` : "";
-};
-// Worst wind anywhere in a direction range (range and hdg in the same reference) for a
-// speed: most crosswind, most tailwind, least headwind. Exact: the extremes can only be
-// at the range's ends or at directions square to / along the runway inside the range.
-// range.span (optional): the true width when known. A width of 360° or more (e.g. a wide
-// reported range plus a heading allowance) is the full circle: the whole wind or gust can be
-// crosswind or tailwind. (Worked out from from/to alone, 360° would wrap to 0°.)
-function rangeWorst(range, speed, hdg) {
-  if (range.span !== undefined && range.span >= 360) return { xw: speed, tw: speed, hw: -speed };
-  const span = range.span !== undefined ? range.span : (((range.to - range.from) % 360) + 360) % 360;
-  const inRange = (dir) => ((((dir - range.from) % 360) + 360) % 360) <= span;
-  const dirs = [range.from, range.from + span, ...[0, 90, 180, 270].map((k) => hdg + k).filter(inRange)];
-  let xw = 0, tw = 0, hw = Infinity;
-  for (const dir of dirs) {
-    const a = ((dir - hdg) * Math.PI) / 180;
-    xw = Math.max(xw, Math.abs(speed * Math.sin(a)));
-    const h = speed * Math.cos(a);
-    tw = Math.max(tw, -h);
-    hw = Math.min(hw, h);
-  }
-  return { xw, tw, hw };
-}
 // ---------- Airport data (Airport Directory) ----------
 // Shared by the Airport Directory script (which builds the data) and every widget (which reads it),
 // so both use the same rules. Advisory only: built from the FAA's NASR data (prepared by this repo's
@@ -319,10 +290,6 @@ const HOME_BASES = [{ station: "KTDW", backup: "KAMA", lat: 35.17, lon: -101.83 
 let NEAREST_NM = null;
 let LOCATION_OLD = false;
 let LOCATION_ROUGH = null;   // the fix's accuracy in meters, when worse than 1,500 m (or null) // NEAREST used the last saved location (no fix right now)
-const ELEV_OVERRIDE_FT = (() => {
-  const t = PARAM_TOKENS.find((x) => /^\d{2,5}FT$/.test(x));
-  return t ? parseInt(t, 10) : null;
-})();
 
 function distNm(a, b) {
   const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
@@ -430,93 +397,6 @@ function setStation(id, backup, tafBackup = backup) {
   LABEL = "📍" + shortId(id) + (LOCATION_OLD ? " (last fix)" : ""); // last fix = saved location, up to 12 h old
 }
 
-// For "NEAREST": find where you are and pick the nearest airport (Airport Directory data; else the
-// nearest with a current METAR: the search only returns airports reporting now). Its METAR backup is the
-// next nearest one; with needTaf, the TAF backup is the nearest TAF airport.
-// No location: the last known one is used; failing that, TDW.
-async function resolveNearest(needTaf) {
-  if (!NEAREST) return;
-  const fm = FileManager.local();
-  const cache = fm.joinPath(fm.documentsDirectory(), "nearest-location.json");
-  let loc = null;
-  try {
-    Location.setAccuracyToThreeKilometers();
-    const l = await Location.current();
-    const acc = l ? num(l.horizontalAccuracy) : null;        // meters, when Scriptable gives it
-    if (!STATION_LOCKED) LOCATION_ROUGH = acc === null || acc > 1500 ? acc : null;
-    const la = num(l && l.latitude), lo = num(l && l.longitude);
-    if (la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || (la === 0 && lo === 0)) throw new Error("bad fix");
-    loc = { lat: la, lon: lo };
-    writeJson(fm, cache, { ...loc, t: Date.now() });
-  } catch (e) {
-    // No location right now: use the last one, if it's from the last 12 hours.
-    const saved = readJson(fm, cache);
-    const age = saved ? Date.now() - num(saved.t) : NaN;      // not from the future, at most 12 h old
-    const la = saved ? num(saved.lat) : null, lo = saved ? num(saved.lon) : null;
-    if (age >= -300000 && age < 12 * 3600000 && la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0)) {
-      loc = { lat: la, lon: lo };
-      if (!STATION_LOCKED) LOCATION_OLD = true;
-    }
-  }
-  if (STATION_LOCKED) return;
-  if (!loc) { LABEL = "TDW (no GPS)"; return; } // no location: Tradewind, and says so
-  for (const h of HOME_BASES) {
-    if (distNm(loc, h) <= 3) {
-      setStation(h.station, h.backup);
-      NEAREST_NM = distNm(loc, h);
-      return;
-    }
-  }
-  // The nearest airport of any kind in the Airport Directory data (owner, 12 Dec 2026), with weather
-  // from its own report or the nearest reporting airport within 60 nm of it (said as an estimate,
-  // with its distance, as when the airport is typed in). No data, or no weather within 60 nm: the
-  // nearest airport that reports weather, as before.
-  const idx = await airportIndex().catch(() => null);
-  if (STATION_LOCKED) return;
-  if (idx && idx.length) {
-    let best = null, bd = Infinity;
-    for (const [code, la, lo] of idx) { const d = distNm(loc, { lat: la, lon: lo }); if (d < bd) { bd = d; best = { code, lat: la, lon: lo }; } }
-    if (best) {
-      const ap = { lat: best.lat, lon: best.lon };
-      const near = await stationsNear(ap, "metar");
-      if (STATION_LOCKED) return;
-      const self = (x) => x.id === best.code || shortId(x.id) === shortId(best.code);
-      const own = near.find(self), others = near.filter((x) => !self(x) && x.d <= 60);
-      if (own || others.length) {
-        let tafBackup = null;
-        if (needTaf) {
-          const tafs = await stationsNear(ap, "taf");
-          const t = tafs.find((x) => !self(x) && x.d <= 60);
-          tafBackup = t ? t.id : null;
-        }
-        if (STATION_LOCKED) return;
-        setStation(best.code, others.length ? others[0].id : null, tafBackup);
-        NEAREST_NM = bd;
-        if (bd > 3) LABEL += ` ${Math.round(bd)}nm`;
-        return;
-      }
-    }
-  }
-  const mets = await stationsNear(loc, "metar");
-  if (STATION_LOCKED) return;
-  if (!mets.length) { LABEL = "TDW (none near)"; return; } // no reporting airport nearby
-  // Backup: the reporting airport nearest the CHOSEN airport (not you), within 60 nm of it
-  // (same limit as for airports typed in)
-  const near0 = (x) => distNm({ lat: mets[0].lat, lon: mets[0].lon }, { lat: x.lat, lon: x.lon });
-  const bk = mets.slice(1).map((x) => ({ id: x.id, d: near0(x) })).filter((x) => x.d <= 60).sort((a, b) => a.d - b.d)[0];
-  const backup = bk ? bk.id : null;
-  let tafBackup = null;
-  if (needTaf) {
-    const tafs = await stationsNear(loc, "taf");
-    const other = tafs.filter((t) => t.id !== mets[0].id).map((t) => ({ id: t.id, d: near0(t) })).filter((t) => t.d <= 60).sort((a, b) => a.d - b.d)[0];
-    tafBackup = other ? other.id : null;
-  }
-  setStation(mets[0].id, backup, tafBackup);
-  NEAREST_NM = mets[0].d;
-  // Far from the nearest reporting airport: show how far, e.g. "📍GUY 74nm"
-  if (NEAREST_NM > 25) LABEL += ` ${Math.round(NEAREST_NM)}nm`;
-}
-
 // Where the airport is, its elevation, variation and runways. TDW's are set
 // above; any other airport's come from aviationweather.gov airport info
 // (saved for 30 days). There, runway headings are runway number x 10.
@@ -593,51 +473,8 @@ const KNOWN_AIRPORTS = {
   ] },
 };
 
-// Grass, dirt, gravel and unknown-surface runways are marked (🌱 = grass, ? = unknown)
-// and never picked as the best runway while a paved one exists. false = treat them
-// like any other runway.
-const AVOID_UNPAVED = true;
-
-// Runway name with its surface mark: "26 🌱", "26 dirt", "26 ?" (surface unknown);
-// paved = just "26".
-function rwyLabel(r) {
-  if (!r || !r.surf) return r ? r.id : "";
-  return r.surf === "grass" ? `${r.id} 🌱` : r.surf === "unknown" ? `${r.id} ?` : `${r.id} ${r.surf}`;
-}
-// Paved first (when AVOID_UNPAVED), then the given order.
-const pavedFirst = (a, b) => (AVOID_UNPAVED ? (a.surf ? 1 : 0) - (b.surf ? 1 : 0) : 0);
-
 let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
   runways: TDW.runways, exact: true };
-
-// Parallel runways have the same wind: 17L + 17R -> "17L/R" (for the wind widgets).
-function mergeParallels(pairs) {
-  const groups = {};
-  for (const [a, b] of pairs) {
-    const n = (x) => String(x.id).replace(/[LRC]$/, "").padStart(2, "0");
-    const key = `${n(a)}/${n(b)}/${a.hdg}/${b.hdg}/${a.surf || ""}`; // same numbers and headings only; grass next to paved stays separate
-    (groups[key] = groups[key] || { a: [], b: [], ha: a.hdg, hb: b.hdg, surf: a.surf || null }).a.push(a.id);
-    groups[key].b.push(b.id);
-  }
-  const order = { L: 0, C: 1, R: 2 };
-  const name = (ids) => {
-    const n = ids[0].replace(/[LRC]$/, "");
-    const sides = ids.map((i) => (i.match(/[LRC]$/) || [""])[0]).filter(Boolean)
-      .sort((x, y) => order[x] - order[y]);
-    return n + [...new Set(sides)].join("/");
-  };
-  const out = [];
-  for (const g of Object.values(groups)) out.push({ id: name(g.a), hdg: g.ha, surf: g.surf }, { id: name(g.b), hdg: g.hb, surf: g.surf });
-  return out;
-}
-
-// Use the exact data when we have it. Returns true if the airport is known.
-function applyKnown() {
-  const k = KNOWN_AIRPORTS[STATION];
-  if (!k) return false;
-  applyRecord(k);
-  return true;
-}
 
 // A runway record is usable: two end names numbered 01-36 (L/R/C), or a compass-named pair from
 // the FAA data (N/S, NE/SW ...), headings 0-360 that are reciprocal (180° apart, ±10°), and not a
@@ -661,41 +498,10 @@ function rwyRecordOk(r) {
   const s = String(r.surf || "").trim().toUpperCase();
   return diff <= 10 && !/WATER/.test(s) && s !== "W";
 }
-// SITE from a full airport record (KNOWN_AIRPORTS, or the offline airport data).
 // Offline Airport Directory data older than this (or of unknown age) is marked old
 const AIRPORT_DATA_MAX_DAYS = 365;
 // Built-in airport records (KNOWN_AIRPORTS) checked longer ago than this, or never: marked
 const KNOWN_CHECK_MAX_DAYS = 730;
-// Runways checked first: two end names, headings 0-360, no water lanes. A non-paved runway
-// with no surface given is "unknown" (never assumed grass).
-function applyRecord(k) {
-  const hOk = (h) => num(h) !== null && h >= 0 && h <= 360;
-  // Runways with only a magnetic heading (offline data, no variation): not compared, listed
-  // Compass-named runways with no heading (FAA data): listed as not compared, never unusable
-  const all = Array.isArray(k.runways) ? k.runways : [];
-  const usable = all.filter((r) => rwyRecordOk(r) && (r.noHdg || r.hdg.every(hOk)));
-  const magOnly = usable.filter((r) => r.hdgMag || r.noHdg);
-  const pairs = usable.filter((r) => !r.hdgMag && !r.noHdg).map((r) => {
-    const surf = r.paved ? null : r.surf || "unknown";
-    return [{ id: r.ids[0], hdg: r.hdg[0], surf }, { id: r.ids[1], hdg: r.hdg[1], surf }];
-  });
-  SITE = { lat: k.lat, lon: k.lon, elevFt: k.elevFt, elevRaw: null, magVarEast: k.magVarEast,
-    runways: mergeParallels(pairs), exact: true, known: k,
-    hdgApprox: usable.some((r) => r.hdgApprox && !r.hdgMag && !r.noHdg),  // a heading from the runway number
-    // Offline runways with only a runway-number (magnetic) heading: true headings elsewhere, no
-    // variation in the data, so the wind can't be related to them (treated as variation unknown)
-    // Every usable runway magnetic-only: nothing can be compared (treated as variation unknown)
-    magVarUnknown: magOnly.length > 0 && magOnly.length === usable.length && magOnly.some((r) => r.hdgMag),
-    // (compass-named runways with no heading are always listed: there is nothing else to say about them)
-    notCompared: (magOnly.length < usable.length ? magOnly : magOnly.filter((r) => r.noHdg)).map((r) => `${r.ids[0]}/${r.ids[1]}`),
-    noHdg: magOnly.filter((r) => r.noHdg).map((r) => `${r.ids[0]}/${r.ids[1]}`),   // compass-named, no heading
-    rwyPartial: (k.dropped || 0) > 0 || usable.length < all.length,   // some runway records unusable
-    knownUnchecked: !k.offline && !(Date.now() - Date.parse(k.checked || "") < KNOWN_CHECK_MAX_DAYS * 86400000),
-    dataOld: k.offline ? !(Date.now() - k.updated >= 0 && Date.now() - k.updated < AIRPORT_DATA_MAX_DAYS * 86400000) : false };
-}
-// Note after the wind when components are estimates: unknown variation, or runway
-// headings worked out from the runway number (within about 5°).
-const windNote = () => (SITE.magVarUnknown ? " · var?" : SITE.hdgApprox ? " · hdg≈" : "") + (SITE.recordOld ? " · old rwy data" : "");
 
 // Offline airport data, saved by the "Airport Directory" script (OurAirports database; layout and
 // record format in core/airport-data.js). Headings there are TRUE, so magVarEast is 0.
@@ -786,6 +592,213 @@ async function loadOffline(id) {
   return null;
 }
 
+// Save JSON; a failed save (storage full, iCloud busy) never loses weather already downloaded.
+function writeJson(fm, path, obj) {
+  try { fm.writeString(path, JSON.stringify(obj)); } catch (e) { console.log(`Couldn't save ${path}: ${e}`); }
+}
+
+// ---------- Airport site (runways, elevation, backups: the weather widgets) ----------
+// Builds on core/airport-lookup.js (included before it by core/airport.js). TDW NOTAM, which only
+// needs the airport lookup, includes core/airport-lookup.js alone.
+
+// Variable wind direction from the raw METAR, e.g. "18015G25KT 120V240" -> { from: 120,
+// to: 240 } (true degrees, clockwise from -> to), else null. The decoded feed gives only
+// the prevailing direction, so this is read from the report text.
+function windRange(m) {
+  const g = String((m && m.rawOb) || "").match(/\b(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS)\s+(\d{3})V(\d{3})\b/);
+  return g ? { from: Number(g[1]), to: Number(g[2]) } : null;
+}
+const rangeText = (m) => {
+  const r = windRange(m);
+  return r ? ` ${String(r.from).padStart(3, "0")}V${String(r.to).padStart(3, "0")}` : "";
+};
+// Worst wind anywhere in a direction range (range and hdg in the same reference) for a
+// speed: most crosswind, most tailwind, least headwind. Exact: the extremes can only be
+// at the range's ends or at directions square to / along the runway inside the range.
+// range.span (optional): the true width when known. A width of 360° or more (e.g. a wide
+// reported range plus a heading allowance) is the full circle: the whole wind or gust can be
+// crosswind or tailwind. (Worked out from from/to alone, 360° would wrap to 0°.)
+function rangeWorst(range, speed, hdg) {
+  if (range.span !== undefined && range.span >= 360) return { xw: speed, tw: speed, hw: -speed };
+  const span = range.span !== undefined ? range.span : (((range.to - range.from) % 360) + 360) % 360;
+  const inRange = (dir) => ((((dir - range.from) % 360) + 360) % 360) <= span;
+  const dirs = [range.from, range.from + span, ...[0, 90, 180, 270].map((k) => hdg + k).filter(inRange)];
+  let xw = 0, tw = 0, hw = Infinity;
+  for (const dir of dirs) {
+    const a = ((dir - hdg) * Math.PI) / 180;
+    xw = Math.max(xw, Math.abs(speed * Math.sin(a)));
+    const h = speed * Math.cos(a);
+    tw = Math.max(tw, -h);
+    hw = Math.min(hw, h);
+  }
+  return { xw, tw, hw };
+}
+const ELEV_OVERRIDE_FT = (() => {
+  const t = PARAM_TOKENS.find((x) => /^\d{2,5}FT$/.test(x));
+  return t ? parseInt(t, 10) : null;
+})();
+
+// For "NEAREST": find where you are and pick the nearest airport (Airport Directory data; else the
+// nearest with a current METAR: the search only returns airports reporting now). Its METAR backup is the
+// next nearest one; with needTaf, the TAF backup is the nearest TAF airport.
+// No location: the last known one is used; failing that, TDW.
+async function resolveNearest(needTaf) {
+  if (!NEAREST) return;
+  const fm = FileManager.local();
+  const cache = fm.joinPath(fm.documentsDirectory(), "nearest-location.json");
+  let loc = null;
+  try {
+    Location.setAccuracyToThreeKilometers();
+    const l = await Location.current();
+    const acc = l ? num(l.horizontalAccuracy) : null;        // meters, when Scriptable gives it
+    if (!STATION_LOCKED) LOCATION_ROUGH = acc === null || acc > 1500 ? acc : null;
+    const la = num(l && l.latitude), lo = num(l && l.longitude);
+    if (la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || (la === 0 && lo === 0)) throw new Error("bad fix");
+    loc = { lat: la, lon: lo };
+    writeJson(fm, cache, { ...loc, t: Date.now() });
+  } catch (e) {
+    // No location right now: use the last one, if it's from the last 12 hours.
+    const saved = readJson(fm, cache);
+    const age = saved ? Date.now() - num(saved.t) : NaN;      // not from the future, at most 12 h old
+    const la = saved ? num(saved.lat) : null, lo = saved ? num(saved.lon) : null;
+    if (age >= -300000 && age < 12 * 3600000 && la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0)) {
+      loc = { lat: la, lon: lo };
+      if (!STATION_LOCKED) LOCATION_OLD = true;
+    }
+  }
+  if (STATION_LOCKED) return;
+  if (!loc) { LABEL = "TDW (no GPS)"; return; } // no location: Tradewind, and says so
+  for (const h of HOME_BASES) {
+    if (distNm(loc, h) <= 3) {
+      setStation(h.station, h.backup);
+      NEAREST_NM = distNm(loc, h);
+      return;
+    }
+  }
+  // The nearest airport of any kind in the Airport Directory data (owner, 12 Dec 2026), with weather
+  // from its own report or the nearest reporting airport within 60 nm of it (said as an estimate,
+  // with its distance, as when the airport is typed in). No data, or no weather within 60 nm: the
+  // nearest airport that reports weather, as before.
+  const idx = await airportIndex().catch(() => null);
+  if (STATION_LOCKED) return;
+  if (idx && idx.length) {
+    let best = null, bd = Infinity;
+    for (const [code, la, lo] of idx) { const d = distNm(loc, { lat: la, lon: lo }); if (d < bd) { bd = d; best = { code, lat: la, lon: lo }; } }
+    if (best) {
+      const ap = { lat: best.lat, lon: best.lon };
+      const near = await stationsNear(ap, "metar");
+      if (STATION_LOCKED) return;
+      const self = (x) => x.id === best.code || shortId(x.id) === shortId(best.code);
+      const own = near.find(self), others = near.filter((x) => !self(x) && x.d <= 60);
+      if (own || others.length) {
+        let tafBackup = null;
+        if (needTaf) {
+          const tafs = await stationsNear(ap, "taf");
+          const t = tafs.find((x) => !self(x) && x.d <= 60);
+          tafBackup = t ? t.id : null;
+        }
+        if (STATION_LOCKED) return;
+        setStation(best.code, others.length ? others[0].id : null, tafBackup);
+        NEAREST_NM = bd;
+        if (bd > 3) LABEL += ` ${Math.round(bd)}nm`;
+        return;
+      }
+    }
+  }
+  const mets = await stationsNear(loc, "metar");
+  if (STATION_LOCKED) return;
+  if (!mets.length) { LABEL = "TDW (none near)"; return; } // no reporting airport nearby
+  // Backup: the reporting airport nearest the CHOSEN airport (not you), within 60 nm of it
+  // (same limit as for airports typed in)
+  const near0 = (x) => distNm({ lat: mets[0].lat, lon: mets[0].lon }, { lat: x.lat, lon: x.lon });
+  const bk = mets.slice(1).map((x) => ({ id: x.id, d: near0(x) })).filter((x) => x.d <= 60).sort((a, b) => a.d - b.d)[0];
+  const backup = bk ? bk.id : null;
+  let tafBackup = null;
+  if (needTaf) {
+    const tafs = await stationsNear(loc, "taf");
+    const other = tafs.filter((t) => t.id !== mets[0].id).map((t) => ({ id: t.id, d: near0(t) })).filter((t) => t.d <= 60).sort((a, b) => a.d - b.d)[0];
+    tafBackup = other ? other.id : null;
+  }
+  setStation(mets[0].id, backup, tafBackup);
+  NEAREST_NM = mets[0].d;
+  // Far from the nearest reporting airport: show how far, e.g. "📍GUY 74nm"
+  if (NEAREST_NM > 25) LABEL += ` ${Math.round(NEAREST_NM)}nm`;
+}
+
+// Grass, dirt, gravel and unknown-surface runways are marked (🌱 = grass, ? = unknown)
+// and never picked as the best runway while a paved one exists. false = treat them
+// like any other runway.
+const AVOID_UNPAVED = true;
+
+// Runway name with its surface mark: "26 🌱", "26 dirt", "26 ?" (surface unknown);
+// paved = just "26".
+function rwyLabel(r) {
+  if (!r || !r.surf) return r ? r.id : "";
+  return r.surf === "grass" ? `${r.id} 🌱` : r.surf === "unknown" ? `${r.id} ?` : `${r.id} ${r.surf}`;
+}
+// Paved first (when AVOID_UNPAVED), then the given order.
+const pavedFirst = (a, b) => (AVOID_UNPAVED ? (a.surf ? 1 : 0) - (b.surf ? 1 : 0) : 0);
+
+// Parallel runways have the same wind: 17L + 17R -> "17L/R" (for the wind widgets).
+function mergeParallels(pairs) {
+  const groups = {};
+  for (const [a, b] of pairs) {
+    const n = (x) => String(x.id).replace(/[LRC]$/, "").padStart(2, "0");
+    const key = `${n(a)}/${n(b)}/${a.hdg}/${b.hdg}/${a.surf || ""}`; // same numbers and headings only; grass next to paved stays separate
+    (groups[key] = groups[key] || { a: [], b: [], ha: a.hdg, hb: b.hdg, surf: a.surf || null }).a.push(a.id);
+    groups[key].b.push(b.id);
+  }
+  const order = { L: 0, C: 1, R: 2 };
+  const name = (ids) => {
+    const n = ids[0].replace(/[LRC]$/, "");
+    const sides = ids.map((i) => (i.match(/[LRC]$/) || [""])[0]).filter(Boolean)
+      .sort((x, y) => order[x] - order[y]);
+    return n + [...new Set(sides)].join("/");
+  };
+  const out = [];
+  for (const g of Object.values(groups)) out.push({ id: name(g.a), hdg: g.ha, surf: g.surf }, { id: name(g.b), hdg: g.hb, surf: g.surf });
+  return out;
+}
+
+// Use the exact data when we have it. Returns true if the airport is known.
+function applyKnown() {
+  const k = KNOWN_AIRPORTS[STATION];
+  if (!k) return false;
+  applyRecord(k);
+  return true;
+}
+
+// SITE from a full airport record (KNOWN_AIRPORTS, or the offline airport data).
+// Runways checked first: two end names, headings 0-360, no water lanes. A non-paved runway
+// with no surface given is "unknown" (never assumed grass).
+function applyRecord(k) {
+  const hOk = (h) => num(h) !== null && h >= 0 && h <= 360;
+  // Runways with only a magnetic heading (offline data, no variation): not compared, listed
+  // Compass-named runways with no heading (FAA data): listed as not compared, never unusable
+  const all = Array.isArray(k.runways) ? k.runways : [];
+  const usable = all.filter((r) => rwyRecordOk(r) && (r.noHdg || r.hdg.every(hOk)));
+  const magOnly = usable.filter((r) => r.hdgMag || r.noHdg);
+  const pairs = usable.filter((r) => !r.hdgMag && !r.noHdg).map((r) => {
+    const surf = r.paved ? null : r.surf || "unknown";
+    return [{ id: r.ids[0], hdg: r.hdg[0], surf }, { id: r.ids[1], hdg: r.hdg[1], surf }];
+  });
+  SITE = { lat: k.lat, lon: k.lon, elevFt: k.elevFt, elevRaw: null, magVarEast: k.magVarEast,
+    runways: mergeParallels(pairs), exact: true, known: k,
+    hdgApprox: usable.some((r) => r.hdgApprox && !r.hdgMag && !r.noHdg),  // a heading from the runway number
+    // Offline runways with only a runway-number (magnetic) heading: true headings elsewhere, no
+    // variation in the data, so the wind can't be related to them (treated as variation unknown)
+    // Every usable runway magnetic-only: nothing can be compared (treated as variation unknown)
+    magVarUnknown: magOnly.length > 0 && magOnly.length === usable.length && magOnly.some((r) => r.hdgMag),
+    // (compass-named runways with no heading are always listed: there is nothing else to say about them)
+    notCompared: (magOnly.length < usable.length ? magOnly : magOnly.filter((r) => r.noHdg)).map((r) => `${r.ids[0]}/${r.ids[1]}`),
+    noHdg: magOnly.filter((r) => r.noHdg).map((r) => `${r.ids[0]}/${r.ids[1]}`),   // compass-named, no heading
+    rwyPartial: (k.dropped || 0) > 0 || usable.length < all.length,   // some runway records unusable
+    knownUnchecked: !k.offline && !(Date.now() - Date.parse(k.checked || "") < KNOWN_CHECK_MAX_DAYS * 86400000),
+    dataOld: k.offline ? !(Date.now() - k.updated >= 0 && Date.now() - k.updated < AIRPORT_DATA_MAX_DAYS * 86400000) : false };
+}
+// Note after the wind when components are estimates: unknown variation, or runway
+// headings worked out from the runway number (within about 5°).
+const windNote = () => (SITE.magVarUnknown ? " · var?" : SITE.hdgApprox ? " · hdg≈" : "") + (SITE.recordOld ? " · old rwy data" : "");
 // Ground elevation (ft) at a point from Open-Meteo, or null.
 async function groundElevFt(lat, lon) {
   try {
@@ -800,11 +813,6 @@ async function groundElevFt(lat, lon) {
     return null;
   }
 }
-// Save JSON; a failed save (storage full, iCloud busy) never loses weather already downloaded.
-function writeJson(fm, path, obj) {
-  try { fm.writeString(path, JSON.stringify(obj)); } catch (e) { console.log(`Couldn't save ${path}: ${e}`); }
-}
-
 // needElev = false (TDW TAF): the field elevation isn't needed, so the ground
 // elevation lookup is skipped.
 async function loadSite(needElev = true) {

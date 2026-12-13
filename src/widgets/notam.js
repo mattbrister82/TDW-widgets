@@ -18,7 +18,7 @@
 // Times are the phone's local time. Checks the airport area only; not a route briefing.
 // ADVISORY ONLY. Always get a full briefing before flight.
 
-//@include {"file": "core/airport.js", "strip": ["reportAgeMin", "usableAge", "windRange", "rangeText", "rangeWorst", "rwyLabel", "pavedFirst", "windNote", "fillBackup", "nearestWith", "useMetarElevation", "ELEV_OVERRIDE_FT", "resolveNearest", "loadSite", "applyKnown", "applyRecord", "mergeParallels", "runwaysFrom", "groundElevFt", "AVOID_UNPAVED"], "replace": [["// ---------- Airport (the widget's Parameter field) ----------", "// ---------- Airport (the widget's Parameter field) ----------\n// Shared with the other TDW widgets, minus the weather/wind/elevation parts this widget doesn't use."]]}
+//@include {"file": "core/airport-lookup.js", "replace": [["// ---------- Airport (the widget's Parameter field) ----------", "// ---------- Airport (the widget's Parameter field) ----------\n// Shared with the other TDW widgets: the airport lookup only (core/airport-lookup.js)."]]}
 // ---------- Settings ----------
 const REFRESH_MINUTES = 30;
 const UPCOMING_HRS = 24;        // NOTAMs and TFRs starting within this many hours are shown (marked with their start)
