@@ -11,7 +11,11 @@
 //   route.floor (optional, [{ s, ft }] ascending): the descent stays at or above each floor point
 //   until past it, then comes down at up to perf.descent.maxFpm (still-air gradient), so it's held
 //   high over terrain and steeper after it. Steeper than maxFpm still needed (the field too close
-//   after the terrain): flown, and counted (stats.descSteepFpm). Never above the requested altitude.
+//   after the terrain): the floor line from that point is steepened just enough to reach the field,
+//   so the drawn descent is one steady slope (no drop in the last step). The steepest slope actually
+//   drawn is counted (stats.descSteepFpm, at the still-air speed, so a tailwind alone never counts)
+//   and stats.descBeyond is set: the model's maximum rate can't accommodate it. Never above the
+//   requested altitude.
 // - Short routes: the climb and the descent meet below the requested altitude (the peak).
 // - Times: climb and cruise use the weather at the time reached; the descent, worked backwards,
 //   uses the times of the previous pass; passes repeat until the arrival time settles (bounded).
@@ -47,7 +51,7 @@ function climbRates(tbl, pa) {
 // One pass. tGuess(s) = time (ms) at s from the previous pass (used only by the descent).
 function fpPass(route, perf, env, tGuess) {
   const { D, e0, e1, top, paOff, depMs, crsAt } = route;
-  const st = { steps: 0, noWind: 0, impossible: 0, slow: 0, noTemp: 0, climbNoTemp: 0, belowTable: 0, descHeld: 0, descSteepFpm: 0, cruise: { gray: 0, tempOut: 0, altOut: 0, steps: 0 } };
+  const st = { steps: 0, noWind: 0, impossible: 0, slow: 0, noTemp: 0, climbNoTemp: 0, belowTable: 0, descHeld: 0, descSteepFpm: 0, descBeyond: false, cruise: { gray: 0, tempOut: 0, altOut: 0, steps: 0 } };
   const fail = (why) => ({ ok: false, why, stats: st });
   const step = (air, e, s) => {               // ground speed for one step, with the counts
     st.steps++;
@@ -65,12 +69,21 @@ function fpPass(route, perf, env, tGuess) {
   // gradient past it (ft/nm, still air); -Infinity before the first point (no floor yet)
   const fl = Array.isArray(route.floor) ? route.floor.filter((f) => f && Number.isFinite(f.s) && Number.isFinite(f.ft)).sort((x, y) => x.s - y.s) : [];
   const g = dc.maxFpm > 0 && dc.tas > 0 ? (dc.maxFpm * 60) / dc.tas : Infinity;
-  const env0 = [];
-  fl.forEach((f, i) => env0.push(i ? Math.max(f.ft, env0[i - 1] - g * (f.s - fl[i - 1].s)) : f.ft));
+  // Each floor point's line comes down at g, or steeper when g can't reach the field from it (so the
+  // floor never ends above the field, and no step has to make up the difference at the end)
+  const env0 = [], gi = [];
+  const lineAt = (i, s) => env0[i] - gi[i] * (s - fl[i].s);
+  fl.forEach((f, i) => {
+    let h = f.ft;
+    for (let j = 0; j < i; j++) h = Math.max(h, lineAt(j, f.s));
+    env0.push(h);
+    const d = D - f.s, need = d > 1e-9 ? (Math.min(top, h) - e1) / d : 0;
+    gi.push(Math.max(g, need));
+  });
   const floorAt = (s) => {
-    let lo = -1;
-    for (let i = 0; i < fl.length && fl[i].s <= s + 1e-9; i++) lo = i;
-    return lo < 0 ? -Infinity : env0[lo] - g * (s - fl[lo].s);
+    let lo = -Infinity;
+    for (let i = 0; i < fl.length && fl[i].s <= s + 1e-9; i++) lo = Math.max(lo, lineAt(i, s));
+    return lo;
   };
   {
     let s = D, a = e1, tau = 0;
@@ -89,19 +102,20 @@ function fpPass(route, perf, env, tGuess) {
       let need = floorAt(s);
       for (let i = 0; i < fl.length; i++) if (fl[i].s >= s - 1e-9 && fl[i].s <= s + ds + 1e-9) need = Math.max(need, env0[i]);
       need = Math.min(top, need);
-      if (need > an) { an = need; st.descHeld++; }
+      const held = need > an;
+      if (held) { an = need; st.descHeld++; }
       a = an;
-      desc.push({ s, alt: a, tau });
+      desc.push({ s, alt: a, tau, held });
       if (tau > FP_MAX_HOURS * 60) return fail("too long");
     }
     desc.reverse();                             // by distance, ascending
   }
-  // Steeper than planned after the terrain: the average angle from each floor point (capped at the
-  // requested altitude) down to the field, against the still-air gradient, so a tailwind alone never
-  // counts; given as the rate at the descent's still-air speed
-  for (const f of fl) {
-    const h = Math.min(top, f.ft) - e1, d = D - f.s;
-    if (h > 0 && d > 0 && h / d > g * 1.05) st.descSteepFpm = Math.max(st.descSteepFpm, ((h / d) * dc.tas) / 60);
+  // Steeper than planned after the terrain: the steepest slope actually drawn (ft per nm), against
+  // the still-air gradient, so a tailwind alone never counts; given as the rate at the descent's
+  // still-air speed (in still air, exactly the drawn rate)
+  if (fl.length) for (let i = 1; i < desc.length; i++) {
+    const ds = desc[i].s - desc[i - 1].s, dh = desc[i - 1].alt - desc[i].alt;
+    if (desc[i - 1].held && ds > 1e-6 && dh / ds > g * 1.05) { st.descSteepFpm = Math.max(st.descSteepFpm, ((dh / ds) * dc.tas) / 60); st.descBeyond = true; }
   }
   const reachedTop = desc[0].alt >= top - 1e-6;
   const dAt = (s, k) => {                       // descent path value (alt or tau) at s

@@ -233,15 +233,27 @@ without an independent source.
   counted and shown; an unreadable altitude band is taken from the surface up.
 - G-AIRMET snapshots: each route point uses the answered snapshot nearest its time, within 90 min;
   a snapshot with no area for a hazard means none then (never filled from an earlier one).
+  Coverage is kept for each hazard (Dec 2026 review): a later snapshot counts for a hazard only when
+  its own answer is for that time, or is an empty list while another hazard's answer in the same
+  round shows the feed answered for that time; an answer for another time ("wrong"), or a failed
+  one, stops coverage there. Coverage ends at the least covered hazard.
   "FZL" bases use the lower of the G-AIRMET's own lowest freezing level and the model's.
 - Model (Open-Meteo pressure levels): values range-checked (temperature −90 to 60 °C, cloud 0–100%,
   wind 0–300 kt, direction 0–360°, heights rising level by level); levels under the terrain dropped;
-  linear in time between the two hours around the passing time (no gap over 3 h bridged; up to
+  linear in time between the two hours around the passing time (no gap over 3 h bridged, though a
+  forecast hour itself is used exactly, gap before it or not; up to
   30 min past the last hour marked estimated) and in distance between the two model points around
   it (16 to 32 points, ~40 nm apart). A value missing at one end is used from the other only when
   that end is the nearer (marked partial).
 - Altitude candidates: each has its own profile, advisories at its own times, icing, freezing level,
-  oxygen and sampled terrain in every phase; one close to the terrain is left out (said).
+  oxygen and sampled terrain in every phase; one close to the terrain is left out (said). "No
+  advisories or icing est. found there" only when G-AIRMETs, SIGMETs and CWAs all loaded and reach
+  that candidate's own arrival (SIGMETs about 4 h, CWAs about 2 h, G-AIRMETs their last covered
+  snapshot).
+- Descent floor near the field (Dec 2026 review): when the 1,000 fpm still-air gradient can't reach
+  the field from a floor point, that point's floor line is steepened to end at the field, so the
+  drawn descent is one steady slope; the warning gives the steepest slope actually drawn (at the
+  descent's still-air speed) and says it is beyond the 1,000 fpm planned.
 
 ### TDW Route: terrain, rules, airport data, input, caches (Dec 2026)
 - Terrain: the route line every ~2.5 nm (fewer on long routes: up to 400 points; the spacing is said

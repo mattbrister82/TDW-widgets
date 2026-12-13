@@ -304,7 +304,33 @@ test("descent floor: held high over terrain, steeper after it, never below the f
   // A tailwind alone (faster over the ground, same angle) doesn't make it steep
   const tail = fly({ e1: 0, floor }, isaEnv({ dir: 270, spd: 40 }));
   assert.equal(tail.stats.descSteepFpm, 0);
+  // Tailwind, ridge near the field: still counted by angle, at the still-air rate
+  assert.ok(Math.abs(fly({ e1: 0, floor: [{ s: 395, ft: 8000 }] }, isaEnv({ dir: 270, spd: 40 })).stats.descSteepFpm - (8000 / 5) * 170 / 60) < 1);
   // A floor above the requested altitude: never above it (the profile stays at the altitude)
   const high = fly({ e1: 0, floor: [{ s: 380, ft: 15000 }] });
   assert.ok(high.altAt(380) <= 12000 + 1);
+});
+
+// Review finding (Dec 2026): a floor point near the field made the last 15 s step drop 1,750 ft
+// (7,000 fpm) while the warning said 1,600 fpm. Now the floor line is steepened to reach the field,
+// every drawn step agrees with the warning, and the descent is flagged as beyond the model's maximum.
+test("descent floor near the field: drawn rate matches the warning, flagged beyond the maximum", () => {
+  const perf = { ...P75(), descent: { fpm: 500, maxFpm: 1000, tas: 120, gph: 15 } };
+  const r = fly({ D: 40, top: 5000, e1: 0, floor: [{ s: 35, ft: 4000 }] }, isaEnv(), perf);
+  assert.equal(r.ok, true);
+  assert.ok(r.altAt(35) >= 4000 - 1, `alt ${r.altAt(35)} at the floor point`);
+  const warn = r.stats.descSteepFpm;
+  assert.ok(Math.abs(warn - 1600) < 1, `warning ${warn}`);           // 4,000 ft in 5 nm at 120 kt
+  assert.equal(r.stats.descBeyond, true);
+  let maxFpm = 0;
+  const d = r.pts.filter((p) => p.phase === "desc" || p.s >= 35 - 1e-6);
+  for (let i = 1; i < d.length; i++) {
+    const dm = d[i].min - d[i - 1].min, dh = d[i - 1].alt - d[i].alt;
+    if (dm > 1e-6) maxFpm = Math.max(maxFpm, dh / dm);
+  }
+  assert.ok(maxFpm <= warn + 1, `drawn ${Math.round(maxFpm)} fpm, warning ${Math.round(warn)} fpm`);
+  // Within the maximum: not flagged
+  const ok = fly({ D: 40, top: 5000, e1: 0, floor: [{ s: 30, ft: 4000 }] }, isaEnv(), perf);
+  assert.equal(ok.stats.descBeyond, false);
+  assert.equal(ok.stats.descSteepFpm, 0);
 });

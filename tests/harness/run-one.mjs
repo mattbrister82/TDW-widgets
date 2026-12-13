@@ -195,6 +195,7 @@ for (const d of drawings) out.push(`drawing ${d.id}`, ...d.texts.map((t) => `  t
 const norm = (u) => u.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, "<time>");   // times in a URL drift by seconds
 out.push("requests:", ...[...new Set(requests.map(norm))].sort().map((r) => `  ${r}`));
 if (unanswered.length) out.push("unanswered:", ...[...new Set(unanswered.map(norm))].sort().map((r) => `  ${r}`));
-process.stdout.write(out.join("\n") + "\n");
 fs.rmSync(tmp, { recursive: true, force: true });
-process.exit(0);
+// Exit only once the output has been handed to the pipe (review, Dec 2026: on Node 24 an exit straight
+// after write could lose it); exiting still drops any timers the script left pending
+process.stdout.write(out.join("\n") + "\n", () => process.exit(0));

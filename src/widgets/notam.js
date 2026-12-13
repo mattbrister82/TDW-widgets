@@ -123,6 +123,8 @@ const wellFormed = (r) => { const str = (v) => typeof v === "string" && v.trim()
   return !!r && typeof r === "object" && str(r.notamNumber) && str(r.startDate) && str(r.endDate) &&
     (str(r.traditionalMessageFrom4thWord) || str(r.traditionalMessage)); };
 const isInt = (v) => Number.isInteger(v) && v >= 0;
+// Start and end both readable, and the end after the start
+const datesUsable = (r) => { const a = notamTime(r && r.startDate), b = notamTime(r && r.endDate); return Number.isFinite(a) && !Number.isNaN(b) && b > a; };
 
 // NOTAM state: "current" (complete download), "incomplete" (some pages missing),
 // "cached" (saved complete copy, offline) or "unavailable".
@@ -147,7 +149,14 @@ async function fetchNotams(ap) {
     // Only well-formed live records count as "already have": a malformed one can't hide a saved restriction
     const have = new Set(r.list.filter(wellFormed).map(notamId));
     const extra = c ? c.list.filter((n) => !have.has(notamId(n))).map((n) => ({ ...n, _cached: c.t })) : [];
-    return { state: "incomplete", list: [...r.list, ...extra], t, got: r.list.length, total: r.total, why: r.why,
+    // A live record whose dates can't be read (review, Dec 2026): the saved copy's usable timing for
+    // the same NOTAM is kept with it, labelled as cached; the live record itself is still shown
+    const live = c ? r.list.map((n) => {
+      if (!wellFormed(n) || datesUsable(n)) return n;
+      const old = c.list.find((o) => notamId(o) === notamId(n) && datesUsable(o));
+      return old ? { ...n, _cachedTiming: { startDate: old.startDate, endDate: old.endDate, t: c.t } } : n;
+    }) : r.list;
+    return { state: "incomplete", list: [...live, ...extra], t, got: r.list.length, total: r.total, why: r.why,
       cachedT: extra.length ? c.t : null, cachedN: extra.length };
   } catch (e) {
     console.log(`NOTAMs: ${e}`);
@@ -281,7 +290,9 @@ function notamItems(list, now) {
       /\d{4}\s*-\s*\d{4}|\bSR\b|\bSS\b|INTMT|INTERMITTENT|WKDAYS|WEEKDAYS|WKEND|WEEKENDS|NIGHTS?/.test(body)) || /\bINTMT\b|\bINTERMITTENT\b/.test(body);
     items.push({ ...c, sev: badDates && c.sev === "info" ? "orange" : c.sev, text: plain(n) || `Unreadable NOTAM ${n.notamNumber || ""}: see briefing`.trim(), start: badDates ? now : start,
       end: badDates ? NaN : end, endEst, estPassed: !badDates && endEst && end <= now, badDates, daily,
-      active: badDates || start <= now, unverified: statusOdd || !wellFormed(n), id: n.notamNumber, cached: n._cached ? num(n._cached) || true : false });
+      active: badDates || start <= now, unverified: statusOdd || !wellFormed(n), id: n.notamNumber, cached: n._cached ? num(n._cached) || true : false,
+      cachedTiming: badDates && n._cachedTiming && datesUsable(n._cachedTiming) ? { start: notamTime(n._cachedTiming.startDate), end: notamTime(n._cachedTiming.endDate),
+        endEst: /EST/i.test(String(n._cachedTiming.endDate || "")), t: num(n._cachedTiming.t) } : null });
   }
   return items;
 }
@@ -565,6 +576,12 @@ function whenText(ms) {
 // "until Fri 6 PM", "until ~Fri 6 PM" (estimated end), "permanent", "starts Mon 8 AM"
 function timeText(it) {
   if (it.unverified) return "unverified record: see NOTAM";
+  if (it.badDates && it.cachedTiming) {
+    // The live dates are unreadable: the last readable timing, from the saved copy, said as cached
+    const ct = it.cachedTiming, age = Number.isFinite(ct.t) ? ` ${ageText(ct.t)}` : "";
+    const when = ct.start > Date.now() ? `starts ${whenText(ct.start)}` : ct.end === Infinity ? "permanent (PERM)" : `until ${ct.endEst ? "~" : ""}${whenText(ct.end)}`;
+    return `dates unclear now · cached${age}: ${when}`;
+  }
   if (it.badDates) return "dates unclear: see NOTAM";
   if (it.estPassed) return "est. end passed, still listed";
   if (!it.active) return `starts ${whenText(it.start)}`;

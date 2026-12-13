@@ -29,18 +29,18 @@
     },
     "TDW Perf": {
       "path": "scripts/TDW Perf.js",
-      "bytes": 136056,
-      "sha256": "edf85f5264c69d55305816bfacceee47d2b6189bf9bbd9e206ed087e2a9afcb6"
+      "bytes": 136600,
+      "sha256": "fb2459e1a706bc776347d50afcf762126192a539ae3ad3ab9b6f394689b66612"
     },
     "TDW Route": {
       "path": "scripts/TDW Route.js",
-      "bytes": 284100,
-      "sha256": "0a9d3595ce4f4677c8c4fde7138339918f4b879e16adabbb27dbfb5a93badc46"
+      "bytes": 287765,
+      "sha256": "54f9fddd25d62c611b6657726b5ca4d267d609fefc667f305b5af673324c0eaf"
     },
     "TDW NOTAM": {
       "path": "scripts/TDW NOTAM.js",
-      "bytes": 101351,
-      "sha256": "46d8a4408da3a58767db04b7f444dc1fb3e35824173ac9ad8bd8d58d6680c89c"
+      "bytes": 102801,
+      "sha256": "aa725d46457d2bd9a5915ed266cfdc30c840155dc3241a750d58d375021eac5d"
     },
     "Airport Directory": {
       "path": "scripts/Airport Directory.js",
@@ -49,8 +49,8 @@
     },
     "Update TDW Widgets": {
       "path": "scripts/Update TDW Widgets.js",
-      "bytes": 30698,
-      "sha256": "cd1ad0e0a2dca35f5915544e0845a849c9cba60deb337f0692d735f646d035f0"
+      "bytes": 31163,
+      "sha256": "0ed11bc86b773b938c1ba1502e12309b15392b103562aa99067a47f6babcca1e"
     }
   }
 }
