@@ -18,6 +18,24 @@ approves every merge and release. The reasoning behind these rules is in `docs/D
 - Each script must run on its own in Scriptable: no runtime downloads of code, no shared runtime state
   between widgets, no new network dependencies without a reason.
 - No major architectural rewrite without the owner's approval.
+
+## Shareable widgets (owner, 13 Dec 2026)
+The owner may share these widgets with friends and family: the whole set, or just one or two.
+Every change must keep each widget usable that way. The test: does it still work for someone who
+installs only this widget, at their own airport, flying their own aircraft?
+- A widget installed alone works fully. Another TDW widget, Airport Directory or saved data from
+  another widget may make it better (faster, more airports), never required; without it, the widget
+  falls back as it does today and says so.
+- Nothing new is tied to the owner: no new hard-coded airport, aircraft, person, account or device.
+  The owner's choices (KTDW default, KNOWN_AIRPORTS, the SR22T G7 configuration) stay as defaults
+  others can change. Put any new one in Settings or Parameter, clearly marked.
+- A widget never shows another airport's or another aircraft's data as its own: anything shared or
+  saved is checked for airport, time and source before use.
+- Requests stay polite for many users: the AWC User-Agent, saved copies, no extra polling.
+- Owner-specific today: blank Parameter = KTDW (AMA backup, TDW home base for NEAREST); the
+  checked KNOWN_AIRPORTS; the owner's SR22T G7 (A/C, EVS) in Perf and Route; Update TDW Widgets
+  installs every script in a release; the "TDW" names. Making these changeable is separate work,
+  done only when the owner asks.
 - `tools/nasr/` (the FAA airport data job, run on GitHub by `.github/workflows/nasr-airports.yml`) is
   Node code for GitHub only, never part of a script; it reuses `src/core/` rules through the build.
 
