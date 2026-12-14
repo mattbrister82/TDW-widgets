@@ -1485,12 +1485,21 @@ function buildLarge(w, ctx) {
     box.layoutVertically();
     outer.addSpacer();
     const top = box.addStack();
-    txt(top, cat === "tfr" ? `TFRs within ${TFR_RADIUS_NM} nm` : CATS[cat].label, 10, "", COL.label);
+    // A restriction with a heading (closed, limited ...): the affected runway or taxiway and the
+    // action first, in its color, in place of the category name; the details below it (owner,
+    // 13 Dec 2026, option B: the operative text had been cut off)
+    const lead = cat !== "tfr" && list.length && list[0].head && list[0].sev !== "info" ? list[0] : null;
+    const where = lead ? (lead.text.match(/^(RWY|TWY) [A-Z0-9/]+/) || [""])[0] : "";
+    if (lead) txt(top, where ? `${where} ${lead.head.replace(/^(RUNWAY|TAXIWAY) /, "")}` : lead.head, 11, "bold", sevColor(lead.sev));
+    else txt(top, cat === "tfr" ? `TFRs within ${TFR_RADIUS_NM} nm` : CATS[cat].label, 10, "", COL.label);
     top.addSpacer();
     if (list.length > 1) txt(top, `+${list.length - 1} more`, 10, "", COL.label);
     if (!list.length) {
       // Green only when that source is current and complete
-      const what = cat === "tfr" ? `No mapped TFRs found within ${TFR_RADIUS_NM} nm` : cat === "nav" ? "No navaid, weather or radio NOTAMs found" : `No ${CATS[cat].label.toLowerCase()} NOTAMs found`;
+      // TFRs with no map area: their count leads the result (owner, 13 Dec 2026, option B), so "none
+      // mapped" never reads as "none"
+      const un = cat === "tfr" ? ctx.tfr.unmapped || 0 : 0;
+      const what = cat === "tfr" ? (un ? `${un} unmapped · none mapped within ${TFR_RADIUS_NM} nm` : `No mapped TFRs found within ${TFR_RADIUS_NM} nm`) : cat === "nav" ? "No navaid, weather or radio NOTAMs found" : `No ${CATS[cat].label.toLowerCase()} NOTAMs found`;
       // Green only when the whole check is complete; otherwise neutral gray (own source fine) or amber
       const ok = cat === "tfr" ? tfrCovered(ctx) : srcOk(src);
       const allGood = allOk(ctx);
@@ -1501,7 +1510,12 @@ function buildLarge(w, ctx) {
       txt(box, ok ? what : qual, 12, "semi", ok ? (allGood ? COL.green : COL.text) : COL.orange);
     } else {
       const it = list[0];
-      txt(box, `${[it.cached ? `Cached${typeof it.cached === "number" ? ` ${ageText(it.cached)}` : ""}` : "", it.active ? "" : "upcoming"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())}${it.cached || !it.active ? ": " : ""}${fit(it.text, 100)}${it.id ? ` (${it.id})` : ""}${it.sub ? ` · ${it.sub}` : ""} · ${timeText(it)}`, 12, "semi", sevColor(it.sev), 2);
+      // The details without what the heading already says ("RWY 05/23", "closed")
+      let detail = lead && where ? it.text.slice(where.length).replace(/^[\s,:-]+/, "") : it.text;
+      if (lead && /CLOSED/.test(lead.head)) detail = detail.replace(/^closed\b[\s,:-]*/i, "");
+      const bare = lead && !detail;           // nothing beyond the heading: "NOTAM 12/001 · until ..."
+      if (bare) detail = it.id ? `NOTAM ${it.id}` : "see NOTAM";
+      txt(box, `${[it.cached ? `Cached${typeof it.cached === "number" ? ` ${ageText(it.cached)}` : ""}` : "", it.active ? "" : "upcoming"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())}${it.cached || !it.active ? ": " : ""}${fit(detail, 100)}${it.id && !bare ? ` (${it.id})` : ""}${it.sub ? ` · ${it.sub}` : ""} · ${timeText(it)}`, 12, "semi", sevColor(it.sev), 2);
     }
     if (cat === "tfr" && ctx.tfr.unmappedIds && ctx.tfr.unmappedIds.length) txt(box, `Unmapped: ${ctx.tfr.unmappedIds.slice(0, 4).join(", ")}${ctx.tfr.unmappedIds.length > 4 ? " …" : ""}`, 9, "", COL.orange);
     if (cat === "tfr" && ctx.tfr.farIds && ctx.tfr.farIds.length) txt(box, `Far by state center (not mapped, not verified): ${ctx.tfr.farIds.slice(0, 4).join(", ")}${ctx.tfr.farIds.length > 4 ? " …" : ""}`, 9, "", COL.label);

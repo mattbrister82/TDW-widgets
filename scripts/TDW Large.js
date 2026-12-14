@@ -2421,10 +2421,14 @@ function addRow(w, rwy, best) {
   const caution = best && (BEST_CAUTION || tailRisk || !!SITE.hdgApprox || !!SITE.recordOld || rwy.surf === "unknown");
   row.backgroundColor = best ? (caution ? C.cautionBg : C.bestBg) : C.rowBg;
   const name = row.addText(best ? `${rwyLabel(rwy)} ${caution ? "⚠️" : "⭐"}` : rwyLabel(rwy));
-  name.font = Font.heavySystemFont(20);
+  // Small widget, a long name ("35L/R", "17 🌱"): smaller text, so the whole name and its marker fit
+  // (owner, 13 Dec 2026, option B: it had been cut to "35L/R…"); the medium and large are unchanged
+  const fam = typeof config !== "undefined" ? (config.runsInWidget ? config.widgetFamily : (typeof PREVIEW_SIZE !== "undefined" ? PREVIEW_SIZE : "")) : "";
+  const small = fam === "small", long = String(rwyLabel(rwy)).length > 3;
+  name.font = Font.heavySystemFont(small && long ? 15 : 20);
   name.textColor = C.white;
   name.lineLimit = 1;
-  name.minimumScaleFactor = 0.7;
+  name.minimumScaleFactor = small ? 0.5 : 0.7;
 
   row.addSpacer();
 

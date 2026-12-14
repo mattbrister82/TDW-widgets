@@ -1803,6 +1803,16 @@ function whyNone(ev) {
   return why.length ? `NO RUNWAY · ${why.join(" · ")}` : "NO RUNWAY QUALIFIES";
 }
 
+// What makes the best runway's distances uncertain (null when nothing does)
+function rwyDoubt(e) {
+  const out = [];
+  if (!SITE.known) out.push("runway data approx (no slope or displaced thresholds)");
+  else if (!rwyVerified()) out.push(!SITE.known.offline ? "runway record not checked recently"
+    : SITE.known.source === "faa" ? "runway data FAA, not checked" : "runway data from Airport Directory, not checked");
+  if (e && e.declSrc === "fix") out.push("FAA decl. dist conflict: shorter used");
+  return out.length ? out.join(" · ") : null;
+}
+
 function bestCard(w, ctx, compact) {
   const e = ctx.ev.best;
   const card = w.addStack();
@@ -1827,6 +1837,10 @@ function bestCard(w, ctx, compact) {
   const dist = e.lda !== e.tora || e.toda !== e.tora
     ? `TORA ${ft(e.tora)}${e.toda !== e.tora ? ` · TODA ${ft(e.toda)}` : ""} · LDA ${ft(e.lda)}` : `TORA/LDA ${ft(e.tora)}`;
   txt(top, `${dist}${surfNote(e)} · ${windText(e)}${slope}`, 10, "", e.xwOk ? COL.text : COL.redT);
+  // Doubts about the runway distances just shown, said right under them in orange (owner, 13 Dec
+  // 2026, option A); the footer notes still say them too
+  const doubt = rwyDoubt(e);
+  if (doubt) { card.addSpacer(2); const d = txt(card, `⚠️ ${doubt}`, 10, "semi", COL.orange); d.lineLimit = 1; d.minimumScaleFactor = 0.7; }
   card.addSpacer(6);
   }
 

@@ -159,6 +159,9 @@ export function makeWorld(nowMs, o = {}) {
       return v ? json(v) : json({ notamList: [], totalNotamCount: 0 });
     }
     if (u.host === "tfr.faa.gov") {
+      // opts.tfrUnmappedOnly: one TFR, listed in Texas, with no map area (it can't be placed)
+      if (o.tfrUnmappedOnly && p.includes("getTfrList")) return json([{ notam_id: "6/1207", type: "SECURITY", state: "TX", description: "x", mod_date: "12/04/2026 01:00:00" }]);
+      if (o.tfrUnmappedOnly) return { status: 200, text: "<XNOTAM-Update><noSeqNo>1207</noSeqNo><dateIndexYear>2026</dateIndexYear><Group><Add><Not><TFRAreaGroup><aseTFRArea><valDistVerLower>0</valDistVerLower><uomDistVerLower>FT</uomDistVerLower><valDistVerUpper>1000</valDistVerUpper><uomDistVerUpper>FT</uomDistVerUpper></aseTFRArea><dateEffective>2026-12-03T23:00:00</dateEffective><dateExpire>2026-12-06T02:00:00</dateExpire></TFRAreaGroup></Not></Add></Group></XNOTAM-Update>" };
       if (p.includes("getTfrList")) return json(NOTAM.tfr_list);
       const id = (p.match(/detail_(\d+)_(\d+)/) || []).slice(1).join("/");
       return NOTAM.tfr_detail[id] ? { status: 200, text: NOTAM.tfr_detail[id] } : { status: 404, text: "" };
