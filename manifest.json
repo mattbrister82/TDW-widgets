@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-13 #118",
+  "version": "2026-12-13 #119",
   "scripts": [
     "TDW Runway",
     "TDW TAF",
@@ -7,6 +7,7 @@
     "TDW Perf",
     "TDW Route",
     "TDW NOTAM",
+    "TDW Ranch",
     "Airport Directory",
     "Update TDW Widgets"
   ]
