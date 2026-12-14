@@ -6,7 +6,7 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
     <spacer>
     "ETE 2:02"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 1004 calls, sha1 cd44c8228218>  {size 336x210.99}
+  <image drawing #1: 1004 calls, sha1 86fef8329756>  {size 336x210.99}
   <spacer 3>
   "10,500: HW 19 kt avg · OAT -16/-10°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -16,8 +16,8 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
   "🧊 Model icing est. on your path · 134 nm (cloud -16 to 0°C; rough rule, not CIP/FIP) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Not checked: CWAs: only those in effect now · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
-drawing #1: 1004 calls, sha1 cd44c8228218
+  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS (named airports)/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
+drawing #1: 1004 calls, sha1 86fef8329756
   text "SFC"
   text "5k"
   text "10k"
@@ -99,15 +99,3 @@ requests:
   GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAMA&model=LAV&sts=<time>&ets=<time>&format=csv
   GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAPA&model=GFS&sts=<time>&ets=<time>&format=csv
   GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAPA&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KCAO&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KCAO&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KDHT&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KDHT&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KDUX&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KDUX&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KFLY&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KFLY&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KLHX&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KLHX&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KPUB&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KPUB&model=LAV&sts=<time>&ets=<time>&format=csv
