@@ -138,6 +138,7 @@ export const CASES = [
     files: { "route-cache/openmeteo-limit.json": JSON.stringify({ until: Date.parse(NOW) + 40 * 60000, reason: "Hourly API request limit exceeded. Please try again in the next hour.", t: Date.parse(NOW) - 20 * 60000 }) } }),
   // A TFR with no map area: its count leads the TFR result (owner, 13 Dec 2026)
   c("TDW NOTAM", "large", "", { suffix: "tfr-unmapped", world: { tfrUnmappedOnly: true } }),
+  c("TDW NOTAM", "large", "", { suffix: "mil-wording", world: { notamMil: true } }),
   // Small Runway with a long runway name (KAPA 17L/R): smaller text, whole name and marker
   c("TDW Runway", "small", "KAPA", {}),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),

@@ -39,8 +39,8 @@
     },
     "TDW NOTAM": {
       "path": "scripts/TDW NOTAM.js",
-      "bytes": 105594,
-      "sha256": "1d2c97aecf09853f4e118ced353d1a3e76e616e41d4098d16da1efd6b8f78bad"
+      "bytes": 106614,
+      "sha256": "5476e02c71a5d8de3fe834fa21866015e163d8f637f30d455a557b0bb0178191"
     },
     "Airport Directory": {
       "path": "scripts/Airport Directory.js",

@@ -778,6 +778,11 @@ function classify(n) {
   if (/\b(AD|AP) (AP )?(CLSD|CLOSED)\b/.test(t) || /\b(AIRPORT|AERODROME|ARPT) (CLSD|CLOSED)\b/.test(t)) return { cat: "rwy", sev: "red", head: cond ? "AIRPORT CLOSED (COND.)" : "AIRPORT CLOSED" };
   // Runway closed: "RWY 17/35 CLSD ..." anywhere in the text; lighting words elsewhere don't change that.
   // Only "RWY 17 EDGE LGT CLSD"-type wording (the lights closed, not the runway) is left to lighting.
+  // A runway named as the end of a taxiway segment ("TWY C BTN TWY D AND RWY 17L/35R CLSD") is the
+  // taxiway closed, not the runway (KCOS, 13 Dec 2026): that wording still counts as a taxiway closure
+  const segEnd = /\b(TWY|TAXIWAY)\b.*\b(BTN|BETWEEN|FM|FROM)\b[^.]*\b(AND|TO) RWY [0-9]{1,2}[LRC]?(\/[0-9]{1,2}[LRC]?)? (CLSD|CLOSED)\b/.test(t)
+    && !/(^|\. )RWY [0-9]{1,2}[LRC]?(\/[0-9]{1,2}[LRC]?)? (CLSD|CLOSED)\b/.test(t);
+  if (segEnd) return { cat: "twy", sev: "orange", head: "TAXIWAY CLOSED" };
   const rwyClosed = /\bRWY [0-9]{1,2}[LRC]?(\/[0-9]{1,2}[LRC]?)? (CLSD|CLOSED)\b/.test(t) ||
     (isRwy && CLOSED.test(t) && !/\b(LGT|LGTS|LIGHTS?|REIL|PAPI|VASI|ALS|MALSR?)\b[^.]*\b(CLSD|CLOSED)\b/.test(t));
   if (/\bBA NIL\b|\bBRAKING (ACTION )?NIL\b|\bNIL BRAKING\b/.test(t)) return { cat: "rwy", sev: "red", head: "BRAKING ACTION NIL" };
@@ -1490,7 +1495,12 @@ function buildLarge(w, ctx) {
     // 13 Dec 2026, option B: the operative text had been cut off)
     const lead = cat !== "tfr" && list.length && list[0].head && list[0].sev !== "info" ? list[0] : null;
     const where = lead ? (lead.text.match(/^(RWY|TWY) [A-Z0-9/]+/) || [""])[0] : "";
-    if (lead) txt(top, where ? `${where} ${lead.head.replace(/^(RUNWAY|TAXIWAY) /, "")}` : lead.head, 11, "bold", sevColor(lead.sev));
+    // Not at the start of the text (e.g. "PETERSON SPACE FORCE BASE: ... RWY 17L/35R CLSD"): the
+    // runway or taxiway named in the heading anyway, and the detail line keeps the full text
+    const named = !lead || where ? "" : ((/^RUNWAY/.test(lead.head) ? lead.text.match(/\bRWY [0-9]{1,2}[LRC]?(\/[0-9]{1,2}[LRC]?)?(?= (closed|CLSD|CLOSED)\b)/)
+      : /^TAXIWAY/.test(lead.head) ? lead.text.match(/\bTWY [A-Z][A-Z0-9]*(?= (closed|CLSD|CLOSED)\b)/) : null) || [""])[0];
+    const place = where || named;
+    if (lead) txt(top, place ? `${place} ${lead.head.replace(/^(RUNWAY|TAXIWAY) /, "")}` : lead.head, 11, "bold", sevColor(lead.sev));
     else txt(top, cat === "tfr" ? `TFRs within ${TFR_RADIUS_NM} nm` : CATS[cat].label, 10, "", COL.label);
     top.addSpacer();
     if (list.length > 1) txt(top, `+${list.length - 1} more`, 10, "", COL.label);
