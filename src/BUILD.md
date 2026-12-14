@@ -78,6 +78,14 @@ A widget file is plain JavaScript plus `//@include` and `//@drop` lines that say
 where; `src/build.mjs` explains them. The build refuses to finish if a top-level name is declared
 twice.
 
+**Unused shared code is left out** (December 2026). After the includes are expanded, the build
+removes each top-level function, const or one-line let that came from `src/core/` and is named
+nowhere else in that script (repeated, so code used only by removed code goes too). A widget's own
+files are never trimmed: unused code there is deleted in `src/`. Only blocks whose end is certain
+are removed (`pruneUnused` in `src/build.mjs`), and the result is checked like any script. So
+`scripts/TDW Route.js` doesn't carry the TAF widget's drawing code, for example. Unit tests load
+the source files, so they still cover all the shared code.
+
 Core files sit exactly where their code sat in the widgets, so moving code into `src/core/` changes
 no generated script. Small helpers (`readJson`, `writeJson`, `distNm`, `shortId`) are inside
 `core/airport-lookup.js`; `num` moved to `core/airport-data.js` (December 2026). The airport code
@@ -87,7 +95,7 @@ weather widgets got the same code reordered (lookup first, then site), with no o
 ## Rules
 
 - Never edit a generated script in `scripts/` by hand: the next build overwrites it, and
-  `--check` (run by GitHub on every push) reports it.
+  `--check` (run by GitHub on every pull request and on main) reports it.
 - The build stops with a clear error, writing nothing at all, when a step can't be done
   exactly: a marker ("from", "replace", "strip", "drop") not found exactly once, a missing file, an
   include loop, a name declared twice, a leftover directive, or a generated script that doesn't

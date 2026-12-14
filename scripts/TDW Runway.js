@@ -110,7 +110,6 @@ const usableAge = (m, maxMin) => { const a = reportAgeMin(m); return isFinite(a)
 // (still approximate); "none" (a compass-named runway with no heading) is listed, never compared.
 
 const AIRPORT_DATA_DIR = "Airport Data";
-const AIRPORT_DATA_SCHEMA = 3;            // what Airport Directory writes; readers take 2 and 3
 const AIRPORT_DATA_SCHEMAS = [2, 3];
 
 // A finite number, or null. Only real numbers and plain decimal text ("12", "-3.5", " 7 ")
@@ -288,8 +287,7 @@ let LABEL = shortId(STATION);
 // rather than whichever nearby airport happens to publish its own METAR.
 const HOME_BASES = [{ station: "KTDW", backup: "KAMA", lat: 35.17, lon: -101.83 }];
 let NEAREST_NM = null;
-let LOCATION_OLD = false;
-let LOCATION_ROUGH = null;   // the fix's accuracy in meters, when worse than 1,500 m (or null) // NEAREST used the last saved location (no fix right now)
+let LOCATION_OLD = false;   // NEAREST used the last saved location (no fix right now)
 
 function distNm(a, b) {
   const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
@@ -642,6 +640,7 @@ const ELEV_OVERRIDE_FT = (() => {
 // nearest with a current METAR: the search only returns airports reporting now). Its METAR backup is the
 // next nearest one; with needTaf, the TAF backup is the nearest TAF airport.
 // No location: the last known one is used; failing that, TDW.
+let LOCATION_ROUGH = null;   // the fix's accuracy in meters, when worse than 1,500 m (or null)
 async function resolveNearest(needTaf) {
   if (!NEAREST) return;
   const fm = FileManager.local();
@@ -796,9 +795,6 @@ function applyRecord(k) {
     knownUnchecked: !k.offline && !(Date.now() - Date.parse(k.checked || "") < KNOWN_CHECK_MAX_DAYS * 86400000),
     dataOld: k.offline ? !(Date.now() - k.updated >= 0 && Date.now() - k.updated < AIRPORT_DATA_MAX_DAYS * 86400000) : false };
 }
-// Note after the wind when components are estimates: unknown variation, or runway
-// headings worked out from the runway number (within about 5°).
-const windNote = () => (SITE.magVarUnknown ? " · var?" : SITE.hdgApprox ? " · hdg≈" : "") + (SITE.recordOld ? " · old rwy data" : "");
 // Ground elevation (ft) at a point from Open-Meteo, or null.
 async function groundElevFt(lat, lon) {
   try {
@@ -1135,8 +1131,6 @@ async function loadStation(id) {
     return { m: null, answered: false, fail: "bad" };
   }
 }
-const FAIL_TEXT = { rate: "weather service busy (too many requests)", http: "weather service error",
-  bad: "unreadable reply from the weather service", timeout: "weather service timed out", net: "no connection", time: "ran out of time" };
 // How usable a report's wind is: 3 = complete (direction, VRB or calm), 2 = speed but no
 // direction, 1 = wind missing or invalid, 0 = no report
 function windQuality(m) {

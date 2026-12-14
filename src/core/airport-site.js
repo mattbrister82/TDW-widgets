@@ -12,6 +12,7 @@ const ELEV_OVERRIDE_FT = (() => {
 // nearest with a current METAR: the search only returns airports reporting now). Its METAR backup is the
 // next nearest one; with needTaf, the TAF backup is the nearest TAF airport.
 // No location: the last known one is used; failing that, TDW.
+let LOCATION_ROUGH = null;   // the fix's accuracy in meters, when worse than 1,500 m (or null)
 async function resolveNearest(needTaf) {
   if (!NEAREST) return;
   const fm = FileManager.local();

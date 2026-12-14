@@ -104,7 +104,6 @@ const usableAge = (m, maxMin) => { const a = reportAgeMin(m); return isFinite(a)
 // (still approximate); "none" (a compass-named runway with no heading) is listed, never compared.
 
 const AIRPORT_DATA_DIR = "Airport Data";
-const AIRPORT_DATA_SCHEMA = 3;            // what Airport Directory writes; readers take 2 and 3
 const AIRPORT_DATA_SCHEMAS = [2, 3];
 
 // A finite number, or null. Only real numbers and plain decimal text ("12", "-3.5", " 7 ")
@@ -282,8 +281,7 @@ let LABEL = shortId(STATION);
 // rather than whichever nearby airport happens to publish its own METAR.
 const HOME_BASES = [{ station: "KTDW", backup: "KAMA", lat: 35.17, lon: -101.83 }];
 let NEAREST_NM = null;
-let LOCATION_OLD = false;
-let LOCATION_ROUGH = null;   // the fix's accuracy in meters, when worse than 1,500 m (or null) // NEAREST used the last saved location (no fix right now)
+let LOCATION_OLD = false;   // NEAREST used the last saved location (no fix right now)
 
 function distNm(a, b) {
   const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
@@ -595,47 +593,12 @@ function writeJson(fm, path, obj) {
 // Builds on core/airport-lookup.js (included before it by core/airport.js). TDW NOTAM, which only
 // needs the airport lookup, includes core/airport-lookup.js alone.
 
-// Variable wind direction from the raw METAR, e.g. "18015G25KT 120V240" -> { from: 120,
-// to: 240 } (true degrees, clockwise from -> to), else null. The decoded feed gives only
-// the prevailing direction, so this is read from the report text.
-function windRange(m) {
-  const g = String((m && m.rawOb) || "").match(/\b(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS)\s+(\d{3})V(\d{3})\b/);
-  return g ? { from: Number(g[1]), to: Number(g[2]) } : null;
-}
-const rangeText = (m) => {
-  const r = windRange(m);
-  return r ? ` ${String(r.from).padStart(3, "0")}V${String(r.to).padStart(3, "0")}` : "";
-};
-// Worst wind anywhere in a direction range (range and hdg in the same reference) for a
-// speed: most crosswind, most tailwind, least headwind. Exact: the extremes can only be
-// at the range's ends or at directions square to / along the runway inside the range.
-// range.span (optional): the true width when known. A width of 360° or more (e.g. a wide
-// reported range plus a heading allowance) is the full circle: the whole wind or gust can be
-// crosswind or tailwind. (Worked out from from/to alone, 360° would wrap to 0°.)
-function rangeWorst(range, speed, hdg) {
-  if (range.span !== undefined && range.span >= 360) return { xw: speed, tw: speed, hw: -speed };
-  const span = range.span !== undefined ? range.span : (((range.to - range.from) % 360) + 360) % 360;
-  const inRange = (dir) => ((((dir - range.from) % 360) + 360) % 360) <= span;
-  const dirs = [range.from, range.from + span, ...[0, 90, 180, 270].map((k) => hdg + k).filter(inRange)];
-  let xw = 0, tw = 0, hw = Infinity;
-  for (const dir of dirs) {
-    const a = ((dir - hdg) * Math.PI) / 180;
-    xw = Math.max(xw, Math.abs(speed * Math.sin(a)));
-    const h = speed * Math.cos(a);
-    tw = Math.max(tw, -h);
-    hw = Math.min(hw, h);
-  }
-  return { xw, tw, hw };
-}
-const ELEV_OVERRIDE_FT = (() => {
-  const t = PARAM_TOKENS.find((x) => /^\d{2,5}FT$/.test(x));
-  return t ? parseInt(t, 10) : null;
-})();
 
 // For "NEAREST": find where you are and pick the nearest airport (Airport Directory data; else the
 // nearest with a current METAR: the search only returns airports reporting now). Its METAR backup is the
 // next nearest one; with needTaf, the TAF backup is the nearest TAF airport.
 // No location: the last known one is used; failing that, TDW.
+let LOCATION_ROUGH = null;   // the fix's accuracy in meters, when worse than 1,500 m (or null)
 async function resolveNearest(needTaf) {
   if (!NEAREST) return;
   const fm = FileManager.local();
@@ -719,19 +682,7 @@ async function resolveNearest(needTaf) {
   if (NEAREST_NM > 25) LABEL += ` ${Math.round(NEAREST_NM)}nm`;
 }
 
-// Grass, dirt, gravel and unknown-surface runways are marked (🌱 = grass, ? = unknown)
-// and never picked as the best runway while a paved one exists. false = treat them
-// like any other runway.
-const AVOID_UNPAVED = true;
 
-// Runway name with its surface mark: "26 🌱", "26 dirt", "26 ?" (surface unknown);
-// paved = just "26".
-function rwyLabel(r) {
-  if (!r || !r.surf) return r ? r.id : "";
-  return r.surf === "grass" ? `${r.id} 🌱` : r.surf === "unknown" ? `${r.id} ?` : `${r.id} ${r.surf}`;
-}
-// Paved first (when AVOID_UNPAVED), then the given order.
-const pavedFirst = (a, b) => (AVOID_UNPAVED ? (a.surf ? 1 : 0) - (b.surf ? 1 : 0) : 0);
 
 // Parallel runways have the same wind: 17L + 17R -> "17L/R" (for the wind widgets).
 function mergeParallels(pairs) {
@@ -790,9 +741,6 @@ function applyRecord(k) {
     knownUnchecked: !k.offline && !(Date.now() - Date.parse(k.checked || "") < KNOWN_CHECK_MAX_DAYS * 86400000),
     dataOld: k.offline ? !(Date.now() - k.updated >= 0 && Date.now() - k.updated < AIRPORT_DATA_MAX_DAYS * 86400000) : false };
 }
-// Note after the wind when components are estimates: unknown variation, or runway
-// headings worked out from the runway number (within about 5°).
-const windNote = () => (SITE.magVarUnknown ? " · var?" : SITE.hdgApprox ? " · hdg≈" : "") + (SITE.recordOld ? " · old rwy data" : "");
 // Ground elevation (ft) at a point from Open-Meteo, or null.
 async function groundElevFt(lat, lon) {
   try {
@@ -998,35 +946,6 @@ async function nearestWith(kind) {
   return pick.id;
 }
 
-// Density altitude needs the airport's FIELD elevation. The METAR's elevation (meters)
-// is the weather sensor's, which can be ~100 ft different (KBIL: 3,572 vs 3,662),
-// so it's only a fallback when the airport record has none. No unit guessing: the airport
-// feed and METAR both give meters. Your "FT" value always wins (SITE.elevSet).
-function useMetarElevation(m) {
-  // Offline record with no usable field elevation (and no ground lookup): the primary
-  // station's sensor elevation, marked approximate
-  const sensor0 = m && m._source === STATION && num(m.elev) !== null ? num(m.elev) * 3.28084 : null;
-  if (CUSTOM && SITE.exact && (SITE.elevFt === null || SITE.elevFt === undefined) && sensor0 !== null && ELEV_OVERRIDE_FT === null) {
-    SITE.elevFt = Math.round(sensor0);
-    SITE.elevApprox = true;
-  }
-  if (!CUSTOM || SITE.exact) {
-    if (ELEV_OVERRIDE_FT !== null) { SITE.elevFt = ELEV_OVERRIDE_FT; SITE.elevApprox = false; SITE.elevGround = false; SITE.elevSet = true; }
-    return;
-  }
-  const sensorFt = m && m._source === STATION && num(m.elev) !== null ? num(m.elev) * 3.28084 : null;
-  if (SITE.elevRaw !== null && SITE.elevRaw !== undefined) {
-    // already set from the record (meters)
-  } else if (sensorFt !== null && !SITE.elevGround) {
-    SITE.elevFt = Math.round(sensorFt);
-    SITE.elevApprox = true;               // the weather sensor's elevation, not the field's
-  }
-  if (ELEV_OVERRIDE_FT !== null) {
-    SITE.elevFt = ELEV_OVERRIDE_FT;
-    SITE.elevApprox = false;
-    SITE.elevSet = true;
-  }
-}
 
 // ---------- Settings ----------
 const REFRESH_MINUTES = 30;

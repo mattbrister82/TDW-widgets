@@ -123,8 +123,10 @@ function slice(text, from, to, where) {
 }
 
 // Expands a template; drops are collected for the finished script
+let EXPANDED = null;   // the source files that went into the script being built
 function expand(rel, drops, stack = []) {
   if (stack.includes(rel)) throw new Error(`include loop: ${[...stack, rel].join(" -> ")}`);
+  if (EXPANDED) EXPANDED.add(rel);
   const text = read(rel);
   let out = "";
   let pos = 0;
@@ -173,6 +175,60 @@ export function expandFile(rel) {
   return code;
 }
 
+// Shared code a script never uses is left out of it (owner, 13 Dec 2026): a top-level function,
+// const or one-line let declared in src/core/ (and not in the widget's own files that went into
+// this script) whose name appears nowhere else in the script.
+// Repeated, so code used only by removed code goes too. The comment lines just above it go with it,
+// but never a section heading ("// ----------"). Only blocks whose end is certain are removed: one
+// line ending in ";" (a trailing comment allowed), or a block opened at the end of its first line
+// and closed by the next line that starts at column 0 ("}", "]", "})", "})()", each with or without
+// ";"); a one-line function. Anything else stays. Widget files' own unused code is not removed here: it's deleted in src/.
+// The result is then checked like any script (duplicates, syntax) and by the snapshot tests.
+const DECL = /^(?:async )?function (\w+)\(|^(?:const|let) (\w+) = /;
+const namesIn = (rels) => {
+  const out = new Set();
+  for (const rel of rels) for (const l of read(rel).split("\n")) { const m = l.match(DECL); if (m) out.add(m[1] || m[2]); }
+  return out;
+};
+// The names a script may lose: declared in a core file that went into it, and in none of its own
+// widget files
+function sharedOnly(files) {
+  const own = namesIn([...files].filter((f) => !f.startsWith("core/")));
+  return new Set([...namesIn([...files].filter((f) => f.startsWith("core/")))].filter((n) => !own.has(n)));
+}
+function blockEnd(lines, i) {
+  const l = lines[i].replace(/;\s+\/\/.*$/, ";");                            // trailing comment
+  const balanced = (l.match(/[{([]/g) || []).length === (l.match(/[})\]]/g) || []).length;
+  if (balanced && (l.trimEnd().endsWith(";") || /^(async )?function .*\}\s*$/.test(l))) return i;   // one line
+  if (/^let /.test(l) || !/[{[(]\s*$/.test(l)) return -1;                     // not a plain block: left alone
+  for (let j = i + 1; j < lines.length; j++) {
+    if (/^\S/.test(lines[j])) return /^(\}|\]|\}\)|\}\)\(\));?\s*$/.test(lines[j]) ? j : -1;   // the first line back at column 0
+  }
+  return -1;
+}
+export function pruneUnused(code, shared) {
+  const removed = [];
+  for (let again = true; again; ) {
+    again = false;
+    const lines = code.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(DECL), n = m && (m[1] || m[2]);
+      if (!n || !shared.has(n)) continue;
+      if ((code.match(new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`, "g")) || []).length !== 1) continue;
+      const j = blockEnd(lines, i);
+      if (j < 0) continue;
+      let k = i;
+      while (k > 0 && lines[k - 1].startsWith("//") && !lines[k - 1].startsWith("// ----------")) k--;
+      lines.splice(k, j + 1 - k);
+      code = lines.join("\n");
+      removed.push(n);
+      again = true;
+      break;
+    }
+  }
+  return { code, removed };
+}
+
 // Syntax check: the script compiled (not run) as the body of an async function, as Scriptable runs it
 export function parseError(code) {
   try { new vm.Script(`(async function () {\n${code}\n})`, { filename: "widget.js" }); return null; }
@@ -190,7 +246,9 @@ export function build(name) {
 
 export function buildTemplate(tpl, name = tpl) {
   const drops = [];
-  let code = expand(tpl, drops);
+  EXPANDED = new Set();
+  let code;
+  try { code = expand(tpl, drops); } finally { var files = EXPANDED; EXPANDED = null; }
   for (const f of drops) {
     const re = new RegExp(`\\nfunction ${f}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, "g");
     const n = (code.match(re) || []).length;
@@ -198,6 +256,7 @@ export function buildTemplate(tpl, name = tpl) {
     code = code.replace(re, "\n");
   }
   if (/^\/\/@/m.test(code)) throw new Error(`${name}: a directive was left unexpanded`);
+  code = pruneUnused(code, sharedOnly(files)).code;
   const dup = duplicates(code);
   if (dup.length) throw new Error(`${name}: declared more than once: ${dup.join(", ")}`);
   const out = GENERATED_LINE(tpl) + code;

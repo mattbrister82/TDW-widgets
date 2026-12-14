@@ -61,12 +61,8 @@ function header(w, ctx, right) {
   txt(h, right, 10, "", COL.label);
 }
 
-// Source status first (never cut: up to 3 lines), then the advisory line
-// Source status first (never cut: up to 3 lines), then TFR notices that can't be mapped, then the advisory
-// Status lines first: NOTAMs, TFRs (each on its own line), unplaced TFR notices, airport fallback,
-// then the advisory. These are never dropped; the item lists above make room for them.
-// Small widget: the same information, compacted to fit: one status line for both sources, any
-// warnings, then a short advisory
+// Small widget footer: the same information as footer() below, compacted to fit: one status line
+// for both sources, any warnings, then a short advisory
 function footerSmall(w, ctx) {
   const st = (n, s) => `${n} ${s.state === "current" && !s.cached ? "✓" : s.state === "unavailable" ? "✗" :
     s.state === "incomplete" ? (s.cached || s.cachedN ? "partial+cached" : "partial") : "cached"}`;
@@ -78,6 +74,8 @@ function footerSmall(w, ctx) {
   if (ctx.note) txt(w, `📍 ${ctx.note}`, 9, "", COL.orange, 2);
   txt(w, "Advisory only · full briefing required", 9, "", COL.label);
 }
+// Footer (medium and large): NOTAMs, TFRs (each on its own line), unplaced TFR notices, airport
+// fallback, then the advisory. These are never dropped; the item lists above make room for them.
 function footer(w, ctx, size = 10) {
   txt(w, `${srcOk(ctx.notam) ? "" : "⚠️ "}${sourcesLine(ctx)}`, size, "", srcOk(ctx.notam) ? COL.label : COL.orange, 2);
   txt(w, `${srcOk(ctx.tfr) ? "" : "⚠️ "}${srcText("TFRs", ctx.tfr)}`, size, "", srcOk(ctx.tfr) ? COL.label : COL.orange, 2);

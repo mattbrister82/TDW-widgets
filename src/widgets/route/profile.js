@@ -1,12 +1,6 @@
 // ---------- Profile ----------
 //@include {"file": "core/atmosphere.js"}
 //@include {"file": "core/flight-profile.js"}
-// Cruise-climb table from sea level at a pressure altitude (ft): { min, gal, nm }
-function climbAt(pa) {
-  const h = Math.min(25000, Math.max(0, pa)), i = Math.min(24, Math.floor(h / 1000)), f = (h - i * 1000) / 1000;
-  const r = (k) => CLIMB_TABLE[i][k] + (CLIMB_TABLE[i + 1][k] - CLIMB_TABLE[i][k]) * f;
-  return { min: r(0), gal: r(1), nm: r(2) };
-}
 // Cruise at a power setting: AFM table by altitude (ft MSL; indicated altitude used) and the
 // temperature's deviation from standard at the pressure altitude, minus the A/C and EVS losses.
 // Flags (never silent): gray = a gray (may not be achievable) cell takes part; tempOut = colder

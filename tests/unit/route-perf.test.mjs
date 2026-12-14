@@ -9,8 +9,8 @@ import { loadCore, DateFormatter, Color } from "./load-core.mjs";
 
 const AFM = JSON.parse(fs.readFileSync(new URL("./fixtures/afm-sr22t-climb-cruise.json", import.meta.url), "utf8"));
 const R = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/profile.js"],
-  ["CLIMB_TABLE", "CLIMB_KIAS", "CLIMB_HOT_PCT_PER_10C", "CRUISE", "DEFAULT_POWER", "AC_CRUISE_LOSS_KT", "EVS_CRUISE_LOSS_KT", "TAXI_GAL", "USABLE_GAL",
-    "MAX_PA_FT", "MAX_AIRPORT_ELEV_FT", "DEFAULT_RESERVE_MIN", "DESCENT_FPM", "DESCENT_KTAS", "climbAt", "cruiseAt", "sr22tPerf", "fuelPlan",
+  ["CLIMB_TABLE", "CLIMB_HOT_PCT_PER_10C", "CRUISE", "DEFAULT_POWER", "AC_CRUISE_LOSS_KT", "EVS_CRUISE_LOSS_KT", "TAXI_GAL", "USABLE_GAL",
+    "MAX_PA_FT", "MAX_AIRPORT_ELEV_FT", "DEFAULT_RESERVE_MIN", "DESCENT_FPM", "DESCENT_KTAS", "cruiseAt", "sr22tPerf", "fuelPlan",
     "flyProfile", "groundSpeed", "isaTempC", "paOffsetFt", "coldTrueAltFt", "casToTasKt", "FP_SLOW_KT"],
   { DateFormatter, Color, args: { widgetParameter: "" }, config: { runsInWidget: false } });
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
@@ -45,7 +45,8 @@ test("cruise tables match the AFM (5-40 to 5-42): 55, 65, 75, 85% · TAS, fuel f
 
 test("aircraft constants match the AFM notes and the owner's configuration", () => {
   const N = AFM.notes;
-  assert.equal(R.CLIMB_KIAS, N.climb.kias); assert.equal(R.TAXI_GAL, N.climb.taxi_gal); assert.equal(R.CLIMB_HOT_PCT_PER_10C, N.climb.hot_pct_per_10C);
+  // The climb table is the AFM's 120 KIAS cruise climb (N.climb.kias): the speed is part of the table
+  assert.equal(N.climb.kias, 120); assert.equal(R.TAXI_GAL, N.climb.taxi_gal); assert.equal(R.CLIMB_HOT_PCT_PER_10C, N.climb.hot_pct_per_10C);
   assert.equal(R.AC_CRUISE_LOSS_KT, N.cruise.ac_loss_kt); assert.equal(R.EVS_CRUISE_LOSS_KT, N.cruise.evs_loss_kt_up_to);
   assert.equal(R.MAX_PA_FT, N.limits.max_operating_altitude_pa_ft); assert.equal(R.MAX_AIRPORT_ELEV_FT, N.limits.max_airport_elevation_ft);
   assert.equal(R.USABLE_GAL, 92); assert.equal(R.DEFAULT_POWER, 75); assert.equal(R.CRUISE[75].gph, 16.4); assert.equal(R.DEFAULT_RESERVE_MIN, 45);

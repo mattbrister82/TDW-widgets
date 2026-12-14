@@ -1,5 +1,10 @@
 name: Check widgets
-on: [push, pull_request]
+# Pull requests (every change goes through one), and main after each merge. Branch pushes aren't
+# checked separately: the pull request's check already covers them (it ran twice before).
+on:
+  push:
+    branches: [main]
+  pull_request:
 jobs:
   check:
     runs-on: ubuntu-latest
