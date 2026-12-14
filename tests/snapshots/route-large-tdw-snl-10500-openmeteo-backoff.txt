@@ -10,13 +10,13 @@ case route-large-tdw-snl-10500-openmeteo-backoff: TDW Route, large, Parameter "T
   <spacer 3>
   "Winds aloft unavailable: ETE without wind"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⛽ ~26 gal* at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
-  "⚠️ VFR alt (91.159): eastbound (080° mag) → odd thousands + 500: 9,500 or 11,500"  {semiboldSystemFont 10; #FBBF77; lines 2}
   "🛩️ PIREP MOD ICE 8,000 near CSM · 40 min ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
-  "⚠️ Not checked: no model data (clouds, icing est., winds) · terrain: 97 of 97 points unknown"  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "⚠️ Open-Meteo limit reached (hourly): asked again after 8:40 PM. ⚠️ didn't load: model, terrain. Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #FBBF77; lines 3}
+  "⚠️ Not checked: no model data (clouds, icing est., winds) · terrain: 97 of 97 points unknown · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "⚠️ Open-Meteo limit reached (hourly): asked again after 8:40 PM. ⚠️ didn't load: model, terrain."  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.) · not a briefing"  {systemFont 8; #64748B; lines 2}
 drawing #1: 271 calls, sha1 e53897edc435
   text "SFC"
   text "5k"

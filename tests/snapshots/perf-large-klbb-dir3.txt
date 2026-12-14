@@ -34,6 +34,8 @@ case perf-large-klbb-dir3: TDW Perf, large, Parameter "KLBB", at 2026-12-04T02:0
       "  best for wind"  {systemFont 10; #B9F5C9; lines 1}
       <spacer>
       "TORA 6,000′ · TODA 6,500′ · LDA 5,700′ · HW 12 · XW 6R G9 ≤11"  {systemFont 10; #E2E8F0; lines 1}
+    <spacer 2>
+    "⚠️ runway data FAA, not checked"  {semiboldSystemFont 10; #F59E0B; lines 1}
     <spacer 6>
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · ground roll"  {semiboldSystemFont 11; #FFFFFF; lines 1}

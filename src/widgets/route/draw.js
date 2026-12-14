@@ -299,7 +299,8 @@ function hazardLines(ctx) {
   // Descent held high over terrain, then steeper than DESCENT_MAX_FPM to reach the field: said
   // (not when the profile is already below the terrain somewhere: that warning says what matters)
   const steep = tw && tw.c < 0 ? null : ctx.descSteep;
-  if (steep) out.push({ rank: 52, sev: "warn", text: `⛰️ Descent into ${disp(ctx.destId)}: ~${ftText(Math.round(steep / 50) * 50)} fpm after terrain (>${ftText(DESCENT_MAX_FPM)} planned; held ${ftText(DESCENT_CLEAR_FT)} ft above)` });   // short: one line
+  // Short, so it fits one line at the terrain lines' larger size (owner, 13 Dec 2026, option B)
+  if (steep) out.push({ rank: 52, sev: "warn", text: `⛰️ Descent into ${disp(ctx.destId)} ~${ftText(Math.round(steep / 50) * 50)} fpm (held ${ftText(DESCENT_CLEAR_FT)} ft above terrain)` });
   // More than one freezing level in the model (a warm layer aloft): freezing rain or drizzle possible
   const mf = fine.filter((p) => p.multiFrz);
   if (mf.length) { const st = nearSt(mf[0].s); out.push({ rank: 19, sev: "warn", text: `🌡️ Model: warm layer aloft with cloud${st ? ` near ${disp(st.id)}` : ""}: freezing rain/drizzle possible` }); }
@@ -403,9 +404,17 @@ function buildRoute(ctx) {
   const lines = hazardLines(ctx);
   if (!lines.length) add(50, () => rtxt(w, ctx.gaps && ctx.gaps.length ? "Nothing found in the sources that loaded (see Not checked): not an all-clear"
     : "None found: G-AIRMETs, SIGMETs, CWAs, PIREPs, model icing est. Not an all-clear.", 10, "", R.label));
-  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? 80 : 45, (extra) => rtxt(w, `${l.text}${extra || ""}`, 10, "semi", l.sev === "warn" ? R.warn : R.text), true));
+  // Terrain and descent lines (rank 50+): a size larger, so they stand out from the rest (owner,
+  // 13 Dec 2026, option B)
+  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? 80 : 45, (extra) => rtxt(w, `${l.text}${extra || ""}`, l.rank >= 50 ? 11 : 10, "semi", l.sev === "warn" ? R.warn : R.text), true));
+  // Source problems (saved copies, missing sources, a provider's limit) get their own line above the
+  // data credit (owner, 13 Dec 2026, option B), so the row budget leaves room for it
+  const iemNote = IEM_LIMIT ? `⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after ${clockText(IEM_LIMIT.until)}. ` : "";
+  const omNote = OM_LIMIT ? `⚠️ Open-Meteo limit reached${omKind(OM_LIMIT.reason) ? ` (${omKind(OM_LIMIT.reason)})` : ""}: asked again after ${clockText(OM_LIMIT.until)}. ` : "";
+  const srcNote = sourceNote(SOURCES, SOURCE_AGE);
+  const problems = `${omNote}${iemNote}${srcNote}`.trim();
   // Fit: the highest priorities first (the order lines were added breaks ties), drawn in screen order
-  const budget = (gaps) => (gaps ? ROUTE_ROWS - 2 : ROUTE_ROWS);
+  const budget = (gaps) => (gaps ? ROUTE_ROWS - 2 : ROUTE_ROWS) - (problems ? 1 : 0);
   let gapsShown = !!(ctx.gaps && ctx.gaps.length);
   const pickRows = (n) => new Set(items.map((x, i) => [x, i]).sort((x, y) => y[0].pri - x[0].pri || x[1] - y[1]).slice(0, n).map(([x]) => x));
   let shown = pickRows(budget(gapsShown));
@@ -416,21 +425,18 @@ function buildRoute(ctx) {
   if (hidOther) ctx.gaps = [...(ctx.gaps || []), `${hidOther} lower-priority line${hidOther > 1 ? "s" : ""} not shown`];
   w.addSpacer();
   // Sources and the advisory
-  const src = Object.entries(SOURCES).filter(([, v]) => v !== "live" && v !== "reused");
-  const srcNote = sourceNote(SOURCES, SOURCE_AGE);
   if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
   // The data sources always used (a credit, not a status): labelled so they never read as part of the warning
   // The performance assumptions, always said: AFM cruise table weight, descent estimate, and the
   // pressure altitude when no altimeter setting was found
-  // Open-Meteo limit reached: said, with when it's asked again
-  const iemNote = IEM_LIMIT ? `⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after ${clockText(IEM_LIMIT.until)}. ` : "";
-  const omNote = OM_LIMIT ? `⚠️ Open-Meteo limit reached${omKind(OM_LIMIT.reason) ? ` (${omKind(OM_LIMIT.reason)})` : ""}: asked again after ${clockText(OM_LIMIT.until)}. ` : "";
+  // Open-Meteo and Mesonet limits reached: said (above), with when they're asked again
   // Saved copies reused this run without asking again: the oldest one's age said (terrain and grid
   // positions don't change, so they aren't counted)
   const reusedAges = Object.entries(SOURCES).filter(([k, v]) => v === "reused" && !/^(terrain|nwspt)/.test(k)).map(([k]) => Number(SOURCE_AGE[k]) || 0);
   const reusedMax = reusedAges.length ? Math.max(...reusedAges) : 0;
   const reusedTxt = reusedMax >= 60000 ? `; this refresh reused copies up to ${reusedMax >= 3600000 ? `${(reusedMax / 3600000).toFixed(1).replace(/\.0$/, "")} h` : `${Math.round(reusedMax / 60000)} min`} old` : "";
-  rtxt(w, `${omNote}${iemNote}${srcNote}Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length || OM_LIMIT ? R.warn : R.faint, OM_LIMIT ? 3 : 2);
+  if (problems) rtxt(w, problems, 9, "semi", R.warn, 2);
+  rtxt(w, `Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", R.faint, 2);
   return w;
 }
 
