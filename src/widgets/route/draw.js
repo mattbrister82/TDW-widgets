@@ -438,7 +438,7 @@ function buildRoute(ctx) {
   if (problems) rtxt(w, problems, 9, "semi", R.warn, 2);
   // "Not a briefing" first, so it's never the part cut off; 3 lines, so the assumptions fit too (on the
   // owner's iPhone, 14 Dec 2026, 2 lines ended at "descent…")
-  rtxt(w, `Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 3);
+  rtxt(w, `Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS (named airports)/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 3);
   return w;
 }
 

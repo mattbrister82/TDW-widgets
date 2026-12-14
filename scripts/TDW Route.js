@@ -3245,7 +3245,7 @@ function buildRoute(ctx) {
   if (problems) rtxt(w, problems, 9, "semi", R.warn, 2);
   // "Not a briefing" first, so it's never the part cut off; 3 lines, so the assumptions fit too (on the
   // owner's iPhone, 14 Dec 2026, 2 lines ended at "descent…")
-  rtxt(w, `Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 3);
+  rtxt(w, `Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS (named airports)/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 3);
   return w;
 }
 
@@ -3431,7 +3431,10 @@ try {
     try { PIR_EARLY = loadPireps(pirCenters(sta), key, fine); PIR_EARLY.catch(() => null); } catch (e) { console.log(`pirep: ${e}`); }
     let early = [];
     try { early = pickStations(sta).filter((st) => !st.none); } catch (e) { console.log(`stations: ${e}`); return; }
-    for (const model of ["LAV", "GFS"]) early.forEach((st) => loadMos(model, st.via || st.id).catch(() => null));
+    // LAMP and GFS MOS only for the airports you named (owner, 14 Dec 2026): the Mesonet answers one
+    // station per request (checked on the owner's iPhone: a comma list gave no rows) and still refused
+    // up to 20 a refresh, so the other strip stations get METAR, TAF and NWS only
+    for (const model of ["LAV", "GFS"]) early.filter((st) => st.end || st.wp).forEach((st) => loadMos(model, st.via || st.id).catch(() => null));
     early.filter((st) => posOk(st.lat, st.lon)).slice(0, 2).forEach((st) => loadNws(st).catch(() => null));
   }).catch(() => null);
   staP.then((sta) => {
@@ -3546,7 +3549,7 @@ try {
   const mosQ = [], nwsQ = [];
   stations.forEach((st, i) => {
     if (st.none) return;
-    for (const [model, k] of [["LAV", "lamp"], ["GFS", "mos"]]) mosQ.push({ model, name: `${k}-${st.via || st.id}`, run: async () => {
+    if (st.end || st.wp) for (const [model, k] of [["LAV", "lamp"], ["GFS", "mos"]]) mosQ.push({ model, name: `${k}-${st.via || st.id}`, run: async () => {
       const x = await loadMos(model, st.via || st.id).catch(() => null);   // a stand-in airport's own guidance
       if (!RUN_DONE) guide[i][k] = x;
     } });

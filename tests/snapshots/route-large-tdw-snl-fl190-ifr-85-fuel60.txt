@@ -6,19 +6,19 @@ case route-large-tdw-snl-fl190-ifr-85-fuel60: TDW Route, large, Parameter "TDW S
     <spacer>
     "ETE 1:11"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 871 calls, sha1 79fe7012e5e9>  {size 336x210.99}
+  <image drawing #1: 863 calls, sha1 6c7ca3844c74>  {size 336x210.99}
   <spacer 3>
   "FL190: TW 43 kt avg · OAT -27/-27°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~24 of 60 gal at 85% (18.3 gph) · lands ~36"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "🫁 Cabin >14,000 8:12 PM, 34 min: crew O2 throughout; >15,000 O2 for each occupant (91.211)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⏱ Wind only: no altitude 7,000–17,000 saves 3 min or more"  {systemFont 10; #94A3B8; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⚡ LAMP thunderstorm 35% near SNL"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🛩️ PIREP MOD ICE 8,000 near CSM · 40 min ago"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "🧊 Model icing est. on your path · 45 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
-  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
-drawing #1: 871 calls, sha1 79fe7012e5e9
+  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS (named airports)/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
+drawing #1: 863 calls, sha1 6c7ca3844c74
   text "SFC"
   text "10k"
   text "FL200"
@@ -41,8 +41,6 @@ drawing #1: 871 calls, sha1 79fe7012e5e9
   text "TAF"
   text "METAR"
   text "LAMP"
-  text "⚡35%"
-  text "⚡35%"
   text "⚡"
   text "MOS"
   text "NWS"
@@ -91,15 +89,5 @@ requests:
   GET https://aviationweather.gov/api/data/taf?ids=KAMA,KCSM,KOJA,KOKC,KPPA,KRQO,KSNL,KTDW&format=json
   GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAMA&model=GFS&sts=<time>&ets=<time>&format=csv
   GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAMA&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KCSM&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KCSM&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KOJA&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KOJA&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KOKC&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KOKC&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KPPA&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KPPA&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KRQO&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KRQO&model=LAV&sts=<time>&ets=<time>&format=csv
   GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KSNL&model=GFS&sts=<time>&ets=<time>&format=csv
   GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KSNL&model=LAV&sts=<time>&ets=<time>&format=csv
