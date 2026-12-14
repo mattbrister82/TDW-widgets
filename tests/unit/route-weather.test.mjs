@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { loadCore, Color } from "./load-core.mjs";
 
 const R = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/evaluate.js"],
-  ["areaOf", "inArea", "segCrossesArea", "GAIR_HUNDREDS", "FEET", "hazardsAlong", "advisoriesCover", "hzBase", "modelAt", "wxAt", "LEVELS", "tms"],
+  ["areaOf", "inArea", "segCrossesArea", "GAIR_HUNDREDS", "FEET", "hazardsAlong", "advisoriesCover", "hzBase", "modelAt", "modelHours", "wxAt", "LEVELS", "tms"],
   { Color, args: { widgetParameter: "" }, config: { runsInWidget: false } });
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
 const sq = (la0, lo0, la1, lo1) => [[lo0, la0], [lo1, la0], [lo1, la1], [lo0, la1], [lo0, la0]];
@@ -249,6 +249,22 @@ test("G-AIRMET coverage is per hazard: one timed answer and four stale ones don'
   const L4 = loadGair(all((h, u) => (u.includes("fore=3") ? null : [at(H[h], T0)])));
   const g4 = await L4.loadGairmets("k", fine, T0 + 5 * 3600000);
   assert.equal(g4.end, T0); assert.equal(g4.states[3]["TURB-LO"], "failed"); assert.equal(g4.states[3].ICE, "failed");
+  // Review (13 Dec 2026): an icing record that can't be read (bad validTime) while the others are timed
+  // for 3 h is "unreadable", never "empty": coverage stays at 0 h
+  const L6 = loadGair(all((h, u) => (u.includes("fore=3") ? (h === "ice" ? [{ ...at("ICE", T3), validTime: "not a time" }] : [at(H[h], T3)]) : [at(H[h], T0)])));
+  const g6 = await L6.loadGairmets("k", fine, T0 + 5 * 3600000);
+  assert.equal(g6.states[3].ICE, "unreadable"); assert.equal(g6.states[3].IFR, "time");
+  assert.equal(g6.end, T0, "not extended by 3 h");
+  // ...and an outline that can't be read, or a record with no hazard name (could be any hazard): the same
+  const L7 = loadGair(all((h, u) => (u.includes("fore=3") ? (h === "ice" ? [{ ...at("ICE", T3), coords: [] }] : [at(H[h], T3)]) : [at(H[h], T0)])));
+  assert.equal((await L7.loadGairmets("k", fine, T0 + 5 * 3600000)).end, T0);
+  const L8 = loadGair(all((h, u) => (u.includes("fore=3") ? [at(H[h], T3), ...(h === "ice" ? [{ ...at("ICE", T3), hazard: undefined }] : [])] : [at(H[h], T0)])));
+  const g8 = await L8.loadGairmets("k", fine, T0 + 5 * 3600000);
+  assert.equal(g8.end, T0); assert.equal(g8.states[3].IFR, "unreadable");
+  // Now (0 h): an unreadable record makes that hazard not answered: partial, named
+  const L9 = loadGair(all((h, u) => (u.includes("fore=3") ? [at(H[h], T3)] : h === "ifr" ? [{ ...at("IFR", T0), validTime: "" }] : [at(H[h], T0)])));
+  const g9 = await L9.loadGairmets("k", fine, T0 + 5 * 3600000);
+  assert.equal(g9.partial, true); assert.deepEqual([...g9.unreadable], ["IFR"]); assert.equal(g9.end, T0);
   // Hazards the route doesn't use (freezing level, surface wind ...) in the same answer: ignored
   const L5 = loadGair(all((h, u) => (u.includes("fore=3") ? [] : [at(H[h], T0), ...(h === "ice" ? [at("FZLVL", T0), at("SFC_WND", T0)] : [])])));
   const g5 = await L5.loadGairmets("k", fine, T0 + 2 * 3600000);
@@ -266,4 +282,87 @@ test("advisory coverage: CWA failure, or an arrival past any feed's reach, is ne
   assert.equal(R.advisoriesCover(cv, now + 2.5 * 3600000, now), false);                    // past the CWAs' 2 h
   assert.equal(R.advisoriesCover({ ...cv, gairEnd: now + 3600000 }, now + 1.5 * 3600000, now), false);   // past the G-AIRMETs
   assert.equal(R.advisoriesCover(cv, NaN, now), false);
+});
+
+// Review (13 Dec 2026): a terrain reply with fewer elevations than asked for was padded with unknowns
+// and saved for a year. Now: used for this run only, not saved, asked for again on the next refresh;
+// a complete reply is saved and then reused without asking.
+test("terrain: a short or unreadable reply is never saved; a complete one is, and is reused", async () => {
+  const files = {};
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
+    createDirectory: () => {}, readString: (p) => files[p], writeString: (p, t) => { files[p] = t; }, remove: (p) => { delete files[p]; } };
+  let reply = null, asked = 0;
+  const T = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadTerrain"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => fm } },
+    { getJSON: async (u) => { asked++; const n = new URL(u).searchParams.get("latitude").split(",").length; return reply(n); } });
+  const pts = [{ lat: 35.1, lon: -101.8 }, { lat: 35.2, lon: -101.7 }];
+  const saved = () => Object.keys(files).filter((k) => /terrain-/.test(k)).length;
+  // Two asked for, one returned: the one is used now (feet), the other unknown; nothing saved
+  reply = () => ({ elevation: [1100] });
+  const a = await T.loadTerrain(pts, "k1");
+  assert.equal(a.length, 2); assert.equal(a[0], Math.round(1100 * 3.28084)); assert.equal(a[1], null);
+  assert.equal(saved(), 0, "not saved");
+  // A value that can't be read: the same
+  reply = () => ({ elevation: [1100, "x"] });
+  await T.loadTerrain(pts, "k1");
+  assert.equal(saved(), 0);
+  // Next refresh: asked again; complete this time: saved, then reused without asking
+  reply = (n) => ({ elevation: Array(n).fill(1105) });
+  const before = asked;
+  const c = await T.loadTerrain(pts, "k1");
+  assert.ok(asked > before); assert.ok(c.every((v) => v === Math.round(1105 * 3.28084)));
+  assert.equal(saved(), 1);
+  const n0 = asked;
+  await T.loadTerrain(pts, "k1");
+  assert.equal(asked, n0, "complete saved copy reused");
+  // An old saved copy with an unknown point (saved by an earlier version) is not trusted: asked again
+  const f = Object.keys(files).find((k) => /terrain-/.test(k));
+  const o = JSON.parse(files[f]); o.d[1] = null; files[f] = JSON.stringify(o);
+  await T.loadTerrain(pts, "k1");
+  assert.ok(asked > n0);
+});
+
+// Review (13 Dec 2026): out-of-order forecast times made an exact hour be skipped
+test("model hours: out-of-order times are sorted with their samples; duplicates aren't used; gaps aren't bridged", () => {
+  const H = 3600;
+  const t0 = 1797000000;
+  const at = (times) => [{ hourly: { time: times } }];
+  // Hours 0, 2, 1 (index 2 is hour 1): asking for hour 1 uses index 2 exactly
+  const r = R.modelHours(at([t0, t0 + 2 * H, t0 + H]), 0, (t0 + H) * 1000);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.ks)), [[2, 1]]);
+  // Half past hour 1: between index 2 (hour 1) and index 1 (hour 2)
+  const m = R.modelHours(at([t0, t0 + 2 * H, t0 + H]), 0, (t0 + 1.5 * H) * 1000);
+  assert.deepEqual(JSON.parse(JSON.stringify(m.ks)), [[2, 0.5], [1, 0.5]]);
+  // Hour 1 given twice (ambiguous): neither used; hour 0 and hour 2 bracket it (2 h: bridged)
+  const d = R.modelHours(at([t0, t0 + H, t0 + H, t0 + 2 * H]), 0, (t0 + H) * 1000);
+  assert.deepEqual(JSON.parse(JSON.stringify(d.ks)), [[0, 0.5], [3, 0.5]]);
+  // A gap over 3 h, even out of order: not bridged
+  assert.equal(R.modelHours(at([t0 + 5 * H, t0]), 0, (t0 + 2 * H) * 1000), null);
+});
+
+// Review (13 Dec 2026): one model.json for every route, so alternating Route widgets evicted each other
+test("model forecast: a copy per route, reused while fresh; old ones removed, at most 6 kept", async () => {
+  const files = {}, mtime = {};
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
+    createDirectory: () => {}, readString: (p) => files[p], writeString: (p, t) => { files[p] = t; }, remove: (p) => { delete files[p]; },
+    listContents: (d) => Object.keys(files).filter((k) => k.startsWith(`${d}/`)).map((k) => k.slice(d.length + 1)) };
+  let asked = 0;
+  const M = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadModel"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => fm } },
+    { getJSON: async () => { asked++; return [{ hourly: { time: [1] } }]; } });
+  const pts = [{ lat: 35, lon: -101 }];
+  files["/d/route-cache/model.json"] = JSON.stringify({ key: "old", t: Date.now(), d: [] });   // the old single file
+  await M.loadModel(pts, 6, "routeA"); await M.loadModel(pts, 6, "routeB");
+  assert.equal(asked, 2);
+  await M.loadModel(pts, 6, "routeA"); await M.loadModel(pts, 6, "routeB");
+  assert.equal(asked, 2, "each route's copy reused: no request");
+  assert.ok(!("/d/route-cache/model.json" in files), "old single file removed");
+  // A copy past ROUTE_CACHE_HOURS is removed; at most 6 kept
+  const one = Object.keys(files).find((k) => /model-/.test(k));
+  const o = JSON.parse(files[one]); o.t = Date.now() - 5 * 3600000; files[one] = JSON.stringify(o);
+  for (let i = 0; i < 8; i++) await M.loadModel(pts, 6, `r${i}`);
+  await M.loadModel(pts, 6, "r9");
+  const copies = Object.keys(files).filter((k) => /\/model-/.test(k));
+  assert.ok(!copies.includes(one), "expired copy removed");
+  assert.ok(copies.length <= 7, `${copies.length} copies`);   // 6 kept + the one just saved
 });

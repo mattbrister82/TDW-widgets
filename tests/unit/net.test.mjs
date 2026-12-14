@@ -138,13 +138,58 @@ test("shared fresh reports: used only for the same kind and station, under 5 min
   assert.equal(n, 2);
   // A copy holding another station's report, a copy from the future, or another kind: never used
   const put = (kind, id, obj) => files.set(`/docs/TDW Shared Weather/${kind}-${id}.json`, JSON.stringify(obj));
-  put("metar", "KTDW", { v: 1, kind: "metar", id: "KTDW", t, list: [{ icaoId: "KAMA", obsTime: NOW - 600 }] });
+  put("metar", "KTDW", { v: 2, kind: "metar", id: "KTDW", t, list: [{ icaoId: "KAMA", obsTime: NOW - 600 }] });
   await widget().loadMetar("KTDW"); await flush();
   assert.equal(n, 3, "wrong station inside: downloaded");
-  put("metar", "KTDW", { v: 1, kind: "metar", id: "KTDW", t: t + 120000, list: [] });
+  put("metar", "KTDW", { v: 2, kind: "metar", id: "KTDW", t: t + 120000, list: [] });
   await widget().loadMetar("KTDW"); await flush();
   assert.equal(n, 4, "saved in the future: downloaded");
   put("metar", "KTDW", { v: 1, kind: "taf", id: "KTDW", t, list: [] });
   await widget().loadMetar("KTDW"); await flush();
   assert.equal(n, 5, "another kind: downloaded");
+});
+
+// Review (13 Dec 2026): a slower request finishing late replaced a newer shared report with an older one
+test("shared reports: an answer that finishes late never replaces a newer report", async () => {
+  const files = new Map();
+  const fm = { documentsDirectory: () => "/docs", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => files.has(p) || p === "/docs/TDW Shared Weather",
+    createDirectory: () => {}, readString: (p) => files.get(p), writeString: (p, t) => files.set(p, t), remove: (p) => files.delete(p) };
+  const FileManager = { local: () => fm, iCloud: () => { throw new Error("off"); } };
+  // Each request waits until the test releases it with the reports it should answer
+  const pending = [];
+  class Rq {
+    constructor(url) { this.url = url; this.headers = {}; this.response = null; }
+    load() { return new Promise((res) => pending.push((reports) => { this.response = { statusCode: 200 }; res({ toRawString: () => JSON.stringify(reports) }); })); }
+  }
+  let t = NOW * 1000;
+  const widget = () => loadCore(["core/airport.js", "widgets/taf/settings.js", "core/taf-colors.js", "core/weather-data.js", "core/weather.js"],
+    ["loadMetar"], { Request: Rq, FileManager, Date: fixedDate(t), DateFormatter, Color });
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const rep = (id, ageS) => ({ icaoId: id, obsTime: NOW - ageS, wspd: 5, wdir: 170, visib: "10+", clouds: [] });
+  const saved = () => JSON.parse(files.get("/docs/TDW Shared Weather/metar-KTDW.json"));
+  // Widget A asks first (slow); widget B asks 10 s later and answers first with a newer report
+  const A = widget().loadMetar("KTDW"); await flush();
+  t += 10000;
+  const B = widget().loadMetar("KTDW"); await flush();
+  assert.equal(pending.length, 2);
+  pending[1]([rep("KTDW", 300), rep("KAMA", 300)]); await B; await flush();
+  assert.equal(saved().list[0].obsTime, NOW - 300);
+  // A's older report arrives late: the newer copy is kept
+  pending[0]([rep("KTDW", 1500), rep("KAMA", 1500)]); await A; await flush();
+  assert.equal(saved().list[0].obsTime, NOW - 300, "newer report kept");
+  assert.equal(JSON.parse(files.get("/docs/TDW Shared Weather/metar-KAMA.json")).list[0].obsTime, NOW - 300);
+  // Within 5 minutes another widget uses that copy: no request
+  t += 60000;
+  await widget().loadMetar("KTDW"); await flush();
+  assert.equal(pending.length, 2, "copy under 5 min old used");
+  // Later (copy expired): the same report from a later request replaces it, its age now from that request
+  t += 6 * 60000;
+  const C = widget().loadMetar("KTDW"); await flush();
+  pending[2]([rep("KTDW", 300), rep("KAMA", 300)]); await C; await flush();
+  assert.equal(saved().t, t);
+  // A newer report replaces it
+  t += 6 * 60000;
+  const D = widget().loadMetar("KTDW"); await flush();
+  pending[3]([rep("KTDW", 60), rep("KAMA", 60)]); await D; await flush();
+  assert.equal(saved().list[0].obsTime, NOW - 60);
 });

@@ -152,10 +152,18 @@ test("shared code a script never uses is left out; used code, headings and odd s
     "  3];",
   ].join("\n") + "\n");
   const code = B.buildTemplate(tpl("prune", '//@include {"file": "core/shared.js"}\nused();\n'));
-  for (const gone of ["unused", "helper", "NOT_USED", "BLOCK", "ODD", "never used", "only called by"]) assert.ok(!code.includes(gone), `${gone} removed`);
+  for (const gone of ["unused", "helper", "NOT_USED", "ODD", "never used", "only called by"]) assert.ok(!code.includes(gone), `${gone} removed`);
+  assert.ok(code.includes("const BLOCK = (() => {"), "an IIFE runs code: kept (review, 13 Dec 2026)");
   assert.ok(code.includes("function used()") && code.includes("// used: kept"), "used code stays, with its comment");
   assert.ok(code.includes("// ---------- Shared ----------"), "a section heading stays");
   assert.ok(code.includes("const TABLE = ["), "a block whose end isn't plain stays");
+  // Review (13 Dec 2026): a declaration whose initializer runs code (a call, an IIFE, "new") is never
+  // removed, even unused; functions and plain literals are
+  put("core/effects.js", ["const boot = initialize();", "const ONCE = (() => {", "  return 1;", "})();", "const OBJ = new Thing();",
+    "const TPL = `a ${f()}`;", "const PLAIN = { a: 1, b: [2, 3] };", "const FN = (x) => x + 1;", "let N = 5;", ""].join("\n"));
+  const fx = B.buildTemplate(tpl("prune3", '//@include {"file": "core/effects.js"}\n'));
+  for (const kept of ["const boot = initialize();", "const ONCE = (() => {", "const OBJ = new Thing();", "const TPL ="]) assert.ok(fx.includes(kept), `${kept} kept`);
+  for (const gone of ["PLAIN", "FN", "let N"]) assert.ok(!fx.includes(gone), `${gone} removed`);
   // Unused code in a widget's own files is never removed by the build (it's deleted in src/)
   put("widgets/own/part.js", "function MINE2() {}\n");
   const own = B.buildTemplate(tpl("prune2", '//@include {"file": "widgets/own/part.js"}\n'));

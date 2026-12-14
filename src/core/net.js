@@ -23,8 +23,21 @@ async function awcList(url) {
 // widget downloads as before. A copy is used only when it is this kind and station, saved less than
 // SHARED_WX_MIN minutes ago (never in the future), readable, and holds only that station's reports;
 // each widget then checks the reports exactly as if it had just downloaded them.
+// A copy's age counts from when its request started (t). A newer report is never replaced by an older
+// one (review, 13 Dec 2026: a slow request finishing late had overwritten a newer copy): the copy is
+// replaced only when the new answer's newest report is newer, or as new and from a later request.
 const SHARED_WX_MIN = 5;
-const SHARED_WX_V = 1;
+const SHARED_WX_V = 2;
+// The newest report time in a list (ms): METAR obsTime (s) or reportTime, TAF issueTime; -Infinity if none
+function newestReportMs(list) {
+  let best = -Infinity;
+  for (const x of list || []) {
+    if (!x || typeof x !== "object") continue;
+    const o = num(x.obsTime), t = o !== null && o > 0 ? o * 1000 : Date.parse(x.issueTime || x.reportTime || "");
+    if (Number.isFinite(t) && t > best) best = t;
+  }
+  return best;
+}
 function sharedWxPath(kind, id) {
   const fm = FileManager.local(), dir = fm.joinPath(fm.documentsDirectory(), "TDW Shared Weather");
   try { if (!fm.fileExists(dir)) fm.createDirectory(dir, true); } catch (e) { /* sharing is optional */ }
@@ -40,12 +53,20 @@ function sharedWxGet(kind, id) {
     return { list: c.list, shared: true };
   } catch (e) { return null; }
 }
-function sharedWxPut(kind, ids, list) {
+// started: when this answer's request was sent (ms)
+function sharedWxPut(kind, ids, list, started) {
   if (typeof RUN_DONE !== "undefined" && RUN_DONE) return;            // a late answer never overwrites a newer copy
   for (const id of ids) {
     try {
       const mine = list.filter((x) => x && typeof x === "object" && String(x.icaoId || "").toUpperCase() === id);
-      writeJson(FileManager.local(), sharedWxPath(kind, id), { v: SHARED_WX_V, kind, id, t: Date.now(), list: mine });
+      const path = sharedWxPath(kind, id), newest = newestReportMs(mine);
+      const old = readJson(FileManager.local(), path);
+      if (old && old.v === SHARED_WX_V && old.kind === kind && old.id === id && Array.isArray(old.list)) {
+        const oldNewest = newestReportMs(old.list), oldT = num(old.t);
+        // An older report, or the same one from an earlier request: the copy already there is kept
+        if (newest < oldNewest || (newest === oldNewest && oldT !== null && oldT >= started)) continue;
+      }
+      writeJson(FileManager.local(), path, { v: SHARED_WX_V, kind, id, t: started, list: mine });
     } catch (e) { /* sharing is optional */ }
   }
 }
@@ -66,11 +87,12 @@ function awcStations(kind, id, backup, fresh = false) {
   const own = sharedWxGet(kind, id);
   if (own) { AWC_RUN[k(id)] = Promise.resolve(own); return AWC_RUN[k(id)]; }
   const ids = backup && backup !== id && !AWC_RUN[k(backup)] && !sharedWxGet(kind, backup) ? [id, backup] : [id];
+  const started = Date.now();
   const p = awcList(url(ids));
   for (const x of ids) if (!AWC_RUN[k(x)]) AWC_RUN[k(x)] = p;
   p.then((r) => {
     if (r.fail) { for (const x of ids) if (x !== id && AWC_RUN[k(x)] === p) delete AWC_RUN[k(x)]; return; }
-    sharedWxPut(kind, ids, r.list);
+    sharedWxPut(kind, ids, r.list, started);
   });
   return p;
 }

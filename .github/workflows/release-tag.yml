@@ -1,8 +1,10 @@
 # Release tag: when a merge to main changes manifest.json's version (the owner's approval of a
 # release), the commit is tagged "scripts-YYYY-MM-DD-N". Update TDW Widgets installs only the newest
 # such tag, every file from that one commit (docs/DEVELOPMENT.md, "Releases and Update TDW Widgets").
-# Before tagging, the commit must pass the build check (scripts match src/, release.json matches the
-# scripts and the version). An existing tag is never moved.
+# Before tagging, this exact commit must pass every check (review, 13 Dec 2026: the tests ran only in a
+# separate workflow): the build check (scripts match src/, release.json matches the scripts and the
+# version), the unit tests and the simulated Scriptable runs. Manual runs check the same. An existing
+# tag is never moved.
 name: Release tag
 on:
   push:
@@ -35,6 +37,8 @@ jobs:
         run: |
           node src/build.mjs --check
           node -e 'const r=require("./release.json"),m=require("./manifest.json"); if(r.version!==m.version) throw new Error("release.json version differs")'
+          node --test tests/unit/*.test.mjs
+          node tests/run.mjs
       - name: Tag the release commit
         if: steps.v.outputs.changed == 'yes'
         env:
