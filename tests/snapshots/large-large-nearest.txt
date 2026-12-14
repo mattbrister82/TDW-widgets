@@ -137,6 +137,6 @@ case large-large-nearest: TDW Large, large, Parameter "NEAREST", at 2026-12-04T0
 requests:
   GET https://aviationweather.gov/api/data/airport?ids=KAMA&format=json
   GET https://aviationweather.gov/api/data/metar?bbox=34.200,-102.985,36.200,-100.415&format=json
-  GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KAMA,KBGD&format=json
   GET https://aviationweather.gov/api/data/taf?bbox=34.200,-102.985,36.200,-100.415&format=json
-  GET https://aviationweather.gov/api/data/taf?ids=KAMA&format=json
+  GET https://aviationweather.gov/api/data/taf?ids=KAMA,KBGD&format=json

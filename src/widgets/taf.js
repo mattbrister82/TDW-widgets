@@ -245,6 +245,7 @@ function errorWidget(msg) {
 }
 
 // ---------- Run ----------
+//@include {"file": "core/timing.js"}
 // Whole run on a time budget: every request (airport, backup, TAF, METAR) checks the time left and
 // never starts without enough to finish; the widget is always built. (Giving up on a slow request
 // doesn't cancel it in Scriptable; the locks below keep a late answer from changing anything.)
@@ -282,8 +283,10 @@ try {
     if (NEAREST && !STATION_LOCKED) LABEL = "TDW (location timed out)";
   });
   STATION_LOCKED = true;
+  timeStep("nearest");
   await withTimeout(loadSite(false), Math.max(1, remainingS() - 12)).catch((e) => console.log(`Airport: ${e}`));   // position only
   SITE_LOCKED = true;
+  timeStep("airport");
   // This airport's own TAF and METAR first, at the same time
   const [pTaf, pMet] = await Promise.all([
     withTimeout(loadTaf(STATION), Math.max(1, remainingS() - 4)).catch(() => null),
@@ -295,6 +298,7 @@ try {
   const metOk = pMet && (obsOf(pMet) || {}).cat !== "UNK" && !!obsOf(pMet);
   if ((!tafOk || !metOk) && remainingS() > 10) await withTimeout(fillBackup(true), Math.max(1, remainingS() - 8)).catch((e) => console.log(`Backup: ${e}`));
   BACKUP_LOCKED = true;
+  timeStep("TAF+METAR");
   // Then each completed (backup, saved copy) on its own; either can fail without stopping the other
   const [tafR, obs] = await Promise.all([
     withTimeout(fetchTaf({ taf: pTaf }), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`TAF: ${e}`); return cachedTaf(); }),
@@ -302,6 +306,7 @@ try {
     withTimeout(fetchObs({ m: pMet }), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`METAR: ${e}`); return pMet ? obsOf(pMet) : null; }),
   ]);
   RUN_DONE = true;
+  timeStep("backups");
   const taf = tafR ? tafR.taf : null;
   // No position for this airport: the TAF station's is used for the day/night icon only, never
   // for distances (backup distances then aren't shown)
@@ -318,11 +323,13 @@ try {
       : remainingS() <= 4 || fails.includes("timeout") ? "Ran out of time before the weather service answered (slow connection)"
       : "Weather service not reachable (no connection)");
   } else widget = buildWidget(taf, tafR ? tafR.stale : false, obs);
+  timeStep("draw");
 } catch (e) {
   console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
   widget = errorWidget(e && e.user ? e.message : `Script error: ${String(e && e.message || e).slice(0, 80)}`);
 }
 
+logTiming("TDW TAF");
 if (config.runsInWidget) {
   Script.setWidget(widget);
 } else if (widgetSize() === "medium") {

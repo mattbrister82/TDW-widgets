@@ -16,3 +16,20 @@ async function awcList(url) {
     return Array.isArray(data) ? { list: data } : { fail: "bad" };
   } catch (e) { return { fail: "bad" }; }   // empty or broken 200 reply: unreadable, never "no data"
 }
+// One request for an airport and its backup (owner, 13 Dec 2026): the first ask for this airport's
+// METAR or TAF also asks for the backup ("ids=KTDW,KAMA"), and the answer is kept for this run, so
+// asking for the backup later costs nothing. Each widget still picks out each station's own reports.
+// A failed combined request isn't reused for the backup: it gets its own request when asked.
+// fresh: a separate request now, never the kept one (a second try at the same time on a slow connection).
+const AWC_RUN = {};
+function awcStations(kind, id, backup, fresh = false) {
+  const url = (ids) => `https://aviationweather.gov/api/data/${kind}?ids=${ids.join(",")}&format=json`;
+  if (fresh) return awcList(url([id]));
+  const k = (x) => `${kind}:${x}`;
+  if (AWC_RUN[k(id)]) return AWC_RUN[k(id)];
+  const ids = backup && backup !== id ? [id, backup] : [id];
+  const p = awcList(url(ids));
+  for (const x of ids) if (!AWC_RUN[k(x)]) AWC_RUN[k(x)] = p;
+  p.then((r) => { if (r.fail) for (const x of ids) if (x !== id && AWC_RUN[k(x)] === p) delete AWC_RUN[k(x)]; });
+  return p;
+}

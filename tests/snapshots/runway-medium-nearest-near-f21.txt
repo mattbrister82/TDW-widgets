@@ -59,5 +59,4 @@ case runway-medium-nearest-near-f21: TDW Runway, medium, Parameter "NEAREST", at
     "Wind alignment only · check NOTAMs · CST"  {systemFont 8; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=33.740,-101.807,35.740,-99.252&format=json
-  GET https://aviationweather.gov/api/data/metar?ids=F21&format=json
-  GET https://aviationweather.gov/api/data/metar?ids=KCDS&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=F21,KCDS&format=json

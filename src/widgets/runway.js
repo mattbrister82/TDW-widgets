@@ -80,31 +80,21 @@ const PARAM_ISSUE = (() => {
 // Returns { m, answered, fail }: answered = the weather service replied (so "no report" is real,
 // not a timeout, no connection or no time left to ask). fail = why it didn't: "rate" (too many
 // requests, HTTP 429), "http" (another server error), "bad" (unreadable reply), "timeout", "net",
-// or "time" (no time left to ask).
-// Sends the User-Agent aviationweather.gov asks for (AWC_AGENT, in core/airport.js). It answers
-// a valid request with no data with HTTP 204 and no body (no recent METAR), and allows about 100
-// requests a minute (more: HTTP 429).
-async function loadStation(id) {
+// or "time" (no time left to ask). The request (core/net.js) asks for this airport and its backup
+// together; fresh = a separate request (the early second try below).
+//@include {"file": "core/net.js"}
+async function loadStation(id, fresh = false) {
   if (!id) return { m: null, answered: false, fail: null };
   if (remainingS() < 3) return { m: null, answered: false, fail: "time" };
   try {
-    const req = new Request(`https://aviationweather.gov/api/data/metar?ids=${id}&format=json`);
-    req.timeoutInterval = reqTimeout();
-    req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
-    let body;
-    try { body = await req.load(); } catch (e) { return { m: null, answered: false, fail: /timed? ?out/i.test(String(e && e.message || e)) ? "timeout" : "net" }; }
-    const st = num(req.response && req.response.statusCode);
-    if (st === 204) return { m: null, answered: true, fail: null };        // answered: no recent report
-    if (st === 429) return { m: null, answered: false, fail: "rate" };
-    if (st === null || st < 200 || st > 299) return { m: null, answered: false, fail: "http" };
-    let data;
-    try { data = JSON.parse(body && typeof body.toRawString === "function" ? body.toRawString() : ""); } catch (e) { data = null; }
-    if (!Array.isArray(data)) return { m: null, answered: false, fail: "bad" };   // empty or broken 200 reply
-    const mine = data.filter((m) => m && typeof m === "object" && String(m.icaoId || "").toUpperCase() === id && usableAge(m, MAX_AGE_MINUTES))
+    const r = await awcStations("metar", id, id === STATION ? BACKUP_STATION : null, fresh);
+    if (r.fail) return { m: null, answered: false, fail: r.fail };
+    const mine = r.list.filter((m) => m && typeof m === "object" && String(m.icaoId || "").toUpperCase() === id && usableAge(m, MAX_AGE_MINUTES))
       .sort((a, b) => reportAgeMin(a) - reportAgeMin(b));
     if (!mine.length) return { m: null, answered: true, fail: null };
-    mine[0]._source = id;
-    return { m: mine[0], answered: true, fail: null };
+    // A copy: the same answer may serve both stations this run
+    const m = { ...mine[0], _source: id };
+    return { m, answered: true, fail: null };
   } catch (e) {
     return { m: null, answered: false, fail: "bad" };
   }
@@ -134,7 +124,7 @@ async function fetchMetar() {
   let qt = null;
   const quick = await Promise.race([ownP, new Promise((res) => { qt = Timer.schedule(3000, false, () => res(null)); })]);
   try { if (qt && qt.invalidate) qt.invalidate(); } catch (e) { /* already fired */ }
-  const early = quick === null && BACKUP_STATION ? loadStation(BACKUP_STATION) : null;   // started now, used only if needed
+  const early = quick === null && BACKUP_STATION ? loadStation(BACKUP_STATION, true) : null;   // started now, used only if needed
   const ownR = await ownP;
   const own = ownR.m;
   let answered = ownR.answered;
@@ -498,6 +488,7 @@ function errorWidget(msg) {
 }
 
 // ---------- Run ----------
+//@include {"file": "core/timing.js"}
 // Each step is limited to the time left; what's missing is said plainly:
 // no weather, invalid weather (shown on the widget), no runway data, no variation
 // (shown on the widget), Parameter problems, or an unexpected script error.
@@ -512,18 +503,23 @@ try {
     if (NEAREST && !STATION_LOCKED) LABEL = "TDW (location timed out)";
   });
   STATION_LOCKED = true;               // a NEAREST search finishing later changes nothing
+  timeStep("nearest");
   // Airport record, then backup: a lookup still running when the widget moves on can't change
   // the airport or backup afterwards (SITE_LOCKED)
   await withTimeout(loadSite(), Math.max(1, remainingS() - 8)).catch((e) => { console.log(`Airport: ${e}`); SITE_LOCKED = true; SITE_TIMED_OUT = true; });
   SITE_LOCKED = true;                  // backup (if needed) is looked up in fetchMetar
+  timeStep("airport");
   const { metar, stale, newer } = await fetchMetar();
   RUN_DONE = true;                     // weather final: a backup request still running saves nothing
+  timeStep("METAR");
   useMetarElevation(metar);
   widget = buildWidget(metar, stale, newer);
+  timeStep("draw");
 } catch (e) {
   console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
   widget = errorWidget(e && e.user ? e.message : `Script error: ${String(e && e.message || e).slice(0, 80)}`);
 }
+logTiming("TDW Runway");
 
 if (config.runsInWidget) {
   Script.setWidget(widget);

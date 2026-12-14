@@ -1230,6 +1230,23 @@ async function awcList(url) {
     return Array.isArray(data) ? { list: data } : { fail: "bad" };
   } catch (e) { return { fail: "bad" }; }   // empty or broken 200 reply: unreadable, never "no data"
 }
+// One request for an airport and its backup (owner, 13 Dec 2026): the first ask for this airport's
+// METAR or TAF also asks for the backup ("ids=KTDW,KAMA"), and the answer is kept for this run, so
+// asking for the backup later costs nothing. Each widget still picks out each station's own reports.
+// A failed combined request isn't reused for the backup: it gets its own request when asked.
+// fresh: a separate request now, never the kept one (a second try at the same time on a slow connection).
+const AWC_RUN = {};
+function awcStations(kind, id, backup, fresh = false) {
+  const url = (ids) => `https://aviationweather.gov/api/data/${kind}?ids=${ids.join(",")}&format=json`;
+  if (fresh) return awcList(url([id]));
+  const k = (x) => `${kind}:${x}`;
+  if (AWC_RUN[k(id)]) return AWC_RUN[k(id)];
+  const ids = backup && backup !== id ? [id, backup] : [id];
+  const p = awcList(url(ids));
+  for (const x of ids) if (!AWC_RUN[k(x)]) AWC_RUN[k(x)] = p;
+  p.then((r) => { if (r.fail) for (const x of ids) if (x !== id && AWC_RUN[k(x)] === p) delete AWC_RUN[k(x)]; });
+  return p;
+}
 
 // ANSWERED[id]: the weather service replied (so "nothing usable" is real, not a lost connection).
 // WX_FAIL[id]: why a request got no answer (rate, http, bad, timeout, net; see awcList).
@@ -1240,7 +1257,7 @@ const RECENT = {};    // RECENT[id]: a recent report came back (usable or not)
 // This station's newest report with usable time, temperature, altimeter and wind, or null.
 async function loadMetar(id) {
   if (!id || !NET_OK()) return null;
-  const r = await awcList(`https://aviationweather.gov/api/data/metar?ids=${id}&format=json`);
+  const r = await awcStations("metar", id, id === STATION ? BACKUP_STATION : null);
   if (r.fail) { WX_FAIL[id] = r.fail; if (r.fail === "http") WX_HTTP = r.status; return null; }
   ANSWERED[id] = true;   // HTTP 204 (no recent METAR) is an answer with nothing in it
   const recent = r.list.filter((m) => m && typeof m === "object" && String(m.icaoId || "").toUpperCase() === id &&
@@ -2059,6 +2076,18 @@ function errorWidget(msg) {
 }
 
 // ---------- Run ----------
+// Run-time log (owner, 13 Dec 2026): how long each step of this run took, as one line in
+// Scriptable's log, e.g. "TDW Runway 2.4 s: airport 0.3 s · METAR 1.9 s · draw 0.1 s". Shown when the
+// script is run in the Scriptable app (the log under the script); nothing on the widget changes.
+const TIMING = { t0: Date.now(), last: Date.now(), steps: [] };
+function timeStep(name) {
+  const now = Date.now();
+  TIMING.steps.push(`${name} ${((now - TIMING.last) / 1000).toFixed(1)} s`);
+  TIMING.last = now;
+}
+function logTiming(widgetName) {
+  console.log(`${widgetName} ${((Date.now() - TIMING.t0) / 1000).toFixed(1)} s: ${TIMING.steps.join(" · ") || "no steps"}`);
+}
 // Whole run on a time budget (as TDW TAF): every request checks the time left, each step stops
 // waiting when its share is used up, and the locks keep a late answer from changing the airport,
 // backup or saved weather once the widget has moved on. (Scriptable can't cancel a request.)
@@ -2093,13 +2122,16 @@ try {
     if (NEAREST && !STATION_LOCKED) LABEL = "TDW (location timed out)";
   });
   STATION_LOCKED = true;
+  timeStep("nearest");
   await withTimeout(loadSite(), Math.max(1, remainingS() - 10)).catch((e) => { console.log(`Airport: ${e}`); SITE_TIMED_OUT = true; });
   SITE_LOCKED = true;
   if (remainingS() > 8) await withTimeout(fillBackup(false), Math.max(1, remainingS() - 7)).catch((e) => console.log(`Backup: ${e}`));
   BACKUP_LOCKED = true;
+  timeStep("airport");
   // Weather: live if it answers in time, else the saved report (time is kept for drawing)
   const met = await withTimeout(fetchMetar(), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`METAR: ${e}`); return cachedMetar(); });
   RUN_DONE = true;
+  timeStep("METAR");
   const asked = Object.keys(ANSWERED).length > 0;
   if (!met && CUSTOM && SITE.lat === null) {
     // Not found anywhere, so there's no position to find nearby weather from.
@@ -2153,6 +2185,8 @@ try {
   widget = errorWidget(e.message || "No data");
 }
 
+timeStep("calc+draw");
+logTiming("TDW Perf");
 if (config.runsInWidget) {
   Script.setWidget(widget);
 } else if (widgetSize() === "large") {

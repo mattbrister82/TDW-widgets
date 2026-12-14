@@ -10,7 +10,7 @@ const WX_FAIL = {};
 async function loadTaf(id) {
   if (!id || !NET_OK()) return null;
   try {
-    const r = await awcList(`https://aviationweather.gov/api/data/taf?ids=${id}&format=json`);
+    const r = await awcStations("taf", id, id === STATION ? BACKUP_TAF_STATION : null);
     if (r.fail) { WX_FAIL[`taf:${id}`] = r.fail; return null; }
     const data = r.list;
     ANSWERED[`taf:${id}`] = true;
@@ -166,10 +166,11 @@ function saveTafs(fm, path, cur, next) {
 }
 
 // Latest METAR (the airport, else its backup), or null if neither has a recent report.
-async function loadMetar(id) {
+// fresh: a separate request, not the one shared with this airport (a second try at the same time)
+async function loadMetar(id, fresh = false) {
   if (!id || !NET_OK()) return null;
   try {
-    const r = await awcList(`https://aviationweather.gov/api/data/metar?ids=${id}&format=json`);
+    const r = await awcStations("metar", id, id === STATION ? BACKUP_STATION : null, fresh);
     if (r.fail) { WX_FAIL[`metar:${id}`] = r.fail; return null; }
     const data = r.list;
     ANSWERED[`metar:${id}`] = true;

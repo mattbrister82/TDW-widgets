@@ -194,6 +194,6 @@ async function airportInfo(id) {
     const md = String(a.magdec ?? "").trim().match(/^([+-]?\d+(?:\.\d+)?)\s*([EW])?$/i);
     const mv = md && Math.abs(Number(md[1])) <= 30 ? ((md[2] || "").toUpperCase() === "W" ? -Math.abs(Number(md[1])) : (md[2] || "").toUpperCase() === "E" ? Math.abs(Number(md[1])) : Number(md[1])) : null;
     return { id, lat: num(a.lat), lon: num(a.lon), elevFt: e !== null && e > -460 && e < 4600 ? Math.round(e * 3.28084) : null, magVarEast: mv, src: "AWC" };
-  }, (r) => !!r && posOk(r.lat, r.lon)).finally(() => { delete SOURCES[`apt-${id}`]; });
+  }, (r) => !!r && posOk(r.lat, r.lon), 24 * 365).finally(() => { delete SOURCES[`apt-${id}`]; });   // reused: no request each refresh
 }
 

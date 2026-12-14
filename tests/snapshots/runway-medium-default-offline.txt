@@ -8,7 +8,7 @@ case runway-medium-default-offline: TDW Runway, medium, Parameter "", at 2026-12
   "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
-  GET https://aviationweather.gov/api/data/metar?ids=KTDW&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KTDW,KAMA&format=json
 unanswered:
   https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
-  https://aviationweather.gov/api/data/metar?ids=KTDW&format=json
+  https://aviationweather.gov/api/data/metar?ids=KTDW,KAMA&format=json

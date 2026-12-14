@@ -18,6 +18,8 @@ approves every merge and release. The reasoning behind these rules is in `docs/D
 - Each script must run on its own in Scriptable: no runtime downloads of code, no shared runtime state
   between widgets, no new network dependencies without a reason.
 - No major architectural rewrite without the owner's approval.
+- `tools/nasr/` (the FAA airport data job, run on GitHub by `.github/workflows/nasr-airports.yml`) is
+  Node code for GitHub only, never part of a script; it reuses `src/core/` rules through the build.
 
 ## Shareable widgets (owner, 13 Dec 2026)
 The owner may share these widgets with friends and family: the whole set, or just one or two.
@@ -36,8 +38,6 @@ installs only this widget, at their own airport, flying their own aircraft?
   checked KNOWN_AIRPORTS; the owner's SR22T G7 (A/C, EVS) in Perf and Route; Update TDW Widgets
   installs every script in a release; the "TDW" names. Making these changeable is separate work,
   done only when the owner asks.
-- `tools/nasr/` (the FAA airport data job, run on GitHub by `.github/workflows/nasr-airports.yml`) is
-  Node code for GitHub only, never part of a script; it reuses `src/core/` rules through the build.
 
 ## Preserve unless asked
 Visual design and layouts (all sizes), colors, icons, features, parameters, KTDW default, NEAREST,

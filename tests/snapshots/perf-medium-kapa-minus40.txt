@@ -42,4 +42,4 @@ case perf-medium-kapa-minus40: TDW Perf, medium, Parameter "KAPA", at 2026-12-04
   <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
-  GET https://aviationweather.gov/api/data/metar?ids=KAPA&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KAPA,KBKF&format=json
