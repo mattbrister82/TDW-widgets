@@ -125,7 +125,10 @@ export function makeWorld(nowMs, o = {}) {
         ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));
       if (p.endsWith("/taf")) return listOr204(pick(taf, NO_TAF));
       if (p.endsWith("/airport")) return json(ids.map(find).filter(Boolean).map(airport));
-      if (p.endsWith("/gairmet")) { const f = Number(q.get("fore") || 0) / 3; return json((gair[q.get("hazard")] || []).filter((g) => g.validTime === vtime(f))); }
+      // No hazard filter: every hazard's areas in one answer (as the real feed does: checked on the
+      // owner's device, 13 Dec 2026, every hazard identical both ways)
+      if (p.endsWith("/gairmet")) { const f = Number(q.get("fore") || 0) / 3, h = q.get("hazard");
+        return json((h ? gair[h] || [] : Object.values(gair).flat()).filter((g) => g.validTime === vtime(f))); }
       if (p.endsWith("/airsigmet")) return json([]);
       if (p.endsWith("/cwa")) return { status: 200, text: "" };
       if (p.endsWith("/pirep")) return json(pireps);
