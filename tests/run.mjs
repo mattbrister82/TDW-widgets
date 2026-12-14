@@ -57,7 +57,8 @@ const runOne = (c) => new Promise((resolve) => {
       return resolve({ fail: "output isn't a complete case record", detail });
     const crash = lines.find((l) => l.startsWith("CRASH "));
     if (crash) return resolve({ fail: "the widget script crashed", detail: crash });
-    if (lines.includes("(no widget set)")) return resolve({ fail: "the script set no widget", detail: "" });
+    // An in-app run (c.app, e.g. TDW Ranch setup) sets no widget; its alerts are the record
+    if (!c.app && lines.includes("(no widget set)")) return resolve({ fail: "the script set no widget", detail: "" });
     resolve({ out });
   });
 });
