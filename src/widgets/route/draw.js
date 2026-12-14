@@ -423,13 +423,14 @@ function buildRoute(ctx) {
   // The performance assumptions, always said: AFM cruise table weight, descent estimate, and the
   // pressure altitude when no altimeter setting was found
   // Open-Meteo limit reached: said, with when it's asked again
+  const iemNote = IEM_LIMIT ? `⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after ${clockText(IEM_LIMIT.until)}. ` : "";
   const omNote = OM_LIMIT ? `⚠️ Open-Meteo limit reached${omKind(OM_LIMIT.reason) ? ` (${omKind(OM_LIMIT.reason)})` : ""}: asked again after ${clockText(OM_LIMIT.until)}. ` : "";
   // Saved copies reused this run without asking again: the oldest one's age said (terrain and grid
   // positions don't change, so they aren't counted)
   const reusedAges = Object.entries(SOURCES).filter(([k, v]) => v === "reused" && !/^(terrain|nwspt)/.test(k)).map(([k]) => Number(SOURCE_AGE[k]) || 0);
   const reusedMax = reusedAges.length ? Math.max(...reusedAges) : 0;
   const reusedTxt = reusedMax >= 60000 ? `; this refresh reused copies up to ${reusedMax >= 3600000 ? `${(reusedMax / 3600000).toFixed(1).replace(/\.0$/, "")} h` : `${Math.round(reusedMax / 60000)} min`} old` : "";
-  rtxt(w, `${omNote}${srcNote}Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length || OM_LIMIT ? R.warn : R.faint, OM_LIMIT ? 3 : 2);
+  rtxt(w, `${omNote}${iemNote}${srcNote}Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", src.length || OM_LIMIT ? R.warn : R.faint, OM_LIMIT ? 3 : 2);
   return w;
 }
 

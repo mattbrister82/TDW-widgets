@@ -146,7 +146,8 @@ export function makeWorld(nowMs, o = {}) {
       if (p.startsWith("/v1/forecast")) return json(la.length > 1 ? la.map((a, i) => model(a, lo[i])) : model(la[0], lo[0]));
       return null;
     }
-    if (u.host === "mesonet.agron.iastate.edu") return { status: 200, text: iem(url) };
+    // opts.mesonet429: every Mesonet request answered "too many requests"
+    if (u.host === "mesonet.agron.iastate.edu") return o.mesonet429 ? { status: 429, text: "" } : { status: 200, text: iem(url) };
     if (u.host === "api.weather.gov") {
       if (p.startsWith("/points/")) { const [la, lo] = p.split("/")[2].split(",").map(Number); return json({ properties: { forecastGridData: `https://api.weather.gov/gridpoints/AMA/${Math.round(la * 10)},${Math.round(-lo * 10)}` } }); }
       if (p.startsWith("/gridpoints/")) return json(nwsGrid(Number(p.split("/").pop().split(",")[0]) / 10));

@@ -299,7 +299,7 @@ try {
   // Two stations at a time (each NWS grid download is large; fewer at once keeps memory down)
   const guide = stations.map(() => ({ lamp: null, mos: null, nws: null }));
   // LAMP and MOS (a few KB each): all stations at once; NWS grids (large): two at a time
-  // LAMP and MOS: three requests at a time (the Mesonet turns away many at once), one retry each;
+  // LAMP and MOS: one request at a time, about a second apart (the Mesonet's limit: see loadMos);
   // NWS grids (large): two at a time. Saved results are reused (see loadMos), so later refreshes
   // only ask for what's missing.
   const mosQ = [], nwsQ = [];
@@ -313,7 +313,7 @@ try {
   });
   const worker = (q) => async () => { while (q.length && remainingS() > 3) await q.shift()(); };
   // LAMP for every station before any GFS MOS (LAMP is the nearer-term guidance); started all at
-  // once, the shared limit above keeps it to 3 Mesonet requests at a time
+  // once, the shared limit above keeps it to one Mesonet request at a time
   const mosAll = [...mosQ.filter((q) => q.model === "LAV"), ...mosQ.filter((q) => q.model === "GFS")].map((q) => q.run());
   await withTimeout(Promise.all([...mosAll, worker(nwsQ)(), worker(nwsQ)()]), Math.max(1, remainingS() - 2)).catch(() => null);
   // Out of time before an answer came: said as not loaded (an empty cell isn't "nothing forecast")

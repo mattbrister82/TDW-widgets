@@ -34,8 +34,8 @@
     },
     "TDW Route": {
       "path": "scripts/TDW Route.js",
-      "bytes": 238670,
-      "sha256": "88182213a5333f1565143e311c6486646d67305a4ae71d25f67d9939e8ab31dc"
+      "bytes": 240320,
+      "sha256": "42473ab02daf9e54c738d057cfd53512e712fb7a6e00388f0233c019d9f2f6d8"
     },
     "TDW NOTAM": {
       "path": "scripts/TDW NOTAM.js",
