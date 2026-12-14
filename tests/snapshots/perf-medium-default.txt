@@ -41,5 +41,4 @@ case perf-medium-default: TDW Perf, medium, Parameter "", at 2026-12-04T02:00:30
     "HW 13 · XW 5R G9 · ⚠️ AMA wx est. · wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
 requests:
-  GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
-  GET https://aviationweather.gov/api/data/metar?ids=KTDW&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KTDW,KAMA&format=json

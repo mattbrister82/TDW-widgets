@@ -1013,12 +1013,29 @@ async function awcList(url) {
     return Array.isArray(data) ? { list: data } : { fail: "bad" };
   } catch (e) { return { fail: "bad" }; }   // empty or broken 200 reply: unreadable, never "no data"
 }
+// One request for an airport and its backup (owner, 13 Dec 2026): the first ask for this airport's
+// METAR or TAF also asks for the backup ("ids=KTDW,KAMA"), and the answer is kept for this run, so
+// asking for the backup later costs nothing. Each widget still picks out each station's own reports.
+// A failed combined request isn't reused for the backup: it gets its own request when asked.
+// fresh: a separate request now, never the kept one (a second try at the same time on a slow connection).
+const AWC_RUN = {};
+function awcStations(kind, id, backup, fresh = false) {
+  const url = (ids) => `https://aviationweather.gov/api/data/${kind}?ids=${ids.join(",")}&format=json`;
+  if (fresh) return awcList(url([id]));
+  const k = (x) => `${kind}:${x}`;
+  if (AWC_RUN[k(id)]) return AWC_RUN[k(id)];
+  const ids = backup && backup !== id ? [id, backup] : [id];
+  const p = awcList(url(ids));
+  for (const x of ids) if (!AWC_RUN[k(x)]) AWC_RUN[k(x)] = p;
+  p.then((r) => { if (r.fail) for (const x of ids) if (x !== id && AWC_RUN[k(x)] === p) delete AWC_RUN[k(x)]; });
+  return p;
+}
 // Only TAFs that name the station asked for count; of those, the newest usable one. Requests
 // follow the run's time budget (NET_OK / NET_TIMEOUT, set by the widget).
 async function loadTaf(id) {
   if (!id || !NET_OK()) return null;
   try {
-    const r = await awcList(`https://aviationweather.gov/api/data/taf?ids=${id}&format=json`);
+    const r = await awcStations("taf", id, id === STATION ? BACKUP_TAF_STATION : null);
     if (r.fail) { WX_FAIL[`taf:${id}`] = r.fail; return null; }
     const data = r.list;
     ANSWERED[`taf:${id}`] = true;
@@ -1174,10 +1191,11 @@ function saveTafs(fm, path, cur, next) {
 }
 
 // Latest METAR (the airport, else its backup), or null if neither has a recent report.
-async function loadMetar(id) {
+// fresh: a separate request, not the one shared with this airport (a second try at the same time)
+async function loadMetar(id, fresh = false) {
   if (!id || !NET_OK()) return null;
   try {
-    const r = await awcList(`https://aviationweather.gov/api/data/metar?ids=${id}&format=json`);
+    const r = await awcStations("metar", id, id === STATION ? BACKUP_STATION : null, fresh);
     if (r.fail) { WX_FAIL[`metar:${id}`] = r.fail; return null; }
     const data = r.list;
     ANSWERED[`metar:${id}`] = true;
@@ -2293,6 +2311,18 @@ function errorWidget(msg) {
 }
 
 // ---------- Run ----------
+// Run-time log (owner, 13 Dec 2026): how long each step of this run took, as one line in
+// Scriptable's log, e.g. "TDW Runway 2.4 s: airport 0.3 s · METAR 1.9 s · draw 0.1 s". Shown when the
+// script is run in the Scriptable app (the log under the script); nothing on the widget changes.
+const TIMING = { t0: Date.now(), last: Date.now(), steps: [] };
+function timeStep(name) {
+  const now = Date.now();
+  TIMING.steps.push(`${name} ${((now - TIMING.last) / 1000).toFixed(1)} s`);
+  TIMING.last = now;
+}
+function logTiming(widgetName) {
+  console.log(`${widgetName} ${((Date.now() - TIMING.t0) / 1000).toFixed(1)} s: ${TIMING.steps.join(" · ") || "no steps"}`);
+}
 // Whole run on a time budget: every request (airport, backup, TAF, METAR) checks the time left and
 // never starts without enough to finish; the widget is always built. (Giving up on a slow request
 // doesn't cancel it in Scriptable; the locks below keep a late answer from changing anything.)
@@ -2330,8 +2360,10 @@ try {
     if (NEAREST && !STATION_LOCKED) LABEL = "TDW (location timed out)";
   });
   STATION_LOCKED = true;
+  timeStep("nearest");
   await withTimeout(loadSite(false), Math.max(1, remainingS() - 12)).catch((e) => console.log(`Airport: ${e}`));   // position only
   SITE_LOCKED = true;
+  timeStep("airport");
   // This airport's own TAF and METAR first, at the same time
   const [pTaf, pMet] = await Promise.all([
     withTimeout(loadTaf(STATION), Math.max(1, remainingS() - 4)).catch(() => null),
@@ -2343,6 +2375,7 @@ try {
   const metOk = pMet && (obsOf(pMet) || {}).cat !== "UNK" && !!obsOf(pMet);
   if ((!tafOk || !metOk) && remainingS() > 10) await withTimeout(fillBackup(true), Math.max(1, remainingS() - 8)).catch((e) => console.log(`Backup: ${e}`));
   BACKUP_LOCKED = true;
+  timeStep("TAF+METAR");
   // Then each completed (backup, saved copy) on its own; either can fail without stopping the other
   const [tafR, obs] = await Promise.all([
     withTimeout(fetchTaf({ taf: pTaf }), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`TAF: ${e}`); return cachedTaf(); }),
@@ -2350,6 +2383,7 @@ try {
     withTimeout(fetchObs({ m: pMet }), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`METAR: ${e}`); return pMet ? obsOf(pMet) : null; }),
   ]);
   RUN_DONE = true;
+  timeStep("backups");
   const taf = tafR ? tafR.taf : null;
   // No position for this airport: the TAF station's is used for the day/night icon only, never
   // for distances (backup distances then aren't shown)
@@ -2366,11 +2400,13 @@ try {
       : remainingS() <= 4 || fails.includes("timeout") ? "Ran out of time before the weather service answered (slow connection)"
       : "Weather service not reachable (no connection)");
   } else widget = buildWidget(taf, tafR ? tafR.stale : false, obs);
+  timeStep("draw");
 } catch (e) {
   console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
   widget = errorWidget(e && e.user ? e.message : `Script error: ${String(e && e.message || e).slice(0, 80)}`);
 }
 
+logTiming("TDW TAF");
 if (config.runsInWidget) {
   Script.setWidget(widget);
 } else if (widgetSize() === "medium") {

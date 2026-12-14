@@ -90,7 +90,7 @@ async function fetchLargeMetar(ownP) {
   let qt = null;
   const quick = await Promise.race([ownP, new Promise((res) => { qt = Timer.schedule(3000, false, () => res(undefined)); })]);
   try { if (qt && qt.invalidate) qt.invalidate(); } catch (e) { /* already fired */ }
-  const early = quick === undefined && BACKUP_STATION ? loadMetar(BACKUP_STATION) : null;   // used only if needed
+  const early = quick === undefined && BACKUP_STATION ? loadMetar(BACKUP_STATION, true) : null;   // a separate request; used only if needed
   const own = await ownP;
   const o1 = own ? obsOf(own) : null;
   if (o1) o1._m = own;
@@ -460,6 +460,7 @@ function errorWidget(msg) {
 }
 
 // ---------- Run ----------
+//@include {"file": "core/timing.js"}
 // Whole run on a time budget (as TDW TAF and Perf): Scriptable stops a widget script at about
 // 30 s, so every request checks the time left, each step stops waiting when its share is used up,
 // and the locks keep a late answer from changing the airport, backup or saved data afterwards.
@@ -502,6 +503,7 @@ else {
       if (NEAREST && !STATION_LOCKED) LABEL = "TDW (location timed out)";
     });
     STATION_LOCKED = true;
+    timeStep("nearest");
     // This airport's TAF and METAR are asked for now, while its record and any backups load
     pTafP = loadTaf(STATION).catch(() => null);
     pMetP = loadMetar(STATION).catch(() => null);
@@ -509,6 +511,7 @@ else {
     SITE_LOCKED = true;
     if (remainingS() > 12) await withTimeout(fillBackup(true), Math.max(1, remainingS() - 10)).catch((e) => console.log(`Backup: ${e}`));
     BACKUP_LOCKED = true;
+    timeStep("airport");
   } catch (e) { console.log(`Airport setup: ${e && e.stack || e}`); } // carry on with what we have
   SITE_LOCKED = true; BACKUP_LOCKED = true;
   // TAF and METAR (with backups) at the same time; each falls back to its saved copy on its own
@@ -517,6 +520,7 @@ else {
     withTimeout(fetchLargeMetar(pMetP), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`METAR: ${e}`); return offlineLargeMetar(); }),
   ]);
   RUN_DONE = true;
+  timeStep("TAF+METAR");
   if (tafR) { taf = tafR.taf; tafStale = tafR.stale; }
   wx = wxR;
   useMetarElevation(wx && (wx.own || wx.perfM || wx.windM));   // field elevation: never a backup station's
@@ -542,6 +546,8 @@ else {
   }
 }
 
+timeStep("draw");
+logTiming("TDW Large");
 if (config.runsInWidget) {
   Script.setWidget(widget);
 } else {

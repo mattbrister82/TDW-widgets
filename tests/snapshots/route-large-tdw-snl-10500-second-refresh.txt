@@ -58,4 +58,3 @@ drawing #1: 963 calls, sha1 7cffe4d4af43
   text "Dep now 8:00 PM"
   text "Arr ~9:14 PM CST"
 requests:
-  GET https://aviationweather.gov/api/data/airport?ids=KSNL&format=json

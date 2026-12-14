@@ -66,3 +66,41 @@ test("TAF: another station's TAF in the answer is never used", async () => {
     fcsts: [{ timeFrom: NOW - 3600, timeTo: NOW + 20 * 3600 }] }]) };
   assert.equal(await C.loadTaf("KAMA"), null);
 });
+
+test("an airport and its backup in one request; a failed one isn't reused for the backup", async () => {
+  // Its own sandbox: a fresh per-run memory of requests (AWC_RUN)
+  let n = 0, fail = false;
+  class R {
+    constructor(url) { this.url = url; this.headers = {}; this.response = null; }
+    async load() {
+      n++; this.seenUrl = this.url;
+      if (fail) throw new Error("The request timed out.");
+      this.response = { statusCode: 200 };
+      const ids = new URL(this.url).searchParams.get("ids").split(",");
+      return { toRawString: () => JSON.stringify(ids.map((id) => ({ icaoId: id, obsTime: NOW - 600, wspd: 5, wdir: 170, visib: "10+", clouds: [] }))) };
+    }
+  }
+  const urls = [];
+  class Logged extends R { async load() { urls.push(this.url); return super.load(); } }
+  const load = () => loadCore(["core/airport.js", "widgets/taf/settings.js", "core/taf-colors.js", "core/weather-data.js", "core/weather.js"],
+    ["loadMetar", "ANSWERED"], { Request: Logged, Date: fixedDate(NOW * 1000), DateFormatter, Color });
+  // KTDW with backup KAMA (the default): one request for both, and the backup's report is its own
+  const W = load();
+  const own = await W.loadMetar("KTDW"), bk = await W.loadMetar("KAMA");
+  assert.equal(n, 1);
+  assert.match(urls[0], /ids=KTDW,KAMA&/);
+  assert.equal(own.icaoId, "KTDW"); assert.equal(own._source, "KTDW");
+  assert.equal(bk.icaoId, "KAMA"); assert.equal(bk._source, "KAMA");
+  assert.ok(W.ANSWERED["metar:KAMA"]);
+  // fresh: a separate request for the backup alone
+  await W.loadMetar("KAMA", true);
+  assert.equal(n, 2); assert.match(urls[1], /ids=KAMA&/);
+  // The combined request failed: the backup gets its own request, never the failure
+  n = 0; urls.length = 0; fail = true;
+  const F = load();
+  assert.equal(await F.loadMetar("KTDW"), null);
+  fail = false;
+  const b2 = await F.loadMetar("KAMA");
+  assert.equal(n, 2); assert.match(urls[1], /ids=KAMA&/);
+  assert.equal(b2 && b2.icaoId, "KAMA");
+});

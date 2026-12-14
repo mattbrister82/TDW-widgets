@@ -10,7 +10,7 @@ const RECENT = {};    // RECENT[id]: a recent report came back (usable or not)
 // This station's newest report with usable time, temperature, altimeter and wind, or null.
 async function loadMetar(id) {
   if (!id || !NET_OK()) return null;
-  const r = await awcList(`https://aviationweather.gov/api/data/metar?ids=${id}&format=json`);
+  const r = await awcStations("metar", id, id === STATION ? BACKUP_STATION : null);
   if (r.fail) { WX_FAIL[id] = r.fail; if (r.fail === "http") WX_HTTP = r.status; return null; }
   ANSWERED[id] = true;   // HTTP 204 (no recent METAR) is an answer with nothing in it
   const recent = r.list.filter((m) => m && typeof m === "object" && String(m.icaoId || "").toUpperCase() === id &&

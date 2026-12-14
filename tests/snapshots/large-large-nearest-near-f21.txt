@@ -138,8 +138,6 @@ case large-large-nearest-near-f21: TDW Large, large, Parameter "NEAREST", at 202
   "Wind alignment only · Check NOTAMs · Not a briefing"  {systemFont 9; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=33.740,-101.807,35.740,-99.252&format=json
-  GET https://aviationweather.gov/api/data/metar?ids=F21&format=json
-  GET https://aviationweather.gov/api/data/metar?ids=KCDS&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=F21,KCDS&format=json
   GET https://aviationweather.gov/api/data/taf?bbox=33.740,-101.807,35.740,-99.252&format=json
-  GET https://aviationweather.gov/api/data/taf?ids=F21&format=json
-  GET https://aviationweather.gov/api/data/taf?ids=KCDS&format=json
+  GET https://aviationweather.gov/api/data/taf?ids=F21,KCDS&format=json

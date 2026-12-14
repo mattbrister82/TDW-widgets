@@ -58,5 +58,4 @@ case runway-medium-default: TDW Runway, medium, Parameter "", at 2026-12-04T02:0
     <spacer>
     "Wind alignment only · check NOTAMs · CST"  {systemFont 8; #94A3B8; lines 1}
 requests:
-  GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
-  GET https://aviationweather.gov/api/data/metar?ids=KTDW&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KTDW,KAMA&format=json

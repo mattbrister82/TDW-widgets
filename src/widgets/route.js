@@ -50,6 +50,7 @@
 //@include {"file": "widgets/route/evaluate.js"}
 //@include {"file": "widgets/route/draw.js"}
 // ---------- Run ----------
+//@include {"file": "core/timing.js"}
 let widget;
 try {
   if (ROUTE_PARAM.err) throw Object.assign(new Error(`Parameter: ${ROUTE_PARAM.err}`), { user: true });
@@ -59,6 +60,7 @@ try {
   // #62 saved the complete LAMP/MOS files (~3 MB each): removed
   try { const fm0 = FileManager.local(); for (const n of ["lamp", "mos"]) { const p0 = cachePath(n); if (fm0.fileExists(p0)) fm0.remove(p0); } } catch (e) { /* next time */ }
   const aps = await withTimeout(Promise.all(P.codes.map((c) => airportInfo(c).catch(() => null))), Math.max(1, remainingS() - 16)).catch(() => P.codes.map(() => null));
+  timeStep("airports");
   const missing = P.codes.filter((c, i) => !aps[i]).map(disp);
   const amb = P.codes.filter((c, i) => !aps[i]).map((c) => [c, OFFLINE_AMBIGUOUS[c] || OFFLINE_AMBIGUOUS[c.replace(/^K(?=[A-Z]{3}$)/, "")]]).find((x) => x[1]);
   if (missing.length) throw Object.assign(new Error(amb ? `${disp(amb[0])}: code used by several airports in the airport data (${amb[1].slice(0, 3).join(", ")}): use the ICAO or FAA code`
@@ -193,6 +195,7 @@ try {
     const has = (id) => sta && Array.isArray(sta.metars) && sta.metars.some((m) => m && m.icaoId === id);
     for (const model of ["LAV", "GFS"]) aps.forEach((a) => { if (has(a.id)) loadMos(model, a.id).catch(() => null); });
   }).catch(() => null);
+  timeStep("setup");
   const [terrain0, sideAll, model, gair, sigs, sta, cwas] = await Promise.all([
     part(loadTerrain(fine, `${key}-${fineN}`), "terrain"),
     // Corridor samples on their own: failing, they're only counted as unknown (said), never the route line
@@ -204,6 +207,7 @@ try {
     part(staP, "stations"),
     part(loadCwas(), "cwa"),
   ]);
+  timeStep("terrain+model+advisories");
   const terrain = terrain0;                                         // the centerline
   // The profile again with the model's winds and temperatures (every phase), from the altimeter
   // setting of the departure's METAR (or the nearest within 25 nm), else the destination's
@@ -312,8 +316,10 @@ try {
   await withTimeout(Promise.all([...mosAll, worker(nwsQ)(), worker(nwsQ)()]), Math.max(1, remainingS() - 2)).catch(() => null);
   // Out of time before an answer came: said as not loaded (an empty cell isn't "nothing forecast")
   mosQ.forEach((q) => { if (!SOURCES[q.name]) SOURCES[q.name] = "time"; });   // no answer before the widget's time ran out
+  timeStep("LAMP/MOS/NWS");
   const nwsData = guide.map((g) => g.nws);
   const pireps = await pirP;
+  timeStep("PIREPs");
   coverage.cwa = !!cwas;
   const advisoryCovered = (ms) => advisoriesCover(coverage, ms, Date.now());
   // LAMP loaded but without a thunderstorm column: said, so no ⚡ isn't read as "no storms"
@@ -449,6 +455,8 @@ try {
   console.log(String(e && e.stack || e));
   widget = routeError(e && e.user ? e.message : `Script error: ${String(e && e.message || e).slice(0, 80)}`);
 }
+timeStep("draw");
+logTiming("TDW Route");
 
 if (config.runsInWidget) Script.setWidget(widget);
 else if (ROUTE_TOKENS !== null) await widget.presentLarge();

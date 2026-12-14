@@ -503,6 +503,7 @@ function errorWidget(msg) {
 }
 
 // ---------- Run ----------
+//@include {"file": "core/timing.js"}
 // Whole run on a time budget (as TDW TAF): every request checks the time left, each step stops
 // waiting when its share is used up, and the locks keep a late answer from changing the airport,
 // backup or saved weather once the widget has moved on. (Scriptable can't cancel a request.)
@@ -537,13 +538,16 @@ try {
     if (NEAREST && !STATION_LOCKED) LABEL = "TDW (location timed out)";
   });
   STATION_LOCKED = true;
+  timeStep("nearest");
   await withTimeout(loadSite(), Math.max(1, remainingS() - 10)).catch((e) => { console.log(`Airport: ${e}`); SITE_TIMED_OUT = true; });
   SITE_LOCKED = true;
   if (remainingS() > 8) await withTimeout(fillBackup(false), Math.max(1, remainingS() - 7)).catch((e) => console.log(`Backup: ${e}`));
   BACKUP_LOCKED = true;
+  timeStep("airport");
   // Weather: live if it answers in time, else the saved report (time is kept for drawing)
   const met = await withTimeout(fetchMetar(), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`METAR: ${e}`); return cachedMetar(); });
   RUN_DONE = true;
+  timeStep("METAR");
   const asked = Object.keys(ANSWERED).length > 0;
   if (!met && CUSTOM && SITE.lat === null) {
     // Not found anywhere, so there's no position to find nearby weather from.
@@ -597,6 +601,8 @@ try {
   widget = errorWidget(e.message || "No data");
 }
 
+timeStep("calc+draw");
+logTiming("TDW Perf");
 if (config.runsInWidget) {
   Script.setWidget(widget);
 } else if (widgetSize() === "large") {

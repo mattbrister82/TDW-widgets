@@ -1549,6 +1549,18 @@ function errorWidget(msg) {
 }
 
 // ---------- Run ----------
+// Run-time log (owner, 13 Dec 2026): how long each step of this run took, as one line in
+// Scriptable's log, e.g. "TDW Runway 2.4 s: airport 0.3 s · METAR 1.9 s · draw 0.1 s". Shown when the
+// script is run in the Scriptable app (the log under the script); nothing on the widget changes.
+const TIMING = { t0: Date.now(), last: Date.now(), steps: [] };
+function timeStep(name) {
+  const now = Date.now();
+  TIMING.steps.push(`${name} ${((now - TIMING.last) / 1000).toFixed(1)} s`);
+  TIMING.last = now;
+}
+function logTiming(widgetName) {
+  console.log(`${widgetName} ${((Date.now() - TIMING.t0) / 1000).toFixed(1)} s: ${TIMING.steps.join(" · ") || "no steps"}`);
+}
 let widget;
 try {
   // Airport choice and position, inside the run budget (each step gives up rather than hold up the widget)
@@ -1557,10 +1569,12 @@ try {
     if (NEAREST) { NEAREST_NOTE = "Airport search timed out: showing TDW"; STATION = TDW.station; LABEL = "TDW"; }
   });
   SEARCH_DONE = true;                 // a lookup that finishes after this changes nothing
+  timeStep("nearest");
   const ap0 = STATION;
   // One fixed airport for the rest of the run: code, label and position (null if unproven)
   const found = await withTimeout(loadPosition(ap0), Math.max(1, remainingS() - 12)).catch((e) => { console.log(`Airport: ${e}`); return null; });
   const pos = found ? { lat: found.lat, lon: found.lon } : { lat: null, lon: null };
+  timeStep("airport");
   const AP = Object.freeze({ id: ap0, label: LABEL, ...pos, fallback: !!NEAREST_NOTE });
   const now = Date.now();
   // NOTAMs and TFRs at the same time; each keeps its own state, so one failing never hides the other
@@ -1568,6 +1582,7 @@ try {
     fetchNotams(AP).catch((e) => ({ state: "unavailable", list: [], t: null, why: String(e) })),
     fetchTfrs(now, AP).catch((e) => { console.log(`TFRs: ${e}`); return { state: "unavailable", items: [], t: null }; }),
   ]);
+  timeStep("NOTAMs+TFRs");
   const items = sortItems([...notamItems(notam.list, now), ...tfr.items]);
   widget = build({ items, notam, tfr, ap: AP, note: NEAREST_NOTE });   // note fixed now too
 } catch (e) {
@@ -1575,6 +1590,8 @@ try {
   widget = errorWidget(e.message || "No data");
 }
 
+timeStep("draw");
+logTiming("TDW NOTAM");
 if (config.runsInWidget) {
   Script.setWidget(widget);
 } else if (widgetSize() === "large") {
