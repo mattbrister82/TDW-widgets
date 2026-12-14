@@ -1,0 +1,13 @@
+case ranch-medium-default-app-first-setup: TDW Ranch, medium, Parameter "", at 2026-12-04T02:00:30Z
+(no widget set)
+alerts:
+  WeatherLink API key → Save
+  Which station? → Made-up Ranch — Testville, TX
+  TDW Ranch → Cancel
+keychain:
+  tdw-ranch-weatherlink-key
+  tdw-ranch-weatherlink-secret
+files:
+  tdw-ranch-station.json {"id":101,"name":"Made-up Ranch","place":"Testville, TX"}
+requests:
+  GET https://api.weatherlink.com/v2/stations?api-key=test-key

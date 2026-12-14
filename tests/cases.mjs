@@ -185,4 +185,11 @@ export const CASES = [
   c("TDW Ranch", "small", "", { suffix: "no-key" }),
   c("TDW Ranch", "small", "", { suffix: "no-station-picked", keychain: RANCH_KEY }),
   c("TDW Ranch", "small", "Nowhere", { keychain: RANCH_KEY }),
+  // First setup in the app (owner, 13 Dec 2026): 40 s pasting the key and secret, 10 s picking the
+  // station. The key is checked and saved, the station saved; the run budget doesn't apply in the app
+  c("TDW Ranch", "medium", "", { suffix: "app-first-setup", app: true, alerts: [
+    { pick: 0, fields: ["test-key", "test-secret"], thinkS: 40 }, { pick: 0, thinkS: 10 }, { pick: -1 }] }),
+  // A refused key in setup: "Not saved", with WeatherLink's reason, and nothing kept
+  c("TDW Ranch", "medium", "", { suffix: "app-key-refused", app: true, world: { wl: { status: 401 } }, alerts: [
+    { pick: 0, fields: ["wrong", "wrong"], thinkS: 40 }, { pick: 0 }] }),
 ];

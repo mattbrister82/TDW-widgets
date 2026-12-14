@@ -1,6 +1,6 @@
 {
   "format": "tdw-release-1",
-  "version": "2026-12-13 #118",
+  "version": "2026-12-13 #119",
   "scripts": [
     "TDW Runway",
     "TDW TAF",
@@ -8,6 +8,7 @@
     "TDW Perf",
     "TDW Route",
     "TDW NOTAM",
+    "TDW Ranch",
     "Airport Directory",
     "Update TDW Widgets"
   ],
@@ -41,6 +42,11 @@
       "path": "scripts/TDW NOTAM.js",
       "bytes": 105594,
       "sha256": "1d2c97aecf09853f4e118ced353d1a3e76e616e41d4098d16da1efd6b8f78bad"
+    },
+    "TDW Ranch": {
+      "path": "scripts/TDW Ranch.js",
+      "bytes": 25449,
+      "sha256": "aed76a708aa165a46650953dbfa996226f881abd5c5c257942b05b56992afe45"
     },
     "Airport Directory": {
       "path": "scripts/Airport Directory.js",

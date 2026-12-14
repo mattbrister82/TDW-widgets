@@ -1,0 +1,9 @@
+case ranch-medium-default-app-key-refused: TDW Ranch, medium, Parameter "", at 2026-12-04T02:00:30Z
+(no widget set)
+alerts:
+  WeatherLink API key → Save
+  Not saved → OK (WeatherLink didn't accept that API Key and Secret. Check both (copy them again from weatherlink.com/account) and try again.)
+keychain:
+files:
+requests:
+  GET https://api.weatherlink.com/v2/stations?api-key=wrong
