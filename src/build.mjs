@@ -184,6 +184,10 @@ export function expandFile(rel) {
 // and closed by the next line that starts at column 0 ("}", "]", "})", "})()", each with or without
 // ";"); a one-line function. Anything else stays. Widget files' own unused code is not removed here: it's deleted in src/.
 // The result is then checked like any script (duplicates, syntax) and by the snapshot tests.
+// Only declarations whose removal can't skip code that runs (review, 13 Dec 2026: "const boot =
+// initialize()" would have dropped the call): a function declaration; a const/let set to a function
+// (arrow or function expression), a plain literal, or an object/array literal with no call or "new"
+// anywhere in it. Anything else (a call, an IIFE, "new ...") is never removed.
 const DECL = /^(?:async )?function (\w+)\(|^(?:const|let) (\w+) = /;
 const namesIn = (rels) => {
   const out = new Set();
@@ -206,6 +210,18 @@ function blockEnd(lines, i) {
   }
   return -1;
 }
+function noSideEffects(lines, i, j) {
+  const first = lines[i];
+  if (/^(?:async )?function \w+\(/.test(first)) return true;
+  const m = first.match(/^(?:const|let) \w+ = (.*)$/);
+  if (!m) return false;
+  const init = [m[1], ...lines.slice(i + 1, j + 1)].join("\n").replace(/;\s+\/\/.*$/gm, ";").trim();
+  if (/^(?:async\s*)?(?:\([^()]*\)|\w+)\s*=>/.test(init) || /^(?:async\s+)?function\b/.test(init)) return true;   // a function: not run here
+  // A literal (number, string, boolean, null, regex) or an object/array literal: no call, no "new",
+  // no template expression anywhere in it
+  if (/[(]|\bnew\b|\$\{/.test(init)) return false;
+  return /^(?:-?\d|["'`]|true\b|false\b|null\b|\/|\{|\[)/.test(init);
+}
 export function pruneUnused(code, shared) {
   const removed = [];
   for (let again = true; again; ) {
@@ -216,7 +232,7 @@ export function pruneUnused(code, shared) {
       if (!n || !shared.has(n)) continue;
       if ((code.match(new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`, "g")) || []).length !== 1) continue;
       const j = blockEnd(lines, i);
-      if (j < 0) continue;
+      if (j < 0 || !noSideEffects(lines, i, j)) continue;
       let k = i;
       while (k > 0 && lines[k - 1].startsWith("//") && !lines[k - 1].startsWith("// ----------")) k--;
       lines.splice(k, j + 1 - k);

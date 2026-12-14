@@ -75,7 +75,7 @@ Full form (changes to shared code, behaviour changes, releases):
 - A release is a commit that changes `manifest.json`'s version (`YYYY-MM-DD #N`). Bump it only when
   a generated script's output changes, every check passes and the owner approves. The build writes
   `release.json` to match. When the owner merges it, the "Release tag" job checks the commit
-  (`--check`, `release.json`'s version) and tags it `scripts-YYYY-MM-DD-N` ("2026-12-10 #102" →
+  (`--check`, `release.json`'s version, the unit tests and the simulated runs, on that exact commit) and tags it `scripts-YYYY-MM-DD-N` ("2026-12-10 #102" →
   `scripts-2026-12-10-102`). A tag is never moved; a tag that already exists on another commit stops
   the job. The phone gets the release when Update TDW Widgets is run.
 

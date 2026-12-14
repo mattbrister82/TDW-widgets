@@ -29,7 +29,15 @@ function modelLevels(model, j, k) {
 function modelHours(model, j, ms) {
   const h = model[j] && model[j].hourly;
   if (!h || !Array.isArray(h.time)) return null;
-  if (!h._t) h._t = h.time.map((t, i) => [num(t), i]).filter(([t], i, a) => t !== null && t > 1e9 && (i === 0 || t > a[i - 1][0])).map(([t, i]) => [t * 1000, i]);
+  // Each valid time kept with its own index, then sorted (review, 13 Dec 2026: out-of-order times had
+  // been dropped, so an exact hour could be skipped). A time given more than once is ambiguous (which
+  // sample is it?): none of its samples is used, and the gap rule below then decides what is bridged.
+  if (!h._t) {
+    const pairs = h.time.map((t, i) => [num(t), i]).filter(([t]) => t !== null && t > 1e9);
+    const n = new Map();
+    for (const [t] of pairs) n.set(t, (n.get(t) || 0) + 1);
+    h._t = pairs.filter(([t]) => n.get(t) === 1).sort((x, y) => x[0] - y[0]).map(([t, i]) => [t * 1000, i]);
+  }
   const T = h._t;
   if (!T.length) return null;
   if (ms <= T[0][0]) return ms >= T[0][0] - 1800000 ? { ks: [[T[0][1], 1]], est: ms < T[0][0] - 60000 } : null;

@@ -88,7 +88,10 @@ async function getJSON(url, tmo) {
 // copy is preferred when there is one. name: the cache ("terrain" = the route line, as in #104, so
 // its saved copies are still used; "terrain-side" = the corridor samples).
 // Terrain doesn't change: a complete saved copy for the same route and points is always used without
-// asking again (one file per route, so several Route widgets don't replace each other's).
+// asking again (one file per route, so several Route widgets don't replace each other's). Complete
+// means every point has a valid elevation (review, 13 Dec 2026: a reply with fewer elevations than
+// asked for had been padded with unknowns and saved for a year). A reply that is short, or has a
+// value that can't be read, is used for this run only, not saved, and asked for again next refresh.
 const keyHash = (k) => { let h = 5381; for (let i = 0; i < k.length; i++) h = ((h * 33) ^ k.charCodeAt(i)) >>> 0; return h.toString(36); };
 async function loadTerrain(pts, key, base = "terrain") {
   let partial = null;
@@ -99,10 +102,17 @@ async function loadTerrain(pts, key, base = "terrain") {
     const res = await Promise.all(chunks.map((c) => getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${c.map((p) => p.lat.toFixed(4)).join(",")}&longitude=${c.map((p) => p.lon.toFixed(4)).join(",")}`)
       .then((j) => (j && Array.isArray(j.elevation) ? j.elevation : null), (e) => { console.log(`${name}: ${e}`); return null; })));
     const out = [];
-    res.forEach((e, ci) => chunks[ci].forEach((_, k) => { const m = e ? num(e[k]) : null; out.push(m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084)); }));
-    if (res.some((e) => e === null)) { partial = out; throw new Error(`${res.filter((e) => e === null).length} of ${res.length} requests failed`); }
+    const elev = (v) => { const m = num(v); return m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084); };
+    res.forEach((e, ci) => chunks[ci].forEach((_, k) => out.push(e ? elev(e[k]) : null)));
+    const failed = res.filter((e) => e === null).length;
+    // A reply with the wrong number of elevations, or any it can't read: incomplete
+    const short = res.filter((e, ci) => e !== null && (e.length !== chunks[ci].length || e.some((v) => elev(v) === null))).length;
+    if (failed || short) {
+      partial = out;
+      throw new Error(`${failed ? `${failed} of ${res.length} requests failed` : ""}${failed && short ? "; " : ""}${short ? `${short} incomplete` : ""}`);
+    }
     return out;
-  }, (a) => Array.isArray(a) && a.length === pts.length && a.some((v) => v !== null), 24 * 365);
+  }, (a) => Array.isArray(a) && a.length === pts.length && a.every((v) => v !== null && Number.isFinite(v)), 24 * 365);
   if (base !== "terrain" && !RUN_DONE) delete SOURCES[name];   // side samples: unknown ones are counted, not listed
   if (d) return d;
   // Nothing saved for this route: the points that did come in (the unknown ones are counted and said)
@@ -110,6 +120,21 @@ async function loadTerrain(pts, key, base = "terrain") {
   return null;
 }
 
+const MODEL_COPIES = 6;
+function pruneModelCopies() {
+  try {
+    const fm = FileManager.local(), dir = fm.joinPath(fm.documentsDirectory(), "route-cache");
+    if (!fm.fileExists(dir)) return;
+    const old = fm.joinPath(dir, "model.json");                       // before December 2026: one file for all routes
+    if (fm.fileExists(old)) fm.remove(old);
+    const list = fm.listContents(dir).filter((n) => /^model-[0-9a-z]+\.json$/.test(n))
+      .map((n) => { const p = fm.joinPath(dir, n), c = readJson(fm, p); return { p, t: c ? num(c.t) : null }; });
+    const now = Date.now();
+    const keep = list.filter((x) => x.t !== null && now - x.t >= 0 && now - x.t < ROUTE_CACHE_HOURS * 3600000).sort((a, b) => b.t - a.t);
+    const drop = [...list.filter((x) => !keep.includes(x)), ...keep.slice(MODEL_COPIES)];
+    for (const x of drop) { try { fm.remove(x.p); } catch (e) { /* next time */ } }
+  } catch (e) { /* the copies are optional */ }
+}
 // Model forecast at points along the route: pressure-level temperature, cloud, height and wind
 async function loadModel(pts, hours, key) {
   const vars = [];
@@ -119,8 +144,12 @@ async function loadModel(pts, hours, key) {
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=${vars.join(",")}` +
     `&wind_speed_unit=kn&timeformat=unixtime&past_hours=1&forecast_hours=${hours}`;
   // A saved copy under an hour old for the same route, points and departure hour is used without
-  // asking again (owner, 10 Dec 2026): the model updates hourly, and this halves the calls
-  return withCache("model", key, ROUTE_CACHE_HOURS, async () => {
+  // asking again (owner, 10 Dec 2026): the model updates hourly, and this halves the calls.
+  // One file per route, points and departure hour (review, 13 Dec 2026: a single model.json was
+  // replaced each time another Route widget ran, so alternating widgets asked again every time);
+  // kept bounded: copies past their ROUTE_CACHE_HOURS go, and at most MODEL_COPIES are kept.
+  pruneModelCopies();
+  return withCache(`model-${keyHash(key)}`, key, ROUTE_CACHE_HOURS, async () => {
     const d = await getJSON(url);
     return Array.isArray(d) ? d : d && d.hourly ? [d] : null;
   }, (a) => Array.isArray(a) && a.length === pts.length && a.every((x) => x && x.hourly && Array.isArray(x.hourly.time) && x.hourly.time.length > 0), 1);
@@ -145,31 +174,45 @@ async function loadGairmets(key, pts, arrMs) {
   // 13 Dec 2026, each hazard's areas identical to its own filtered request), then is split by hazard
   // here: 2 requests for now and +3 h instead of 10. Each hazard is still judged on its own below.
   const HZ = { ice: "ICE", "turb-hi": "TURB-HI", "turb-lo": "TURB-LO", ifr: "IFR", mtn_obs: "MT_OBSC" };
-  const summary = (d) => {
+  // A record that can't be read (no valid time, or fewer than 3 usable outline points) is counted
+  // (bad), never dropped as if it weren't there: a hazard with one is not covered for that time
+  // (review, 13 Dec 2026: an unreadable icing record had made icing count as "empty").
+  const readable = (x) => !!x && Number.isFinite(Date.parse(x.validTime)) && Array.isArray(x.coords) &&
+    x.coords.filter((c) => c && num(c.lat) !== null && num(c.lon) !== null && Math.abs(num(c.lat)) <= 90 && Math.abs(num(c.lon)) <= 180).length >= 3;
+  const summary = (d, unknown = 0) => {
+    const bad = d.filter((x) => !readable(x)).length + unknown;
+    d = d.filter(readable);
     const vts = d.map((x) => Date.parse(x && x.validTime)).filter(Number.isFinite);
     // Snapshot 0's time: validTime minus the forecast hour when given, else the earliest time
     const f0 = d.map((x) => { const v = Date.parse(x && x.validTime), f = num(x && (x.forecast ?? x.forecastHour)); return Number.isFinite(v) && f !== null ? v - f * 3600000 : null; }).filter((v) => v !== null);
-    return { list: d.filter(near), times: [...new Set(vts)], base: f0.length ? Math.min(...f0) : vts.length ? Math.min(...vts) : null };
+    return { list: d.filter(near), times: [...new Set(vts)], base: f0.length ? Math.min(...f0) : vts.length ? Math.min(...vts) : null, bad };
   };
   const answers = {};
   const allAt = (fore, T) => (answers[fore] = answers[fore] || withCache(`gairmet-all${fore ? `-f${fore}` : ""}`, `${key}${fore ? `-${T}` : ""}`, ROUTE_CACHE_HOURS, async () => {
     const d = await getJSON(`https://aviationweather.gov/api/data/gairmet?format=json${fore ? `&fore=${fore}` : ""}`);
     if (!Array.isArray(d)) return null;
-    return { byHz: Object.fromEntries(kinds.map((h) => [h, summary(d.filter((x) => x && String(x.hazard || "").toUpperCase() === HZ[h]))])) };
+    // A record with no hazard name could be any hazard: counted as unreadable for every one
+    const unknown = d.filter((x) => !x || typeof x !== "object" || typeof x.hazard !== "string" || !x.hazard.trim()).length;
+    return { byHz: Object.fromEntries(kinds.map((h) => [h, summary(d.filter((x) => x && typeof x.hazard === "string" && x.hazard.toUpperCase() === HZ[h]), unknown)])) };
   }, (x) => !!x && !!x.byHz && kinds.every((h) => x.byHz[h] && Array.isArray(x.byHz[h].list) && Array.isArray(x.byHz[h].times)), FRESH_H.gairmet));
   const one = async (h, fore, T) => { const x = await allAt(fore, T); return x ? x.byHz[h] : null; };
   // Coverage is tracked for each hazard (review, Dec 2026): one hazard's answer for a time never
   // counts for another's. An answer is, for a snapshot time T: "time" (areas valid at T), "empty"
-  // (an empty list), "wrong" (areas, none valid at T: e.g. the fore setting ignored) or "failed".
-  const stateAt = (x, T) => (x === null ? "failed" : !x.times.length ? "empty" : x.times.some((t) => Math.abs(t - T) < 5 * 60000) ? "time" : "wrong");
-  const cur = await Promise.all(kinds.map((h) => one(h, 0)));
+  // (an empty list), "wrong" (areas, none valid at T: e.g. the fore setting ignored), "unreadable"
+  // (a record for it that can't be read: never "empty") or "failed".
+  const stateAt = (x, T) => (x === null ? "failed" : (x.bad || 0) > 0 ? "unreadable" : !x.times.length ? "empty" : x.times.some((t) => Math.abs(t - T) < 5 * 60000) ? "time" : "wrong");
+  const cur0 = await Promise.all(kinds.map((h) => one(h, 0)));
+  // Now: a hazard with an unreadable record counts as not answered (not covered, partial)
+  const curBad = Object.fromEntries(kinds.map((h, i) => [HZ[h], !!cur0[i] && (cur0[i].bad || 0) > 0]));
+  const cur = cur0.map((x) => (x && (x.bad || 0) > 0 ? null : x));
   const list = cur.filter(Boolean).flatMap((x) => x.list);
   const all = cur.filter(Boolean).flatMap((x) => x.times);
   const bases = cur.filter((x) => x && x.base !== null).map((x) => x.base);
   const partial = cur.some((x) => x === null);
+  const unreadable = Object.keys(curBad).filter((k) => curBad[k]);
   // snaps: for each hazard, the snapshot times answered for it (an empty answer counts: none then)
   const snaps = {};
-  if (!all.length) { kinds.forEach((h) => { snaps[HZ[h]] = []; }); return { list, partial, end: null, snaps, states: {} }; }
+  if (!all.length) { kinds.forEach((h) => { snaps[HZ[h]] = []; }); return { list, partial, end: null, snaps, states: {}, unreadable }; }
   const base = bases.length ? Math.min(...bases) : Math.min(...all);
   kinds.forEach((h, i) => { const x = cur[i]; snaps[HZ[h]] = x === null ? [] : [...new Set([base, ...x.times])].sort((p, q) => p - q); });
   // end: the last time every hazard is covered to (the least covered hazard decides)
@@ -191,14 +234,15 @@ async function loadGairmets(key, pts, arrMs) {
     kinds.forEach((h, i) => {
       const ok = st[i] === "time" || (st[i] === "empty" && timed);
       if (!ok) { allCovered = false; return; }
-      if (lastOf(h) !== null && lastOf(h) < T - 3.5 * 3600000) { allCovered = false; return; }   // a gap before: not continuous
+      // A gap before (or not covered now at all: failed or unreadable): not continuous, never covered from T
+      if (lastOf(h) === null || lastOf(h) < T - 3.5 * 3600000) { allCovered = false; return; }
       snaps[HZ[h]].push(T);
       list.push(...got[i].list.filter((g) => Math.abs(Date.parse(g.validTime) - T) < 5 * 60000));
     });
     end = endNow();
     if (!allCovered) break;                                       // incomplete for some hazard: stop here
   }
-  return { list, partial, end, snaps, states };
+  return { list, partial, end, snaps, states, unreadable };
 }
 // Domestic SIGMETs (convective, severe icing and turbulence ...)
 async function loadSigmets() {

@@ -378,8 +378,9 @@ try {
     // times, never the first profile's), the model icing estimate and freezing level, oxygen, and
     // the sampled terrain in every phase. A candidate that can't be flown, or comes close to the
     // sampled terrain, is left out. Coverage that isn't complete is said, never "nothing found".
-    const eteAt = (alt) => {
-      const pr = fly(alt, env);
+    // pr0: a profile already solved for this altitude (yours: the one above), not solved again
+    const eteAt = (alt, pr0) => {
+      const pr = pr0 || fly(alt, env);
       if (!pr.ok) return { alt, ok: false, capped: true };
       const pts = fine.map((p) => ({ lat: p.lat, lon: p.lon, s: p.s, alt: pr.altAt(p.s), ms: pr.msAt(p.s), pa: pr.altAt(p.s) + paOff, ground: p.ground, groundMax: p.groundMax }));
       let ice = 0, iceUnknown = 0, terr = false;
@@ -389,10 +390,12 @@ try {
         const ds = i ? q.s - pts[i - 1].s : 0;
         if (!m || m.c === null || m.t === null) iceUnknown += ds;
         else if (m.c >= ICE_CLOUD_PCT && m.t >= ICE_T_MIN_C && m.t <= ICE_T_MAX_C) ice += ds;
-        // Climb and cruise only (owner, 10 Dec 2026): every altitude ends with the same descent into the
-        // destination, which is checked (and said) once, for yours
+        // Every phase, descent included, on this candidate's own profile (review, 13 Dec 2026: each
+        // candidate's descent starts from its own altitude at its own top of descent, so it crosses the
+        // terrain differently; it had been left to yours). The destination exceptions (endExempt, the
+        // final-approach zone) apply as they do for yours.
         const ph = pr.phaseAt(q.s);
-        if (ph !== "desc" && terrClose(q, q.alt, m ? m.t : null, q.pa, ph) !== null) terr = true;
+        if (terrClose(q, q.alt, m ? m.t : null, q.pa, ph) !== null) terr = true;
       });
       // Official advisories at this profile's own passing times and altitudes
       const hzList = hazardsAlong(pts, gair, sigs, cwas);
@@ -415,7 +418,7 @@ try {
     // every leg's direction is clear, else 2,000 ft steps from yours
     const start = vfr && vfr.need ? (P.ifr ? (vfr.need === "odd" ? 1000 : 0) : vfr.need === "odd" ? 1500 : 500) : P.alt % 2000;
     for (let a = start; a <= 17500; a += 2000) if (a >= Math.max(3000, hiTerr + 2000) && a !== P.alt) alts.push(a);
-    const all = alts.map(eteAt), mine = eteAt(topInd());
+    const all = alts.map((a) => eteAt(a)), mine = eteAt(topInd(), prof);   // yours: the profile already solved
     const tried = all.filter((x) => !x.capped && x.ok && !x.terr);
     if (tried.length && mine.ok) {
       const fast = tried.reduce((a, b) => (b.min < a.min ? b : a));
