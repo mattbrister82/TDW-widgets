@@ -40,8 +40,12 @@ const RC = {
 };
 
 // ---------- Small helpers ----------
+// The run budget is for Home Screen runs only. In the app (setup) there's no 30 s limit, and time
+// spent typing in an alert must never count against a request (owner's first setup, 13 Dec 2026:
+// "Ran out of time before WeatherLink answered" after pasting the key)
+const IN_WIDGET = config.runsInWidget || !config.runsInApp;
 const T_START = Date.now();
-const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
+const remainingS = () => (IN_WIDGET ? RUN_BUDGET_S - (Date.now() - T_START) / 1000 : 30);
 // A finite number, or null (numbers and plain decimal text only)
 const num = (v) => {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
@@ -66,7 +70,7 @@ const WL_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbrister
 async function wl(path, key, secret) {
   if (remainingS() < 3) return { fail: "time" };
   const req = new Request(`https://api.weatherlink.com/v2/${path}${path.includes("?") ? "&" : "?"}api-key=${encodeURIComponent(key)}`);
-  req.timeoutInterval = Math.max(2, Math.min(10, remainingS() - 2));
+  req.timeoutInterval = IN_WIDGET ? Math.max(2, Math.min(10, remainingS() - 2)) : 20;
   req.headers = { "X-Api-Secret": secret, Accept: "application/json", "User-Agent": WL_AGENT };
   let body;
   try { body = await req.load(); } catch (e) { return { fail: /timed? ?out/i.test(String(e && e.message || e)) ? "timeout" : "net" }; }
@@ -416,7 +420,10 @@ async function enterKey() {
   const key = a.textFieldValue(0).trim(), secret = a.textFieldValue(1).trim();
   if (!key || !secret) { await ask("Not saved", "Both the API Key and the API Secret are needed.", ["OK"], null); return false; }
   const s = await wl("stations", key, secret);
-  if (!s.data) { await ask("Not saved", FAIL_TEXT[s.fail] || "WeatherLink didn't answer", ["OK"], null); return false; }
+  if (!s.data) {
+    const why = s.fail === "auth" ? "WeatherLink didn't accept that API Key and Secret. Check both (copy them again from weatherlink.com/account) and try again." : FAIL_TEXT[s.fail] || "WeatherLink didn't answer";
+    await ask("Not saved", why, ["OK"], null); return false;
+  }
   Keychain.set(KC_KEY, key);
   Keychain.set(KC_SECRET, secret);
   writeJson("tdw-ranch-stations.json", { t: Date.now(), stations: stationList(s.data) });
@@ -458,7 +465,7 @@ async function runInApp() {
 }
 
 // ---------- Run ----------
-if (config.runsInWidget || !config.runsInApp) {
+if (IN_WIDGET) {
   let widget;
   try { widget = await build(); }
   catch (e) { console.log(String(e && e.stack || e)); widget = errorWidget(`Script error: ${String(e && e.message || e).slice(0, 80)}`); }

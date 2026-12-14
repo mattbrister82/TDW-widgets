@@ -21,6 +21,7 @@ if (!C) { console.error(`no case named ${caseName}`); process.exit(2); }
 // C.gapMin: minutes the clock moves on between runs (see C.runs)
 const RealDate = Date, t0 = RealDate.now(), base = RealDate.parse(C.now);
 let skip = 0;
+const alerts = [];   // alerts shown in an in-app run (C.app)
 class FakeDate extends RealDate {
   constructor(...a) { if (a.length) super(...a); else super(base + skip + (RealDate.now() - t0)); }
   static now() { return base + skip + (RealDate.now() - t0); }
@@ -173,8 +174,18 @@ const G = {
   Device: { screenSize: () => new Size(430, 932), isPad: () => false, isPhone: () => true, locale: () => "en_US" },
   // C.keychain: Keychain items present before the run (e.g. a WeatherLink key for TDW Ranch)
   Keychain: { _k: { ...(C.keychain || {}) }, contains(k) { return k in this._k; }, get(k) { if (!(k in this._k)) throw new Error("not in Keychain"); return this._k[k]; }, set(k, v) { this._k[k] = String(v); }, remove(k) { delete this._k[k]; } },
-  Alert: class { addTextField() {} addAction() {} addCancelAction() {} async presentAlert() { return -1; } async present() { return 0; } textFieldValue() { return ""; } },
-  args: { widgetParameter: C.param ?? null }, config: { runsInWidget: true, widgetFamily: C.family, runsInApp: false },
+  // C.alerts (with C.app, a run in the Scriptable app): the answers given, in order: { pick (button
+  // index, -1 cancel), fields (text typed), thinkS (seconds spent before answering: the clock moves on) }.
+  // Every alert shown goes in the output; with no answers left, Cancel.
+  Alert: class {
+    constructor() { this.actions = []; this.f = []; }
+    addTextField() {} addSecureTextField() {} addAction(x) { this.actions.push(x); } addCancelAction() {}
+    async presentAlert() { const a = (C.alerts || []).shift() || { pick: -1 }; skip += (a.thinkS || 0) * 1000; this.f = a.fields || [];
+      alerts.push(`${this.title} → ${a.pick < 0 ? "Cancel" : this.actions[a.pick]}${this.message && /Not saved|Stations/.test(this.title) ? ` (${this.message})` : ""}`); return a.pick; }
+    async presentSheet() { return this.presentAlert(); } async present() { return this.presentAlert(); }
+    textFieldValue(i) { return this.f[i] ?? ""; }
+  },
+  args: { widgetParameter: C.param ?? null }, config: C.app ? { runsInWidget: false, widgetFamily: null, runsInApp: true } : { runsInWidget: true, widgetFamily: C.family, runsInApp: false },
   Script: { setWidget(w) { shown = w; }, complete() {} },
   console: { log: (...a) => log.push(a.join(" ")), error: (...a) => log.push(a.join(" ")), warn: (...a) => log.push(a.join(" ")) },
 };
@@ -204,6 +215,7 @@ if (crash) out.push(`CRASH ${crash}`);
 out.push(...(shown ? dump(shown) : ["(no widget set)"]));
 for (const d of drawings) out.push(`drawing ${d.id}`, ...d.texts.map((t) => `  text "${t}"`));
 const norm = (u) => u.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, "<time>");   // times in a URL drift by seconds
+if (C.app) out.push("alerts:", ...alerts.map((x) => `  ${x}`), "keychain:", ...Object.keys(G.Keychain._k).sort().map((k) => `  ${k}`), "files:", ...fs.readdirSync(tmp).filter((f) => f === "tdw-ranch-station.json").map((f) => `  ${f} ${fs.readFileSync(path.join(tmp, f), "utf8")}`));
 out.push("requests:", ...[...new Set(requests.map(norm))].sort().map((r) => `  ${r}`));
 if (unanswered.length) out.push("unanswered:", ...[...new Set(unanswered.map(norm))].sort().map((r) => `  ${r}`));
 fs.rmSync(tmp, { recursive: true, force: true });
