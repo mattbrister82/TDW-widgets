@@ -24,7 +24,7 @@ widget keeps its own version of shared code on purpose.
   in `manifest.json`, its path, size in UTF-8 bytes and SHA-256.
 - `.github/workflows/release-tag.yml`: tags a release commit (below).
 - `tests/`: unit tests, the Scriptable stand-in, the cases and their snapshots (`tests/README.md`).
-- `.github/workflows/check.yml`: runs the build check, unit tests and snapshots on every push.
+- `.github/workflows/check.yml`: runs the build check, unit tests and snapshots on every pull request and on main.
 
 A change in `src/core/` can change several widgets: `src/BUILD.md` says which, and the snapshots
 show it.
@@ -38,7 +38,7 @@ node --test tests/unit/*.test.mjs   # unit tests (shared code, Perf's request, b
 node tests/run.mjs                  # every case against its snapshot
 ```
 
-All four must pass before a change is merged; GitHub runs the last three on every push. A
+All four must pass before a change is merged; GitHub runs the last three on every pull request and on main. A
 snapshot difference is reviewed line by line and either explained as intended or fixed.
 `node tests/run.mjs --update` saves new snapshots only for runs that completed: a crash, timeout,
 broken output or missing widget fails and is never saved.
@@ -70,7 +70,7 @@ Full form (changes to shared code, behaviour changes, releases):
 
 - Substantial work happens on a branch with a pull request (Claude opens it with
   `gh api repos/mattbrister82/TDW-widgets/pulls`; `gh pr create` doesn't work from its sessions).
-  GitHub checks every push; the owner reviews the report and taps "Merge" on GitHub.
+  GitHub checks every pull request; the owner reviews the report and taps "Merge" on GitHub.
   Claude can't change repository settings or delete branches on GitHub from its sessions.
 - A release is a commit that changes `manifest.json`'s version (`YYYY-MM-DD #N`). Bump it only when
   a generated script's output changes, every check passes and the owner approves. The build writes

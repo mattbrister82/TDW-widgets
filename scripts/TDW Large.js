@@ -95,7 +95,6 @@ const usableAge = (m, maxMin) => { const a = reportAgeMin(m); return isFinite(a)
 // (still approximate); "none" (a compass-named runway with no heading) is listed, never compared.
 
 const AIRPORT_DATA_DIR = "Airport Data";
-const AIRPORT_DATA_SCHEMA = 3;            // what Airport Directory writes; readers take 2 and 3
 const AIRPORT_DATA_SCHEMAS = [2, 3];
 
 // A finite number, or null. Only real numbers and plain decimal text ("12", "-3.5", " 7 ")
@@ -273,8 +272,7 @@ let LABEL = shortId(STATION);
 // rather than whichever nearby airport happens to publish its own METAR.
 const HOME_BASES = [{ station: "KTDW", backup: "KAMA", lat: 35.17, lon: -101.83 }];
 let NEAREST_NM = null;
-let LOCATION_OLD = false;
-let LOCATION_ROUGH = null;   // the fix's accuracy in meters, when worse than 1,500 m (or null) // NEAREST used the last saved location (no fix right now)
+let LOCATION_OLD = false;   // NEAREST used the last saved location (no fix right now)
 
 function distNm(a, b) {
   const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
@@ -627,6 +625,7 @@ const ELEV_OVERRIDE_FT = (() => {
 // nearest with a current METAR: the search only returns airports reporting now). Its METAR backup is the
 // next nearest one; with needTaf, the TAF backup is the nearest TAF airport.
 // No location: the last known one is used; failing that, TDW.
+let LOCATION_ROUGH = null;   // the fix's accuracy in meters, when worse than 1,500 m (or null)
 async function resolveNearest(needTaf) {
   if (!NEAREST) return;
   const fm = FileManager.local();
@@ -1284,21 +1283,6 @@ function missingWhy(kind) {
   return f ? FAIL_TEXT[f] : remainingS() <= 4 ? "out of time" : "not received";
 }
 
-// pre (optional): { m } this airport's METAR, already downloaded this run
-async function fetchObs(pre) {
-  const own = pre && "m" in pre ? pre.m : await loadMetar(STATION);
-  const o1 = own ? obsOf(own) : null;
-  // This airport's report gives no category (sky and visibility missing): the backup's is used,
-  // and this airport's own weather (e.g. TS) still warns
-  if (o1 && o1.cat !== "UNK") return o1;
-  const bk = BACKUP_STATION ? await loadMetar(BACKUP_STATION) : null;
-  const o2 = bk ? obsOf(bk) : null;
-  if (o2 && o2.cat !== "UNK") {
-    if (o1) { o2.ownWx = o1.wx || ""; o2.ownWind = o1; o2.ownIncomplete = true; }   // kept apart, never merged
-    return o2;
-  }
-  return o1 || o2;
-}
 // METAR -> the observation the widget shows (clouds and wind checked like forecast groups)
 function obsOf(m) {
   const o = { clouds: cloudsOf(m), visib: m.visib, vertVis: m.vertVis,
@@ -2142,21 +2126,9 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
   return t;                          // the caller may allow a second line
 }
 
-// "Issued 5:20 PM · KAMA", or "⚠️ Cached 5:20 PM · KAMA" when offline.
-function addIssuedLine(stack, taf, stale) {
-  // "AMA TAF 5:38 PM" (airport named when it's not this one), "⚠️ Cached AMA TAF 5:38 PM" when offline
-  const src = taf._source && taf._source !== STATION ? `${shortId(taf._source)} ` : "";
-  const nx = taf._next && taf._next._source && taf._next._source !== taf._source ? `${shortId(taf._next._source)} ` : "";
-  const next = !stale && taf._newFrom ? ` · new ${nx}${timeText(taf._newFrom)}` : "";
-  const until = !next && num(taf.validTimeTo) ? ` · to ${dayTimeText(taf.validTimeTo)}` : "";
-  addLine(stack, `${stale ? "⚠️ Cached " : taf._held ? "Saved " : ""}${src}TAF ${issuedText(taf)}${next}${until} ${zoneText()}`,
-    Font.systemFont(9), stale ? WARN : FAINT);
-}
 
 // Time zone the widget's times are in (the phone's), e.g. "CST"
 function zoneText() { const df = new DateFormatter(); df.dateFormat = "zzz"; return df.string(new Date()); }
-// "180T@15kt": the TAF/METAR wind is TRUE, in knots (the compact timeline rows leave these off)
-const windLabel = (p) => { const t = windText(p); return /^\d{3}@/.test(t) ? t.replace(/^(\d{3})@/, "$1T@") + "kt" : /@/.test(t) ? `${t}kt` : t; };
 
 // ---------- Runways ----------
 function normalize(deg) {

@@ -83,7 +83,6 @@ const withTimeout = (p, s) => {
     .finally(() => { try { if (tm && tm.invalidate) tm.invalidate(); } catch (e) { /* already fired */ } });
 };
 let RUN_DONE = false;
-let ICON_POS = null;
 
 // ---------- Geometry ----------
 const RAD = Math.PI / 180;

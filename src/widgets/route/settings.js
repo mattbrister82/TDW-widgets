@@ -11,7 +11,6 @@
 // fuel and distance per 10 °C above standard (no credit below standard). 1.5 gal for start, taxi
 // and takeoff (separate). The AFM's ~50 fpm A/C note is on the full-throttle rate-of-climb pages,
 // not this cruise-climb table, so it isn't applied (no Cirrus guidance for this table).
-const CLIMB_KIAS = 120;
 const CLIMB_HOT_PCT_PER_10C = 10;
 const CLIMB_TABLE = [[0, 0, 0], [1.1, 0.3, 2.2], [2.2, 0.7, 4.4], [3.3, 1.0, 6.7], [4.4, 1.3, 9.1], [5.5, 1.7, 11.5],
   [6.7, 2.0, 14.0], [7.8, 2.4, 16.6], [9.0, 2.7, 19.2], [10.2, 3.1, 21.9], [11.4, 3.5, 24.7], [12.6, 3.8, 27.6],
@@ -80,15 +79,11 @@ const ICE_T_MIN_C = -16;
 const ICE_T_MAX_C = 0;
 // Pressure levels read from the model (hPa), low to high altitude
 const LEVELS = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300];
-// TAF code below needs these (same values as TDW TAF)
+// The shared TAF code Route uses needs these (same values as TDW TAF)
 const OBS_MAX_AGE_MINUTES = 90;
-const TEMPO_LOOKAHEAD_HRS = 12;
 const WIND_CHANGE_KT = 10;
 const WIND_DIR_CHANGE_DEG = 60;
 const WIND_DIR_MIN_KT = 8;
-const METAR_OLD_MINUTES = 60;
-const GUST_ALERT_KT = 20;
-const GUST_LOOKAHEAD_HRS = 24;
 
 // ---------- Route colors ----------
 const R = {

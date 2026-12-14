@@ -130,3 +130,34 @@ test("registries: an intentional exclusion is listed once, with its reason", () 
   assert.throws(() => B.checkRegistries(["TDW A", "TDW B", "Update TDW Widgets"], W, { "TDW C": "x" }), /NOT_RELEASED lists TDW C/);
   assert.deepEqual(B.NOT_RELEASED, {});
 });
+
+test("shared code a script never uses is left out; used code, headings and odd shapes stay", () => {
+  put("core/shared.js", [
+    "// ---------- Shared ----------",
+    "// used: kept",
+    "function used() { return 0; }",
+    "// never used: goes, with this comment",
+    "async function unused() {",
+    "  return helper();",
+    "}",
+    "// only called by the unreferenced function: goes with it",
+    "function helper() { return 2; }",
+    "const NOT_USED = 3;   // a trailing comment, with 'quotes'",
+    "const BLOCK = (() => {",
+    "  return 4;",
+    "})();",
+    "let ODD = 5;",
+    "const TABLE = [",
+    "  1, 2,",
+    "  3];",
+  ].join("\n") + "\n");
+  const code = B.buildTemplate(tpl("prune", '//@include {"file": "core/shared.js"}\nused();\n'));
+  for (const gone of ["unused", "helper", "NOT_USED", "BLOCK", "ODD", "never used", "only called by"]) assert.ok(!code.includes(gone), `${gone} removed`);
+  assert.ok(code.includes("function used()") && code.includes("// used: kept"), "used code stays, with its comment");
+  assert.ok(code.includes("// ---------- Shared ----------"), "a section heading stays");
+  assert.ok(code.includes("const TABLE = ["), "a block whose end isn't plain stays");
+  // Unused code in a widget's own files is never removed by the build (it's deleted in src/)
+  put("widgets/own/part.js", "function MINE2() {}\n");
+  const own = B.buildTemplate(tpl("prune2", '//@include {"file": "widgets/own/part.js"}\n'));
+  assert.ok(own.includes("function MINE2() {}"), "a widget's own unused code is deleted in src/, not by the build");
+});

@@ -109,8 +109,6 @@ async function loadStation(id) {
     return { m: null, answered: false, fail: "bad" };
   }
 }
-const FAIL_TEXT = { rate: "weather service busy (too many requests)", http: "weather service error",
-  bad: "unreadable reply from the weather service", timeout: "weather service timed out", net: "no connection", time: "ran out of time" };
 // How usable a report's wind is: 3 = complete (direction, VRB or calm), 2 = speed but no
 // direction, 1 = wind missing or invalid, 0 = no report
 function windQuality(m) {
