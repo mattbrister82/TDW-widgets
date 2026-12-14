@@ -364,10 +364,12 @@ async function loadMos1(model, id) {
   const iso = (ms) => new Date(ms).toISOString().slice(0, 19) + "Z";
   const back = model === "LAV" ? 8 : 14;
   const name = `${model === "LAV" ? "lamp" : "mos"}-${id}`;
-  const get = () => iemSlot(async () => {
+  // While backing off, nothing is asked, and nothing waits for a turn or the 1 s spacing (the owner's
+  // log, 13 Dec 2026: 13 skipped requests took 11 s when this was checked inside the queue)
+  const blocked = () => { const b = iemBlocked(); if (b) { IEM_LIMIT = b; throw Object.assign(new Error("Mesonet limit reached: not asked"), { limit: true }); } };
+  const get = async () => { blocked(); return iemSlot(async () => {
     if (!NET_OK()) throw new Error("no time");
-    const b = iemBlocked();
-    if (b) { IEM_LIMIT = b; throw Object.assign(new Error("Mesonet limit reached: not asked"), { limit: true }); }
+    blocked();                            // a 429 while this one waited for its turn
     const req = new Request(`https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=${encodeURIComponent(id)}&model=${model}` +
       `&sts=${iso(Date.now() - back * 3600000)}&ets=${iso(Date.now() + 3600000)}&format=csv`);
     req.timeoutInterval = Math.min(6, NET_TIMEOUT());
@@ -382,7 +384,7 @@ async function loadMos1(model, id) {
     const d = mosCsv(text);
     if (!Array.isArray(d)) throw new Error("not the table");
     return d;
-  });
+  }); };
   return withCache(name, id, model === "LAV" ? 3 : 9, async () => {
     try { return await get(); }
     catch (e) {   // one retry, if there's time for it (never after the Mesonet's limit)
