@@ -140,6 +140,11 @@ function classify(n) {
   if (/\b(AD|AP) (AP )?(CLSD|CLOSED)\b/.test(t) || /\b(AIRPORT|AERODROME|ARPT) (CLSD|CLOSED)\b/.test(t)) return { cat: "rwy", sev: "red", head: cond ? "AIRPORT CLOSED (COND.)" : "AIRPORT CLOSED" };
   // Runway closed: "RWY 17/35 CLSD ..." anywhere in the text; lighting words elsewhere don't change that.
   // Only "RWY 17 EDGE LGT CLSD"-type wording (the lights closed, not the runway) is left to lighting.
+  // A runway named as the end of a taxiway segment ("TWY C BTN TWY D AND RWY 17L/35R CLSD") is the
+  // taxiway closed, not the runway (KCOS, 13 Dec 2026): that wording still counts as a taxiway closure
+  const segEnd = /\b(TWY|TAXIWAY)\b.*\b(BTN|BETWEEN|FM|FROM)\b[^.]*\b(AND|TO) RWY [0-9]{1,2}[LRC]?(\/[0-9]{1,2}[LRC]?)? (CLSD|CLOSED)\b/.test(t)
+    && !/(^|\. )RWY [0-9]{1,2}[LRC]?(\/[0-9]{1,2}[LRC]?)? (CLSD|CLOSED)\b/.test(t);
+  if (segEnd) return { cat: "twy", sev: "orange", head: "TAXIWAY CLOSED" };
   const rwyClosed = /\bRWY [0-9]{1,2}[LRC]?(\/[0-9]{1,2}[LRC]?)? (CLSD|CLOSED)\b/.test(t) ||
     (isRwy && CLOSED.test(t) && !/\b(LGT|LGTS|LIGHTS?|REIL|PAPI|VASI|ALS|MALSR?)\b[^.]*\b(CLSD|CLOSED)\b/.test(t));
   if (/\bBA NIL\b|\bBRAKING (ACTION )?NIL\b|\bNIL BRAKING\b/.test(t)) return { cat: "rwy", sev: "red", head: "BRAKING ACTION NIL" };

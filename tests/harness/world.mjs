@@ -156,6 +156,11 @@ export function makeWorld(nowMs, o = {}) {
     if (u.host === "notams.aim.faa.gov") {
       const id = decodeURIComponent(((body || "").match(/designatorsForLocation=([^&]+)/) || [])[1] || "");
       const v = NOTAM.notam[id];
+      // opts.notamMil: military-style wording (KCOS, 13 Dec 2026): the runway closure doesn't start with
+      // "RWY", and a taxiway segment ends at a runway ("... AND RWY 17L/35R CLSD")
+      if (o.notamMil && v) return json({ ...v, notamList: v.notamList.map((n) =>
+        n.notamNumber === "12/001" ? { ...n, traditionalMessageFrom4thWord: "TRADEWIND MUNI: RWY 05/23 CLSD 2612031400-2612051800" }
+        : n.notamNumber === "12/002" ? { ...n, traditionalMessageFrom4thWord: "TRADEWIND MUNI: MIL TAXIWAY BETWEEN TWY C AND RWY 17/35 CLSD" } : n) });
       return v ? json(v) : json({ notamList: [], totalNotamCount: 0 });
     }
     // WeatherLink v2 (TDW Ranch): made-up stations and readings, not real data. opts.wl: { status

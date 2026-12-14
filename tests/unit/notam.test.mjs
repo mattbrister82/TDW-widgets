@@ -54,3 +54,17 @@ test("partial NOTAM download: unreadable live dates keep the saved copy's timing
   assert.ok(items[0].cachedTiming, "cached timing kept");
   assert.match(N.timeText(items[0]), /^dates unclear now · cached 2 h old: until /);
 });
+
+// iPad check (13 Dec 2026, KCOS): a Peterson SFB taxiway NOTAM was headed "RUNWAY CLOSED". A
+// runway named only as the end of a closed taxiway segment is a taxiway closure; a runway closed in
+// its own sentence still counts as a runway closure.
+const K = loadCore([`${W}/settings.js`, `${W}/notams.js`], ["classify"], { config: {} });
+test("runway named as the end of a taxiway segment: taxiway closed, not runway closed", () => {
+  const c = (t, kw = "TWY") => K.classify({ keyword: kw, traditionalMessageFrom4thWord: t });
+  assert.equal(c("PETERSON SPACE FORCE BASE: MIL TAXIWAY BETWEEN TAXIWAY C AND RWY 17L/35R CLSD").head, "TAXIWAY CLOSED");
+  assert.equal(c("TWY C BTN TWY D AND RWY 17L/35R CLSD").head, "TAXIWAY CLOSED");
+  assert.equal(c("TWY C BTN TWY D AND RWY 17L/35R CLSD").sev, "orange");
+  assert.equal(c("RWY 17L/35R CLSD", "RWY").head, "RUNWAY CLOSED");
+  assert.match(c("TWY C BTN TWY D AND TWY E CLSD. RWY 17L/35R CLSD", "RWY").head, /^RUNWAY CLOSED/);
+  assert.equal(c("PETERSON SPACE FORCE BASE: RWY 13/31 CLSD", "RWY").head, "RUNWAY CLOSED");
+});

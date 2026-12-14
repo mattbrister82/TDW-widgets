@@ -190,7 +190,12 @@ function buildLarge(w, ctx) {
     // 13 Dec 2026, option B: the operative text had been cut off)
     const lead = cat !== "tfr" && list.length && list[0].head && list[0].sev !== "info" ? list[0] : null;
     const where = lead ? (lead.text.match(/^(RWY|TWY) [A-Z0-9/]+/) || [""])[0] : "";
-    if (lead) txt(top, where ? `${where} ${lead.head.replace(/^(RUNWAY|TAXIWAY) /, "")}` : lead.head, 11, "bold", sevColor(lead.sev));
+    // Not at the start of the text (e.g. "PETERSON SPACE FORCE BASE: ... RWY 17L/35R CLSD"): the
+    // runway or taxiway named in the heading anyway, and the detail line keeps the full text
+    const named = !lead || where ? "" : ((/^RUNWAY/.test(lead.head) ? lead.text.match(/\bRWY [0-9]{1,2}[LRC]?(\/[0-9]{1,2}[LRC]?)?(?= (closed|CLSD|CLOSED)\b)/)
+      : /^TAXIWAY/.test(lead.head) ? lead.text.match(/\bTWY [A-Z][A-Z0-9]*(?= (closed|CLSD|CLOSED)\b)/) : null) || [""])[0];
+    const place = where || named;
+    if (lead) txt(top, place ? `${place} ${lead.head.replace(/^(RUNWAY|TAXIWAY) /, "")}` : lead.head, 11, "bold", sevColor(lead.sev));
     else txt(top, cat === "tfr" ? `TFRs within ${TFR_RADIUS_NM} nm` : CATS[cat].label, 10, "", COL.label);
     top.addSpacer();
     if (list.length > 1) txt(top, `+${list.length - 1} more`, 10, "", COL.label);
