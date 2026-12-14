@@ -80,16 +80,8 @@ requests:
   GET https://api.weather.gov/points/39.5700,-104.8500
   GET https://aviationweather.gov/api/data/airsigmet?format=json&type=sigmet
   GET https://aviationweather.gov/api/data/cwa?format=json
-  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=ice
-  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=ice&fore=3
-  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=ifr
-  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=ifr&fore=3
-  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=mtn_obs
-  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=mtn_obs&fore=3
-  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=turb-hi
-  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=turb-hi&fore=3
-  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=turb-lo
-  GET https://aviationweather.gov/api/data/gairmet?format=json&hazard=turb-lo&fore=3
+  GET https://aviationweather.gov/api/data/gairmet?format=json
+  GET https://aviationweather.gov/api/data/gairmet?format=json&fore=3
   GET https://aviationweather.gov/api/data/metar?bbox=34.65,-102.79,36.20,-101.20&format=json
   GET https://aviationweather.gov/api/data/metar?bbox=35.13,-103.13,36.71,-101.50&format=json
   GET https://aviationweather.gov/api/data/metar?bbox=35.64,-103.45,37.19,-101.83&format=json

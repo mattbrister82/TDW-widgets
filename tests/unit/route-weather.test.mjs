@@ -222,11 +222,15 @@ const loadGair = (answer) => loadCore(["core/airport.js", "widgets/route/setting
 test("G-AIRMET coverage is per hazard: one timed answer and four stale ones don't cover the later time", async () => {
   const T3 = T0 + 3 * 3600000, at = (h, t) => ({ hazard: h, validTime: new Date(t).toISOString(), forecast: (t - T0) / 3600000, base: "SFC", top: "100", coords: box(34, -100.2, 36, -89) });
   const H = { ice: "ICE", "turb-hi": "TURB-HI", "turb-lo": "TURB-LO", ifr: "IFR", mtn_obs: "MT_OBSC" };
-  const hz = (u) => u.match(/hazard=([a-z_-]+)/)[1];
+  // One request per snapshot time with every hazard in it (no hazard filter, Dec 2026): the feed's
+  // answer is built from each hazard's part; a part that is null makes the whole request fail
+  let asked = [];
+  const all = (fn) => (u) => { asked.push(u); assert.ok(!/hazard=/.test(u), "no hazard filter"); const parts = Object.keys(H).map((h) => fn(h, u)); return parts.some((x) => x === null) ? null : parts.flat(); };
   const fine = line(21).map((p, i) => ({ ...p, ms: T0 + i * 15 * 60000 }));     // 0 to 5 h
   // Later snapshot: icing answered for 3 h; the other four answered with the current (0 h) areas
-  const L = loadGair((u) => (u.includes("fore=3") ? [at(H[hz(u)], hz(u) === "ice" ? T3 : T0)] : [at(H[hz(u)], T0)]));
+  const L = loadGair(all((h, u) => (u.includes("fore=3") ? [at(H[h], h === "ice" ? T3 : T0)] : [at(H[h], T0)])));
   const g = await L.loadGairmets("k", fine, T0 + 5 * 3600000);
+  assert.equal(asked.length, 2, "2 requests (now and +3 h), not 10");
   assert.equal(g.end, T0, "coverage stays at the 0 h snapshot");
   assert.deepEqual([...g.snaps.ICE], [T0, T3]);
   assert.deepEqual([...g.snaps.IFR], [T0]);
@@ -235,16 +239,20 @@ test("G-AIRMET coverage is per hazard: one timed answer and four stale ones don'
   const out = R.hazardsAlong(fine, g, [], []);
   assert.ok(out.gairUncovered > 0, "points after 1.5 h not covered for IFR, turbulence, mountain obscuration");
   // Every hazard answered for 3 h (icing with areas, the rest empty): covered; empty trusted
-  const L2 = loadGair((u) => (u.includes("fore=3") ? (hz(u) === "ice" ? [at("ICE", T3)] : []) : [at(H[hz(u)], T0)]));
+  const L2 = loadGair(all((h, u) => (u.includes("fore=3") ? (h === "ice" ? [at("ICE", T3)] : []) : [at(H[h], T0)])));
   const g2 = await L2.loadGairmets("k", fine, T0 + 5 * 3600000);
   assert.equal(g2.end, T3); assert.equal(g2.states[3].IFR, "empty");
   // All five empty for 3 h: nothing shows the feed answered for that time, so not covered
-  const L3 = loadGair((u) => (u.includes("fore=3") ? [] : [at(H[hz(u)], T0)]));
+  const L3 = loadGair(all((h, u) => (u.includes("fore=3") ? [] : [at(H[h], T0)])));
   assert.equal((await L3.loadGairmets("k", fine, T0 + 5 * 3600000)).end, T0);
-  // One hazard failed for 3 h: not covered for it
-  const L4 = loadGair((u) => (u.includes("fore=3") && hz(u) === "turb-lo" ? null : u.includes("fore=3") ? [at(H[hz(u)], T3)] : [at(H[hz(u)], T0)]));
+  // The 3 h request failed: not covered for any hazard
+  const L4 = loadGair(all((h, u) => (u.includes("fore=3") ? null : [at(H[h], T0)])));
   const g4 = await L4.loadGairmets("k", fine, T0 + 5 * 3600000);
-  assert.equal(g4.end, T0); assert.equal(g4.states[3]["TURB-LO"], "failed");
+  assert.equal(g4.end, T0); assert.equal(g4.states[3]["TURB-LO"], "failed"); assert.equal(g4.states[3].ICE, "failed");
+  // Hazards the route doesn't use (freezing level, surface wind ...) in the same answer: ignored
+  const L5 = loadGair(all((h, u) => (u.includes("fore=3") ? [] : [at(H[h], T0), ...(h === "ice" ? [at("FZLVL", T0), at("SFC_WND", T0)] : [])])));
+  const g5 = await L5.loadGairmets("k", fine, T0 + 2 * 3600000);
+  assert.ok(!g5.list.some((x) => ["FZLVL", "SFC_WND"].includes(x.hazard)));
 });
 
 // Review finding (Dec 2026): the faster-altitude summary said "no advisories or icing est. found there"

@@ -726,6 +726,15 @@ const ANSWERED = {};
 // WX_FAIL["taf:KAMA"] / ["metar:KAMA"]: why a request got no answer this run: "rate" (too many
 // requests, HTTP 429), "http" (another server error), "bad" (unreadable reply), "timeout", "net"
 const WX_FAIL = {};
+// Fresh reports shared between the widgets on this device (owner, 13 Dec 2026): after a METAR or
+// TAF download, each station's reports are saved in "TDW Shared Weather" (this device only), and
+// another widget asking for the same station within SHARED_WX_MIN minutes uses that copy instead of
+// downloading again. Optional: with no copy (a widget installed alone, or the first to refresh) the
+// widget downloads as before. A copy is used only when it is this kind and station, saved less than
+// SHARED_WX_MIN minutes ago (never in the future), readable, and holds only that station's reports;
+// each widget then checks the reports exactly as if it had just downloaded them.
+const SHARED_WX_MIN = 5;
+
 
 // Forecast groups checked: a start time; an end after the start (when given); both within the
 // TAF's validity (1 h leeway). Malformed groups are dropped and counted (taf._badGroups), never
@@ -2055,18 +2064,26 @@ async function loadGairmets(key, pts, arrMs) {
     const a = Math.min(...c.map((x) => x.la)), b = Math.max(...c.map((x) => x.la)), d = Math.min(...c.map((x) => x.lo)), e = Math.max(...c.map((x) => x.lo));
     return a <= B[1] && b >= B[0] && d <= B[3] && e >= B[2];       // its box overlaps the route's
   };
-  const one = (h, fore, T) => withCache(`gairmet-${h}${fore ? `-f${fore}` : ""}`, `${key}${fore ? `-${T}` : ""}`, ROUTE_CACHE_HOURS, async () => {
-    const d = await getJSON(`https://aviationweather.gov/api/data/gairmet?format=json&hazard=${h}${fore ? `&fore=${fore}` : ""}`);
-    if (!Array.isArray(d)) return null;
+  // Every hazard comes in one answer per snapshot time (no hazard filter: checked on the owner's device,
+  // 13 Dec 2026, each hazard's areas identical to its own filtered request), then is split by hazard
+  // here: 2 requests for now and +3 h instead of 10. Each hazard is still judged on its own below.
+  const HZ = { ice: "ICE", "turb-hi": "TURB-HI", "turb-lo": "TURB-LO", ifr: "IFR", mtn_obs: "MT_OBSC" };
+  const summary = (d) => {
     const vts = d.map((x) => Date.parse(x && x.validTime)).filter(Number.isFinite);
     // Snapshot 0's time: validTime minus the forecast hour when given, else the earliest time
     const f0 = d.map((x) => { const v = Date.parse(x && x.validTime), f = num(x && (x.forecast ?? x.forecastHour)); return Number.isFinite(v) && f !== null ? v - f * 3600000 : null; }).filter((v) => v !== null);
     return { list: d.filter(near), times: [...new Set(vts)], base: f0.length ? Math.min(...f0) : vts.length ? Math.min(...vts) : null };
-  }, (x) => !!x && Array.isArray(x.list) && Array.isArray(x.times), FRESH_H.gairmet);
+  };
+  const answers = {};
+  const allAt = (fore, T) => (answers[fore] = answers[fore] || withCache(`gairmet-all${fore ? `-f${fore}` : ""}`, `${key}${fore ? `-${T}` : ""}`, ROUTE_CACHE_HOURS, async () => {
+    const d = await getJSON(`https://aviationweather.gov/api/data/gairmet?format=json${fore ? `&fore=${fore}` : ""}`);
+    if (!Array.isArray(d)) return null;
+    return { byHz: Object.fromEntries(kinds.map((h) => [h, summary(d.filter((x) => x && String(x.hazard || "").toUpperCase() === HZ[h]))])) };
+  }, (x) => !!x && !!x.byHz && kinds.every((h) => x.byHz[h] && Array.isArray(x.byHz[h].list) && Array.isArray(x.byHz[h].times)), FRESH_H.gairmet));
+  const one = async (h, fore, T) => { const x = await allAt(fore, T); return x ? x.byHz[h] : null; };
   // Coverage is tracked for each hazard (review, Dec 2026): one hazard's answer for a time never
   // counts for another's. An answer is, for a snapshot time T: "time" (areas valid at T), "empty"
   // (an empty list), "wrong" (areas, none valid at T: e.g. the fore setting ignored) or "failed".
-  const HZ = { ice: "ICE", "turb-hi": "TURB-HI", "turb-lo": "TURB-LO", ifr: "IFR", mtn_obs: "MT_OBSC" };
   const stateAt = (x, T) => (x === null ? "failed" : !x.times.length ? "empty" : x.times.some((t) => Math.abs(t - T) < 5 * 60000) ? "time" : "wrong");
   const cur = await Promise.all(kinds.map((h) => one(h, 0)));
   const list = cur.filter(Boolean).flatMap((x) => x.list);
@@ -3165,6 +3182,8 @@ try {
   const P = ROUTE_PARAM;
   // #62 saved the complete LAMP/MOS files (~3 MB each): removed
   try { const fm0 = FileManager.local(); for (const n of ["lamp", "mos"]) { const p0 = cachePath(n); if (fm0.fileExists(p0)) fm0.remove(p0); } } catch (e) { /* next time */ }
+  // Saved per-hazard G-AIRMET copies from before 2 requests replaced 10 (Dec 2026): removed
+  try { const fm0 = FileManager.local(); for (const h of ["ice", "turb-hi", "turb-lo", "ifr", "mtn_obs"]) for (const f of ["", "-f3", "-f6", "-f9", "-f12"]) { const p0 = cachePath(`gairmet-${h}${f}`); if (fm0.fileExists(p0)) fm0.remove(p0); } } catch (e) { /* next time */ }
   const aps = await withTimeout(Promise.all(P.codes.map((c) => airportInfo(c).catch(() => null))), Math.max(1, remainingS() - 16)).catch(() => P.codes.map(() => null));
   timeStep("airports");
   const missing = P.codes.filter((c, i) => !aps[i]).map(disp);

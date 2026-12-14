@@ -16,7 +16,9 @@ approves every merge and release. The reasoning behind these rules is in `docs/D
   separate from general aviation math. Don't change POH data or aircraft assumptions without an
   independent source, documented in the change.
 - Each script must run on its own in Scriptable: no runtime downloads of code, no shared runtime state
-  between widgets, no new network dependencies without a reason.
+  between widgets, no new network dependencies without a reason. One approved exception (owner,
+  13 Dec 2026): fresh METAR/TAF copies in "TDW Shared Weather" (`core/net.js`), optional, used only
+  for the same kind and station under 5 minutes old, and checked like a download.
 - No major architectural rewrite without the owner's approval.
 - `tools/nasr/` (the FAA airport data job, run on GitHub by `.github/workflows/nasr-airports.yml`) is
   Node code for GitHub only, never part of a script; it reuses `src/core/` rules through the build.

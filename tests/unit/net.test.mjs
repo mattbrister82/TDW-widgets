@@ -104,3 +104,47 @@ test("an airport and its backup in one request; a failed one isn't reused for th
   assert.equal(n, 2); assert.match(urls[1], /ids=KAMA&/);
   assert.equal(b2 && b2.icaoId, "KAMA");
 });
+
+test("shared fresh reports: used only for the same kind and station, under 5 min old, never from the future", async () => {
+  // One device: two widgets share Scriptable's folder (a stand-in FileManager on a Map)
+  const files = new Map();
+  const fm = { documentsDirectory: () => "/docs", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => files.has(p) || p === "/docs/TDW Shared Weather",
+    createDirectory: () => {}, readString: (p) => files.get(p), writeString: (p, t) => files.set(p, t), remove: (p) => files.delete(p) };
+  const FileManager = { local: () => fm, iCloud: () => { throw new Error("off"); } };
+  let n = 0, t = NOW * 1000;
+  class Rq {
+    constructor(url) { this.url = url; this.headers = {}; this.response = null; }
+    async load() {
+      n++; this.response = { statusCode: 200 };
+      const ids = new URL(this.url).searchParams.get("ids").split(",");
+      return { toRawString: () => JSON.stringify(ids.map((id) => ({ icaoId: id, obsTime: NOW - 600, wspd: 5, wdir: 170, visib: "10+", clouds: [] }))) };
+    }
+  }
+  const widget = () => loadCore(["core/airport.js", "widgets/taf/settings.js", "core/taf-colors.js", "core/weather-data.js", "core/weather.js"],
+    ["loadMetar"], { Request: Rq, FileManager, Date: fixedDate(t), DateFormatter, Color });
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  // The first widget downloads and saves; a second one a minute later uses the copy
+  await widget().loadMetar("KTDW"); await flush();
+  assert.equal(n, 1);
+  assert.ok(files.has("/docs/TDW Shared Weather/metar-KTDW.json") && files.has("/docs/TDW Shared Weather/metar-KAMA.json"));
+  t += 60000;
+  const second = widget();
+  const m = await second.loadMetar("KTDW"), b = await second.loadMetar("KAMA");
+  assert.equal(n, 1, "no request: both from the shared copies");
+  assert.equal(m.icaoId, "KTDW"); assert.equal(b.icaoId, "KAMA");
+  // 6 minutes after the save: too old, downloaded again
+  t += 5 * 60000;
+  await widget().loadMetar("KTDW"); await flush();
+  assert.equal(n, 2);
+  // A copy holding another station's report, a copy from the future, or another kind: never used
+  const put = (kind, id, obj) => files.set(`/docs/TDW Shared Weather/${kind}-${id}.json`, JSON.stringify(obj));
+  put("metar", "KTDW", { v: 1, kind: "metar", id: "KTDW", t, list: [{ icaoId: "KAMA", obsTime: NOW - 600 }] });
+  await widget().loadMetar("KTDW"); await flush();
+  assert.equal(n, 3, "wrong station inside: downloaded");
+  put("metar", "KTDW", { v: 1, kind: "metar", id: "KTDW", t: t + 120000, list: [] });
+  await widget().loadMetar("KTDW"); await flush();
+  assert.equal(n, 4, "saved in the future: downloaded");
+  put("metar", "KTDW", { v: 1, kind: "taf", id: "KTDW", t, list: [] });
+  await widget().loadMetar("KTDW"); await flush();
+  assert.equal(n, 5, "another kind: downloaded");
+});

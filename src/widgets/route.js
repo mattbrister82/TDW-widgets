@@ -59,6 +59,8 @@ try {
   const P = ROUTE_PARAM;
   // #62 saved the complete LAMP/MOS files (~3 MB each): removed
   try { const fm0 = FileManager.local(); for (const n of ["lamp", "mos"]) { const p0 = cachePath(n); if (fm0.fileExists(p0)) fm0.remove(p0); } } catch (e) { /* next time */ }
+  // Saved per-hazard G-AIRMET copies from before 2 requests replaced 10 (Dec 2026): removed
+  try { const fm0 = FileManager.local(); for (const h of ["ice", "turb-hi", "turb-lo", "ifr", "mtn_obs"]) for (const f of ["", "-f3", "-f6", "-f9", "-f12"]) { const p0 = cachePath(`gairmet-${h}${f}`); if (fm0.fileExists(p0)) fm0.remove(p0); } } catch (e) { /* next time */ }
   const aps = await withTimeout(Promise.all(P.codes.map((c) => airportInfo(c).catch(() => null))), Math.max(1, remainingS() - 16)).catch(() => P.codes.map(() => null));
   timeStep("airports");
   const missing = P.codes.filter((c, i) => !aps[i]).map(disp);

@@ -16,20 +16,61 @@ async function awcList(url) {
     return Array.isArray(data) ? { list: data } : { fail: "bad" };
   } catch (e) { return { fail: "bad" }; }   // empty or broken 200 reply: unreadable, never "no data"
 }
+// Fresh reports shared between the widgets on this device (owner, 13 Dec 2026): after a METAR or
+// TAF download, each station's reports are saved in "TDW Shared Weather" (this device only), and
+// another widget asking for the same station within SHARED_WX_MIN minutes uses that copy instead of
+// downloading again. Optional: with no copy (a widget installed alone, or the first to refresh) the
+// widget downloads as before. A copy is used only when it is this kind and station, saved less than
+// SHARED_WX_MIN minutes ago (never in the future), readable, and holds only that station's reports;
+// each widget then checks the reports exactly as if it had just downloaded them.
+const SHARED_WX_MIN = 5;
+const SHARED_WX_V = 1;
+function sharedWxPath(kind, id) {
+  const fm = FileManager.local(), dir = fm.joinPath(fm.documentsDirectory(), "TDW Shared Weather");
+  try { if (!fm.fileExists(dir)) fm.createDirectory(dir, true); } catch (e) { /* sharing is optional */ }
+  return fm.joinPath(dir, `${kind}-${String(id).replace(/[^A-Z0-9]/g, "_")}.json`);
+}
+function sharedWxGet(kind, id) {
+  try {
+    const c = readJson(FileManager.local(), sharedWxPath(kind, id));
+    const age = c ? Date.now() - num(c.t) : NaN;
+    if (!c || c.v !== SHARED_WX_V || c.kind !== kind || c.id !== id || !(age >= 0 && age < SHARED_WX_MIN * 60000) || !Array.isArray(c.list) ||
+        !c.list.every((x) => x && typeof x === "object" && String(x.icaoId || "").toUpperCase() === id)) return null;
+    console.log(`${kind} ${id}: shared copy from another widget, ${Math.round(age / 1000)} s old`);
+    return { list: c.list, shared: true };
+  } catch (e) { return null; }
+}
+function sharedWxPut(kind, ids, list) {
+  if (typeof RUN_DONE !== "undefined" && RUN_DONE) return;            // a late answer never overwrites a newer copy
+  for (const id of ids) {
+    try {
+      const mine = list.filter((x) => x && typeof x === "object" && String(x.icaoId || "").toUpperCase() === id);
+      writeJson(FileManager.local(), sharedWxPath(kind, id), { v: SHARED_WX_V, kind, id, t: Date.now(), list: mine });
+    } catch (e) { /* sharing is optional */ }
+  }
+}
+
 // One request for an airport and its backup (owner, 13 Dec 2026): the first ask for this airport's
 // METAR or TAF also asks for the backup ("ids=KTDW,KAMA"), and the answer is kept for this run, so
 // asking for the backup later costs nothing. Each widget still picks out each station's own reports.
 // A failed combined request isn't reused for the backup: it gets its own request when asked.
-// fresh: a separate request now, never the kept one (a second try at the same time on a slow connection).
+// fresh: a separate request now, never the kept one or a shared copy (a second try at the same time
+// on a slow connection).
 const AWC_RUN = {};
 function awcStations(kind, id, backup, fresh = false) {
   const url = (ids) => `https://aviationweather.gov/api/data/${kind}?ids=${ids.join(",")}&format=json`;
   if (fresh) return awcList(url([id]));
   const k = (x) => `${kind}:${x}`;
   if (AWC_RUN[k(id)]) return AWC_RUN[k(id)];
-  const ids = backup && backup !== id ? [id, backup] : [id];
+  // Another widget's fresh copy (see above), station by station
+  const own = sharedWxGet(kind, id);
+  if (own) { AWC_RUN[k(id)] = Promise.resolve(own); return AWC_RUN[k(id)]; }
+  const ids = backup && backup !== id && !AWC_RUN[k(backup)] && !sharedWxGet(kind, backup) ? [id, backup] : [id];
   const p = awcList(url(ids));
   for (const x of ids) if (!AWC_RUN[k(x)]) AWC_RUN[k(x)] = p;
-  p.then((r) => { if (r.fail) for (const x of ids) if (x !== id && AWC_RUN[k(x)] === p) delete AWC_RUN[k(x)]; });
+  p.then((r) => {
+    if (r.fail) { for (const x of ids) if (x !== id && AWC_RUN[k(x)] === p) delete AWC_RUN[k(x)]; return; }
+    sharedWxPut(kind, ids, r.list);
+  });
   return p;
 }
