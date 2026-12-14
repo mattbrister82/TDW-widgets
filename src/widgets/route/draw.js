@@ -436,7 +436,9 @@ function buildRoute(ctx) {
   const reusedMax = reusedAges.length ? Math.max(...reusedAges) : 0;
   const reusedTxt = reusedMax >= 60000 ? `; this refresh reused copies up to ${reusedMax >= 3600000 ? `${(reusedMax / 3600000).toFixed(1).replace(/\.0$/, "")} h` : `${Math.round(reusedMax / 60000)} min`} old` : "";
   if (problems) rtxt(w, problems, 9, "semi", R.warn, 2);
-  rtxt(w, `Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"}) · not a briefing`, 8, "", R.faint, 2);
+  // "Not a briefing" first, so it's never the part cut off; 3 lines, so the assumptions fit too (on the
+  // owner's iPhone, 14 Dec 2026, 2 lines ended at "descent…")
+  rtxt(w, `Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 3);
   return w;
 }
 
