@@ -329,13 +329,31 @@ function mosCsv(text) {
   return rows.filter((r) => r.run === run).map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis), lp: r.lp, ...(il < 0 ? { nolp: true } : {}) })).sort((a, b) => a.ms - b.ms);
 }
 // model: "LAV" (LAMP) or "GFS" (MOS). Runs from the last few hours; the newest is used.
-// At most 3 Mesonet requests at once (it turns away many at once), each limited to 6 s so one
-// slow answer can't hold the others; each station and model is asked once per run (shared).
-const IEM = { busy: 0, wait: [], memo: new Map() };
+// The Mesonet limits requests by address (HTTP 429; the owner's device log, 13 Dec 2026: every LAMP
+// and MOS request refused with 3 at a time). So (owner, 13 Dec 2026): one request at a time, each
+// started at least IEM_GAP_MS after the last, each limited to 6 s; after a 429, nothing more is asked
+// of it for IEM_BLOCK_MIN minutes (saved copies are used, and the widget says so), and a 429 is never
+// retried. What doesn't fit in this refresh is asked for on the next one (saved runs are reused while
+// current). Each station and model is asked once per run (shared).
+const IEM_GAP_MS = 1000;
+const IEM_BLOCK_MIN = 15;
+let IEM_LIMIT = null;                     // { until } while backing off
+const iemFile = () => cachePath("mesonet-limit");
+function iemBlocked() {
+  const b = readJson(FileManager.local(), iemFile()), u = b ? num(b.until) : null;
+  // A time further ahead than the back-off itself (clock changed) is not trusted
+  return u !== null && u > Date.now() && u <= Date.now() + (IEM_BLOCK_MIN + 5) * 60000 ? { until: u } : null;
+}
+const IEM = { busy: 0, wait: [], memo: new Map(), last: 0 };
 async function iemSlot(fn) {
-  while (IEM.busy >= 3) await new Promise((r) => IEM.wait.push(r));
+  while (IEM.busy >= 1) await new Promise((r) => IEM.wait.push(r));
   IEM.busy++;
-  try { return await fn(); } finally { IEM.busy--; const n = IEM.wait.shift(); if (n) n(); }
+  try {
+    const gap = IEM.last + IEM_GAP_MS - Date.now();
+    if (gap > 0) await new Promise((r) => Timer.schedule(gap, false, r));
+    IEM.last = Date.now();
+    return await fn();
+  } finally { IEM.busy--; const n = IEM.wait.shift(); if (n) n(); }
 }
 function loadMos(model, id) {
   const k = `${model}-${id}`;
@@ -348,11 +366,18 @@ async function loadMos1(model, id) {
   const name = `${model === "LAV" ? "lamp" : "mos"}-${id}`;
   const get = () => iemSlot(async () => {
     if (!NET_OK()) throw new Error("no time");
+    const b = iemBlocked();
+    if (b) { IEM_LIMIT = b; throw Object.assign(new Error("Mesonet limit reached: not asked"), { limit: true }); }
     const req = new Request(`https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=${encodeURIComponent(id)}&model=${model}` +
       `&sts=${iso(Date.now() - back * 3600000)}&ets=${iso(Date.now() + 3600000)}&format=csv`);
     req.timeoutInterval = Math.min(6, NET_TIMEOUT());
     const text = await req.loadString();
     const code = req.response && num(req.response.statusCode);
+    if (code === 429) {
+      IEM_LIMIT = { until: Date.now() + IEM_BLOCK_MIN * 60000 };
+      if (!RUN_DONE) writeJson(FileManager.local(), iemFile(), { ...IEM_LIMIT, t: Date.now() });
+      throw Object.assign(new Error("HTTP 429"), { limit: true });
+    }
     if (code >= 400) throw new Error(`HTTP ${code}`);
     const d = mosCsv(text);
     if (!Array.isArray(d)) throw new Error("not the table");
@@ -360,7 +385,8 @@ async function loadMos1(model, id) {
   });
   return withCache(name, id, model === "LAV" ? 3 : 9, async () => {
     try { return await get(); }
-    catch (e) {   // one retry, if there's time for it
+    catch (e) {   // one retry, if there's time for it (never after the Mesonet's limit)
+      if (e && e.limit) throw e;
       if (remainingS() <= 6) throw e;
       await new Promise((r) => Timer.schedule(700, false, r));
       return get();

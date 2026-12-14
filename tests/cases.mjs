@@ -131,6 +131,9 @@ export const CASES = [
   // The Mesonet too slow to answer before the widget's time ends (long routes, iPad 12 Dec 2026):
   // LAMP and GFS MOS said "out of time", the rest of the widget complete
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "mesonet-slow", slowHosts: { "mesonet.agron.iastate.edu": 40000 } }),
+  // The Mesonet's limit (HTTP 429): said in the footer, no retry, and a refresh 5 min later doesn't ask it
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "mesonet-429", world: { mesonet429: true } }),
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "mesonet-429-then-5min", world: { mesonet429: true }, runs: 2, gapMin: 5 }),
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "openmeteo-backoff",
     files: { "route-cache/openmeteo-limit.json": JSON.stringify({ until: Date.parse(NOW) + 40 * 60000, reason: "Hourly API request limit exceeded. Please try again in the next hour.", t: Date.parse(NOW) - 20 * 60000 }) } }),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),
