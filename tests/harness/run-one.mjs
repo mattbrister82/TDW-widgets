@@ -146,7 +146,7 @@ const fileManager = (root) => ({
   isFileDownloaded: (p) => !(C.slowShards && /Airport Data\/gen-[^/]+\/[A-Z0-9]\.json$/.test(p)),
   downloadFileFromiCloud: async () => { if (C.slowShards) await new Promise((r) => setTimeout(r, 30000)); },
 });
-const respond = makeWorld(base, C.world || {});
+let respond = makeWorld(base, C.world || {});
 class Request {
   constructor(url) { this.url = url; this.method = "GET"; this.headers = {}; this.timeoutInterval = 60; this.response = null; }
   async _get() {
@@ -171,6 +171,8 @@ const G = {
   Location: { setAccuracyToThreeKilometers() {}, setAccuracyToHundredMeters() {}, async current() { if (!C.location) throw new Error(C.locationError || "Location services are off"); return { latitude: C.location[0], longitude: C.location[1], horizontalAccuracy: 50 }; } },
   Timer: { schedule(ms, repeats, fn) { const h = (repeats ? setInterval : setTimeout)(fn, ms); return { invalidate() { clearTimeout(h); clearInterval(h); } }; } },
   Device: { screenSize: () => new Size(430, 932), isPad: () => false, isPhone: () => true, locale: () => "en_US" },
+  // C.keychain: Keychain items present before the run (e.g. a WeatherLink key for TDW Ranch)
+  Keychain: { _k: { ...(C.keychain || {}) }, contains(k) { return k in this._k; }, get(k) { if (!(k in this._k)) throw new Error("not in Keychain"); return this._k[k]; }, set(k, v) { this._k[k] = String(v); }, remove(k) { delete this._k[k]; } },
   Alert: class { addTextField() {} addAction() {} addCancelAction() {} async presentAlert() { return -1; } async present() { return 0; } textFieldValue() { return ""; } },
   args: { widgetParameter: C.param ?? null }, config: { runsInWidget: true, widgetFamily: C.family, runsInApp: false },
   Script: { setWidget(w) { shown = w; }, complete() {} },
@@ -190,6 +192,8 @@ let crash = null;
 // C.runs: run the script this many times on the same saved files (e.g. a refresh that reuses saved
 // data); only the last run is recorded
 for (let run = 1; run <= (C.runs || 1); run++) {
+  // C.worldSecondRun: the weather options change for the later runs (e.g. the connection lost)
+  if (run > 1 && C.worldSecondRun) respond = makeWorld(base, { ...(C.world || {}), ...C.worldSecondRun });
   if (run > 1) { skip += (C.gapMin || 0) * 60000; requests.length = 0; drawings.length = 0; log.length = 0; unanswered.length = 0; shown = null; crash = null; }
   try { await new (Object.getPrototypeOf(async function () {}).constructor)("console", code)(G.console); }
   catch (e) { crash = String(e && e.stack || e).split("\n").slice(0, 3).join(" | "); }

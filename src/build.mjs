@@ -58,11 +58,14 @@ export const WIDGETS = {
   "TDW NOTAM": "widgets/notam.js",
   "Airport Directory": "widgets/directory.js",
   "Update TDW Widgets": "widgets/updater.js",
+  "TDW Ranch": "widgets/ranch.js",
 };
 // Built but deliberately not installed by Update TDW Widgets: name -> reason. Every other name in
 // WIDGETS must be in manifest.json's scripts, and every name there must be in WIDGETS, so a script
 // can't drop out of a release (or be released without being built) by accident.
-export const NOT_RELEASED = {};
+export const NOT_RELEASED = {
+  "TDW Ranch": "new (Dec 2026): waiting for the owner's first check on the phone and approval to release",
+};
 export function checkRegistries(scripts, widgets = WIDGETS, notReleased = NOT_RELEASED) {
   const errs = [];
   const listed = new Set(Array.isArray(scripts) ? scripts : []);

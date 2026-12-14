@@ -1,0 +1,50 @@
+case ranch-large-default: TDW Ranch, large, Parameter "", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://www.weatherlink.com/; refresh +10 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "🌡 MADE-UP RANCH"  {boldSystemFont 14; #FFFFFF; lines 1}
+    <spacer>
+    "Testville, TX"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 8>
+  [stack]  {centerAlignContent()}
+    "36°F"  {heavySystemFont 48; #FFFFFF; lines 1}
+    <spacer 12>
+    [stack]  {layoutVertically()}
+      "Feels 31°"  {semiboldSystemFont 14; #E2E8F0; lines 1}
+      "Humidity 60%"  {systemFont 12; #E2E8F0; lines 1}
+      "Dew point 24°"  {systemFont 12; #E2E8F0; lines 1}
+    <spacer>
+  <spacer 10>
+  [stack]
+    [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+      "Wind"  {systemFont 9; #94A3B8; lines 1}
+      "N 3 mph"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+      "from 355°"  {systemFont 9; #94A3B8; lines 1}
+    [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+      "Gust (10 min)"  {systemFont 9; #94A3B8; lines 1}
+      "9 mph"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+      "avg 3 mph"  {systemFont 9; #94A3B8; lines 1}
+  <spacer 6>
+  [stack]
+    [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+      "Rain today"  {systemFont 9; #94A3B8; lines 1}
+      "0.12 in"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+      "24 h: 0.20 in"  {systemFont 9; #94A3B8; lines 1}
+    [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+      "Rain rate"  {systemFont 9; #94A3B8; lines 1}
+      "0.00 in/h"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+      "month 1.04 in"  {systemFont 9; #94A3B8; lines 1}
+  <spacer 6>
+  [stack]
+    [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+      "Pressure"  {systemFont 9; #94A3B8; lines 1}
+      "30.12 inHg"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+      "↓ falling (3 h)"  {systemFont 9; #94A3B8; lines 1}
+    [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+      "Sun"  {systemFont 9; #94A3B8; lines 1}
+      "0 W/m² · UV 0.0"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+      "rain year 18.60 in"  {systemFont 9; #94A3B8; lines 1}
+  <spacer>
+  "Obs 7:53 PM CST (7m)"  {systemFont 10; #94A3B8; lines 1}
+  "Private station · not a METAR · Davis WeatherLink"  {systemFont 9; #94A3B8; lines 1}
+requests:
+  GET https://api.weatherlink.com/v2/current/101?api-key=test-key

@@ -86,9 +86,9 @@ test("whole build: a broken template writes nothing; a script left out of manife
   const { spawnSync } = await import("child_process");
   const BUILD = new URL("../../src/build.mjs", import.meta.url).pathname;
   const src = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-wsrc-")), root = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-wroot-"));
-  const names = Object.keys(B.WIDGETS);
+  const names = Object.keys(B.WIDGETS).filter((n) => !(n in B.NOT_RELEASED));   // the released ones
   const putT = (name, body) => { const f = path.join(src, B.WIDGETS[name]); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
-  for (const n of names) putT(n, `const NAME = ${JSON.stringify(n)};\nScript.complete();\n`);
+  for (const n of Object.keys(B.WIDGETS)) putT(n, `const NAME = ${JSON.stringify(n)};\nScript.complete();\n`);
   fs.mkdirSync(path.join(root, "scripts"));
   const manifest = (scripts) => fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "2026-12-12 #111", scripts }));
   manifest(names);
@@ -128,7 +128,8 @@ test("registries: an intentional exclusion is listed once, with its reason", () 
   assert.throws(() => B.checkRegistries(["TDW A", "TDW B", "Update TDW Widgets"], W, { "TDW B": "not ready" }), /pick one/);
   assert.throws(() => B.checkRegistries(["TDW A", "Update TDW Widgets"], W, {}), /TDW B is built/);
   assert.throws(() => B.checkRegistries(["TDW A", "TDW B", "Update TDW Widgets"], W, { "TDW C": "x" }), /NOT_RELEASED lists TDW C/);
-  assert.deepEqual(B.NOT_RELEASED, {});
+  // The real list: each unreleased script is built and says why (TDW Ranch, Dec 2026: new, not yet released)
+  for (const [n, why] of Object.entries(B.NOT_RELEASED)) { assert.ok(n in B.WIDGETS, n); assert.ok(String(why).trim().length > 10, n); }
 });
 
 test("shared code a script never uses is left out; used code, headings and odd shapes stay", () => {

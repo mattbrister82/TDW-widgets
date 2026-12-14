@@ -52,6 +52,9 @@ const c = (widget, family, param, extra = {}) => ({
   name: `${widget.replace("TDW ", "").toLowerCase()}-${family}-${(param || "default").toLowerCase().replace(/[^a-z0-9]+/g, "-")}${extra.suffix ? `-${extra.suffix}` : ""}`,
   widget, family, param, now: NOW, ...extra,
 });
+// TDW Ranch: a made-up WeatherLink key in the Keychain stand-in, and the station picked in the app
+const RANCH_KEY = { "tdw-ranch-weatherlink-key": "test-key", "tdw-ranch-weatherlink-secret": "test-secret" };
+const RANCH_PICK = { "tdw-ranch-station.json": JSON.stringify({ id: 101, name: "Made-up Ranch", place: "Testville, TX" }) };
 export const CASES = [
   c("TDW Runway", "small", ""), c("TDW Runway", "medium", ""), c("TDW Runway", "medium", "KLBB"),
   c("TDW Runway", "medium", "F21"), c("TDW Runway", "medium", "", { suffix: "offline", world: { offline: true } }),
@@ -167,4 +170,19 @@ export const CASES = [
   ...["TDW Runway medium", "TDW Large large", "TDW Perf large", "TDW TAF medium"].map((x) => { const [w1, w2, size] = x.split(" ");
     return c(`${w1} ${w2}`, size, "NEAREST", { suffix: "near-f21", files: MEMPHIS, location: [34.83, -100.62] }); }),
   c("TDW NOTAM", "medium", "NEAREST", { suffix: "dir3", files: LBB3, location: [33.7, -101.8] }),
+
+  // TDW Ranch (WeatherLink, made-up stations and readings): the station picked in the app, every size;
+  // a station named in the Parameter; Vantage field names; old, offline, saved, and refused-key runs
+  ...["small", "medium", "large"].map((f) => c("TDW Ranch", f, "", { keychain: RANCH_KEY, files: RANCH_PICK })),
+  c("TDW Ranch", "medium", "Second", { keychain: RANCH_KEY }),
+  c("TDW Ranch", "large", "", { suffix: "vantage-rain", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { console: "vantage", rain: 0.35 } } }),
+  c("TDW Ranch", "medium", "", { suffix: "stale", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { ageMin: 45 } } }),
+  c("TDW Ranch", "medium", "", { suffix: "not-reporting", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { ageMin: 60 * 24 * 30 } } }),
+  c("TDW Ranch", "small", "", { suffix: "offline-saved", keychain: RANCH_KEY, files: RANCH_PICK, runs: 2, gapMin: 30, worldSecondRun: { offline: true } }),
+  c("TDW Ranch", "small", "", { suffix: "offline-nothing-saved", keychain: RANCH_KEY, files: RANCH_PICK, world: { offline: true } }),
+  c("TDW Ranch", "medium", "", { suffix: "key-refused", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { status: 401 } } }),
+  c("TDW Ranch", "medium", "", { suffix: "rate-limited", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { status: 429 } } }),
+  c("TDW Ranch", "small", "", { suffix: "no-key" }),
+  c("TDW Ranch", "small", "", { suffix: "no-station-picked", keychain: RANCH_KEY }),
+  c("TDW Ranch", "small", "Nowhere", { keychain: RANCH_KEY }),
 ];

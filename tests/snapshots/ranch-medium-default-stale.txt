@@ -1,0 +1,32 @@
+case ranch-medium-default-stale: TDW Ranch, medium, Parameter "", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://www.weatherlink.com/; refresh +10 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "🌡 MADE-UP RANCH"  {boldSystemFont 12; #FFFFFF; lines 1}
+    <spacer>
+    "Testville, TX"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 6>
+  [stack]
+    [stack]  {layoutVertically()}
+      "36°F"  {heavySystemFont 36; #FFFFFF; lines 1}
+      "Feels 31°"  {semiboldSystemFont 11; #E2E8F0; lines 1}
+      "Hum 60% · Dew 24°"  {systemFont 10; #94A3B8; lines 1}
+    [stack]  {layoutVertically()}
+      [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+        "Wind"  {systemFont 9; #94A3B8; lines 1}
+        "N 3 mph G 9"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+        "10-min avg 3 mph"  {systemFont 9; #94A3B8; lines 1}
+      [stack]
+        [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+          "Rain 24 h"  {systemFont 9; #94A3B8; lines 1}
+          "0.20 in"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+        [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+          "Pressure"  {systemFont 9; #94A3B8; lines 1}
+          "30.12 ↓"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+          "falling"  {systemFont 9; #94A3B8; lines 1}
+  <spacer>
+  [stack]
+    "⚠️ Obs 7:15 PM CST (45m)"  {systemFont 9; #FBBF77; lines 1}
+    <spacer>
+    "Private station · not a METAR"  {systemFont 8; #94A3B8; lines 1}
+requests:
+  GET https://api.weatherlink.com/v2/current/101?api-key=test-key
