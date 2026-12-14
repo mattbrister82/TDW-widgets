@@ -355,8 +355,12 @@ function buildMedium(w, res) {
     hl ? (sinceMidnightMin(hl.first) > 60 ? `since ${timeText(hl.first)}` : `${hl.n} reading${hl.n > 1 ? "s" : ""}`) : "no reading today", RC.text, true);
   const row = right.addStack();
   row.spacing = 4;
-  tile(row, r.rain24 !== null ? "Rain 24 h" : "Rain today", inch(r.rain24 !== null ? r.rain24 : r.rainDay), null, RC.text, true);
-  tile(row, "Rain rate", r.rainRate === null ? "—" : `${r.rainRate.toFixed(2)} in/h`, null, r.rainRate ? RC.warn : RC.text, true);
+  // Each bottom tile has a second line, so the three are the same height, and the rate's unit sits
+  // on it so the number is drawn at full size (owner, 14 Dec 2026)
+  const r2 = (v) => (v === null ? "—" : v.toFixed(2));
+  if (r.rain24 !== null) tile(row, "Rain 24 h", inch(r.rain24), `today ${r2(r.rainDay)}`, RC.text, true);
+  else tile(row, "Rain today", inch(r.rainDay), r.rainMonth !== null ? `month ${r2(r.rainMonth)}` : "in", RC.text, true);
+  tile(row, "Rain rate", r2(r.rainRate), "in/h", r.rainRate ? RC.warn : RC.text, true);
   const tr = trendText(r.barTrend);
   tile(row, "Pressure", r.bar === null ? "—" : `${r.bar.toFixed(2)} ${trendArrow(tr)}`.trim(), tr || null, RC.text, true);
   w.addSpacer();
