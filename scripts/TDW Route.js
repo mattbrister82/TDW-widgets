@@ -726,6 +726,15 @@ const ANSWERED = {};
 // WX_FAIL["taf:KAMA"] / ["metar:KAMA"]: why a request got no answer this run: "rate" (too many
 // requests, HTTP 429), "http" (another server error), "bad" (unreadable reply), "timeout", "net"
 const WX_FAIL = {};
+// Fresh reports shared between the widgets on this device (owner, 13 Dec 2026): after a METAR or
+// TAF download, each station's reports are saved in "TDW Shared Weather" (this device only), and
+// another widget asking for the same station within SHARED_WX_MIN minutes uses that copy instead of
+// downloading again. Optional: with no copy (a widget installed alone, or the first to refresh) the
+// widget downloads as before. A copy is used only when it is this kind and station, saved less than
+// SHARED_WX_MIN minutes ago (never in the future), readable, and holds only that station's reports;
+// each widget then checks the reports exactly as if it had just downloaded them.
+const SHARED_WX_MIN = 5;
+
 
 // Forecast groups checked: a start time; an end after the start (when given); both within the
 // TAF's validity (1 h leeway). Malformed groups are dropped and counted (taf._badGroups), never

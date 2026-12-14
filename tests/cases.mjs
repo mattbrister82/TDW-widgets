@@ -58,6 +58,11 @@ export const CASES = [
   c("TDW Runway", "small", "NEAREST", { location: [35.2, -101.7] }),
   c("TDW TAF", "small", ""), c("TDW TAF", "medium", ""), c("TDW TAF", "large", ""), c("TDW TAF", "medium", "KLBB"),
   c("TDW TAF", "medium", "", { suffix: "offline", world: { offline: true } }),
+  // Fresh reports shared between widgets (core/net.js): a second run 1 min later uses the copy the
+  // first saved (no METAR or TAF request); 6 min later the copy is too old and it downloads again
+  c("TDW TAF", "medium", "", { suffix: "shared-1min", runs: 2, gapMin: 1 }),
+  c("TDW TAF", "medium", "", { suffix: "shared-6min", runs: 2, gapMin: 6 }),
+  c("TDW Runway", "medium", "", { suffix: "shared-1min", runs: 2, gapMin: 1 }),
   c("TDW Large", "large", ""), c("TDW Large", "large", "KLBB"), c("TDW Large", "large", "H81", { suffix: "calm", world: { wind: { dir: 0, spd: 0, gst: 0 } } }),
   c("TDW Large", "large", "", { suffix: "offline", world: { offline: true } }),
   c("TDW Large", "large", "", { suffix: "crosswind-gust", world: { wind: { dir: 270, spd: 20, gst: 35 } } }),
