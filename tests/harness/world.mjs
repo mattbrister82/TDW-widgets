@@ -158,6 +158,34 @@ export function makeWorld(nowMs, o = {}) {
       const v = NOTAM.notam[id];
       return v ? json(v) : json({ notamList: [], totalNotamCount: 0 });
     }
+    // WeatherLink v2 (TDW Ranch): made-up stations and readings, not real data. opts.wl: { status
+    // (every request answered with it), ageMin (reading age), console ("wll": WeatherLink Live field
+    // names; "vantage": WeatherLink IP / Vantage Connect names), rain (in/h now), noTemp }
+    if (u.host === "api.weatherlink.com") {
+      const w = o.wl || {};
+      if (w.status) return { status: w.status, text: w.status === 401 ? "{\"code\":\"401\",\"message\":\"bad key\"}" : "" };
+      if (p === "/v2/stations") return json({ stations: [
+        { station_id: 101, station_id_uuid: "00000000-0000-0000-0000-000000000101", station_name: "Made-up Ranch", city: "Testville", region: "TX" },
+        { station_id: 202, station_id_uuid: "00000000-0000-0000-0000-000000000202", station_name: "Second Place", city: "Elsewhere", region: "NM" }] });
+      const m = p.match(/^\/v2\/current\/(\d+)$/);
+      if (!m) return null;
+      const id = Number(m[1]);
+      if (![101, 202].includes(id)) return { status: 404, text: "" };
+      const ts = NOW - (w.ageMin ?? 7) * 60;
+      const t = w.noTemp ? null : (id === 101 ? 36.4 : 61.0);
+      const iss = w.console === "vantage"
+        ? { ts, temp_out: t, hum_out: 60, dew_point: 23.8, wind_speed: 3, wind_dir: 355, wind_gust_10_min: 9, wind_speed_10_min_avg: 2.6,
+            rain_day_in: 0.12, rain_rate_in: w.rain || 0, rain_month_in: 1.04, rain_year_in: 18.6, bar: 30.12, bar_trend: -20, wind_chill: t === null ? null : t - 5, heat_index: t, uv: 0, solar_rad: 0, temp_in: 70.2, hum_in: 35 }
+        : { ts, temp: t, hum: 60, dew_point: 23.8, thw_index: t === null ? null : t - 5.2, heat_index: t, wind_chill: t === null ? null : t - 5.2, wind_speed_last: 3, wind_dir_last: 355,
+            wind_speed_avg_last_10_min: 2.6, wind_speed_hi_last_10_min: 9, rainfall_daily_in: 0.12, rainfall_last_24_hr_in: 0.2,
+            rain_rate_last_in: w.rain || 0, rainfall_monthly_in: 1.04, rainfall_year_in: 18.6, solar_rad: 0, uv_index: 0 };
+      const sensors = w.console === "vantage"
+        ? [{ lsid: 1, sensor_type: 45, data_structure_type: 2, data: [iss] }]
+        : [{ lsid: 1, sensor_type: 43, data_structure_type: 10, data: [iss] },
+           { lsid: 2, sensor_type: 242, data_structure_type: 12, data: [{ ts, bar_sea_level: 30.12, bar_trend: -0.031, bar_absolute: 26.4 }] },
+           { lsid: 3, sensor_type: 243, data_structure_type: 12, data: [{ ts, temp_in: 70.2, hum_in: 35, dew_point_in: 41 }] }];
+      return json({ station_id: id, sensors, generated_at: NOW });
+    }
     if (u.host === "tfr.faa.gov") {
       if (p.includes("getTfrList")) return json(NOTAM.tfr_list);
       const id = (p.match(/detail_(\d+)_(\d+)/) || []).slice(1).join("/");

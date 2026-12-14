@@ -1,0 +1,8 @@
+case ranch-small-default-no-key: TDW Ranch, small, Parameter "", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://www.weatherlink.com/; refresh +5 min; setPadding(14,14,14,14)}
+  "🌡 TDW RANCH"  {boldSystemFont 11; #94A3B8; lines 1}
+  <spacer 8>
+  "⚠️ Run TDW Ranch in the Scriptable app once to enter your WeatherLink API key"  {systemFont 11; #FBBF77; lines 4}
+  <spacer>
+  "Private station · not a METAR"  {systemFont 8; #94A3B8; lines 1}
+requests:
