@@ -227,15 +227,36 @@ async function getReading() {
   const live = c.data ? readingFrom(c.data) : null;
   if (usable(live)) {
     writeJson(savedFile(station.id), { station, reading: live, t: Date.now() });
-    return { station, reading: live, saved: false };
+    return { station, reading: live, saved: false, hilo: hiLo(station.id, live) };
   }
   const why = c.fail ? FAIL_TEXT[c.fail] : "WeatherLink returned no current reading for this station";
   // Key refused or no access: said, never covered by an old reading
   if (c.fail === "auth" || c.fail === "access" || c.fail === "nostation") return { error: why, station };
   const sv = readJson(savedFile(station.id));
-  if (sv && usable(sv.reading) && ageMin(sv.reading.ts) <= SAVED_MAX_HOURS * 60) return { station, reading: sv.reading, saved: true, why };
+  if (sv && usable(sv.reading) && ageMin(sv.reading.ts) <= SAVED_MAX_HOURS * 60) return { station, reading: sv.reading, saved: true, why, hilo: hiLo(station.id, null) };
   return { error: why, station };
 }
+
+// Today's high and low (owner, 14 Dec 2026). WeatherLink's v2 API gives no daily high/low (Davis
+// retired those records; the day's history needs a Pro+ subscription), so they're kept from the
+// readings this device receives: each live temperature updates the day's high and low, and the
+// count starts over at local midnight (by the reading's own time). Readings come every 15 minutes at
+// best and only when iOS refreshes the widget, so a short peak can be missed: shown as "from N
+// readings" (and "since" the first one when that was well after midnight), never as the station's
+// own high/low. { hi, lo, n, first } or null (no reading today).
+const dayKey = (sec) => { const d = new Date(sec * 1000); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+function hiLo(id, r) {
+  const name = `tdw-ranch-hilo-${id}.json`, today = dayKey(Date.now() / 1000);
+  let h = readJson(name);
+  if (!h || h.day !== today || !Number.isFinite(num(h.hi)) || !Number.isFinite(num(h.lo)) || !Array.isArray(h.seen)) h = null;
+  if (r && r.temp !== null && num(r.ts) !== null && dayKey(r.ts) === today && !(h && h.seen.includes(r.ts))) {
+    h = h ? { ...h, hi: Math.max(h.hi, r.temp), lo: Math.min(h.lo, r.temp), seen: [...h.seen, r.ts].slice(-200), first: Math.min(h.first, r.ts) }
+      : { day: today, hi: r.temp, lo: r.temp, seen: [r.ts], first: r.ts };
+    writeJson(name, h);
+  }
+  return h ? { hi: h.hi, lo: h.lo, n: h.seen.length, first: h.first } : null;
+}
+const sinceMidnightMin = (sec) => { const d = new Date(sec * 1000); return d.getHours() * 60 + d.getMinutes(); };
 
 // ---------- Widget ----------
 function addText(stack, str, size, weight, color, minScale = 0.7) {
@@ -286,15 +307,20 @@ function buildSmall(w, res) {
   addText(w, a.text, 9, "", a.color, 0.6);
 }
 
-function tile(stack, label, value, sub, color = RC.text) {
+// wide: each line in a row with a spacer after it, so tiles side by side share the row's full width
+function tile(stack, label, value, sub, color = RC.text, wide = false) {
   const t = stack.addStack();
   t.layoutVertically();
   t.setPadding(5, 8, 5, 8);
   t.cornerRadius = 8;
   t.backgroundColor = RC.tile;
-  addText(t, label, 9, "", RC.label);
-  addText(t, value, 13, "semi", color, 0.6);
-  if (sub) addText(t, sub, 9, "", RC.label, 0.6);
+  const line = (str, size, weight, col, ms) => {
+    if (!wide) return addText(t, str, size, weight, col, ms);
+    const l = t.addStack(); addText(l, str, size, weight, col, ms); l.addSpacer();
+  };
+  line(label, 9, "", RC.label);
+  line(value, 13, "semi", color, 0.6);
+  if (sub) line(sub, 9, "", RC.label, 0.6);
   return t;
 }
 function header(w, res, size) {
@@ -319,12 +345,20 @@ function buildMedium(w, res) {
   const right = body.addStack();
   right.layoutVertically();
   right.spacing = 4;
-  tile(right, "Wind", windText(r), r.wavg10 !== null ? `10-min avg ${Math.round(r.wavg10)} mph` : null);
+  // Two rows across the full width (owner, 14 Dec 2026): wind and today's high/low; rain, rain rate
+  // and pressure
+  const top = right.addStack();
+  top.spacing = 4;
+  tile(top, "Wind", windText(r), r.wavg10 !== null ? `10-min avg ${Math.round(r.wavg10)} mph` : null, RC.text, true);
+  const hl = res.hilo;
+  tile(top, "Today hi / lo", hl ? `${deg(hl.hi)} / ${deg(hl.lo)}` : "—",
+    hl ? (sinceMidnightMin(hl.first) > 60 ? `since ${timeText(hl.first)}` : `${hl.n} reading${hl.n > 1 ? "s" : ""}`) : "no reading today", RC.text, true);
   const row = right.addStack();
   row.spacing = 4;
-  tile(row, r.rain24 !== null ? "Rain 24 h" : "Rain today", inch(r.rain24 !== null ? r.rain24 : r.rainDay), r.rainRate ? `${r.rainRate.toFixed(2)} in/h now` : null, r.rainRate ? RC.warn : RC.text);
+  tile(row, r.rain24 !== null ? "Rain 24 h" : "Rain today", inch(r.rain24 !== null ? r.rain24 : r.rainDay), null, RC.text, true);
+  tile(row, "Rain rate", r.rainRate === null ? "—" : `${r.rainRate.toFixed(2)} in/h`, null, r.rainRate ? RC.warn : RC.text, true);
   const tr = trendText(r.barTrend);
-  tile(row, "Pressure", r.bar === null ? "—" : `${r.bar.toFixed(2)} ${trendArrow(tr)}`.trim(), tr || null);
+  tile(row, "Pressure", r.bar === null ? "—" : `${r.bar.toFixed(2)} ${trendArrow(tr)}`.trim(), tr || null, RC.text, true);
   w.addSpacer();
   const f = w.addStack();
   const a = ageLine(res, true);

@@ -45,8 +45,8 @@
     },
     "TDW Ranch": {
       "path": "scripts/TDW Ranch.js",
-      "bytes": 25449,
-      "sha256": "aed76a708aa165a46650953dbfa996226f881abd5c5c257942b05b56992afe45"
+      "bytes": 27910,
+      "sha256": "27600f027ec583df82d5c0924c8a763923c713ccb455fc7939224b97c9d052da"
     },
     "Airport Directory": {
       "path": "scripts/Airport Directory.js",
