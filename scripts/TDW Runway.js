@@ -1536,10 +1536,20 @@ function widgetSize() {
 // BEST_CAUTION: set by the widget when the weather or headings aren't fully reliable (backup or
 // cached weather, approximate headings): the best runway is then amber, not green.
 let BEST_CAUTION = false;
-function addGrid(w, list, maxLines = 2) {
+// Calm wind (owner, 14 Dec 2026): the runways are still listed, none marked best (no star, no
+// color), each saying "Calm" and "no pref" in place of its headwind and crosswind.
+// The runway ends as a list for addGrid, every one marked calm
+const calmList = () => SITE.runways.map((r, i) => ({ ...r, _i: i, hw: 0, hwRaw: 0, xw: 0, side: "", calm: true }));
+// The runways (both ends, "17/35"), paved first, for the small widget
+const calmPairs = () => {
+  const out = [];
+  for (let i = 0; i + 1 < SITE.runways.length; i += 2) out.push({ id: `${SITE.runways[i].id}/${SITE.runways[i + 1].id}`, surf: SITE.runways[i].surf, calm: true });
+  return out.sort(pavedFirst);
+};
+function addGrid(w, list, maxLines = 2, noBest = false) {
   const bySlot = {};
   list.forEach((r) => (bySlot[r._i] = r));     // by position, so same-named runways stay separate
-  const bestI = list[0]._i;
+  const bestI = noBest ? -1 : list[0]._i;
   const pairs = [];
   for (let i = 0; i + 1 < SITE.runways.length; i += 2) pairs.push([i, i + 1]);
   // More runways than lines: the best runway's pair always shows, then paved before
@@ -1585,6 +1595,13 @@ function addRow(w, rwy, best) {
   col.layoutVertically();
   const sub = best ? (caution ? C.cautionText : C.bestText) : C.rowText;
 
+  if (rwy.calm) {                              // calm: no headwind or crosswind to give, no preference
+    for (const s of ["Calm", "no pref"]) {
+      const r0 = col.addStack(); r0.addSpacer();
+      const t0 = r0.addText(s); t0.font = Font.semiboldSystemFont(10); t0.textColor = C.rowText; t0.lineLimit = 1; t0.minimumScaleFactor = 0.7;
+    }
+    return;
+  }
   const tail = rwy.hw < 0 || rwy.gtw || rwy.vtw;
   let hwLabel = rwy.hw >= 0 ? `HW ${rwy.hw}` : `TW ${Math.abs(rwy.hw)}`;
   // Gust tailwind: added after the sustained value (a headwind stays shown): "HW 3 · gust TW 5".
@@ -1657,6 +1674,18 @@ function buildWidget(metar, stale, newer = null) {
     t.font = Font.semiboldSystemFont(12);
     t.textColor = C.warn;
     t.lineLimit = 2;
+  } else if (ranked.mode === "calm" && SITE.runways.length >= 2) {
+    // Calm (owner, 14 Dec 2026): the runways listed, none suggested; medium says so above them
+    if (widgetSize() === "medium") {
+      const t = w.addText("Calm · no wind preference");
+      t.font = Font.semiboldSystemFont(12); t.textColor = C.white; t.lineLimit = 1; t.minimumScaleFactor = 0.8;
+      w.addSpacer(4);
+      addGrid(w, calmList(), 2, true);
+    } else {
+      const ps = calmPairs();
+      addRow(w, ps[0], false);
+      if (ps[1]) { w.addSpacer(6); addRow(w, ps[1], false); }
+    }
   } else if (ranked.mode !== "wind") {
     // Calm, variable, direction missing or variation unknown: no runway is ranked. Where the
     // wind could come from any direction, crosswind/tailwind could be up to the full wind/gust.
