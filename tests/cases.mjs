@@ -148,6 +148,8 @@ export const CASES = [
   // A TFR with no map area: its count leads the TFR result (owner, 13 Dec 2026)
   c("TDW NOTAM", "large", "", { suffix: "tfr-unmapped", world: { tfrUnmappedOnly: true } }),
   c("TDW NOTAM", "large", "", { suffix: "mil-wording", world: { notamMil: true } }),
+  // No lighting or fuel NOTAMs: each empty category on one line, name and result (review, 14 Dec 2026)
+  c("TDW NOTAM", "large", "", { suffix: "no-lgt-fuel", world: { notamDrop: ["12/003", "12/004"] } }),
   // Small Runway with a long runway name (KAPA 17L/R): smaller text, whole name and marker
   c("TDW Runway", "small", "KAPA", {}),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),

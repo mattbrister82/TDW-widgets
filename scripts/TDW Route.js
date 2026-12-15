@@ -2980,6 +2980,18 @@ function label(dc, str, x, y, size, color, align = "left", w = 200) {
   else if (align === "right") { dc.setTextAlignedRight(); dc.drawTextInRect(str, new Rect(x - w, y, w, size + 6)); }
   else { dc.setTextAlignedLeft(); dc.drawTextInRect(str, new Rect(x, y, w, size + 6)); }
 }
+// Why a guidance row (lamp, mos, nws) has no data at any station, or "" when some station has it.
+// LAMP and MOS are asked for the named airports only (the other stations stay dark by design).
+function emptyGuideWhy(k, stations) {
+  if (stations.some((st) => st.guide && st.guide[k])) return "";
+  if (!stations.some((st) => !st.none)) return "";
+  const states = Object.keys(SOURCES).filter((n) => n.startsWith(k + "-") || n === k).map((n) => SOURCES[n]);
+  const busy = k !== "nws" && typeof IEM_LIMIT !== "undefined" && IEM_LIMIT;
+  return busy ? `not loaded · Mesonet busy until ${clockText(IEM_LIMIT.until)}`
+    : states.includes("time") ? "not loaded · out of time"
+    : states.includes("failed") || !states.length ? "not loaded"
+    : "none for these airports at your passing times";       // answered, but nothing at those times
+}
 function drawRoute(ctx) {
   const { D, prof, fine, mpts, model, terrain, hazards, topFt, stations, frz } = ctx;
   const dc = new DrawContext();
@@ -3133,6 +3145,10 @@ function drawRoute(ctx) {
       if (g && g.sky && x1 - x0 > 40) label(dc, g.sky, (x0 + x1) / 2, y - 2, 11, R.white, "center", x1 - x0);
       if (k === "lamp" && g && g.lp >= 20 && x1 - x0 > 16) label(dc, x1 - x0 > 50 ? `⚡${g.lp}%` : "⚡", (x0 + x1) / 2, y - 2, 11, R.white, "center", x1 - x0);
     }
+    // A guidance row with nothing in it says why, in the row itself (review, 14 Dec 2026): an empty row
+    // is never read as a quiet forecast
+    const why = k !== "metar" && emptyGuideWhy(k, stations);
+    if (why) label(dc, why, (SX0 + SX1) / 2, y - 2, 11, R.warn, "center", SX1 - SX0);
   });
   // Times: departure, arrival
   label(dc, ctx.depText, SX0, STRIP_Y + STRIP_H + 73, 15, R.label, "left", 260);

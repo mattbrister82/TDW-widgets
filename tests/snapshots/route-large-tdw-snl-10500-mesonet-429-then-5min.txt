@@ -6,7 +6,7 @@ case route-large-tdw-snl-10500-mesonet-429-then-5min: TDW Route, large, Paramete
     <spacer>
     "ETE 1:14"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 951 calls, sha1 9f9f90a0713b>  {size 336x210.99}
+  <image drawing #1: 959 calls, sha1 aace24a63922>  {size 336x210.99}
   <spacer 3>
   "10,500: TW 30 kt avg · OAT -10/-10°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~23 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -18,7 +18,7 @@ case route-large-tdw-snl-10500-mesonet-429-then-5min: TDW Route, large, Paramete
   <spacer>
   "⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after 8:15 PM. ⚠️ didn't load: LAMP, GFS MOS."  {semiboldSystemFont 9; #FBBF77; lines 2}
   "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS (named airports)/NWS (each reused while current, 10 min–3 h; this refresh reused copies up to 5 min old) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
-drawing #1: 951 calls, sha1 9f9f90a0713b
+drawing #1: 959 calls, sha1 aace24a63922
   text "SFC"
   text "5k"
   text "10k"
@@ -43,7 +43,9 @@ drawing #1: 951 calls, sha1 9f9f90a0713b
   text "TAF"
   text "METAR"
   text "LAMP"
+  text "not loaded · Mesonet busy until 8:15 PM"
   text "MOS"
+  text "not loaded · Mesonet busy until 8:15 PM"
   text "NWS"
   text "BKN"
   text "BKN"

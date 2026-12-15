@@ -1525,14 +1525,18 @@ function buildLarge(w, ctx) {
     const place = where || named;
     if (lead) txt(top, place ? `${place} ${lead.head.replace(/^(RUNWAY|TAXIWAY) /, "")}` : lead.head, 11, "bold", sevColor(lead.sev));
     else txt(top, cat === "tfr" ? `TFRs within ${TFR_RADIUS_NM} nm` : CATS[cat].label, 10, "", COL.label);
-    top.addSpacer();
+    // A category with nothing found: its result on the same line as its name (review, 14 Dec 2026), so
+    // the boxes that do have NOTAMs keep room for their details (a closure's conditions)
+    if (list.length) top.addSpacer();
     if (list.length > 1) txt(top, `+${list.length - 1} more`, 10, "", COL.label);
     if (!list.length) {
+      top.centerAlignContent();
+      top.addSpacer(6);
       // Green only when that source is current and complete
       // TFRs with no map area: their count leads the result (owner, 13 Dec 2026, option B), so "none
       // mapped" never reads as "none"
       const un = cat === "tfr" ? ctx.tfr.unmapped || 0 : 0;
-      const what = cat === "tfr" ? (un ? `${un} unmapped · none mapped within ${TFR_RADIUS_NM} nm` : `No mapped TFRs found within ${TFR_RADIUS_NM} nm`) : cat === "nav" ? "No navaid, weather or radio NOTAMs found" : `No ${CATS[cat].label.toLowerCase()} NOTAMs found`;
+      const what = cat === "tfr" ? (un ? `${un} unmapped · none mapped within ${TFR_RADIUS_NM} nm` : `No mapped TFRs found within ${TFR_RADIUS_NM} nm`) : "No NOTAMs found";   // the category's name is beside it
       // Green only when the whole check is complete; otherwise neutral gray (own source fine) or amber
       const ok = cat === "tfr" ? tfrCovered(ctx) : srcOk(src);
       const allGood = allOk(ctx);
@@ -1540,7 +1544,8 @@ function buildLarge(w, ctx) {
       const qual = cat === "tfr" && srcOk(src) ? what
         : src.state === "unavailable" ? (cat === "tfr" ? "TFR check unavailable" : "NOTAMs unavailable")
         : src.state === "cached" || (src.cached && src.state === "current") ? `${what} (cached)` : `${what} (partial data)`;
-      txt(box, ok ? what : qual, 12, "semi", ok ? (allGood ? COL.green : COL.text) : COL.orange);
+      txt(top, ok ? what : qual, 12, "semi", ok ? (allGood ? COL.green : COL.text) : COL.orange);
+      top.addSpacer();
     } else {
       const it = list[0];
       // The details without what the heading already says ("RWY 05/23", "closed")

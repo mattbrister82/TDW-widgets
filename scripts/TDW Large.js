@@ -2714,6 +2714,13 @@ function buildLarge(taf, tafStale, wx) {
   // "rptd VFR": the METAR says VFR but its sky or visibility is missing, so it isn't confirmed (N/A)
   const b2 = badge.addStack(); b2.addSpacer();
   txt(b2, obs ? (obs.rptdCat ? "rptd VFR" : "Observed") : shown ? "Forecast" : "no obs", 10, "semi", obs && obs.rptdCat ? WARN : SOFT); b2.addSpacer();
+  // The observation's age right under "Observed" (review, 14 Dec 2026), amber past METAR_OLD_MINUTES;
+  // the METAR line at the bottom still gives its time
+  if (obs && obs.time) {
+    const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
+    const b3 = badge.addStack(); b3.addSpacer();
+    txt(b3, `${ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`} old`, 10, "semi", ageM > METAR_OLD_MINUTES ? WARN : SOFT); b3.addSpacer();
+  }
   top.addSpacer(10);
   const info = top.addStack();
   info.layoutVertically();

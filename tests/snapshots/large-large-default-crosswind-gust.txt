@@ -10,6 +10,10 @@ case large-large-default-crosswind-gust: TDW Large, large, Parameter "", at 2026
         <spacer>
         "Observed"  {semiboldSystemFont 10; #FFFFFF@0.82; lines 1}
         <spacer>
+      [stack]
+        <spacer>
+        "17m old"  {semiboldSystemFont 10; #FFFFFF@0.82; lines 1}
+        <spacer>
     <spacer 10>
     [stack]  {layoutVertically()}
       [stack]
