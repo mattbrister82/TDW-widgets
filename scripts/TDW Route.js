@@ -2013,7 +2013,6 @@ async function getJSON(url, tmo) {
   req.timeoutInterval = tmo ? Math.min(tmo, NET_TIMEOUT()) : NET_TIMEOUT();
   // aviationweather.gov asks for a custom user agent (requests without one can be filtered out)
   req.headers = { "User-Agent": "TDW Widgets (Scriptable; personal use)" };
-  // "Nothing to report" can come back empty (no list at all): that's an answer, an empty list
   const text = await req.loadString();
   const code = req.response && num(req.response.statusCode);
   if (om && code === 429) {
@@ -2029,7 +2028,11 @@ async function getJSON(url, tmo) {
     throw new Error(`HTTP 429${reason ? ` (${reason})` : ""}`);
   }
   if (code !== null && code >= 400) throw new Error(`HTTP ${code}`);
-  if (!String(text || "").trim()) return [];
+  // "Nothing to report" is HTTP 204 (aviationweather.gov: a valid request with no data): an answer, an
+  // empty list. Any other reply must be JSON (review of #125, Dec 2026): a blank HTTP 200 had been
+  // read as an empty list, i.e. as "no CWAs", when nothing was actually said
+  if (code === 204) return [];
+  if (!String(text || "").trim()) throw new Error(`empty reply (HTTP ${code ?? "?"})`);
   return JSON.parse(text);
 }
 
@@ -3400,7 +3403,16 @@ try {
   // Weather stations in the corridor, spread along the route; departure and destination always.
   // Picked as soon as the station list is in (only the route's shape is needed), so their LAMP, MOS
   // and NWS requests start then, alongside the model and terrain (owner, 12 Dec 2026)
+  // The same station answer always gives the same picks: worked out once and reused (review of #125,
+  // Dec 2026: early guidance requests and the strip had each worked them out)
+  let PICKED = null;
   const pickStations = (sta) => {
+    if (PICKED && PICKED.sta === sta) return PICKED.list.map((x) => ({ ...x }));
+    const list = pickStations1(sta);
+    PICKED = { sta, list };
+    return list.map((x) => ({ ...x }));
+  };
+  const pickStations1 = (sta) => {
     const byId = {};
     for (const m of sta.metars) if (m && /^[A-Z0-9]{3,4}$/.test(String(m.icaoId || "")) && posOk(m.lat, m.lon) && usableAge(m, OBS_MAX_AGE_MINUTES)) {
       const o = byId[m.icaoId] = byId[m.icaoId] || { id: m.icaoId, lat: num(m.lat), lon: num(m.lon) };
@@ -3495,12 +3507,15 @@ try {
   // The corridor's highest sample near each point (centerline, and the side samples within one
   // sampling step); centerline unknown: unknown (never 0). terrain = the centerline (drawn).
   const sideVals = terrain ? sideAll || side.map(() => null) : null;   // unknown sides counted
-  const corridorMax = (i) => {
+  // Worked out once for every point (review of #125, Dec 2026: it had been worked out twice, each time
+  // scanning every side sample), and used for both the descent floor and the points' groundMax
+  const corrMax = fine.map((_, i) => {
     if (!terrain || terrain[i] === null) return null;
     let m = terrain[i];
     sideIdx.forEach((j, k) => { if (Math.abs(j - i) <= sideEvery && sideVals) for (const v of [sideVals[2 * k], sideVals[2 * k + 1]]) if (v !== null && v !== undefined) m = Math.max(m, v); });
     return m;
-  };
+  });
+  const corridorMax = (i) => corrMax[i];
   const env = model ? (s, ms, ind) => { const m = wxAt(model, mpts, s, ms, ind, groundAt(s)); return m ? { wind: m.wind, oat: m.t } : null; } : () => null;
   // Descent floor (owner, 10 Dec 2026): the descent stays at least DESCENT_CLEAR_FT above the corridor's
   // highest sample (as true altitude: colder than standard counted, from the model temperature

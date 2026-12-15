@@ -173,6 +173,14 @@ test("shared code a script never uses is left out; used code, headings and odd s
   assert.ok(!inv.includes("const FX"), "a function expression that isn't invoked still goes");
   const ran = {}; new Function("globalThis", inv)(ran);
   assert.equal(ran.RAN, 11, "both initializers ran");
+  // Review of #125 (Dec 2026): an assignment inside an array or object literal is kept, and runs
+  put("core/assign.js", ["const ignored = [state.enabled = true];", "const IG2 = { a: (state.n = 3) };", "const IG3 = { n: state.k++ };",
+    "const SAFE = { a: 1, b: [2, -3], c: null };", ""].join("\n"));
+  const asg = B.buildTemplate(tpl("prune5", '//@include {"file": "core/assign.js"}\n'));
+  for (const kept of ["const ignored = [state.enabled = true];", "const IG2", "const IG3"]) assert.ok(asg.includes(kept), `${kept} kept`);
+  assert.ok(!asg.includes("const SAFE"), "a plain literal still goes");
+  const st = { k: 0 }; new Function("state", asg)(st);
+  assert.equal(st.enabled, true, "the assignment ran"); assert.equal(st.k, 1);
   // Unused code in a widget's own files is never removed by the build (it's deleted in src/)
   put("widgets/own/part.js", "function MINE2() {}\n");
   const own = B.buildTemplate(tpl("prune2", '//@include {"file": "widgets/own/part.js"}\n'));

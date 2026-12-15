@@ -9,5 +9,6 @@ keychain:
   tdw-ranch-weatherlink-secret
 files:
   tdw-ranch-station.json {"id":101,"name":"Made-up Ranch","place":"Testville, TX"}
+request count: 1
 requests:
   GET https://api.weatherlink.com/v2/stations?api-key=test-key

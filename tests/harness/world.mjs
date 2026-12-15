@@ -130,7 +130,9 @@ export function makeWorld(nowMs, o = {}) {
       if (p.endsWith("/gairmet")) { const f = Number(q.get("fore") || 0) / 3, h = q.get("hazard");
         return json((h ? gair[h] || [] : Object.values(gair).flat()).filter((g) => g.validTime === vtime(f))); }
       if (p.endsWith("/airsigmet")) return json([]);
-      if (p.endsWith("/cwa")) return { status: 200, text: "" };
+      // No CWAs: HTTP 204, as aviationweather.gov answers a valid request with no data (a blank 200 is
+      // not an answer: review of #125); opts.cwaBlank200 gives the blank 200
+      if (p.endsWith("/cwa")) return o.cwaBlank200 ? { status: 200, text: " " } : { status: 204, text: "" };
       if (p.endsWith("/pirep")) return json(pireps);
       return null;
     }
