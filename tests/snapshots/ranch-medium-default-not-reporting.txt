@@ -40,12 +40,18 @@ case ranch-medium-default-not-reporting: TDW Ranch, medium, Parameter "", at 202
           [stack]
             "0.20 in"  {semiboldSystemFont 13; #E2E8F0; lines 1}
             <spacer>
+          [stack]
+            "today 0.12"  {systemFont 9; #94A3B8; lines 1}
+            <spacer>
         [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
           [stack]
             "Rain rate"  {systemFont 9; #94A3B8; lines 1}
             <spacer>
           [stack]
-            "0.00 in/h"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+            "0.00"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+            <spacer>
+          [stack]
+            "in/h"  {systemFont 9; #94A3B8; lines 1}
             <spacer>
         [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
           [stack]
