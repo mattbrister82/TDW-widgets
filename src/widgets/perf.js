@@ -145,7 +145,8 @@ function chips(w, ctx) {
   // Density altitude: supplemental only (the tables use pressure altitude and OAT). "~" = estimated:
   // backup or cached weather, approximate field elevation, or no dewpoint (no humidity correction)
   const daApprox = SITE.elevApprox || ctx.m._source !== STATION || ctx.stale || num(ctx.m.dewp) === null;
-  const da = ctx.ev.da;
+  // Rounded to 10 ft for display, as TDW Runway and Large show it (an estimate, never to the foot)
+  const da = Number.isFinite(ctx.ev.da) ? Math.round(ctx.ev.da / 10) * 10 : ctx.ev.da;
   chip("DA", Number.isFinite(da) ? `${daApprox ? "~" : ""}${ft(da)}` : "—", Number.isFinite(da) && da >= 6000 ? COL.orangeT : COL.white);
 }
 

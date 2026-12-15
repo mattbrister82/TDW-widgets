@@ -26,7 +26,7 @@ case perf-large-kapa-roll-decl-toda-under-tora: TDW Perf, large, Parameter "KAPA
     [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
       [stack]  {layoutVertically()}
         "DA"  {systemFont 10; #94A3B8; lines 1}
-        "5,837′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+        "5,840′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
   <spacer 8>
   [stack]  {bg #EF4444@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
