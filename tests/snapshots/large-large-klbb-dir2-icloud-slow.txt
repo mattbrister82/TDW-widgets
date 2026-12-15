@@ -10,6 +10,10 @@ case large-large-klbb-dir2-icloud-slow: TDW Large, large, Parameter "KLBB", at 2
         <spacer>
         "Observed"  {semiboldSystemFont 10; #FFFFFF@0.82; lines 1}
         <spacer>
+      [stack]
+        <spacer>
+        "17m old"  {semiboldSystemFont 10; #FFFFFF@0.82; lines 1}
+        <spacer>
     <spacer 10>
     [stack]  {layoutVertically()}
       [stack]

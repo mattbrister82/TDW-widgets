@@ -171,6 +171,8 @@ export function makeWorld(nowMs, o = {}) {
       if (o.notamMil && v) return json({ ...v, notamList: v.notamList.map((n) =>
         n.notamNumber === "12/001" ? { ...n, traditionalMessageFrom4thWord: "TRADEWIND MUNI: RWY 05/23 CLSD 2612031400-2612051800" }
         : n.notamNumber === "12/002" ? { ...n, traditionalMessageFrom4thWord: "TRADEWIND MUNI: MIL TAXIWAY BETWEEN TWY C AND RWY 17/35 CLSD" } : n) });
+      // opts.notamDrop: these NOTAM numbers left out (e.g. no lighting or fuel NOTAMs)
+      if (o.notamDrop && v) { const l = v.notamList.filter((n) => !o.notamDrop.includes(n.notamNumber)); return json({ ...v, notamList: l, totalNotamCount: l.length, endRecordCount: l.length }); }
       return v ? json(v) : json({ notamList: [], totalNotamCount: 0 });
     }
     // WeatherLink v2 (TDW Ranch): made-up stations and readings, not real data. opts.wl: { status

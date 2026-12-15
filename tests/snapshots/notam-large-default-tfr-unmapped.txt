@@ -48,10 +48,11 @@ case notam-large-default-tfr-unmapped: TDW NOTAM, large, Parameter "", at 2026-1
   <spacer 4>
   [stack]  {bg #FFFFFF@0.08; setPadding(5,9,5,9)}
     [stack]  {layoutVertically()}
-      [stack]
+      [stack]  {centerAlignContent()}
         "TFRs within 50 nm"  {systemFont 10; #94A3B8; lines 1}
+        <spacer 6>
+        "1 unmapped · none mapped within 50 nm"  {semiboldSystemFont 12; #FBBF77; lines 1}
         <spacer>
-      "1 unmapped · none mapped within 50 nm"  {semiboldSystemFont 12; #FBBF77; lines 1}
       "Unmapped: 6/1207 TX"  {systemFont 9; #FBBF77; lines 1}
     <spacer>
   <spacer 4>

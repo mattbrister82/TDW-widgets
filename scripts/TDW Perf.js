@@ -1864,7 +1864,10 @@ function bestCard(w, ctx, compact) {
   // TORA / TODA / LDA named (TODA only when it differs from TORA); one figure only when all equal
   const dist = e.lda !== e.tora || e.toda !== e.tora
     ? `TORA ${ft(e.tora)}${e.toda !== e.tora ? ` · TODA ${ft(e.toda)}` : ""} · LDA ${ft(e.lda)}` : `TORA/LDA ${ft(e.tora)}`;
-  txt(top, `${dist}${surfNote(e)} · ${windText(e)}${slope}`, 10, "", e.xwOk ? COL.text : COL.redT);
+  // On their own line under the runway name (review, 14 Dec 2026: beside it they were cut off), with
+  // the doubts about them right below
+  card.addSpacer(2);
+  txt(card, `${dist}${surfNote(e)} · ${windText(e)}${slope}`, 11, "", e.xwOk ? COL.text : COL.redT);
   // Doubts about the runway distances just shown, said right under them in orange (owner, 13 Dec
   // 2026, option A); the footer notes still say them too
   const doubt = rwyDoubt(e);

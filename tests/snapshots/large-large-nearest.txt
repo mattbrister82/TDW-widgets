@@ -10,6 +10,10 @@ case large-large-nearest: TDW Large, large, Parameter "NEAREST", at 2026-12-04T0
         <spacer>
         "Observed"  {semiboldSystemFont 10; #FFFFFF@0.82; lines 1}
         <spacer>
+      [stack]
+        <spacer>
+        "17m old"  {semiboldSystemFont 10; #FFFFFF@0.82; lines 1}
+        <spacer>
     <spacer 10>
     [stack]  {layoutVertically()}
       [stack]
