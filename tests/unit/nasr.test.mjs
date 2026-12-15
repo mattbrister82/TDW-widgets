@@ -12,7 +12,7 @@ const RWY_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "ARPT_ID", "RWY_ID", "RW
 const END_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "ARPT_ID", "RWY_ID", "RWY_END_ID", "TRUE_ALIGNMENT", "LAT_DECIMAL", "LONG_DECIMAL",
   "RWY_END_ELEV", "DISPLACED_THR_LEN", "TKOF_RUN_AVBL", "TKOF_DIST_AVBL", "ACLT_STOP_DIST_AVBL", "LNDG_DIST_AVBL"];
 // APT_RMK.csv: column names as expected (not yet seen in a real file; the job checks them)
-const RMK_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "ARPT_ID", "REMARK"];
+const RMK_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "ARPT_ID", "TAB_NAME", "REF_COL_NAME", "ELEMENT", "REMARK"];
 const EFF = "2026/11/26";
 const csv = (h, rows) => [h.join(","), ...rows.map((o) => h.map((c) => {
   const v = o[c] ?? "";
@@ -30,7 +30,7 @@ function airport(site, id, extra = {}) {
   return { b: [base({ SITE_NO: site, ARPT_ID: id, ...extra.b })],
     r: [rwy({ SITE_NO: site, ARPT_ID: id, ...T, ...extra.r })],
     e: [end({ SITE_NO: site, ARPT_ID: id, RWY_END_ID: "17", ...T, ...extra.e17 }), end({ SITE_NO: site, ARPT_ID: id, RWY_END_ID: "35", TRUE_ALIGNMENT: 0, ...T, ...extra.e35 })],
-    m: (extra.m || []).map((REMARK) => ({ EFF_DATE: EFF, SITE_NO: site, ARPT_ID: id, ...T, REMARK })) };
+    m: (extra.m || []).map((x) => ({ EFF_DATE: EFF, SITE_NO: site, ARPT_ID: id, ...T, ...(typeof x === "string" ? { REMARK: x } : x) })) };
 }
 function files(list) {
   return { base: csv(BASE_H, list.flatMap((x) => x.b)), rwy: csv(RWY_H, list.flatMap((x) => x.r)), end: csv(END_H, list.flatMap((x) => x.e)),
@@ -323,4 +323,23 @@ test("the remarks file is required: missing, the job stops and says so", () => {
   const r = convertNasr(f, { minimums: SMALL });
   assert.equal(r.ok, false);
   assert.ok(r.report.problems.some((x) => /APT_RMK\.csv: not found/.test(x)));
+});
+
+test("a closure filed under the runway itself (ELEMENT), as for KEDC in cycle 2026-11-26", () => {
+  const r = convertNasr(files([
+    airport("1.A", "EDC", { m: [{ ELEMENT: "17/35", REMARK: "CLSD INDEFLY." }] }),
+    airport("2.A", "ONE", { m: [{ ELEMENT: "17/35", REMARK: "RWY 17/35 CLSD INDEFLY." }] }),
+    airport("3.A", "TWO", { m: [{ ELEMENT: "17/35", REMARK: "EXTSV CRACKING, VEGETATION GROWING THROUGH." }] }),
+    airport("4.A", "SIX", { m: [{ ELEMENT: "17/35", REMARK: "CLSD 2300-0600 DLY." }] }),
+    airport("5.A", "OTH", { m: [{ ELEMENT: "17/35", REMARK: "RWY 13/31 CLSD INDEFLY." }] }),
+    airport("6.A", "APT", { m: [{ ELEMENT: "", REMARK: "CLSD INDEFLY TO TRANSIENT ACFT." }] }),
+  ]), { minimums: SMALL });
+  assert.equal(r.ok, true, JSON.stringify(r.report.problems));
+  const n = (k) => r.data.airports[k].runways.length;
+  assert.equal(n("EDC"), 0, "closure under the runway's element: left out");
+  assert.equal(n("ONE"), 0);
+  assert.equal(n("TWO"), 1, "another remark: kept");
+  assert.equal(n("SIX"), 1, "nightly closure: kept (not indefinite)");
+  assert.equal(n("OTH"), 1, "names another runway: not this one");
+  assert.equal(n("APT"), 1, "no runway element: not a runway closure");
 });

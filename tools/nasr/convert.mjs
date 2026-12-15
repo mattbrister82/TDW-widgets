@@ -52,13 +52,16 @@ export const REQUIRED = {
   rwy: ["SITE_NO", "SITE_TYPE_CODE", "RWY_ID", "RWY_LEN", "RWY_WIDTH", "SURFACE_TYPE_CODE", "COND"],
   end: ["SITE_NO", "SITE_TYPE_CODE", "RWY_ID", "RWY_END_ID", "TRUE_ALIGNMENT", "LAT_DECIMAL", "LONG_DECIMAL", "RWY_END_ELEV", "DISPLACED_THR_LEN",
     "TKOF_RUN_AVBL", "TKOF_DIST_AVBL", "ACLT_STOP_DIST_AVBL", "LNDG_DIST_AVBL"],
-  // Remarks (owner, 14 Dec 2026). The column names are those expected in the FAA's APT_RMK.csv: not yet
-  // seen in a real file, so a missing one stops the job (the report then lists the headers found)
-  rmk: ["SITE_NO", "SITE_TYPE_CODE", "REMARK"],
+  // Remarks (owner, 14 Dec 2026). Columns as in the real file (cycle 2026-11-26): EFF_DATE, SITE_NO,
+  // SITE_TYPE_CODE, ..., LEGACY_ELEMENT_NUMBER, TAB_NAME, REF_COL_NAME, ELEMENT, REF_COL_SEQ_NO, REMARK
+  rmk: ["SITE_NO", "SITE_TYPE_CODE", "ELEMENT", "REMARK"],
 };
 // A runway closed indefinitely, as the FAA writes it in a remark: "RWY 16/34 CLSD INDEFLY." (KEDC,
 // Chart Supplement remark A30-16/34, Nov 2026); also CLOSED and INDEFINITELY spelled out
 const CLOSED_RWY = /\bRWY\s+([0-9]{1,2}[LRC]?\/[0-9]{1,2}[LRC]?|[NSEW]{1,3}\/[NSEW]{1,3})\s+(?:CLSD|CLOSED)\s+(?:INDEFLY|INDEFINITELY)\b/g;
+// The same filed under the runway itself (ELEMENT = "16/34"): the remark starts with the closure, with or
+// without the runway named again ("CLSD INDEFLY."; KEDC, cycle 2026-11-26, wasn't caught by the form above)
+const CLOSED_HERE = /^(?:RWY\s+\S+\s+)?(?:CLSD|CLOSED)\s+(?:INDEFLY|INDEFINITELY)\b/;
 // The FAA's runway condition (COND): FAILED (the word, or L as the older code) = surface failed
 const FAILED_COND = /^(FAILED|L)$/;
 // First real run (cycle 2026-11-26): 12,742 open airports, 14,766 runways, 29,532 ends. The minimums
@@ -112,7 +115,12 @@ export function convertNasr(texts, opts = {}) {
   const closedRwy = new Set();
   for (const r of p.rmk.rows) {
     const site = `${String(r[M.SITE_NO] || "").trim()}|${String(r[M.SITE_TYPE_CODE] || "").trim()}`;
-    for (const m of String(r[M.REMARK] || "").toUpperCase().matchAll(CLOSED_RWY)) closedRwy.add(`${site}|${m[1]}`);
+    const text = String(r[M.REMARK] || "").toUpperCase().trim(), el = String(r[M.ELEMENT] || "").toUpperCase().trim();
+    for (const m of text.matchAll(CLOSED_RWY)) closedRwy.add(`${site}|${m[1]}`);
+    // Filed under a runway (its id as the element): the closure at the start of the remark. A remark that
+    // names another runway ("RWY 13/31 CLSD ...") counts for that one only (the form above)
+    const named = text.match(/^RWY\s+(\S+)/);
+    if (/^[0-9A-Z]{1,3}\/[0-9A-Z]{1,3}$/.test(el) && CLOSED_HERE.test(text) && (!named || named[1].replace(/\.$/, "") === el)) closedRwy.add(`${site}|${el}`);
   }
 
   // Airports: open airports only (site type A, status O); other facilities and closed ones counted
