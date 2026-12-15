@@ -68,9 +68,5 @@ requests:
   GET https://aviationweather.gov/api/data/pirep?id=KCDS&distance=146&age=2&format=json
   GET https://aviationweather.gov/api/data/pirep?id=KRQO&distance=154&age=2&format=json
   GET https://aviationweather.gov/api/data/taf?ids=KAMA,KCDS,KOKC,KRQO,KSNL,KTDW&format=json
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAMA&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAMA&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KCDS&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KCDS&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KSNL&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KSNL&model=LAV&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KCDS&station=KSNL&model=GFS
+  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KCDS&station=KSNL&model=LAV

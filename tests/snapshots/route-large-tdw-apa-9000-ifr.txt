@@ -88,7 +88,5 @@ requests:
   GET https://aviationweather.gov/api/data/pirep?id=KDHT&distance=149&age=2&format=json
   GET https://aviationweather.gov/api/data/pirep?id=KPUB&distance=159&age=2&format=json
   GET https://aviationweather.gov/api/data/taf?ids=KAMA,KAPA,KBKF,KCAO,KCOS,KDHT,KDUX,KFLY,KLHX,KPUB,KSPD,KTDW&format=json
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAMA&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAMA&model=LAV&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAPA&model=GFS&sts=<time>&ets=<time>&format=csv
-  GET https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=KAPA&model=LAV&sts=<time>&ets=<time>&format=csv
+  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KAPA&model=GFS
+  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KAPA&model=LAV

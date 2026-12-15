@@ -490,3 +490,52 @@ test("METAR boxes: by route distance, every route point covered with the corrido
     }
   }
 });
+
+// LAMP/MOS from the Mesonet API (api/1/mos.json; field names as the API gave them on the owner's iPad,
+// 14 Dec 2026). The time formats here are made up.
+const MJ = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js", "widgets/route/evaluate.js", "core/weather.js"],
+  ["mosJson"], { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } });
+const mrow = (station, run, f, cig, vis, extra = {}) => ({ index: 0, model: "LAV", station, runtime: run, ftime: f, cig, vis, ...extra });
+test("mosJson: several stations, newest run each, categories, lightning, a station with no rows", () => {
+  const d = { schema: {}, data: [
+    mrow("KAMA", "2026-12-15 02:00", "2026-12-15 03:00", 8, 7, { lp1: 5 }),        // older run: ignored
+    mrow("KAMA", "2026-12-15 03:00", "2026-12-15 05:00", 3, 7, { lp1: 40 }),
+    mrow("KAMA", "2026-12-15 03:00", "2026-12-15 04:00", 8, 7, { lp1: "10" }),
+    mrow("KLBB", "2026-12-15 03:00", "2026-12-15 04:00", 5, 4),
+  ] };
+  const r = MJ.mosJson(d, ["KAMA", "KLBB", "KSNL"]);
+  assert.deepEqual(r.KAMA.map((x) => [x.ms, x.cat, x.lp]), [[Date.parse("2026-12-15T04:00Z"), "VFR", 10], [Date.parse("2026-12-15T05:00Z"), "IFR", 40]]);
+  assert.equal(r.KLBB[0].cat, "IFR");                     // the worse of MVFR ceiling and IFR visibility
+  assert.equal(r.KLBB[0].nolp, true);                     // no lightning field: said, never 0 %
+  assert.deepEqual([...r.KSNL], []);
+});
+test("mosJson: runtime_utc / ftime_utc preferred; missing codes never VFR; not the table = null", () => {
+  const d = [mrow("KAMA", "junk", "junk", 8, null, { runtime_utc: "2026-12-15T03:00:00Z", ftime_utc: "2026-12-15T06:00:00Z" })];
+  const r = MJ.mosJson(d, ["KAMA"]);
+  assert.equal(r.KAMA[0].ms, Date.parse("2026-12-15T06:00Z"));
+  assert.equal(r.KAMA[0].cat, "UNK");                     // visibility missing: unknown, never VFR
+  assert.equal(MJ.mosJson({ detail: "error" }, ["KAMA"]), null);
+  assert.equal(MJ.mosJson([{ station: "KAMA", foo: 1 }], ["KAMA"]), null);
+  assert.deepEqual([...MJ.mosJson({ data: [] }, ["KAMA"]).KAMA], []);
+});
+test("loadMos: stations asked for together go in one request per model", async () => {
+  const urls = [], files = {};
+  const fmStub = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
+    createDirectory() {}, readString: (p) => files[p], writeString: (p, v) => { files[p] = v; }, modificationDate: () => new Date() };
+  class Request {
+    constructor(u) { this.url = u; urls.push(u); }
+    async loadString() {
+      this.response = { statusCode: 200 };
+      const q = new URL(this.url).searchParams;
+      return JSON.stringify({ data: q.getAll("station").map((s) => mrow(s, "2026-12-15 03:00", "2026-12-15 04:00", 8, 7)) });
+    }
+  }
+  const Timer = { schedule: (ms, rep, fn) => { const h = setTimeout(fn, ms); return { invalidate: () => clearTimeout(h) }; } };
+  const L = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js", "widgets/route/evaluate.js", "core/weather.js"], ["loadMos"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => fmStub }, Request, Timer,
+      RUN_DONE: false, NET_OK: () => true, NET_TIMEOUT: () => 6, remainingS: () => 20 });
+  const all = await Promise.all(["KAMA", "KSNL", "KAMA"].flatMap((id) => ["LAV", "GFS"].map((m) => L.loadMos(m, id))));
+  assert.equal(urls.length, 2);
+  assert.ok(urls.every((u) => u.startsWith("https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KSNL&model=")));
+  assert.ok(all.every((x) => Array.isArray(x) && x.length === 1 && x[0].cat === "VFR"));
+});
