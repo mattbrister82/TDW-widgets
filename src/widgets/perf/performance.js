@@ -228,10 +228,13 @@ function evaluate(m, elevFt, magVar, weight) {
       } else if (!w.xwOk) {
         differs = { text: `Most into wind: ${rwyName(w)} — gust crosswind over ${XW_LIMIT_KT} kt`, warn: true };
       } else {
-        const d = Math.round(pick.c.hw - comp(best).hw);
-        differs = { text: d > 0
-          ? `${w.id} has ${d} kt more headwind; ${best.id} has more runway margin`
-          : `${w.id} has less crosswind; ${best.id} has more runway margin`, warn: false };
+        // Rounded as TDW Runway shows them (headwind down, crosswind up), so the difference named here
+        // matches the two numbers on that widget (HW 3 vs HW 2: "1 kt more", never "2 kt")
+        const hwR = (v) => (v >= 0 ? Math.floor(v + 1e-6) : -Math.ceil(-v - 1e-6)), xwR = (v) => Math.ceil(v - 1e-6);
+        const d = hwR(cw.hw) - hwR(cb.hw), dx = xwR(cb.xw) - xwR(cw.xw);
+        differs = { text: d > 0 ? `${w.id} has ${d} kt more headwind; ${best.id} has more runway margin`
+          : dx > 0 ? `${w.id} has less crosswind; ${best.id} has more runway margin`
+          : `${w.id} is slightly more into the wind; ${best.id} has more runway margin`, warn: false, margin: true };
       }
     }
   }

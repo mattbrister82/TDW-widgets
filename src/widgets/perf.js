@@ -194,7 +194,8 @@ function bestCard(w, ctx, compact) {
   txt(top, `Rwy ${rwyName(e)}`, 17, "heavy", COL.white);
   // No usable runway: say why (distance, or gust crosswind over XW_LIMIT_KT)
   const note = !ctx.ev.anyUsable ? `  ${whyNone(ctx.ev)}`
-    : e.worst >= CAUTION_PCT ? "  best for wind · tight" : "  best for wind";
+    // "best for wind" only when it is the end most into the wind; else what it was picked for
+    : `  ${ctx.ev.differs ? (ctx.ev.differs.margin ? "most margin" : "best usable") : "best for wind"}${e.worst >= CAUTION_PCT ? " · tight" : ""}`;
   txt(top, note, 10, "", pctColor(ctx.ev.anyUsable ? e.worst : 101));
   top.addSpacer();
   const slope = e.slopeKnown && Math.abs(e.slope) >= 0.2 ? (e.slope > 0 ? " · uphill" : " · downhill") : "";
