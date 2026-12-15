@@ -76,7 +76,24 @@ function footerSmall(w, ctx) {
 }
 // Footer (medium and large): NOTAMs, TFRs (each on its own line), unplaced TFR notices, airport
 // fallback, then the advisory. These are never dropped; the item lists above make room for them.
-function footer(w, ctx, size = 10) {
+// compact (large widget; review, 14 Dec 2026: the footer took five lines and squeezed the restriction
+// boxes above it): NOTAMs and TFRs status on one line (amber with ⚠️ when either isn't current and
+// complete; each still says CURRENT, CACHED, PARTIAL or UNAVAILABLE), the TFR note shorter
+function footer(w, ctx, size = 10, compact = false) {
+  if (compact) {
+    const ok = srcOk(ctx.notam) && srcOk(ctx.tfr);
+    // Both current at the same minute: said once ("NOTAMs & TFRs CURRENT 10:42 PM"), so it fits one line
+    const z = clock(Date.now(), true).split(" ").pop(), tf = ctx.tfr;
+    const same = ok && ctx.notam.t && tf.t && clock(ctx.notam.t) === clock(tf.t);
+    const saved = tf.savedUsed && tf.oldest ? ` (${tf.savedUsed} TFR details saved, ≤${ageText(tf.oldest)})` : "";
+    txt(w, same ? `NOTAMs & TFRs CURRENT ${clock(tf.t)}${saved} · times ${z}`
+      : `${ok ? "" : "⚠️ "}${srcText("NOTAMs", ctx.notam)} · ${srcText("TFRs", tf, true)} · times ${z}`, size, "", ok ? COL.label : COL.orange, 2);
+    const n = tfrNotes(ctx, true), warnN = ctx.tfr.unmapped;
+    if (n) txt(w, `${warnN ? "⚠️ " : ""}${n}`, size, "", warnN ? COL.orange : COL.label, 1);
+    if (ctx.note) txt(w, `📍 ${ctx.note}`, size, "", COL.orange, 2);
+    txt(w, ADVISORY, size, "", COL.label, 1);
+    return;
+  }
   txt(w, `${srcOk(ctx.notam) ? "" : "⚠️ "}${sourcesLine(ctx)}`, size, "", srcOk(ctx.notam) ? COL.label : COL.orange, 2);
   txt(w, `${srcOk(ctx.tfr) ? "" : "⚠️ "}${srcText("TFRs", ctx.tfr)}`, size, "", srcOk(ctx.tfr) ? COL.label : COL.orange, 2);
   const n = tfrNotes(ctx);
@@ -239,7 +256,7 @@ function buildLarge(w, ctx) {
   const ref = other.length - sig.length;
   if (ref > 0) txt(w, `+${ref} other NOTAM${ref > 1 ? "s" : ""} (reference)`, 10, "", COL.label);
   else if (!sig.length && srcOk(ctx.notam)) txt(w, "No other NOTAMs found", 10, "", COL.label);
-  footer(w, ctx, 9);
+  footer(w, ctx, 9, true);
 }
 
 function build(ctx) {
