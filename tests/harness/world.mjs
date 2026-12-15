@@ -187,7 +187,8 @@ export function makeWorld(nowMs, o = {}) {
       const sensors = w.console === "vantage"
         ? [{ lsid: 1, sensor_type: 45, data_structure_type: 2, data: [iss] }]
         : [{ lsid: 1, sensor_type: 43, data_structure_type: 10, data: [iss] },
-           { lsid: 2, sensor_type: 242, data_structure_type: 12, data: [{ ts, bar_sea_level: 30.12, bar_trend: -0.031, bar_absolute: 26.4 }] },
+           // wl.oldBar: the barometer's record a day old (review of #124: shown "—" and named, never under the fresh time)
+           { lsid: 2, sensor_type: 242, data_structure_type: 12, data: [{ ts: w.oldBar ? ts - 86400 : ts, bar_sea_level: 30.12, bar_trend: -0.031, bar_absolute: 26.4 }] },
            { lsid: 3, sensor_type: 243, data_structure_type: 12, data: [{ ts, temp_in: 70.2, hum_in: 35, dew_point_in: 41 }] }];
       return json({ station_id: id, sensors, generated_at: NOW });
     }

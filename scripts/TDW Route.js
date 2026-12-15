@@ -2073,16 +2073,26 @@ async function loadTerrain(pts, key, base = "terrain") {
 }
 
 const MODEL_COPIES = 6;
-function pruneModelCopies() {
+// Review of #124 (Dec 2026): each copy's age comes from the file's modification time (no forecast
+// is read and parsed just to find it; a copy whose time can't be read is parsed as before), and the
+// cleanup runs after this route's copy is written, so at most MODEL_COPIES are left. current: this
+// route's file name, never removed by its own run.
+function pruneModelCopies(current) {
   try {
     const fm = FileManager.local(), dir = fm.joinPath(fm.documentsDirectory(), "route-cache");
     if (!fm.fileExists(dir)) return;
     const old = fm.joinPath(dir, "model.json");                       // before December 2026: one file for all routes
     if (fm.fileExists(old)) fm.remove(old);
+    const timeOf = (p) => {
+      try { const d = fm.modificationDate(p), t = d ? d.getTime() : NaN; if (Number.isFinite(t)) return t; } catch (e) { /* below */ }
+      const c = readJson(fm, p); return c ? num(c.t) : null;
+    };
     const list = fm.listContents(dir).filter((n) => /^model-[0-9a-z]+\.json$/.test(n))
-      .map((n) => { const p = fm.joinPath(dir, n), c = readJson(fm, p); return { p, t: c ? num(c.t) : null }; });
+      .map((n) => { const p = fm.joinPath(dir, n); return { n, p, t: timeOf(p) }; });
     const now = Date.now();
-    const keep = list.filter((x) => x.t !== null && now - x.t >= 0 && now - x.t < ROUTE_CACHE_HOURS * 3600000).sort((a, b) => b.t - a.t);
+    const fresh = (x) => x.t !== null && now - x.t >= -60000 && now - x.t < ROUTE_CACHE_HOURS * 3600000;
+    const keep = list.filter((x) => x.n === `${current}.json` || fresh(x))
+      .sort((a, b) => (b.n === `${current}.json`) - (a.n === `${current}.json`) || b.t - a.t);
     const drop = [...list.filter((x) => !keep.includes(x)), ...keep.slice(MODEL_COPIES)];
     for (const x of drop) { try { fm.remove(x.p); } catch (e) { /* next time */ } }
   } catch (e) { /* the copies are optional */ }
@@ -2100,11 +2110,13 @@ async function loadModel(pts, hours, key) {
   // One file per route, points and departure hour (review, 13 Dec 2026: a single model.json was
   // replaced each time another Route widget ran, so alternating widgets asked again every time);
   // kept bounded: copies past their ROUTE_CACHE_HOURS go, and at most MODEL_COPIES are kept.
-  pruneModelCopies();
-  return withCache(`model-${keyHash(key)}`, key, ROUTE_CACHE_HOURS, async () => {
+  const name = `model-${keyHash(key)}`;
+  const d = await withCache(name, key, ROUTE_CACHE_HOURS, async () => {
     const d = await getJSON(url);
     return Array.isArray(d) ? d : d && d.hourly ? [d] : null;
   }, (a) => Array.isArray(a) && a.length === pts.length && a.every((x) => x && x.hourly && Array.isArray(x.hourly.time) && x.hourly.time.length > 0), 1);
+  pruneModelCopies(name);
+  return d;
 }
 
 // G-AIRMETs (icing, turbulence, IFR, mountain obscuration). The feed gives the current snapshot by
@@ -2157,14 +2169,20 @@ async function loadGairmets(key, pts, arrMs) {
   // Now: a hazard with an unreadable record counts as not answered (not covered, partial)
   const curBad = Object.fromEntries(kinds.map((h, i) => [HZ[h], !!cur0[i] && (cur0[i].bad || 0) > 0]));
   const cur = cur0.map((x) => (x && (x.bad || 0) > 0 ? null : x));
-  const list = cur.filter(Boolean).flatMap((x) => x.list);
+  // The readable records of every hazard are shown, those of a hazard with an unreadable record too
+  // (review of #124, Dec 2026: one malformed icing record had hidden a valid icing area on the route);
+  // coverage (snaps, partial, end) is tracked apart and still counts that hazard as not covered.
+  // shown: for each hazard, the snapshot times its listed areas are drawn for
+  const list = cur0.filter(Boolean).flatMap((x) => x.list);
+  const shown = {};
+  kinds.forEach((h, i) => { shown[HZ[h]] = cur0[i] ? [...cur0[i].times] : []; });
   const all = cur.filter(Boolean).flatMap((x) => x.times);
   const bases = cur.filter((x) => x && x.base !== null).map((x) => x.base);
   const partial = cur.some((x) => x === null);
   const unreadable = Object.keys(curBad).filter((k) => curBad[k]);
   // snaps: for each hazard, the snapshot times answered for it (an empty answer counts: none then)
   const snaps = {};
-  if (!all.length) { kinds.forEach((h) => { snaps[HZ[h]] = []; }); return { list, partial, end: null, snaps, states: {}, unreadable }; }
+  if (!all.length) { kinds.forEach((h) => { snaps[HZ[h]] = []; }); return { list, partial, end: null, snaps, shown, states: {}, unreadable }; }
   const base = bases.length ? Math.min(...bases) : Math.min(...all);
   kinds.forEach((h, i) => { const x = cur[i]; snaps[HZ[h]] = x === null ? [] : [...new Set([base, ...x.times])].sort((p, q) => p - q); });
   // end: the last time every hazard is covered to (the least covered hazard decides)
@@ -2185,16 +2203,22 @@ async function loadGairmets(key, pts, arrMs) {
     let allCovered = true;
     kinds.forEach((h, i) => {
       const ok = st[i] === "time" || (st[i] === "empty" && timed);
+      // Unreadable for T: not covered, but its readable areas valid at T are still shown
+      if (st[i] === "unreadable" && got[i] && got[i].times.some((t) => Math.abs(t - T) < 5 * 60000)) {
+        list.push(...got[i].list.filter((g) => Math.abs(Date.parse(g.validTime) - T) < 5 * 60000));
+        shown[HZ[h]].push(T);
+      }
       if (!ok) { allCovered = false; return; }
       // A gap before (or not covered now at all: failed or unreadable): not continuous, never covered from T
       if (lastOf(h) === null || lastOf(h) < T - 3.5 * 3600000) { allCovered = false; return; }
       snaps[HZ[h]].push(T);
+      shown[HZ[h]].push(T);
       list.push(...got[i].list.filter((g) => Math.abs(Date.parse(g.validTime) - T) < 5 * 60000));
     });
     end = endNow();
     if (!allCovered) break;                                       // incomplete for some hazard: stop here
   }
-  return { list, partial, end, snaps, states, unreadable };
+  return { list, partial, end, snaps, shown, states, unreadable };
 }
 // Domestic SIGMETs (convective, severe icing and turbulence ...)
 async function loadSigmets() {
@@ -2737,7 +2761,11 @@ function hazardsAlong(fine, gair, sigs, cwas) {
     let base = GAIR_HUNDREDS(g.base), top = GAIR_HUNDREDS(g.top);
     const fzl = GAIR_HUNDREDS(g.fzlbase);
     if (base === undefined || top === undefined || top === "FZL") { altBad++; base = 0; top = null; }
-    const at = (ms) => { const t = snapOf(g.hazard, ms); return t !== null && Math.abs(t - vt) < 5 * 60000; };
+    // Drawn at the snapshot nearest each point's time among the times its hazard's areas are listed for
+    // (gair.shown: includes a hazard that isn't covered because one of its records was unreadable)
+    const shownT = gair && gair.shown && Array.isArray(gair.shown[g.hazard]) ? gair.shown[g.hazard] : null;
+    const at = (ms) => { let t = null; if (shownT) { let d = Infinity; for (const x of shownT) { const dd = Math.abs(x - ms); if (dd < d) { d = dd; t = x; } } if (d > 90 * 60000) t = null; } else t = snapOf(g.hazard, ms);
+      return t !== null && Math.abs(t - vt) < 5 * 60000; };
     const idx = areaIdx(fine, area, at);
     if (!idx.length) continue;
     const k = `${g.hazard}|${base}|${top}`;
@@ -3052,7 +3080,7 @@ function hazardLines(ctx) {
   // What couldn't be checked (always listed, so "nothing found" is never read as "all clear")
   const cv = ctx.coverage || {};
   const gaps = [];
-  if (!cv.gair) gaps.push("G-AIRMETs unavailable");
+  if (!cv.gair) gaps.push(cv.gairUnread && cv.gairUnread.length ? `G-AIRMET ${cv.gairUnread.join(", ")} partly unreadable (readable areas shown)` : "G-AIRMETs unavailable");
   else if (cv.gairShort) gaps.push(`G-AIRMETs end ${clockText(cv.gairEnd)}`);
   if (!cv.sig) gaps.push("SIGMETs unavailable");
   else if (cv.sigShort) gaps.push("SIGMETs: only those in effect now");
@@ -3517,7 +3545,7 @@ try {
   // (no G-AIRMET snapshot times at all: coverage counted only to now, not assumed for 12 h)
   const gEnd = (gair && gair.end !== null ? gair.end : Date.now()) + 90 * 60000;
   const arrMs0 = fine[fine.length - 1].ms;
-  const coverage = { gair: !!gair && !gair.partial, gairEnd: gEnd, gairShort: arrMs0 > gEnd, sig: !!sigs, sigShort: arrMs0 > Date.now() + 4 * 3600000, model: !!model,
+  const coverage = { gair: !!gair && !gair.partial, gairUnread: gair && Array.isArray(gair.unreadable) ? gair.unreadable : [], gairEnd: gEnd, gairShort: arrMs0 > gEnd, sig: !!sigs, sigShort: arrMs0 > Date.now() + 4 * 3600000, model: !!model,
     cwaShort: arrMs0 > Date.now() + 2 * 3600000,                // CWAs last up to 2 h: only those in effect now
     terrMissing, wind: { ...wstat }, modelGap: model ? fine.filter((p) => p.noModel).length : 0,
     modelPartial: model ? fine.filter((p) => !p.noModel && p.modelPartial).length : 0, modelEst: model ? fine.filter((p) => !p.noModel && p.modelEst).length : 0,

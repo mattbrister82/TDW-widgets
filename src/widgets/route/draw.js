@@ -245,7 +245,7 @@ function hazardLines(ctx) {
   // What couldn't be checked (always listed, so "nothing found" is never read as "all clear")
   const cv = ctx.coverage || {};
   const gaps = [];
-  if (!cv.gair) gaps.push("G-AIRMETs unavailable");
+  if (!cv.gair) gaps.push(cv.gairUnread && cv.gairUnread.length ? `G-AIRMET ${cv.gairUnread.join(", ")} partly unreadable (readable areas shown)` : "G-AIRMETs unavailable");
   else if (cv.gairShort) gaps.push(`G-AIRMETs end ${clockText(cv.gairEnd)}`);
   if (!cv.sig) gaps.push("SIGMETs unavailable");
   else if (cv.sigShort) gaps.push("SIGMETs: only those in effect now");

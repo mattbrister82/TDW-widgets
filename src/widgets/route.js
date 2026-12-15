@@ -276,7 +276,7 @@ try {
   // (no G-AIRMET snapshot times at all: coverage counted only to now, not assumed for 12 h)
   const gEnd = (gair && gair.end !== null ? gair.end : Date.now()) + 90 * 60000;
   const arrMs0 = fine[fine.length - 1].ms;
-  const coverage = { gair: !!gair && !gair.partial, gairEnd: gEnd, gairShort: arrMs0 > gEnd, sig: !!sigs, sigShort: arrMs0 > Date.now() + 4 * 3600000, model: !!model,
+  const coverage = { gair: !!gair && !gair.partial, gairUnread: gair && Array.isArray(gair.unreadable) ? gair.unreadable : [], gairEnd: gEnd, gairShort: arrMs0 > gEnd, sig: !!sigs, sigShort: arrMs0 > Date.now() + 4 * 3600000, model: !!model,
     cwaShort: arrMs0 > Date.now() + 2 * 3600000,                // CWAs last up to 2 h: only those in effect now
     terrMissing, wind: { ...wstat }, modelGap: model ? fine.filter((p) => p.noModel).length : 0,
     modelPartial: model ? fine.filter((p) => !p.noModel && p.modelPartial).length : 0, modelEst: model ? fine.filter((p) => !p.noModel && p.modelEst).length : 0,

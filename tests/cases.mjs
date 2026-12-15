@@ -176,6 +176,7 @@ export const CASES = [
   // a station named in the Parameter; Vantage field names; old, offline, saved, and refused-key runs
   ...["small", "medium", "large"].map((f) => c("TDW Ranch", f, "", { keychain: RANCH_KEY, files: RANCH_PICK })),
   c("TDW Ranch", "medium", "Second", { keychain: RANCH_KEY }),
+  c("TDW Ranch", "medium", "", { suffix: "old-pressure", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { oldBar: true } } }),
   c("TDW Ranch", "large", "", { suffix: "vantage-rain", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { console: "vantage", rain: 0.35 } } }),
   c("TDW Ranch", "medium", "", { suffix: "stale", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { ageMin: 45 } } }),
   c("TDW Ranch", "medium", "", { suffix: "not-reporting", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { ageMin: 60 * 24 * 30 } } }),
