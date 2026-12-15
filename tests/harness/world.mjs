@@ -84,14 +84,21 @@ export function makeWorld(nowMs, o = {}) {
     "turb-lo": [], ifr: [], mtn_obs: [],
   };
   const codeCat = (la) => (la > 37.2 ? [3, 4] : la > 35.4 ? [5, 5] : [7, 7]);
+  // The Mesonet API (api/1/mos.json): every station named (station=...&station=...), the latest run
+  // of each, as { schema, data: [rows] }. Field names as the API gave them on the owner's iPad (14 Dec
+  // 2026); the time formats are made up (runtime "YYYY-MM-DD HH:MM", runtime_utc ISO with Z).
   const iem = (u) => {
-    const q = new URL(u).searchParams, st = find(q.get("station")), model = q.get("model");
-    if (!st) return "station,model,runtime,ftime,cig,vis\n";
-    const [c, v] = codeCat(st[1]), step = model === "LAV" ? 1 : 3, run = Math.floor((NOW - 2 * 3600) / 3600 / step) * step * 3600;
-    const f = (t) => new Date(t * 1000).toISOString().replace("T", " ").slice(0, 19) + "+00";
-    let out = `station,model,runtime,ftime,tmp,cig,vis,obv${model === "LAV" ? ",lp1" : ""}\n`;
-    for (let k = 1; k <= 25; k++) out += `${st[0]},${model},${f(run)},${f(run + k * step * 3600)},40,${model === "GFS" ? Math.min(8, c + 1) : c},${v},N${model === "LAV" ? `,${st[2] > -98.5 ? 35 : 5}` : ""}\n`;
-    return out;
+    const q = new URL(u).searchParams, model = q.get("model"), data = [];
+    for (const id of q.getAll("station")) {
+      const st = find(id);
+      if (!st) continue;
+      const [c, v] = codeCat(st[1]), step = model === "LAV" ? 1 : 3, run = Math.floor((NOW - 2 * 3600) / 3600 / step) * step * 3600;
+      const loc = (t) => new Date(t * 1000).toISOString().replace("T", " ").slice(0, 16), iso = (t) => new Date(t * 1000).toISOString().replace(".000Z", "Z");
+      for (let k = 1; k <= (model === "LAV" ? 25 : 21); k++) data.push({ index: data.length, model, runtime: loc(run), ftime: loc(run + k * step * 3600), station: st[0], tmp: 40,
+        cig: model === "GFS" ? Math.min(8, c + 1) : c, vis: v, obv: "N", ...(model === "LAV" ? { lp1: st[2] > -98.5 ? 35 : 5 } : {}),
+        runtime_utc: iso(run), ftime_utc: iso(run + k * step * 3600) });
+    }
+    return JSON.stringify({ schema: { fields: [] }, data });
   };
   const nwsGrid = (la) => {
     const t0 = Math.floor(NOW / 3600) * 3600;
@@ -149,7 +156,8 @@ export function makeWorld(nowMs, o = {}) {
       return null;
     }
     // opts.mesonet429: every Mesonet request answered "too many requests"
-    if (u.host === "mesonet.agron.iastate.edu") return o.mesonet429 ? { status: 429, text: "" } : { status: 200, text: iem(url) };
+    if (u.host === "mesonet.agron.iastate.edu") return o.mesonet429 ? { status: 429, text: "" }
+      : p === "/api/1/mos.json" ? { status: 200, text: iem(url) } : { status: 404, text: "" };   // the older service: no longer used
     if (u.host === "api.weather.gov") {
       if (p.startsWith("/points/")) { const [la, lo] = p.split("/")[2].split(",").map(Number); return json({ properties: { forecastGridData: `https://api.weather.gov/gridpoints/AMA/${Math.round(la * 10)},${Math.round(-lo * 10)}` } }); }
       if (p.startsWith("/gridpoints/")) return json(nwsGrid(Number(p.split("/").pop().split(",")[0]) / 10));

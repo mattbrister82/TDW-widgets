@@ -192,16 +192,15 @@ try {
   };
   let PIR_EARLY = null;   // PIREPs asked for as soon as the stations are in (before LAMP/MOS/NWS)
   const staP = loadStations(fine, key, aps.map((a) => a.id));
-  // Guidance for the picked stations started now: LAMP for all, then GFS MOS (3 Mesonet requests at
-  // a time), and the NWS grids; the same requests are used later (asked once per run)
+  // Guidance for the picked stations started now: LAMP and GFS MOS (one Mesonet request per model for
+  // the stations asked for together: see loadMos), and the NWS grids; used later (asked once per run)
   staP.then((sta) => {
     if (!sta || RUN_DONE) return;
     try { PIR_EARLY = loadPireps(pirCenters(sta), key, fine); PIR_EARLY.catch(() => null); } catch (e) { console.log(`pirep: ${e}`); }
     let early = [];
     try { early = pickStations(sta).filter((st) => !st.none); } catch (e) { console.log(`stations: ${e}`); return; }
-    // LAMP and GFS MOS only for the airports you named (owner, 14 Dec 2026): the Mesonet answers one
-    // station per request (checked on the owner's iPhone: a comma list gave no rows) and still refused
-    // up to 20 a refresh, so the other strip stations get METAR, TAF and NWS only
+    // LAMP and GFS MOS only for the airports you named (owner, 14 Dec 2026): the other strip stations get
+    // METAR, TAF and NWS only. The named airports go in one Mesonet API request per model (loadMos).
     for (const model of ["LAV", "GFS"]) early.filter((st) => st.end || st.wp).forEach((st) => loadMos(model, st.via || st.id).catch(() => null));
     early.filter((st) => posOk(st.lat, st.lon)).slice(0, 2).forEach((st) => loadNws(st).catch(() => null));
   }).catch(() => null);
@@ -314,9 +313,9 @@ try {
   // Two stations at a time (each NWS grid download is large; fewer at once keeps memory down)
   const guide = stations.map(() => ({ lamp: null, mos: null, nws: null }));
   // LAMP and MOS (a few KB each): all stations at once; NWS grids (large): two at a time
-  // LAMP and MOS: one request at a time, about a second apart (the Mesonet's limit: see loadMos);
-  // NWS grids (large): two at a time. Saved results are reused (see loadMos), so later refreshes
-  // only ask for what's missing.
+  // LAMP and MOS: the stations asked for together go in one request per model, one request at a time,
+  // about a second apart (the Mesonet's limit: see loadMos); NWS grids (large): two at a time. Saved
+  // results are reused (see loadMos), so later refreshes only ask for what's missing.
   const mosQ = [], nwsQ = [];
   stations.forEach((st, i) => {
     if (st.none) return;
@@ -327,8 +326,8 @@ try {
     if (posOk(st.lat, st.lon)) nwsQ.push(async () => { const x = await loadNws(st).catch(() => null); if (!RUN_DONE) guide[i].nws = x; });   // a late answer never changes a finished widget
   });
   const worker = (q) => async () => { while (q.length && remainingS() > 3) await q.shift()(); };
-  // LAMP for every station before any GFS MOS (LAMP is the nearer-term guidance); started all at
-  // once, the shared limit above keeps it to one Mesonet request at a time
+  // LAMP before GFS MOS (LAMP is the nearer-term guidance); started all at once, the stations join
+  // one request per model and the shared limit above keeps it to one Mesonet request at a time
   const mosAll = [...mosQ.filter((q) => q.model === "LAV"), ...mosQ.filter((q) => q.model === "GFS")].map((q) => q.run());
   await withTimeout(Promise.all([...mosAll, worker(nwsQ)(), worker(nwsQ)()]), Math.max(1, remainingS() - 2)).catch(() => null);
   // Out of time before an answer came: said as not loaded (an empty cell isn't "nothing forecast")

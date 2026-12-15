@@ -2372,9 +2372,9 @@ async function loadStations(pts, key, extraIds = []) {
 
 
 // ---------- Guidance rows: LAMP, GFS MOS, NWS ----------
-// LAMP (hourly, out to 25 h) and GFS MOS (every 3 h, out to 3 days), one station at a time from the
-// Iowa Environmental Mesonet's copy of the NWS bulletins (a few KB each; the NWS's own files hold
-// every station, ~3 MB, too big for a widget). NWS: the weather.gov forecast grid at each station
+// LAMP (hourly, out to 25 h) and GFS MOS (every 3 h, out to 3 days) from the Iowa Environmental
+// Mesonet's copy of the NWS bulletins, through its newer API (api/1/mos.json): several stations in
+// one request, a few KB (the NWS's own files hold every station, ~3 MB, too big for a widget). NWS: the weather.gov forecast grid at each station
 // (ceiling and visibility when it has them; otherwise sky cover only).
 const GUIDE_UA = { "User-Agent": "TDW Widgets (Scriptable; personal use)", Accept: "application/geo+json" };
 // Ceiling and visibility categories (LAMP and MOS use the same ones) -> flight category
@@ -2392,31 +2392,48 @@ const utcMs = (s) => {
   if (!/(Z|[+-]\d{2}:\d{2})$/.test(t)) t += "Z";
   return Date.parse(t);
 };
-// The newest run's forecasts from the Mesonet's CSV: [{ ms, cat }] ([] = the station has none)
-function mosCsv(text) {
-  const lines = String(text || "").split(/\r?\n/).filter((l) => l.trim());
-  if (!lines.length) return null;
-  const head = lines[0].toLowerCase().split(",").map((x) => x.trim());
-  const ix = (n) => head.indexOf(n);
-  const [ir, iF, ic, iv] = [ix("runtime"), ix("ftime"), ix("cig"), ix("vis")];
-  // LAMP: chance of lightning (thunderstorm) in the hour, %: LP1 (newer LAMP), else TP2/TP1 (older)
-  const il = ["lp1", "tp2", "tp1"].map(ix).find((i) => i >= 0) ?? -1;
-  if (ir < 0 || iF < 0 || ic < 0 || iv < 0) return null;             // not the table: treated as a failure
-  const code = (v) => (/^\d+$/.test(String(v).trim()) ? Number(v) : null);
-  const rows = lines.slice(1).map((l) => l.split(",")).map((c) => ({ run: utcMs(c[ir]), ms: utcMs(c[iF]), cig: code(c[ic]), vis: code(c[iv]), lp: il >= 0 ? code(c[il]) : null }))
-    .filter((r) => Number.isFinite(r.run) && Number.isFinite(r.ms));
-  if (!rows.length) return [];
-  const run = Math.max(...rows.map((r) => r.run));
-  return rows.filter((r) => r.run === run).map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis), lp: r.lp, ...(il < 0 ? { nolp: true } : {}) })).sort((a, b) => a.ms - b.ms);
+// A time from the Mesonet API: text (as utcMs) or a number (ms, or seconds when small); NaN if neither
+const apiMs = (v) => (typeof v === "number" ? (Number.isFinite(v) ? (v < 1e11 ? v * 1000 : v) : NaN) : utcMs(v));
+// The Mesonet API's answer (api/1/mos.json) -> { STATION: [{ ms, cat, lp }] }, the newest run of each
+// station asked for (a station with no rows: []); null when the answer isn't the forecast table.
+// Times: runtime_utc / ftime_utc when readable, else runtime / ftime (also UTC).
+function mosJson(d, ids) {
+  const rows = Array.isArray(d) ? d : d && Array.isArray(d.data) ? d.data : null;
+  if (!rows) return null;
+  const has = (r, k) => !!r && typeof r === "object" && k in r;
+  if (rows.length && !rows.some((r) => has(r, "station") && (has(r, "ftime") || has(r, "ftime_utc")) && has(r, "cig") && has(r, "vis"))) return null;
+  const code = (v) => (typeof v === "number" ? (Number.isInteger(v) ? v : null) : /^\s*\d+\s*$/.test(String(v ?? "")) ? Number(v) : null);
+  const t = (r, k) => { const a = apiMs(r[`${k}_utc`]); return Number.isFinite(a) ? a : apiMs(r[k]); };
+  const out = {};
+  for (const id of ids) {
+    const mine = rows.filter((r) => r && typeof r === "object" && String(r.station || "").trim().toUpperCase() === id)
+      .map((r) => {
+        // LAMP: chance of lightning (thunderstorm) in the hour, %: LP1 (newer LAMP), else TP2/TP1 (older)
+        const lk = ["lp1", "tp2", "tp1"].find((k) => code(r[k]) !== null);
+        return { run: t(r, "runtime"), ms: t(r, "ftime"), cig: code(r.cig), vis: code(r.vis), lp: lk ? code(r[lk]) : null, nolp: !lk };
+      })
+      .filter((r) => Number.isFinite(r.run) && Number.isFinite(r.ms));
+    if (!mine.length) { out[id] = []; continue; }
+    const run = Math.max(...mine.map((r) => r.run));
+    const latest = mine.filter((r) => r.run === run);
+    const nolp = latest.every((r) => r.nolp);
+    out[id] = latest.map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis), lp: r.lp, ...(nolp ? { nolp: true } : {}) })).sort((a, b) => a.ms - b.ms);
+  }
+  return out;
 }
-// model: "LAV" (LAMP) or "GFS" (MOS). Runs from the last few hours; the newest is used.
-// The Mesonet limits requests by address (HTTP 429; the owner's device log, 13 Dec 2026: every LAMP
-// and MOS request refused with 3 at a time). So (owner, 13 Dec 2026): one request at a time, each
-// started at least IEM_GAP_MS after the last, each limited to 6 s; after a 429, nothing more is asked
-// of it for IEM_BLOCK_MIN minutes (saved copies are used, and the widget says so), and a 429 is never
-// retried. What doesn't fit in this refresh is asked for on the next one (saved runs are reused while
-// current). Each station and model is asked once per run (shared).
+// model: "LAV" (LAMP) or "GFS" (MOS). The API gives each station's latest run.
+// The Mesonet limits requests by address (HTTP 429): its older service (cgi-bin/request/mos.py, one
+// station per request) refused Route's requests on the owner's devices (13 and 14 Dec 2026). Its newer
+// API names several stations in one request (checked on the owner's iPad, 14 Dec 2026: LAMP for KAMA
+// and KLBB in one request, 0.4 s, 38 rows each; GFS MOS, 21 rows each). So: the stations asked for
+// within IEM_BATCH_MS go in one request per model (at most IEM_BATCH_MAX stations), one request at a
+// time, each started at least IEM_GAP_MS after the last, each limited to 6 s; after a 429, nothing more
+// is asked of it for IEM_BLOCK_MIN minutes (saved copies are used, and the widget says so), and a 429
+// is never retried. Saved runs are reused while current, so only missing stations are asked for.
+// Each station and model is asked once per run (shared).
 const IEM_GAP_MS = 1000;
+const IEM_BATCH_MS = 60;
+const IEM_BATCH_MAX = 10;
 const IEM_BLOCK_MIN = 15;
 let IEM_LIMIT = null;                     // { until } while backing off
 const iemFile = () => cachePath("mesonet-limit");
@@ -2425,7 +2442,7 @@ function iemBlocked() {
   // A time further ahead than the back-off itself (clock changed) is not trusted
   return u !== null && u > Date.now() && u <= Date.now() + (IEM_BLOCK_MIN + 5) * 60000 ? { until: u } : null;
 }
-const IEM = { busy: 0, wait: [], memo: new Map(), last: 0 };
+const IEM = { busy: 0, wait: [], memo: new Map(), last: 0, open: {} };
 async function iemSlot(fn) {
   while (IEM.busy >= 1) await new Promise((r) => IEM.wait.push(r));
   IEM.busy++;
@@ -2436,36 +2453,53 @@ async function iemSlot(fn) {
     return await fn();
   } finally { IEM.busy--; const n = IEM.wait.shift(); if (n) n(); }
 }
+// One request for the stations asked for (per model) within IEM_BATCH_MS of the first; each caller
+// gets the whole answer ({ STATION: rows }), or the request's error
+function iemBatch(model, id, blocked) {
+  let b = IEM.open[model];
+  if (!b || b.ids.length >= IEM_BATCH_MAX) {
+    const nb = { ids: [] };
+    IEM.open[model] = nb;
+    nb.p = new Promise((r) => Timer.schedule(IEM_BATCH_MS, false, r)).then(() => {
+      if (IEM.open[model] === nb) delete IEM.open[model];         // stations asked for later: a new request
+      blocked();
+      return iemSlot(async () => {
+        if (!NET_OK()) throw new Error("no time");
+        blocked();                            // a 429 while this one waited for its turn
+        const req = new Request(`https://mesonet.agron.iastate.edu/api/1/mos.json?${nb.ids.map((x) => `station=${encodeURIComponent(x)}`).join("&")}&model=${model}`);
+        req.timeoutInterval = Math.min(6, NET_TIMEOUT());
+        const text = await req.loadString();
+        const code = req.response && num(req.response.statusCode);
+        if (code === 429) {
+          IEM_LIMIT = { until: Date.now() + IEM_BLOCK_MIN * 60000 };
+          if (!RUN_DONE) writeJson(FileManager.local(), iemFile(), { ...IEM_LIMIT, t: Date.now() });
+          throw Object.assign(new Error("HTTP 429"), { limit: true });
+        }
+        if (code >= 400) throw new Error(`HTTP ${code}`);
+        let d;
+        try { d = JSON.parse(text); } catch (e) { throw new Error("not JSON"); }
+        const all = mosJson(d, nb.ids);
+        if (!all) throw new Error("not the table");
+        return all;
+      });
+    });
+    nb.p.catch(() => null);
+    b = nb;
+  }
+  if (!b.ids.includes(id)) b.ids.push(id);
+  return b.p;
+}
 function loadMos(model, id) {
   const k = `${model}-${id}`;
   if (!IEM.memo.has(k)) IEM.memo.set(k, loadMos1(model, id));
   return IEM.memo.get(k);
 }
 async function loadMos1(model, id) {
-  const iso = (ms) => new Date(ms).toISOString().slice(0, 19) + "Z";
-  const back = model === "LAV" ? 8 : 14;
   const name = `${model === "LAV" ? "lamp" : "mos"}-${id}`;
   // While backing off, nothing is asked, and nothing waits for a turn or the 1 s spacing (the owner's
   // log, 13 Dec 2026: 13 skipped requests took 11 s when this was checked inside the queue)
   const blocked = () => { const b = iemBlocked(); if (b) { IEM_LIMIT = b; throw Object.assign(new Error("Mesonet limit reached: not asked"), { limit: true }); } };
-  const get = async () => { blocked(); return iemSlot(async () => {
-    if (!NET_OK()) throw new Error("no time");
-    blocked();                            // a 429 while this one waited for its turn
-    const req = new Request(`https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?station=${encodeURIComponent(id)}&model=${model}` +
-      `&sts=${iso(Date.now() - back * 3600000)}&ets=${iso(Date.now() + 3600000)}&format=csv`);
-    req.timeoutInterval = Math.min(6, NET_TIMEOUT());
-    const text = await req.loadString();
-    const code = req.response && num(req.response.statusCode);
-    if (code === 429) {
-      IEM_LIMIT = { until: Date.now() + IEM_BLOCK_MIN * 60000 };
-      if (!RUN_DONE) writeJson(FileManager.local(), iemFile(), { ...IEM_LIMIT, t: Date.now() });
-      throw Object.assign(new Error("HTTP 429"), { limit: true });
-    }
-    if (code >= 400) throw new Error(`HTTP ${code}`);
-    const d = mosCsv(text);
-    if (!Array.isArray(d)) throw new Error("not the table");
-    return d;
-  }); };
+  const get = async () => { blocked(); const all = await iemBatch(model, id, blocked); return all[id] || []; };
   return withCache(name, id, model === "LAV" ? 3 : 9, async () => {
     try { return await get(); }
     catch (e) {   // one retry, if there's time for it (never after the Mesonet's limit)
@@ -3523,16 +3557,15 @@ try {
   };
   let PIR_EARLY = null;   // PIREPs asked for as soon as the stations are in (before LAMP/MOS/NWS)
   const staP = loadStations(fine, key, aps.map((a) => a.id));
-  // Guidance for the picked stations started now: LAMP for all, then GFS MOS (3 Mesonet requests at
-  // a time), and the NWS grids; the same requests are used later (asked once per run)
+  // Guidance for the picked stations started now: LAMP and GFS MOS (one Mesonet request per model for
+  // the stations asked for together: see loadMos), and the NWS grids; used later (asked once per run)
   staP.then((sta) => {
     if (!sta || RUN_DONE) return;
     try { PIR_EARLY = loadPireps(pirCenters(sta), key, fine); PIR_EARLY.catch(() => null); } catch (e) { console.log(`pirep: ${e}`); }
     let early = [];
     try { early = pickStations(sta).filter((st) => !st.none); } catch (e) { console.log(`stations: ${e}`); return; }
-    // LAMP and GFS MOS only for the airports you named (owner, 14 Dec 2026): the Mesonet answers one
-    // station per request (checked on the owner's iPhone: a comma list gave no rows) and still refused
-    // up to 20 a refresh, so the other strip stations get METAR, TAF and NWS only
+    // LAMP and GFS MOS only for the airports you named (owner, 14 Dec 2026): the other strip stations get
+    // METAR, TAF and NWS only. The named airports go in one Mesonet API request per model (loadMos).
     for (const model of ["LAV", "GFS"]) early.filter((st) => st.end || st.wp).forEach((st) => loadMos(model, st.via || st.id).catch(() => null));
     early.filter((st) => posOk(st.lat, st.lon)).slice(0, 2).forEach((st) => loadNws(st).catch(() => null));
   }).catch(() => null);
@@ -3645,9 +3678,9 @@ try {
   // Two stations at a time (each NWS grid download is large; fewer at once keeps memory down)
   const guide = stations.map(() => ({ lamp: null, mos: null, nws: null }));
   // LAMP and MOS (a few KB each): all stations at once; NWS grids (large): two at a time
-  // LAMP and MOS: one request at a time, about a second apart (the Mesonet's limit: see loadMos);
-  // NWS grids (large): two at a time. Saved results are reused (see loadMos), so later refreshes
-  // only ask for what's missing.
+  // LAMP and MOS: the stations asked for together go in one request per model, one request at a time,
+  // about a second apart (the Mesonet's limit: see loadMos); NWS grids (large): two at a time. Saved
+  // results are reused (see loadMos), so later refreshes only ask for what's missing.
   const mosQ = [], nwsQ = [];
   stations.forEach((st, i) => {
     if (st.none) return;
@@ -3658,8 +3691,8 @@ try {
     if (posOk(st.lat, st.lon)) nwsQ.push(async () => { const x = await loadNws(st).catch(() => null); if (!RUN_DONE) guide[i].nws = x; });   // a late answer never changes a finished widget
   });
   const worker = (q) => async () => { while (q.length && remainingS() > 3) await q.shift()(); };
-  // LAMP for every station before any GFS MOS (LAMP is the nearer-term guidance); started all at
-  // once, the shared limit above keeps it to one Mesonet request at a time
+  // LAMP before GFS MOS (LAMP is the nearer-term guidance); started all at once, the stations join
+  // one request per model and the shared limit above keeps it to one Mesonet request at a time
   const mosAll = [...mosQ.filter((q) => q.model === "LAV"), ...mosQ.filter((q) => q.model === "GFS")].map((q) => q.run());
   await withTimeout(Promise.all([...mosAll, worker(nwsQ)(), worker(nwsQ)()]), Math.max(1, remainingS() - 2)).catch(() => null);
   // Out of time before an answer came: said as not loaded (an empty cell isn't "nothing forecast")
