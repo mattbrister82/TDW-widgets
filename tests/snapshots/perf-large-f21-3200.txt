@@ -26,7 +26,7 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
     [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
       [stack]  {layoutVertically()}
         "DA"  {systemFont 10; #94A3B8; lines 1}
-        "~1,136′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+        "~1,140′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
   <spacer 8>
   [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
