@@ -1415,8 +1415,9 @@ function footer(w, ctx, size = 10, compact = false) {
     const z = clock(Date.now(), true).split(" ").pop(), tf = ctx.tfr;
     const same = ok && ctx.notam.t && tf.t && clock(ctx.notam.t) === clock(tf.t);
     const saved = tf.savedUsed && tf.oldest ? ` (${tf.savedUsed} TFR details saved, ≤${ageText(tf.oldest)})` : "";
-    txt(w, same ? `NOTAMs & TFRs CURRENT ${clock(tf.t)}${saved} · times ${z}`
-      : `${ok ? "" : "⚠️ "}${srcText("NOTAMs", ctx.notam)} · ${srcText("TFRs", tf, true)} · times ${z}`, size, "", ok ? COL.label : COL.orange, 2);
+    // The time zone alone at the end ("CST", not "times CST": owner, 14 Dec 2026, so it fits one line)
+    txt(w, same ? `NOTAMs & TFRs CURRENT ${clock(tf.t)}${saved} · ${z}`
+      : `${ok ? "" : "⚠️ "}${srcText("NOTAMs", ctx.notam)} · ${srcText("TFRs", tf, true)} · ${z}`, size, "", ok ? COL.label : COL.orange, 2);
     const n = tfrNotes(ctx, true), warnN = ctx.tfr.unmapped;
     if (n) txt(w, `${warnN ? "⚠️ " : ""}${n}`, size, "", warnN ? COL.orange : COL.label, 1);
     if (ctx.note) txt(w, `📍 ${ctx.note}`, size, "", COL.orange, 2);
