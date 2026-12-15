@@ -1857,7 +1857,9 @@ function bestCard(w, ctx, compact) {
   // No usable runway: say why (distance, or gust crosswind over XW_LIMIT_KT)
   const note = !ctx.ev.anyUsable ? `  ${whyNone(ctx.ev)}`
     // "best for wind" only when it is the end most into the wind; else what it was picked for
-    : `  ${ctx.ev.differs ? (ctx.ev.differs.margin ? "most margin" : "best usable") : "best for wind"}${e.worst >= CAUTION_PCT ? " · tight" : ""}`;
+    // Calm or variable wind (owner, 14 Dec 2026): no end is better for the wind, so that's what it says
+    : `  ${num(ctx.m.wspd) === 0 ? "calm wind" : String(ctx.m.wdir).toUpperCase() === "VRB" ? "variable wind"
+      : ctx.ev.differs ? (ctx.ev.differs.margin ? "most margin" : "best usable") : "best for wind"}${e.worst >= CAUTION_PCT ? " · tight" : ""}`;
   txt(top, note, 10, "", pctColor(ctx.ev.anyUsable ? e.worst : 101));
   top.addSpacer();
   const slope = e.slopeKnown && Math.abs(e.slope) >= 0.2 ? (e.slope > 0 ? " · uphill" : " · downhill") : "";

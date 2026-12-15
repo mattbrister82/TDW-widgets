@@ -85,6 +85,9 @@ export const CASES = [
   c("TDW Perf", "medium", "KAPA", { suffix: "minus40", world: { temp: -40 } }),
   c("TDW Perf", "small", "KAPA", { suffix: "newer-incomplete", world: { newerIncomplete: true } }),
   c("TDW Perf", "large", "KAPA", { suffix: "tailwind-11", world: { wind: { dir: 360, spd: 11, gst: 0 } } }),
+  // Calm and variable wind: no end is better for the wind, so the label says so (owner, 14 Dec 2026)
+  c("TDW Perf", "large", "KAPA", { suffix: "calm", world: { wind: { dir: 0, spd: 0, gst: 0 } } }),
+  c("TDW Perf", "large", "KAPA", { suffix: "vrb-4", world: { wind: { dir: "VRB", spd: 4, gst: 0 } } }),
   // Perf picks a runway that isn't the most into the wind (made-up runways): 20 is most into the wind but
   // short, 17 has 1 kt less headwind (as TDW Runway rounds it) and far more length, so 17 is picked as
   // "most margin" (owner, 14 Dec 2026: not "best for wind")
