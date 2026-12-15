@@ -1351,23 +1351,24 @@ function clock(ms, zone = false) {
 const ageText = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m} min old` : `${Math.round(m / 60)} h old`; };
 // "NOTAMs 8:05 PM", "NOTAMs cached 2 h old", "NOTAMs partial (60 of 135)", "TFRs partial (3 unread,
 // 1 unmapped)", "TFRs cached 2 h old, partial (...)", "NOTAMs unavailable"
-function srcText(name, s) {
+// short: the saved-details note in fewer words (the large widget's one-line status, 14 Dec 2026)
+function srcText(name, s, short = false) {
   if (s.state === "unavailable") return `${name} UNAVAILABLE`;
   let when = s.state === "cached" || s.cached ? `CACHED ${ageText(s.t)}` : `CURRENT ${clock(s.t)}`;
   // TFR list downloaded now, but some area details from saved files: say how old the oldest is
-  if (name === "TFRs" && s.savedUsed && s.oldest) when += ` (list; ${s.savedUsed} details saved, up to ${ageText(s.oldest)})`;
+  if (name === "TFRs" && s.savedUsed && s.oldest) when += short ? ` (${s.savedUsed} details saved, ≤${ageText(s.oldest)})` : ` (list; ${s.savedUsed} details saved, up to ${ageText(s.oldest)})`;
   if (s.state !== "incomplete") return `${name} ${when}`;
   if (name === "NOTAMs") return `${name} PARTIAL (${s.got} of ${s.total ?? "?"}) ${clock(s.t)}${s.cachedN ? ` + ${s.cachedN} CACHED ${ageText(s.cachedT)}` : ""}`;
   const bits = [s.missing ? `${s.missing} unread` : "", s.badArea ? `${s.badArea} unreadable area` : ""].filter(Boolean);
   return `${name} ${s.cached ? `CACHED ${ageText(s.t)}, ` : ""}PARTIAL (${bits.join(", ")})${s.cached ? "" : ` ${clock(s.t)}`}`;
 }
 // TFRs that can't be placed on a map: "12 nationwide · 2 unmapped TFRs: check briefing"
-function tfrNotes(ctx) {
+function tfrNotes(ctx, short = false) {
   const s = ctx.tfr, b = [];
   if (s.unmapped) b.push(`${s.unmapped} unmapped`);
   if (s.national) b.push(`${s.national} nationwide`);
   if (s.far) b.push(`${s.far} far by state center`);
-  return b.length ? `TFRs without a map area: ${b.join(" · ")} (check briefing)` : "";
+  return b.length ? `${short ? "TFRs not mapped" : "TFRs without a map area"}: ${short ? b.join(" · ").replace(" far by state center", " far") : b.join(" · ")} (check briefing)` : "";
 }
 const srcOk = (s) => s.state === "current" && !s.cached;
 function sourcesLine(ctx) {
@@ -1404,7 +1405,24 @@ function footerSmall(w, ctx) {
 }
 // Footer (medium and large): NOTAMs, TFRs (each on its own line), unplaced TFR notices, airport
 // fallback, then the advisory. These are never dropped; the item lists above make room for them.
-function footer(w, ctx, size = 10) {
+// compact (large widget; review, 14 Dec 2026: the footer took five lines and squeezed the restriction
+// boxes above it): NOTAMs and TFRs status on one line (amber with ⚠️ when either isn't current and
+// complete; each still says CURRENT, CACHED, PARTIAL or UNAVAILABLE), the TFR note shorter
+function footer(w, ctx, size = 10, compact = false) {
+  if (compact) {
+    const ok = srcOk(ctx.notam) && srcOk(ctx.tfr);
+    // Both current at the same minute: said once ("NOTAMs & TFRs CURRENT 10:42 PM"), so it fits one line
+    const z = clock(Date.now(), true).split(" ").pop(), tf = ctx.tfr;
+    const same = ok && ctx.notam.t && tf.t && clock(ctx.notam.t) === clock(tf.t);
+    const saved = tf.savedUsed && tf.oldest ? ` (${tf.savedUsed} TFR details saved, ≤${ageText(tf.oldest)})` : "";
+    txt(w, same ? `NOTAMs & TFRs CURRENT ${clock(tf.t)}${saved} · times ${z}`
+      : `${ok ? "" : "⚠️ "}${srcText("NOTAMs", ctx.notam)} · ${srcText("TFRs", tf, true)} · times ${z}`, size, "", ok ? COL.label : COL.orange, 2);
+    const n = tfrNotes(ctx, true), warnN = ctx.tfr.unmapped;
+    if (n) txt(w, `${warnN ? "⚠️ " : ""}${n}`, size, "", warnN ? COL.orange : COL.label, 1);
+    if (ctx.note) txt(w, `📍 ${ctx.note}`, size, "", COL.orange, 2);
+    txt(w, ADVISORY, size, "", COL.label, 1);
+    return;
+  }
   txt(w, `${srcOk(ctx.notam) ? "" : "⚠️ "}${sourcesLine(ctx)}`, size, "", srcOk(ctx.notam) ? COL.label : COL.orange, 2);
   txt(w, `${srcOk(ctx.tfr) ? "" : "⚠️ "}${srcText("TFRs", ctx.tfr)}`, size, "", srcOk(ctx.tfr) ? COL.label : COL.orange, 2);
   const n = tfrNotes(ctx);
@@ -1567,7 +1585,7 @@ function buildLarge(w, ctx) {
   const ref = other.length - sig.length;
   if (ref > 0) txt(w, `+${ref} other NOTAM${ref > 1 ? "s" : ""} (reference)`, 10, "", COL.label);
   else if (!sig.length && srcOk(ctx.notam)) txt(w, "No other NOTAMs found", 10, "", COL.label);
-  footer(w, ctx, 9);
+  footer(w, ctx, 9, true);
 }
 
 function build(ctx) {
