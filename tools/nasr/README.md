@@ -8,9 +8,13 @@ Stages 1 and 2 of `docs/airport-data-faa-proposal.md`. Runs on GitHub
    FAA's data takes effect at 0901Z on the cycle date) and
    the FAA download for it: `https://nfdc.faa.gov/webContent/28DaySub/extra/<dd_Mon_yyyy>_APT_CSV.zip`.
 2. The job downloads and unzips it, and records the download's SHA-256.
-3. `convert.mjs` reads `APT_BASE.csv`, `APT_RWY.csv` and `APT_RWY_END.csv`, checks them and writes
+3. `convert.mjs` reads `APT_BASE.csv`, `APT_RWY.csv`, `APT_RWY_END.csv` and `APT_RMK.csv`, checks them and writes
    `nasr-airports.json` (format `tdw-nasr-1`: the FAA values as given, blanks as null) with
-   `report.json` and `report.md`.
+   `report.json` and `report.md`. A runway the FAA's remarks call closed indefinitely ("RWY 16/34 CLSD
+   INDEFLY") is left out; one whose condition (`COND`) is FAILED is kept with its surface counted as
+   unknown, never paved (owner, 14 Dec 2026). Both are listed in the report. `APT_RMK.csv`'s column
+   names (`SITE_NO`, `SITE_TYPE_CODE`, `REMARK`) were not yet seen in a real file: if one is missing
+   the job stops and the report lists the headers found.
 4. `schema3.mjs` applies the owner's rules (conflicts: the shorter distance, and then no distance
    longer than the runway (TODA and ASDA included); no declared distances:
    AIM 4-3-6; blank displaced threshold: none; compass-named runways only with a real heading) and

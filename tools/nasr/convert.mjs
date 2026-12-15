@@ -3,8 +3,8 @@
 //
 //   node tools/nasr/convert.mjs <folder with the unzipped APT CSV files> <output folder> [--cycle YYYY-MM-DD]
 //
-// Reads APT_BASE.csv (airports), APT_RWY.csv (runways) and APT_RWY_END.csv (runway ends), found
-// anywhere under the input folder. Column names come from public copies of these same FAA tables
+// Reads APT_BASE.csv (airports), APT_RWY.csv (runways), APT_RWY_END.csv (runway ends) and APT_RMK.csv
+// (remarks), found anywhere under the input folder. Column names come from public copies of these same FAA tables
 // (BTS/NTAD "Runway Ends", "Runways", "Airports"); this job is what checks them against the real
 // files: any required column missing stops it, and the report lists every header it found.
 //
@@ -45,14 +45,22 @@ function loadShared() {
 const S = loadShared();
 export const { parseCsvStrict, num } = S;
 
-export const FILES = { base: "APT_BASE.csv", rwy: "APT_RWY.csv", end: "APT_RWY_END.csv" };
+export const FILES = { base: "APT_BASE.csv", rwy: "APT_RWY.csv", end: "APT_RWY_END.csv", rmk: "APT_RMK.csv" };
 export const REQUIRED = {
   base: ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "STATE_CODE", "ARPT_ID", "ARPT_NAME", "ICAO_ID", "LAT_DECIMAL", "LONG_DECIMAL",
     "ELEV", "MAG_VARN", "MAG_HEMIS", "MAG_VARN_YEAR", "ARPT_STATUS"],
-  rwy: ["SITE_NO", "SITE_TYPE_CODE", "RWY_ID", "RWY_LEN", "RWY_WIDTH", "SURFACE_TYPE_CODE"],
+  rwy: ["SITE_NO", "SITE_TYPE_CODE", "RWY_ID", "RWY_LEN", "RWY_WIDTH", "SURFACE_TYPE_CODE", "COND"],
   end: ["SITE_NO", "SITE_TYPE_CODE", "RWY_ID", "RWY_END_ID", "TRUE_ALIGNMENT", "LAT_DECIMAL", "LONG_DECIMAL", "RWY_END_ELEV", "DISPLACED_THR_LEN",
     "TKOF_RUN_AVBL", "TKOF_DIST_AVBL", "ACLT_STOP_DIST_AVBL", "LNDG_DIST_AVBL"],
+  // Remarks (owner, 14 Dec 2026). The column names are those expected in the FAA's APT_RMK.csv: not yet
+  // seen in a real file, so a missing one stops the job (the report then lists the headers found)
+  rmk: ["SITE_NO", "SITE_TYPE_CODE", "REMARK"],
 };
+// A runway closed indefinitely, as the FAA writes it in a remark: "RWY 16/34 CLSD INDEFLY." (KEDC,
+// Chart Supplement remark A30-16/34, Nov 2026); also CLOSED and INDEFINITELY spelled out
+const CLOSED_RWY = /\bRWY\s+([0-9]{1,2}[LRC]?\/[0-9]{1,2}[LRC]?|[NSEW]{1,3}\/[NSEW]{1,3})\s+(?:CLSD|CLOSED)\s+(?:INDEFLY|INDEFINITELY)\b/g;
+// The FAA's runway condition (COND): FAILED (the word, or L as the older code) = surface failed
+const FAILED_COND = /^(FAILED|L)$/;
 // First real run (cycle 2026-11-26): 12,742 open airports, 14,766 runways, 29,532 ends. The minimums
 // are about 90% of those, so a file missing a tenth or more is refused.
 export const MINIMUMS = { airports: 11500, runways: 13300, ends: 26500 };
@@ -84,7 +92,7 @@ export function convertNasr(texts, opts = {}) {
   const small = [];   // within ROUNDING_FT: listed apart
   const conflict = (id, what, diff = Infinity) => { (Math.abs(diff) <= ROUNDING_FT ? small : conflicts).push(`${id}: ${what}`); };
   const p = {};
-  for (const k of ["base", "rwy", "end"]) {
+  for (const k of ["base", "rwy", "end", "rmk"]) {
     const t = texts[k];
     if (typeof t !== "string" || !t.length) { problems.push(`${FILES[k]}: not found or empty`); continue; }
     p[k] = parseCsvStrict(t);
@@ -95,10 +103,17 @@ export function convertNasr(texts, opts = {}) {
     if (p[k].lastBad || !p[k].endsClean) problems.push(`${FILES[k]}: last record incomplete`);
     if (p[k].bad > Math.max(5, p[k].rows.length * 0.001)) problems.push(`${FILES[k]}: ${p[k].bad} malformed records`);
   }
-  const report = { problems, conflicts, roundingConflicts: [], dropped, headers, counts: {}, fill: {}, known: [], oddRunwayIds: [] };
+  const report = { problems, conflicts, roundingConflicts: [], dropped, headers, counts: {}, fill: {}, known: [], oddRunwayIds: [],
+    closedRunways: [], failedRunways: [] };
   if (problems.length) return { ok: false, report };
   const col = (k) => Object.fromEntries(p[k].header.map((h, i) => [h, i]));
-  const B = col("base"), R = col("rwy"), E = col("end");
+  const B = col("base"), R = col("rwy"), E = col("end"), M = col("rmk");
+  // Runways the FAA's remarks say are closed indefinitely: "<site>|<runway>"
+  const closedRwy = new Set();
+  for (const r of p.rmk.rows) {
+    const site = `${String(r[M.SITE_NO] || "").trim()}|${String(r[M.SITE_TYPE_CODE] || "").trim()}`;
+    for (const m of String(r[M.REMARK] || "").toUpperCase().matchAll(CLOSED_RWY)) closedRwy.add(`${site}|${m[1]}`);
+  }
 
   // Airports: open airports only (site type A, status O); other facilities and closed ones counted
   const airports = {}, bySite = new Map(), seenSite = new Set();
@@ -151,8 +166,17 @@ export function convertNasr(texts, opts = {}) {
       if (kind === "other") odd.set(rid, (odd.get(rid) || 0) + 1);   // listed in the report: what they are
       continue;
     }
+    // Closed indefinitely in the FAA's remarks: left out, counted and listed (owner, 14 Dec 2026: KEDC
+    // 16/34 had been shown as an open paved runway)
+    if (closedRwy.has(`${site}|${rid}`)) { drop("runway closed indefinitely (FAA remark)"); report.closedRunways.push(`${a.id} ${rid}`); continue; }
     const code = r[R.SURFACE_TYPE_CODE].trim().toUpperCase();
-    const surf = S.surfaceKind(code);
+    let surf = S.surfaceKind(code);
+    // Surface condition FAILED: never counted as paved (surface unknown, so never suggested while a
+    // paved runway exists), listed in the report
+    if (FAILED_COND.test(String(r[R.COND] || "").trim().toUpperCase())) {
+      report.failedRunways.push(`${a.id} ${rid}`);
+      if (surf === null) surf = "unknown";
+    }
     if (surf === "water") { drop("water runway"); continue; }
     const len = field(r[R.RWY_LEN], 1, 30000), width = field(r[R.RWY_WIDTH], 1, 1000);
     if (len.v === null || len.bad) { drop("runway length missing or unreadable"); continue; }
@@ -259,6 +283,8 @@ export function reportMarkdown(r, ok) {
   if (Object.keys(r.dropped).length) L.push("## Left out", ...Object.entries(r.dropped).map(([k, v]) => `- ${k}: ${v}`), "");
   if (Object.keys(r.fill).length) L.push("## Runway-end fields filled in", ...Object.entries(r.fill).map(([k, v]) => `- ${k}: ${v.n} (${v.pct}%)`), "");
   if (r.known.length) L.push("## Built-in airports compared", ...r.known.map((k) => `- ${k.id}: ${!k.found ? "not in the data" : k.diffs.length ? k.diffs.join("; ") : "agrees"}`), "");
+  if (r.closedRunways && r.closedRunways.length) L.push(`## Runways closed indefinitely (FAA remark), left out: ${r.closedRunways.length}`, r.closedRunways.slice(0, 60).join(" · "), "");
+  if (r.failedRunways && r.failedRunways.length) L.push(`## Runways in FAILED condition (surface counted as unknown): ${r.failedRunways.length}`, r.failedRunways.slice(0, 60).join(" · "), "");
   if (r.oddRunwayIds && r.oddRunwayIds.length) L.push(`## Runway ids left out (not a numbered or compass pair): ${r.oddRunwayIds.length} kinds`, r.oddRunwayIds.slice(0, 40).join(" · "), "");
   L.push(`## Conflicts over ${ROUNDING_FT} ft (${r.conflicts.length}, kept as given)`, ...r.conflicts.slice(0, 100).map((x) => `- ${x}`), r.conflicts.length > 100 ? `- … ${r.conflicts.length - 100} more in report.json` : "", "");
   if (r.roundingConflicts && r.roundingConflicts.length) L.push(`## Conflicts within ${ROUNDING_FT} ft (rounding, kept as given): ${r.roundingConflicts.length}`, "Listed in report.json.", "");
