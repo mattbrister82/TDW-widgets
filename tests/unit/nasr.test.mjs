@@ -11,6 +11,8 @@ const BASE_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "STATE_CODE", "ARPT_ID"
 const RWY_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "ARPT_ID", "RWY_ID", "RWY_LEN", "RWY_WIDTH", "SURFACE_TYPE_CODE", "COND"];
 const END_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "ARPT_ID", "RWY_ID", "RWY_END_ID", "TRUE_ALIGNMENT", "LAT_DECIMAL", "LONG_DECIMAL",
   "RWY_END_ELEV", "DISPLACED_THR_LEN", "TKOF_RUN_AVBL", "TKOF_DIST_AVBL", "ACLT_STOP_DIST_AVBL", "LNDG_DIST_AVBL"];
+// APT_RMK.csv: column names as expected (not yet seen in a real file; the job checks them)
+const RMK_H = ["EFF_DATE", "SITE_NO", "SITE_TYPE_CODE", "ARPT_ID", "REMARK"];
 const EFF = "2026/11/26";
 const csv = (h, rows) => [h.join(","), ...rows.map((o) => h.map((c) => {
   const v = o[c] ?? "";
@@ -27,10 +29,12 @@ function airport(site, id, extra = {}) {
   const T = { SITE_TYPE_CODE: (extra.b && extra.b.SITE_TYPE_CODE) || "A" };
   return { b: [base({ SITE_NO: site, ARPT_ID: id, ...extra.b })],
     r: [rwy({ SITE_NO: site, ARPT_ID: id, ...T, ...extra.r })],
-    e: [end({ SITE_NO: site, ARPT_ID: id, RWY_END_ID: "17", ...T, ...extra.e17 }), end({ SITE_NO: site, ARPT_ID: id, RWY_END_ID: "35", TRUE_ALIGNMENT: 0, ...T, ...extra.e35 })] };
+    e: [end({ SITE_NO: site, ARPT_ID: id, RWY_END_ID: "17", ...T, ...extra.e17 }), end({ SITE_NO: site, ARPT_ID: id, RWY_END_ID: "35", TRUE_ALIGNMENT: 0, ...T, ...extra.e35 })],
+    m: (extra.m || []).map((REMARK) => ({ EFF_DATE: EFF, SITE_NO: site, ARPT_ID: id, ...T, REMARK })) };
 }
 function files(list) {
-  return { base: csv(BASE_H, list.flatMap((x) => x.b)), rwy: csv(RWY_H, list.flatMap((x) => x.r)), end: csv(END_H, list.flatMap((x) => x.e)) };
+  return { base: csv(BASE_H, list.flatMap((x) => x.b)), rwy: csv(RWY_H, list.flatMap((x) => x.r)), end: csv(END_H, list.flatMap((x) => x.e)),
+    rmk: csv(RMK_H, list.flatMap((x) => x.m || [])) };
 }
 
 test("cycle dates: 28 days from 26 Nov 2026, download name as the FAA writes it", () => {
@@ -285,4 +289,38 @@ test("manifest: size and SHA-256 of exactly the published text", () => {
   assert.equal(m.bytes, Buffer.byteLength(text));
   assert.match(m.sha256, /^[0-9a-f]{64}$/);
   assert.equal(m.file, "airport-data.json");
+});
+
+// Closed and failed runways (owner, 14 Dec 2026: KEDC 16/34, "RWY 16/34 CLSD INDEFLY.", condition
+// failed, had been shown as an open paved runway)
+test("a runway closed indefinitely in the remarks is left out; a FAILED one is never paved", () => {
+  const two = (site, id, rm, cond) => {
+    const a = airport(site, id, { m: rm, r: { COND: cond } });
+    a.r.push(rwy({ SITE_NO: site, ARPT_ID: id, RWY_ID: "13/31", RWY_LEN: 6025, COND: "G" }));
+    a.e.push(end({ SITE_NO: site, ARPT_ID: id, RWY_ID: "13/31", RWY_END_ID: "13", TRUE_ALIGNMENT: 132 }),
+      end({ SITE_NO: site, ARPT_ID: id, RWY_ID: "13/31", RWY_END_ID: "31", TRUE_ALIGNMENT: 312 }));
+    return a;
+  };
+  const r = convertNasr(files([two("1.A", "EDC", ["RWY 17/35 CLSD INDEFLY."], "FAILED"), two("2.A", "TST", ["RWY 17/35 CLSD 2612031400-2612051800"], "FAILED"),
+    two("3.A", "OK1", [], "GOOD"), two("4.A", "OK2", ["RWY 13/31 CLOSED INDEFINITELY"], "L")]), { minimums: SMALL });
+  assert.equal(r.ok, true, JSON.stringify(r.report.problems));
+  const ids = (k) => r.data.airports[k].runways.map((x) => x.id);
+  assert.deepEqual(ids("EDC"), ["13/31"], "closed indefinitely: left out");
+  assert.deepEqual(ids("TST"), ["17/35", "13/31"], "a dated closure is a NOTAM matter: kept");
+  assert.equal(r.data.airports.TST.runways[0].surf, "unknown", "FAILED: never paved");
+  assert.equal(r.data.airports.OK1.runways[0].surf, null, "GOOD asphalt: paved");
+  assert.deepEqual(ids("OK2"), ["17/35"], "spelled out, another runway");
+  assert.equal(r.data.airports.OK2.runways[0].surf, "unknown", "condition L (older code): failed");
+  assert.deepEqual(r.report.closedRunways.sort(), ["EDC 17/35", "OK2 13/31"]);
+  assert.equal(r.report.dropped["runway closed indefinitely (FAA remark)"], 2);
+  assert.ok(r.report.failedRunways.includes("TST 17/35"));
+  assert.ok(r.data.airports.EDC.runways.every((x) => x.ends.length === 2), "the closed runway's ends left out with it");
+  assert.match(reportMarkdown(r.report, true), /Runways closed indefinitely \(FAA remark\), left out: 2/);
+});
+test("the remarks file is required: missing, the job stops and says so", () => {
+  const f = files([airport("1.A", "TST")]);
+  delete f.rmk;
+  const r = convertNasr(f, { minimums: SMALL });
+  assert.equal(r.ok, false);
+  assert.ok(r.report.problems.some((x) => /APT_RMK\.csv: not found/.test(x)));
 });
