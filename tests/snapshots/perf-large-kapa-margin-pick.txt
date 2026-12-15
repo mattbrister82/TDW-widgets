@@ -1,0 +1,110 @@
+case perf-large-kapa-margin-pick: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/metar/?ids=KAPA; refresh +15 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "✈️ SR22T · APA"  {boldSystemFont 14; #FFFFFF; lines 1}
+    <spacer>
+    "METAR 7:43 PM (17m)"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 8>
+  [stack]
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+      [stack]  {layoutVertically()}
+        "Weight (assumed)"  {systemFont 10; #94A3B8; lines 1}
+        "3,600 lb"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+      <spacer>
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+      [stack]  {layoutVertically()}
+        "Press alt"  {systemFont 10; #94A3B8; lines 1}
+        "5,720′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+      [stack]  {layoutVertically()}
+        "Temp"  {systemFont 10; #94A3B8; lines 1}
+        "4°C"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+      [stack]  {layoutVertically()}
+        "Wind"  {systemFont 10; #94A3B8; lines 1}
+        "200@10"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+      [stack]  {layoutVertically()}
+        "DA"  {systemFont 10; #94A3B8; lines 1}
+        "5,840′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+  <spacer 8>
+  [stack]  {bg #34C759@0.14; layoutVertically() setPadding(8,10,8,10)}
+    [stack]  {centerAlignContent()}
+      "Rwy 17"  {heavySystemFont 17; #FFFFFF; lines 1}
+      "  most margin"  {systemFont 10; #B9F5C9; lines 1}
+      <spacer>
+      "TORA/LDA 9,000′ · HW 9 · XW 4R"  {systemFont 10; #E2E8F0; lines 1}
+    <spacer 6>
+    [stack]  {centerAlignContent()}
+      "🛫 Takeoff · ground roll"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "28%"  {boldSystemFont 12; #B9F5C9; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size 316x10}
+      [stack]  {bg #34C759; size 69.45x10}
+      [stack]  {bg #34C759@0.25; size 17.36x10}
+      <spacer>
+    <spacer 2>
+    [stack]  {size 316x0}
+      "Roll 1,978′ × 1.25 = 2,473′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "6,527′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 4>
+    [stack]  {centerAlignContent()}
+      "🛫 Takeoff · over 50′"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "38%"  {boldSystemFont 12; #B9F5C9; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size 316x10}
+      [stack]  {bg #34C759; size 69.45x10}
+      [stack]  {bg #34C759@0.55; size 24.21x10}
+      [stack]  {bg #34C759@0.25; size 23.41x10}
+      <spacer>
+    <spacer 2>
+    [stack]  {size 316x0}
+      "Over 50′ 2,668′ × 1.25 = 3,335′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "5,665′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 4>
+    [stack]  {centerAlignContent()}
+      "🛬 Landing · over 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "37%"  {boldSystemFont 12; #B9F5C9; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size 316x10}
+      [stack]  {bg #34C759; size 45.61x10}
+      [stack]  {bg #34C759@0.55; size 47.85x10}
+      [stack]  {bg #34C759@0.25; size 23.37x10}
+      <spacer>
+    <spacer 2>
+    [stack]  {size 316x0}
+      "Roll 1,300′ · 50′ 2,662′ × 1.25 = 3,328′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "5,672′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 4>
+    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left · no-ice data"  {systemFont 9; #94A3B8; lines 1}
+    <spacer 2>
+    "Flaps 50%: from 50′ 2,918′ · 41% (reference)"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 5>
+  "ⓘ 20 has 1 kt more headwind; 17 has more runway margin"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 7>
+  [stack]
+    "Other ends (+2 more)"  {systemFont 10; #94A3B8; lines 1}
+    <spacer>
+    "TO · LDG"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 2>
+  [stack]
+    "35 · 9,000′"  {systemFont 11; #E2E8F0; lines 1}
+    <spacer>
+    "TW 10 · XW 4L   "  {systemFont 10; #FBBF77; lines 1}
+    "59%"  {semiboldSystemFont 11; #B9F5C9; lines 1}
+    " · "  {systemFont 11; #94A3B8; lines 1}
+    "59%"  {semiboldSystemFont 11; #B9F5C9; lines 1}
+  <spacer>
+  [stack]
+    "weight not entered: 3,600 lb assumed"  {systemFont 10; #FBBF77; lines 4}
+    <spacer>
+    "TO 50′ · A/C on · LDG F100 · ×1.25 · CST · advisory"  {systemFont 10; #94A3B8; lines 2}
+requests:
+  GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KAPA,KBKF&format=json

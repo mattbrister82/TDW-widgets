@@ -85,6 +85,11 @@ export const CASES = [
   c("TDW Perf", "medium", "KAPA", { suffix: "minus40", world: { temp: -40 } }),
   c("TDW Perf", "small", "KAPA", { suffix: "newer-incomplete", world: { newerIncomplete: true } }),
   c("TDW Perf", "large", "KAPA", { suffix: "tailwind-11", world: { wind: { dir: 360, spd: 11, gst: 0 } } }),
+  // Perf picks a runway that isn't the most into the wind (made-up runways): 20 is most into the wind but
+  // short, 17 has 1 kt less headwind (as TDW Runway rounds it) and far more length, so 17 is picked as
+  // "most margin" (owner, 14 Dec 2026: not "best for wind")
+  c("TDW Perf", "large", "KAPA", { suffix: "margin-pick", world: { wind: { dir: 200, spd: 10, gst: 0 } },
+    knownPatch: `KNOWN_AIRPORTS.KAPA = { ...KNOWN_AIRPORTS.KAPA, runways: [{ ids: ["02", "20"], hdg: [12, 192], len: 4500, lda: [4500, 4500], elev: [5850, 5850], paved: true }, { ids: ["17", "35"], hdg: [170, 350], len: 9000, lda: [9000, 9000], elev: [5850, 5850], paved: true }] };` }),
   // Declared distances (test runway): ground roll over TORA with a long TODA, on every size and in ROLL mode
   ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA", { suffix: "decl-roll-short", knownPatch: kapaDecl("[2200, 2200]", "[9000, 9000]") })),
   c("TDW Perf", "large", "KAPA ROLL", { suffix: "decl-roll-short", knownPatch: kapaDecl("[2200, 2200]", "[9000, 9000]") }),
