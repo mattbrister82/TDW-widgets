@@ -67,6 +67,9 @@ export const CASES = [
   c("TDW TAF", "medium", "", { suffix: "shared-6min", runs: 2, gapMin: 6 }),
   c("TDW Runway", "medium", "", { suffix: "shared-1min", runs: 2, gapMin: 1 }),
   c("TDW Large", "large", ""), c("TDW Large", "large", "KLBB"), c("TDW Large", "large", "H81", { suffix: "calm", world: { wind: { dir: 0, spd: 0, gst: 0 } } }),
+  // Calm wind: the runways listed, none suggested (owner, 14 Dec 2026)
+  c("TDW Runway", "small", "", { suffix: "calm", world: { wind: { dir: 0, spd: 0, gst: 0 } } }),
+  c("TDW Runway", "medium", "KAPA", { suffix: "calm", world: { wind: { dir: 0, spd: 0, gst: 0 } } }),
   c("TDW Large", "large", "", { suffix: "offline", world: { offline: true } }),
   c("TDW Large", "large", "", { suffix: "crosswind-gust", world: { wind: { dir: 270, spd: 20, gst: 35 } } }),
   c("TDW Large", "large", "NEAREST", { location: [35.2, -101.7] }),

@@ -26,6 +26,50 @@ case large-large-h81-calm: TDW Large, large, Parameter "H81", at 2026-12-04T02:0
     <spacer>
   <spacer 8>
   "Calm (AMA METAR) · no wind preference"  {semiboldSystemFont 13; #FBBF77; lines 1}
+  <spacer 4>
+  [stack]  {layoutHorizontally()}
+    [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "17"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "Calm"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+        [stack]
+          <spacer>
+          "no pref"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+    [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "35"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "Calm"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+        [stack]
+          <spacer>
+          "no pref"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+  <spacer 6>
+  [stack]  {layoutHorizontally()}
+    [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "04 🌱"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "Calm"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+        [stack]
+          <spacer>
+          "no pref"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+    [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
+      "22 🌱"  {heavySystemFont 20; #FFFFFF; lines 1}
+      <spacer>
+      [stack]  {layoutVertically()}
+        [stack]
+          <spacer>
+          "Calm"  {semiboldSystemFont 10; #CBD5E1; lines 1}
+        [stack]
+          <spacer>
+          "no pref"  {semiboldSystemFont 10; #CBD5E1; lines 1}
   <spacer 6>
   [stack]  {centerAlignContent()}
     "DA≈2,980′"  {semiboldSystemFont 12; #FBBF77; lines 1}

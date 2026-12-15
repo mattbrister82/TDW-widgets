@@ -335,6 +335,8 @@ function buildLarge(taf, tafStale, wx) {
     // Calm, variable, direction missing or variation unknown: no runway ranked
     const plain = ranked.mode === "calm" || (ranked.mode === "variable" && ranked.max < 10);
     txt(w, `${ranked.msg}${srcTag} · no wind preference${ranked.max ? ` · XW/TW up to ${ranked.max}` : ""}`, 13, "semi", plain && !srcTag ? C.text : C.warn);
+    // Calm (owner, 14 Dec 2026): the runways listed under it, none suggested
+    if (ranked.mode === "calm" && SITE.runways.length >= 2) { w.addSpacer(4); addGrid(w, calmList(), 2, true); }
   } else {
     const reasons = largeCautions(windM, windStale, ranked, wx.newer);
     BEST_CAUTION = reasons.length > 0;     // green only with no reason to check (as TDW Runway)

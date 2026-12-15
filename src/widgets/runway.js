@@ -265,6 +265,18 @@ function buildWidget(metar, stale, newer = null) {
     t.font = Font.semiboldSystemFont(12);
     t.textColor = C.warn;
     t.lineLimit = 2;
+  } else if (ranked.mode === "calm" && SITE.runways.length >= 2) {
+    // Calm (owner, 14 Dec 2026): the runways listed, none suggested; medium says so above them
+    if (widgetSize() === "medium") {
+      const t = w.addText("Calm · no wind preference");
+      t.font = Font.semiboldSystemFont(12); t.textColor = C.white; t.lineLimit = 1; t.minimumScaleFactor = 0.8;
+      w.addSpacer(4);
+      addGrid(w, calmList(), 2, true);
+    } else {
+      const ps = calmPairs();
+      addRow(w, ps[0], false);
+      if (ps[1]) { w.addSpacer(6); addRow(w, ps[1], false); }
+    }
   } else if (ranked.mode !== "wind") {
     // Calm, variable, direction missing or variation unknown: no runway is ranked. Where the
     // wind could come from any direction, crosswind/tailwind could be up to the full wind/gust.
