@@ -217,7 +217,12 @@ function noSideEffects(lines, i, j) {
   const m = first.match(/^(?:const|let) \w+ = (.*)$/);
   if (!m) return false;
   const init = [m[1], ...lines.slice(i + 1, j + 1)].join("\n").replace(/;\s+\/\/.*$/gm, ";").trim();
-  if (/^(?:async\s*)?(?:\([^()]*\)|\w+)\s*=>/.test(init) || /^(?:async\s+)?function\b/.test(init)) return true;   // a function: not run here
+  // An arrow function: not run here (an arrow can't be invoked without wrapping it in parentheses,
+  // which the pattern doesn't match)
+  if (/^(?:async\s*)?(?:\([^()]*\)|\w+)\s*=>/.test(init)) return true;
+  // A function expression: only when nothing follows its closing brace (review of #124, Dec 2026:
+  // "function () { ... }();" runs it, and had been removed)
+  if (/^(?:async\s+)?function\b/.test(init)) return /\}\s*;?$/.test(init);
   // A literal (number, string, boolean, null, regex) or an object/array literal: no call, no "new",
   // no template expression anywhere in it
   if (/[(]|\bnew\b|\$\{/.test(init)) return false;

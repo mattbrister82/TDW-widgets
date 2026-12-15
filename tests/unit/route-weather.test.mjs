@@ -4,7 +4,7 @@
 // G-AIRMET altitudes are text in hundreds of feet; SIGMET and CWA altitudes are feet.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadCore, Color } from "./load-core.mjs";
+import { loadCore, Color, fixedDate } from "./load-core.mjs";
 
 const R = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/evaluate.js"],
   ["areaOf", "inArea", "segCrossesArea", "GAIR_HUNDREDS", "FEET", "hazardsAlong", "advisoriesCover", "hzBase", "modelAt", "modelHours", "wxAt", "LEVELS", "tms"],
@@ -365,4 +365,45 @@ test("model forecast: a copy per route, reused while fresh; old ones removed, at
   const copies = Object.keys(files).filter((k) => /\/model-/.test(k));
   assert.ok(!copies.includes(one), "expired copy removed");
   assert.ok(copies.length <= 7, `${copies.length} copies`);   // 6 kept + the one just saved
+});
+
+// Review of #124 (Dec 2026): one malformed icing record hid a valid icing area on the route. The
+// valid area is kept and drawn along the route; coverage still says icing isn't fully read.
+test("G-AIRMET: a malformed icing record doesn't hide a valid icing area; coverage stays partial", async () => {
+  const H = { ice: "ICE", "turb-hi": "TURB-HI", "turb-lo": "TURB-LO", ifr: "IFR", mtn_obs: "MT_OBSC" };
+  const at = (h, t) => ({ hazard: h, validTime: new Date(t).toISOString(), forecast: 0, base: "SFC", top: "100", coords: box(34, -100.2, 36, -89) });
+  const answer = (u) => (u.includes("fore=") ? [] : Object.values(H).flatMap((h) => h === "ICE"
+    ? [at("ICE", T0), { hazard: "ICE", validTime: "not a time", coords: [] }] : []).concat([at("IFR", T0)]));
+  const fine = line(21).map((p, i) => ({ ...p, ms: T0 + i * 5 * 60000 }));
+  const g = await loadGair(answer).loadGairmets("k", fine, T0 + 60 * 60000);
+  assert.equal(g.partial, true);
+  assert.deepEqual([...g.unreadable], ["ICE"]);
+  assert.equal(g.list.filter((x) => x.hazard === "ICE").length, 1, "the valid icing area is kept");
+  const out = R.hazardsAlong(fine, g, [], []);
+  const ice = out.find((h) => h.kind === "ICE");
+  assert.ok(ice && ice.idx.length > 0, "and drawn along the route");
+  assert.ok(out.gairUncovered > 0, "icing still not counted as covered");
+});
+
+// Review of #124 (Dec 2026): the model-copy cleanup reads file times (no forecast parsed) and runs
+// after the write, so a seventh copy never stays; this route's own copy is never removed
+test("model copies: at most 6 after a write, by file time, this route's copy kept", () => {
+  const NOW = Date.parse("2026-12-14T20:00:00Z"), files = {}, parsed = [];
+  for (let i = 0; i < 7; i++) files[`/d/route-cache/model-a${i}.json`] = { t: NOW - (i + 1) * 60000 };
+  files["/d/route-cache/model-cur.json"] = { t: NOW };
+  files["/d/route-cache/model-old.json"] = { t: NOW - 5 * 3600000 };
+  files["/d/route-cache/terrain-x.json"] = { t: NOW - 9e9 };
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p === "/d/route-cache" || p in files,
+    listContents: () => Object.keys(files).map((p) => p.split("/").pop()), modificationDate: (p) => new Date(files[p].t),
+    readString: (p) => { parsed.push(p); return "{}"; }, remove: (p) => { delete files[p]; } };
+  const L = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["pruneModelCopies"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => fm }, Date: fixedDate(NOW) });
+  L.pruneModelCopies("model-cur");
+  const left = Object.keys(files).filter((p) => /model-/.test(p));
+  assert.equal(left.length, 6);
+  assert.ok(left.includes("/d/route-cache/model-cur.json"), "this route's copy kept");
+  assert.ok(!left.includes("/d/route-cache/model-old.json"), "past ROUTE_CACHE_HOURS: removed");
+  assert.ok(!left.includes("/d/route-cache/model-a6.json") && !left.includes("/d/route-cache/model-a5.json"), "the oldest beyond 6 removed");
+  assert.ok(files["/d/route-cache/terrain-x.json"], "other copies untouched");
+  assert.equal(parsed.length, 0, "no forecast parsed");
 });

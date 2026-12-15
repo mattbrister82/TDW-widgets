@@ -193,7 +193,11 @@ function hazardsAlong(fine, gair, sigs, cwas) {
     let base = GAIR_HUNDREDS(g.base), top = GAIR_HUNDREDS(g.top);
     const fzl = GAIR_HUNDREDS(g.fzlbase);
     if (base === undefined || top === undefined || top === "FZL") { altBad++; base = 0; top = null; }
-    const at = (ms) => { const t = snapOf(g.hazard, ms); return t !== null && Math.abs(t - vt) < 5 * 60000; };
+    // Drawn at the snapshot nearest each point's time among the times its hazard's areas are listed for
+    // (gair.shown: includes a hazard that isn't covered because one of its records was unreadable)
+    const shownT = gair && gair.shown && Array.isArray(gair.shown[g.hazard]) ? gair.shown[g.hazard] : null;
+    const at = (ms) => { let t = null; if (shownT) { let d = Infinity; for (const x of shownT) { const dd = Math.abs(x - ms); if (dd < d) { d = dd; t = x; } } if (d > 90 * 60000) t = null; } else t = snapOf(g.hazard, ms);
+      return t !== null && Math.abs(t - vt) < 5 * 60000; };
     const idx = areaIdx(fine, area, at);
     if (!idx.length) continue;
     const k = `${g.hazard}|${base}|${top}`;

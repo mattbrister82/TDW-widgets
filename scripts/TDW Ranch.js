@@ -136,27 +136,49 @@ const FIELDS = {
   solar: [["solar_rad"], 0, 2000],
   uv: [["uv_index", "uv"], 0, 25],
 };
-function readingFrom(data) {
+// Record times (review of #124, Dec 2026): each value keeps the time of the record it came from. A
+// record with no readable time, or one dated more than CLOCK_SKEW_S in the future, is never used (its
+// values could be from any time). The reading's time is its temperature's (else the newest value's);
+// a value more than FIELD_MAX_LAG_MIN older than that is left out ("—") and named in r.old, so a
+// stale wind or pressure is never shown under a fresh time.
+const CLOCK_SKEW_S = 300;
+const FIELD_MAX_LAG_MIN = 30;
+const FIELD_NAMES = { wspd: "wind", wdir: "wind", wavg10: "wind", gust: "wind", bar: "pressure", barTrend: "pressure",
+  hum: "humidity", dew: "humidity", rainDay: "rain", rain24: "rain", rainRate: "rain", rainMonth: "rain", rainYear: "rain",
+  solar: "sun", uv: "sun", thw: "feels-like", heat: "feels-like", chill: "feels-like" };
+function readingFrom(data, nowS = Date.now() / 1000) {
   const recs = [];
   for (const s of Array.isArray(data && data.sensors) ? data.sensors : []) {
-    for (const d of Array.isArray(s && s.data) ? s.data : []) if (d && typeof d === "object") recs.push(d);
+    for (const d of Array.isArray(s && s.data) ? s.data : []) {
+      if (!d || typeof d !== "object") continue;
+      const ts = num(d.ts);
+      if (ts === null || ts <= 0 || ts > nowS + CLOCK_SKEW_S) continue;   // undated or in the future: not used
+      recs.push({ d, ts });
+    }
   }
-  const r = { ts: null };
+  const r = { ts: null, at: {}, old: [] };
   for (const [k, [names, lo, hi]] of Object.entries(FIELDS)) {
     let best = null;
-    for (const d of recs) {
+    for (const { d, ts } of recs) {
       for (const n of names) {
         const v = num(d[n]);
         if (v === null || v < lo || v > hi) continue;
-        const ts = num(d.ts);
-        if (!best || (ts ?? 0) > (best.ts ?? 0)) best = { v, ts };
+        if (!best || ts > best.ts) best = { v, ts };
         break;
       }
     }
     r[k] = best ? best.v : null;
-    if (k === "temp" && best) r.ts = best.ts;   // the reading's time: its temperature record's
+    r.at[k] = best ? best.ts : null;
   }
-  if (r.ts === null) r.ts = Math.max(0, ...recs.map((d) => num(d.ts) ?? 0)) || null;
+  const times = Object.values(r.at).filter((t) => t !== null);
+  r.ts = r.at.temp ?? (times.length ? Math.max(...times) : null);
+  if (r.ts !== null) for (const k of Object.keys(FIELDS)) {
+    if (r[k] !== null && r.ts - r.at[k] > FIELD_MAX_LAG_MIN * 60) {
+      r[k] = null;
+      const name = FIELD_NAMES[k] || k;
+      if (!r.old.includes(name)) r.old.push(name);
+    }
+  }
   return r;
 }
 // Usable: a time, and at least a temperature or a wind speed
@@ -287,8 +309,10 @@ function ageLine(res, long) {
   const r = res.reading, m = ageMin(r.ts);
   const old = m > STALE_MINUTES, off = m > OFFLINE_MINUTES;
   const head = res.saved ? "⚠️ Saved " : off ? "⚠️ Not reporting since " : old ? "⚠️ Obs " : "Obs ";
-  const text = `${head}${timeText(r.ts)}${long ? ` ${zoneText()}` : ""} (${ageText(m)})`;
-  return { text, color: off ? RC.bad : res.saved || old ? RC.warn : RC.label };
+  // Values left out because their own records were older than the reading (shown "—"): named
+  const lag = Array.isArray(r.old) && r.old.length ? ` · no current ${r.old.join(", ")}` : "";
+  const text = `${head}${timeText(r.ts)}${long ? ` ${zoneText()}` : ""} (${ageText(m)})${lag}`;
+  return { text, color: off ? RC.bad : res.saved || old || lag ? RC.warn : RC.label };
 }
 const NOT_METAR = "Private station · not a METAR";
 

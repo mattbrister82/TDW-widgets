@@ -165,6 +165,14 @@ test("shared code a script never uses is left out; used code, headings and odd s
   const fx = B.buildTemplate(tpl("prune3", '//@include {"file": "core/effects.js"}\n'));
   for (const kept of ["const boot = initialize();", "const ONCE = (() => {", "const OBJ = new Thing();", "const TPL ="]) assert.ok(fx.includes(kept), `${kept} kept`);
   for (const gone of ["PLAIN", "FN", "let N"]) assert.ok(!fx.includes(gone), `${gone} removed`);
+  // Review of #124 (Dec 2026): an immediately invoked function expression is kept, and still runs
+  put("core/invoked.js", ["const boot = function () { globalThis.RAN = (globalThis.RAN || 0) + 1; }();",
+    "const boot2 = function () {", "  globalThis.RAN = (globalThis.RAN || 0) + 10;", "}();", "const FX = function () { return 1; };", ""].join("\n"));
+  const inv = B.buildTemplate(tpl("prune4", '//@include {"file": "core/invoked.js"}\n'));
+  assert.ok(inv.includes("const boot = function ()") && inv.includes("const boot2 = function ()"), "invoked function expressions kept");
+  assert.ok(!inv.includes("const FX"), "a function expression that isn't invoked still goes");
+  const ran = {}; new Function("globalThis", inv)(ran);
+  assert.equal(ran.RAN, 11, "both initializers ran");
   // Unused code in a widget's own files is never removed by the build (it's deleted in src/)
   put("widgets/own/part.js", "function MINE2() {}\n");
   const own = B.buildTemplate(tpl("prune2", '//@include {"file": "widgets/own/part.js"}\n'));
