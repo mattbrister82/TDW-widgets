@@ -305,6 +305,12 @@ async function loadPireps(centers, key, fine) {
     () => getJSON(`https://aviationweather.gov/api/data/pirep?id=${c.id}&distance=${c.r}&age=2&format=json`), Array.isArray, FRESH_H.pirep)));
   const all = parts.filter(Boolean).flat().filter((x) => x && typeof x === "object");
   const read = all.map(pirepOf).filter(Boolean);
+  // Reports of icing or turbulence that can't be used (no position or altitude: review of #126, Dec
+  // 2026: a severe icing report with no altitude had been dropped with nothing said, because the flag
+  // only came on when every report failed): counted and said, the usable ones still shown. A report
+  // says icing or turbulence by its decoded intensity, or by /IC or /TB in its text.
+  const saysHz = (p) => Math.max(sevOf(p.icgInt1), sevOf(p.icgInt2), sevOf(p.tbInt1), sevOf(p.tbInt2)) > 0 || /\/(IC|TB)\b/.test(String(p.rawOb || ""));
+  const unreadHz = all.filter((p) => !pirepOf(p) && saysHz(p)).length;
   const seen = new Set(), list = [];
   for (const r of read) {
     if (!(r.ice > 0 || r.turb > 0) || seen.has(r.raw + r.lat + r.lon)) continue;
@@ -313,23 +319,35 @@ async function loadPireps(centers, key, fine) {
     fine.forEach((p, i) => { const d = distNm(r, p); if (d < best) { best = d; s = p.s; i0 = i; } });
     if (best <= CORRIDOR_NM + 10) list.push({ ...r, s, i: i0 });
   }
-  return { list, unread: all.length > 0 && read.length === 0, partial: parts.some((x) => x === null) };
+  return { list, unread: all.length > 0 && read.length === 0, unreadHz, partial: parts.some((x) => x === null) };
 }
 // METARs and TAFs in boxes along the route
 // Altimeter setting (hPa) for an airport: its own current METAR, else the nearest current one
 // within 25 nm; { id, hpa } or null. The feed gives the altimeter in hPa (checked: 850-1100).
 function altimFor(metars, ap) {
   if (!Array.isArray(metars) || !ap) return null;
-  const ok = metars.filter((m) => m && posOk(m.lat, m.lon) && usableAge(m, OBS_MAX_AGE_MINUTES) && paOffsetFt(num(m.altim)) !== null);
+  const ok0 = metars.filter((m) => m && posOk(m.lat, m.lon) && usableAge(m, OBS_MAX_AGE_MINUTES) && paOffsetFt(num(m.altim)) !== null);
+  // The newest usable report for each station first (review of #126, Dec 2026: the first in the answer
+  // had been used, which could be an older one), then the airport's own, else the nearest within 25 nm
+  const byId = new Map();
+  for (const m of ok0) { const o = byId.get(m.icaoId); if (!o || reportAgeMin(m) < reportAgeMin(o)) byId.set(m.icaoId, m); }
+  const ok = [...byId.values()];
   const own = ok.find((m) => [ap.id, shortId(ap.id), `K${shortId(ap.id)}`].includes(m.icaoId));
   const m = own || ok.map((x) => ({ x, d: distNm({ lat: num(x.lat), lon: num(x.lon) }, ap) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d).map((o) => o.x)[0];
   return m ? { id: m.icaoId, hpa: num(m.altim) } : null;
 }
 async function loadStations(pts, key, extraIds = []) {
-  // Boxes about 150 nm long, padded by the corridor width
-  const n = Math.max(1, Math.ceil(pts.length / 15)), boxes = [];
+  // Boxes about METAR_BOX_NM of route long, by distance along the route (review of #126, Dec 2026:
+  // the count had come from the number of terrain points, 27 boxes on a 400-point route), each the
+  // bounding box of its stretch (a bend in a multi-leg route stays inside it), padded by the corridor
+  // width; neighbouring stretches share their end point, so no part of the line is between boxes
+  const D = pts.length ? pts[pts.length - 1].s : 0;
+  const n = Math.max(1, Math.ceil(D / METAR_BOX_NM)), boxes = [];
   for (let i = 0; i < n; i++) {
-    const seg = pts.slice(Math.floor((i * pts.length) / n), Math.ceil(((i + 1) * pts.length) / n) + 1);
+    const s0 = (D * i) / n, s1 = (D * (i + 1)) / n;
+    let a = pts.findIndex((p) => p.s >= s0), b = pts.findIndex((p) => p.s >= s1);
+    if (a < 0) a = pts.length - 1; if (b < 0) b = pts.length - 1;
+    const seg = pts.slice(Math.max(0, a - 1), b + 1);
     const pad = CORRIDOR_NM / 60 + 0.1;
     const la = seg.map((p) => p.lat), lo = seg.map((p) => p.lon);
     const lp = pad / Math.max(0.3, Math.cos((la[0] * Math.PI) / 180));
@@ -342,7 +360,12 @@ async function loadStations(pts, key, extraIds = []) {
     const url = `https://aviationweather.gov/api/data/${kind}?${ids ? `ids=${ids}` : `bbox=${b}`}&format=json`;
     return getJSON(url, 6).catch((e) => (remainingS() > 12 ? new Promise((r) => Timer.schedule(800, false, r)).then(() => getJSON(url, 5)) : Promise.reject(e)));
   };
-  const m = await Promise.all(boxes.map((b, i) => withCache(`metar-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("metar", b), Array.isArray, FRESH_H.metar)));
+  // At most METAR_PARALLEL at a time (aviationweather.gov allows about 100 requests a minute)
+  const m = new Array(boxes.length).fill(null);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(METAR_PARALLEL, boxes.length) }, async () => {
+    while (next < boxes.length) { const i = next++, b = boxes[i]; m[i] = await withCache(`metar-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("metar", b), Array.isArray, FRESH_H.metar); }
+  }));
   // TAFs by station (one request for the whole corridor, instead of one per box): the reporting
   // stations near the route, plus both airports. A box whose METARs didn't load: its TAFs by box.
   const ids = new Set(extraIds);

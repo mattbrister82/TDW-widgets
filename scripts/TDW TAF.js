@@ -140,6 +140,31 @@ function surfaceKind(s) {
 const latLonOk = (la, lo) => la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
 const elevOk = (e) => e !== null && e >= -1500 && e <= 15000;
 
+// ---------- Airport position index (NEAREST) ----------
+// Every airport as [code, lat, lon], one entry per airport (the same airport is stored under several
+// codes). Built by Airport Directory with each generation (index.json in its folder; review of #126,
+// Dec 2026: the first NEAREST after an update had opened every shard during a widget refresh), and by
+// the widgets themselves when a generation has none (older installs) or it can't be read.
+const AIRPORT_INDEX_V = 2;
+// Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
+function bestCode(keys) {
+  return keys.find((k) => /^[KP][A-Z]{3}$/.test(k)) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
+    keys.find((k) => /^[A-Z0-9]{3,4}$/.test(k)) || keys[0];
+}
+// Adds one shard's records to seen (ident -> { la, lo, keys }); indexOf(seen) gives the entries
+function indexAdd(seen, shard) {
+  for (const [k, rec] of Object.entries(shard || {})) {
+    const la = num(rec && rec[0]), lo = num(rec && rec[1]);
+    if (!Array.isArray(rec) || la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || !/^[A-Z0-9]{2,7}$/.test(k)) continue;
+    const id = typeof rec[4] === "string" ? rec[4] : `${la},${lo}`;
+    (seen.get(id) || seen.set(id, { la, lo, keys: [] }).get(id)).keys.push(k);
+  }
+}
+const indexOf = (seen) => [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
+// An index's entries, checked: [code, lat, lon] each, enough of them for the airports the data holds
+const indexOk = (a, want) => Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
+  a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
+
 // ---------- Reader (every widget) ----------
 
 // iCloud: a file that hasn't arrived yet is downloaded when there's time, else counts as missing
@@ -321,15 +346,10 @@ async function stationsNear(loc, kind) {
   return [];
 }
 
-// Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
-function bestCode(keys) {
-  return keys.find((k) => /^[KP][A-Z]{3}$/.test(k)) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
-    keys.find((k) => /^[A-Z0-9]{3,4}$/.test(k)) || keys[0];
-}
 // Every airport in the Airport Directory data, as [code, lat, lon]: for NEAREST (the nearest airport,
 // any kind), in TDW NOTAM and (owner, 12 Dec 2026) the weather widgets. Saved on the device and built
 // again only when the data changes (the same file TDW NOTAM has used since December 2026).
-const AIRPORT_INDEX_V = 2;
+// (AIRPORT_INDEX_V, bestCode, indexAdd, indexOf, indexOk: core/airport-data.js)
 // Built from one generation of the airport data only (never a mix): the current one, else the
 // previous one, else the schema 1 files (see core/airport-data.js); a generation with a file
 // missing or not yet synced is skipped as a whole. Codes shared by several airports aren't indexed.
@@ -346,8 +366,17 @@ async function airportIndex() {
         const stamp = src.gen || src.meta.updated;
         const lf = FileManager.local(), idxP = lf.joinPath(lf.documentsDirectory(), "notam-airport-index.json");
         const idx = readJson(lf, idxP);
-        if (idx && idx.v === AIRPORT_INDEX_V && idx.updated === stamp && Array.isArray(idx.a) && idx.a.length &&
-            idx.a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180)) return idx.a;
+        if (idx && idx.v === AIRPORT_INDEX_V && idx.updated === stamp && indexOk(idx.a)) return idx.a;
+        // The index Airport Directory wrote with this generation (one small file instead of every
+        // shard): used when it's for this generation and complete; else built below, as before
+        if (src.schema >= 2 && src.gen) {
+          const ip = fm.joinPath(src.dir, "index.json");
+          const gi = fm.fileExists(ip) ? await dataJson(fm, ip) : null;
+          if (gi && gi.v === AIRPORT_INDEX_V && gi.gen === src.gen && indexOk(gi.a, num(src.meta.airports))) {
+            writeJson(lf, idxP, { v: AIRPORT_INDEX_V, updated: stamp, a: gi.a });
+            return gi.a;
+          }
+        }
         const files = src.schema >= 2 ? Object.keys(src.meta.files).map((c) => `${c}.json`)
           : fm.listContents(src.dir).filter((f) => /^[A-Z0-9]\.json$/.test(f));
         // Build: one entry per airport (the same airport appears under several codes)
@@ -357,16 +386,10 @@ async function airportIndex() {
           if (typeof remainingS === "function" ? remainingS() < 8 : !NET_OK()) return null;   // not enough time: next run
           const pth = fm.joinPath(src.dir, f);
           if (!(await dataFileReady(fm, pth))) { complete = false; break; }
-          const shard = JSON.parse(fm.readString(pth));
-          for (const [k, rec] of Object.entries(shard)) {
-            const la = num(rec && rec[0]), lo = num(rec && rec[1]);
-            if (!Array.isArray(rec) || la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || !/^[A-Z0-9]{2,7}$/.test(k)) continue;
-            const id = typeof rec[4] === "string" ? rec[4] : `${la},${lo}`;
-            (seen.get(id) || seen.set(id, { la, lo, keys: [] }).get(id)).keys.push(k);
-          }
+          indexAdd(seen, JSON.parse(fm.readString(pth)));
         }
         if (!complete) continue;                                    // part not synced: an older generation
-        const a = [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
+        const a = indexOf(seen);
         // Complete only if it covers about all the airports the directory says it saved
         const want = num(src.meta.airports);
         if (want && a.length < want * 0.95) { console.log(`Airport index: ${a.length} of ${want}`); continue; }

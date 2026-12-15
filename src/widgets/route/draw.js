@@ -260,6 +260,7 @@ function hazardLines(ctx) {
   if (cv.gair && hazards.gairUncovered && !cv.gairShort) gaps.push(`G-AIRMETs miss ${Math.round((hazards.gairUncovered / fine.length) * 100)}% of the route times`);
   if (!cv.pirep) gaps.push("PIREPs unavailable");
   else if (cv.pirepUnread) gaps.push("PIREPs couldn't be read");
+  else if (cv.pirepUnreadHz) gaps.push(`${cv.pirepUnreadHz} icing/turb PIREP${cv.pirepUnreadHz > 1 ? "s" : ""} unreadable (no position or altitude)`);
   if (cv.lampNoTs) gaps.push("no LAMP thunderstorm chance");
   if (cv.cwa && cv.cwaShort) gaps.push("CWAs: only those in effect now");
   if (cv.terrMissing) gaps.push(`terrain: ${cv.terrMissing} of ${fine.length} points unknown`);

@@ -216,7 +216,7 @@ test("cache: a download that finishes after another run saved a newer copy doesn
 
 // G-AIRMET coverage for each hazard (review, Dec 2026): one hazard answered for a later time with
 // four answers for the wrong time must not advance coverage for all five
-const loadGair = (answer) => loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadGairmets"],
+const loadGair = (answer) => loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js", "widgets/route/evaluate.js"], ["loadGairmets", "loadPireps"],
   { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } },
   { withCache: async (n, k, h, load, ok) => { const d = await load(); return ok(d) ? d : null; }, getJSON: async (u) => answer(u) });
 test("G-AIRMET coverage is per hazard: one timed answer and four stale ones don't cover the later time", async () => {
@@ -420,4 +420,73 @@ test("getJSON: 204 is an empty list, a blank 200 is an error, a 200 with [] is a
   await assert.rejects(mk(200, "").getJSON("https://aviationweather.gov/api/data/cwa?format=json"), /empty reply/);
   assert.deepEqual([...(await mk(200, "[]").getJSON("https://aviationweather.gov/api/data/cwa?format=json"))], []);
   await assert.rejects(mk(200, "<html>").getJSON("https://aviationweather.gov/api/data/cwa?format=json"));
+});
+
+// Review of #126 (Dec 2026): one valid turbulence report and one severe icing report with no altitude.
+// The usable report is kept, and the unreadable icing report is counted, not dropped unsaid
+test("PIREPs: an unreadable icing report next to a usable one is counted", async () => {
+  const ans = [{ lat: 35, lon: -99, fltLvl: 80, obsTime: T0 / 1000, rawOb: "UA /OV X /FL080 /TB MOD", tbInt1: "MOD" },
+    { lat: 35, lon: -98, obsTime: T0 / 1000, rawOb: "UUA /OV Y /IC SEV", icgInt1: "SEV" },
+    { lat: 35, lon: -97, obsTime: T0 / 1000, rawOb: "UA /OV Z /SK CLR" }];
+  const L = loadGair(() => ans);
+  const p = await L.loadPireps([{ id: "KAMA", r: 100 }], "k", line(21));
+  assert.equal(p.list.length, 1);
+  assert.equal(p.list[0].turb, 2);
+  assert.equal(p.unread, false);
+  assert.equal(p.unreadHz, 1, "the icing report without an altitude is counted");
+});
+// Review of #126: two reports for the same airport, the older first, gave the older altimeter setting
+test("altimeter setting: the newest report for the airport, in either order", () => {
+  const NOW = Date.parse("2026-12-14T20:00:00Z");
+  const A = loadCore(["core/airport.js", "core/atmosphere.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["altimFor"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, Date: fixedDate(NOW) });
+  const old = { icaoId: "KAMA", lat: 35.2, lon: -101.7, obsTime: NOW / 1000 - 3600, altim: 1010 };
+  const nu = { icaoId: "KAMA", lat: 35.2, lon: -101.7, obsTime: NOW / 1000 - 600, altim: 1020 };
+  const ap = { id: "KAMA", lat: 35.2, lon: -101.7 };
+  assert.equal(A.altimFor([old, nu], ap).hpa, 1020);
+  assert.equal(A.altimFor([nu, old], ap).hpa, 1020);
+  // A nearby station (no report for the airport itself): its newest report too
+  const other = { id: "KTDW", lat: 35.17, lon: -101.83 };
+  assert.equal(A.altimFor([old, nu], other).hpa, 1020);
+});
+
+// Review of #126 (Dec 2026): METAR search boxes are one per ~150 nm of route (they had come from the
+// number of terrain points: 27 for a 400-point route), and together still cover every point of the
+// route with the corridor around it, on a straight long route, a short one and a multi-leg one
+test("METAR boxes: by route distance, every route point covered with the corridor", async () => {
+  const mk = (legs, n) => {      // points every equal distance along straight legs (flat lat/lon steps)
+    const out = []; let s = 0;
+    const seg = legs.slice(1).map((b, i) => ({ a: legs[i], b, d: Math.hypot(b[0] - legs[i][0], (b[1] - legs[i][1]) * Math.cos(35 * Math.PI / 180)) * 60 }));
+    const D = seg.reduce((t, x) => t + x.d, 0);
+    for (let k = 0; k < n; k++) {
+      let want = (k / (n - 1)) * D, j = 0;
+      while (j < seg.length - 1 && want > seg[j].d) { want -= seg[j].d; j++; }
+      const f = seg[j].d ? Math.min(1, want / seg[j].d) : 0;
+      out.push({ lat: seg[j].a[0] + (seg[j].b[0] - seg[j].a[0]) * f, lon: seg[j].a[1] + (seg[j].b[1] - seg[j].a[1]) * f, s: (k / (n - 1)) * D });
+    }
+    return out;
+  };
+  const run = async (pts) => {
+    const urls = [];
+    const L = loadCore(["core/airport.js", "core/atmosphere.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadStations"],
+      { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } },
+      { withCache: async (n, k, h, load) => load(), getJSON: async (u) => { urls.push(u); return []; }, remainingS: () => 20 });
+    await L.loadStations(pts, "k");
+    return urls.filter((u) => u.includes("/metar?bbox=")).map((u) => u.match(/bbox=([^&]+)/)[1].split(",").map(Number));
+  };
+  const cases = [
+    ["straight ~1,190 nm", mk([[35, -101], [35, -101 + 1190 / 60 / Math.cos(35 * Math.PI / 180)]], 400), 8],
+    ["short 60 nm", mk([[35, -101], [35, -99.8]], 80), 1],
+    ["multi-leg zigzag ~620 nm", mk([[35, -101], [37, -99], [35, -97], [37, -95], [35, -93]], 250), 5],
+  ];
+  for (const [name, pts, want] of cases) {
+    const boxes = await run(pts);
+    assert.equal(boxes.length, want, `${name}: boxes`);
+    const pad = 25 / 60;          // the corridor (CORRIDOR_NM), in degrees of latitude
+    for (const p of pts) {
+      const inBox = boxes.some(([la0, lo0, la1, lo1]) => p.lat - pad >= la0 - 0.011 && p.lat + pad <= la1 + 0.011 &&
+        p.lon - pad / Math.cos(p.lat * Math.PI / 180) >= lo0 - 0.05 && p.lon + pad / Math.cos(p.lat * Math.PI / 180) <= lo1 + 0.05);
+      assert.ok(inBox, `${name}: point at ${p.s.toFixed(0)} nm and its corridor inside a box`);
+    }
+  }
 });

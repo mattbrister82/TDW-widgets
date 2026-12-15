@@ -151,6 +151,31 @@ function surfaceKind(s) {
 const latLonOk = (la, lo) => la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
 const elevOk = (e) => e !== null && e >= -1500 && e <= 15000;
 
+// ---------- Airport position index (NEAREST) ----------
+// Every airport as [code, lat, lon], one entry per airport (the same airport is stored under several
+// codes). Built by Airport Directory with each generation (index.json in its folder; review of #126,
+// Dec 2026: the first NEAREST after an update had opened every shard during a widget refresh), and by
+// the widgets themselves when a generation has none (older installs) or it can't be read.
+const AIRPORT_INDEX_V = 2;
+// Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
+function bestCode(keys) {
+  return keys.find((k) => /^[KP][A-Z]{3}$/.test(k)) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
+    keys.find((k) => /^[A-Z0-9]{3,4}$/.test(k)) || keys[0];
+}
+// Adds one shard's records to seen (ident -> { la, lo, keys }); indexOf(seen) gives the entries
+function indexAdd(seen, shard) {
+  for (const [k, rec] of Object.entries(shard || {})) {
+    const la = num(rec && rec[0]), lo = num(rec && rec[1]);
+    if (!Array.isArray(rec) || la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || !/^[A-Z0-9]{2,7}$/.test(k)) continue;
+    const id = typeof rec[4] === "string" ? rec[4] : `${la},${lo}`;
+    (seen.get(id) || seen.set(id, { la, lo, keys: [] }).get(id)).keys.push(k);
+  }
+}
+const indexOf = (seen) => [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
+// An index's entries, checked: [code, lat, lon] each, enough of them for the airports the data holds
+const indexOk = (a, want) => Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
+  a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
+
 // ---------- Reader (every widget) ----------
 
 // iCloud: a file that hasn't arrived yet is downloaded when there's time, else counts as missing
@@ -332,15 +357,10 @@ async function stationsNear(loc, kind) {
   return [];
 }
 
-// Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
-function bestCode(keys) {
-  return keys.find((k) => /^[KP][A-Z]{3}$/.test(k)) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
-    keys.find((k) => /^[A-Z0-9]{3,4}$/.test(k)) || keys[0];
-}
 // Every airport in the Airport Directory data, as [code, lat, lon]: for NEAREST (the nearest airport,
 // any kind), in TDW NOTAM and (owner, 12 Dec 2026) the weather widgets. Saved on the device and built
 // again only when the data changes (the same file TDW NOTAM has used since December 2026).
-const AIRPORT_INDEX_V = 2;
+// (AIRPORT_INDEX_V, bestCode, indexAdd, indexOf, indexOk: core/airport-data.js)
 // Built from one generation of the airport data only (never a mix): the current one, else the
 // previous one, else the schema 1 files (see core/airport-data.js); a generation with a file
 // missing or not yet synced is skipped as a whole. Codes shared by several airports aren't indexed.
@@ -357,8 +377,17 @@ async function airportIndex() {
         const stamp = src.gen || src.meta.updated;
         const lf = FileManager.local(), idxP = lf.joinPath(lf.documentsDirectory(), "notam-airport-index.json");
         const idx = readJson(lf, idxP);
-        if (idx && idx.v === AIRPORT_INDEX_V && idx.updated === stamp && Array.isArray(idx.a) && idx.a.length &&
-            idx.a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180)) return idx.a;
+        if (idx && idx.v === AIRPORT_INDEX_V && idx.updated === stamp && indexOk(idx.a)) return idx.a;
+        // The index Airport Directory wrote with this generation (one small file instead of every
+        // shard): used when it's for this generation and complete; else built below, as before
+        if (src.schema >= 2 && src.gen) {
+          const ip = fm.joinPath(src.dir, "index.json");
+          const gi = fm.fileExists(ip) ? await dataJson(fm, ip) : null;
+          if (gi && gi.v === AIRPORT_INDEX_V && gi.gen === src.gen && indexOk(gi.a, num(src.meta.airports))) {
+            writeJson(lf, idxP, { v: AIRPORT_INDEX_V, updated: stamp, a: gi.a });
+            return gi.a;
+          }
+        }
         const files = src.schema >= 2 ? Object.keys(src.meta.files).map((c) => `${c}.json`)
           : fm.listContents(src.dir).filter((f) => /^[A-Z0-9]\.json$/.test(f));
         // Build: one entry per airport (the same airport appears under several codes)
@@ -368,16 +397,10 @@ async function airportIndex() {
           if (typeof remainingS === "function" ? remainingS() < 8 : !NET_OK()) return null;   // not enough time: next run
           const pth = fm.joinPath(src.dir, f);
           if (!(await dataFileReady(fm, pth))) { complete = false; break; }
-          const shard = JSON.parse(fm.readString(pth));
-          for (const [k, rec] of Object.entries(shard)) {
-            const la = num(rec && rec[0]), lo = num(rec && rec[1]);
-            if (!Array.isArray(rec) || la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || !/^[A-Z0-9]{2,7}$/.test(k)) continue;
-            const id = typeof rec[4] === "string" ? rec[4] : `${la},${lo}`;
-            (seen.get(id) || seen.set(id, { la, lo, keys: [] }).get(id)).keys.push(k);
-          }
+          indexAdd(seen, JSON.parse(fm.readString(pth)));
         }
         if (!complete) continue;                                    // part not synced: an older generation
-        const a = [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
+        const a = indexOf(seen);
         // Complete only if it covers about all the airports the directory says it saved
         const want = num(src.meta.airports);
         if (want && a.length < want * 0.95) { console.log(`Airport index: ${a.length} of ${want}`); continue; }
@@ -1367,6 +1390,8 @@ const DESCENT_MAX_FPM = 1000;     // steepest descent planned after high terrain
 const DESCENT_CLEAR_FT = 1000;    // descent kept this far above the sampled terrain until past it
 const END_ZONE_NM = 3;            // within this of the destination: the approach (no descent floor)
 const DEFAULT_ALT_FT = 12000;    // when Parameter gives no altitude (shown as assumed)
+const METAR_BOX_NM = 150;        // METAR search boxes: one per this much route (review of #126)
+const METAR_PARALLEL = 4;        // METAR box requests at a time
 const CORRIDOR_NM = 25;          // weather stations this close to the route line are used
 const MAX_STATIONS = 10;         // stations in the surface strip (departure and destination included)
 // Saved copies used without asking again while younger than this (hours), by how often each source is
@@ -1731,27 +1756,37 @@ function fpPass(route, perf, env, tGuess) {
   const g = dc.maxFpm > 0 && dc.tas > 0 ? (dc.maxFpm * 60) / dc.tas : Infinity;
   // Each floor point's line comes down at g, or steeper when g can't reach the field from it (so the
   // floor never ends above the field, and no step has to make up the difference at the end)
-  const env0 = [], gi = [];
+  const env0 = [], gi = [], pmax = [];
   const lineAt = (i, s) => env0[i] - gi[i] * (s - fl[i].s);
+  // Scans stop early (review of #126, Dec 2026; same results): every line comes down at least at g,
+  // so no line from a point at or before j can be above pmax[j] (the highest start up to j) less g
+  // times the distance from point j; once that is no higher than the best so far, the rest can't change
+  // it. Only with a finite, positive g (otherwise every line is scanned, as before).
+  const prune = Number.isFinite(g) && g > 0;
+  const bestBefore = (k, s, h) => {             // max(h, lineAt(j, s)) over j = k down to 0
+    for (let j = k; j >= 0; j--) {
+      if (prune && fl[j].s <= s && pmax[j] - g * (s - fl[j].s) <= h) break;
+      h = Math.max(h, lineAt(j, s));
+    }
+    return h;
+  };
+  // Binary searches on the sorted points: the last index with s <= x (atOrBefore) or s < x (before); -1 when none
+  const search = (x, strict) => { let lo = 0, hi = fl.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (strict ? fl[m].s < x : fl[m].s <= x) { r = m; lo = m + 1; } else hi = m - 1; } return r; };
   fl.forEach((f, i) => {
-    let h = f.ft;
-    for (let j = 0; j < i; j++) h = Math.max(h, lineAt(j, f.s));
+    const h = bestBefore(i - 1, f.s, f.ft);
     env0.push(h);
+    pmax.push(i ? Math.max(pmax[i - 1], h) : h);
     const d = D - f.s, need = d > 1e-9 ? (Math.min(top, h) - e1) / d : 0;
     gi.push(Math.max(g, need));
   });
-  const floorAt = (s) => {
-    let lo = -Infinity;
-    for (let i = 0; i < fl.length && fl[i].s <= s + 1e-9; i++) lo = Math.max(lo, lineAt(i, s));
-    return lo;
-  };
+  const floorAt = (s) => bestBefore(search(s + 1e-9, false), s, -Infinity);
   {
     let s = D, a = e1, tau = 0;
     while (a < top - 1e-6 && s > 0) {
       const gs = step(dc.tas, env(s, tGuess(s), a), s);
       // A step ends exactly on the next floor point (none skipped, none cut between two points)
-      let nxt = -Infinity;
-      for (const f of fl) if (f.s < s - 1e-6) nxt = f.s;
+      const ni = search(s - 1e-6, true);
+      const nxt = ni >= 0 ? fl[ni].s : -Infinity;
       let dt = Math.min(FP_DT_MIN, (top - a) / dc.fpm);
       if (nxt > -Infinity && gs > 0) dt = Math.min(dt, ((s - nxt) * 60) / gs);
       const ds = (gs * dt) / 60;
@@ -1760,7 +1795,7 @@ function fpPass(route, perf, env, tGuess) {
       // Every floor point this step passed over counts too (descending, the aircraft is at least that
       // high before it), so a step never skips a ridge
       let need = floorAt(s);
-      for (let i = 0; i < fl.length; i++) if (fl[i].s >= s - 1e-9 && fl[i].s <= s + ds + 1e-9) need = Math.max(need, env0[i]);
+      for (let i = search(s - 1e-9, true) + 1; i < fl.length && fl[i].s <= s + ds + 1e-9; i++) need = Math.max(need, env0[i]);
       need = Math.min(top, need);
       const held = need > an;
       if (held) { an = need; st.descHeld++; }
@@ -2257,6 +2292,12 @@ async function loadPireps(centers, key, fine) {
     () => getJSON(`https://aviationweather.gov/api/data/pirep?id=${c.id}&distance=${c.r}&age=2&format=json`), Array.isArray, FRESH_H.pirep)));
   const all = parts.filter(Boolean).flat().filter((x) => x && typeof x === "object");
   const read = all.map(pirepOf).filter(Boolean);
+  // Reports of icing or turbulence that can't be used (no position or altitude: review of #126, Dec
+  // 2026: a severe icing report with no altitude had been dropped with nothing said, because the flag
+  // only came on when every report failed): counted and said, the usable ones still shown. A report
+  // says icing or turbulence by its decoded intensity, or by /IC or /TB in its text.
+  const saysHz = (p) => Math.max(sevOf(p.icgInt1), sevOf(p.icgInt2), sevOf(p.tbInt1), sevOf(p.tbInt2)) > 0 || /\/(IC|TB)\b/.test(String(p.rawOb || ""));
+  const unreadHz = all.filter((p) => !pirepOf(p) && saysHz(p)).length;
   const seen = new Set(), list = [];
   for (const r of read) {
     if (!(r.ice > 0 || r.turb > 0) || seen.has(r.raw + r.lat + r.lon)) continue;
@@ -2265,23 +2306,35 @@ async function loadPireps(centers, key, fine) {
     fine.forEach((p, i) => { const d = distNm(r, p); if (d < best) { best = d; s = p.s; i0 = i; } });
     if (best <= CORRIDOR_NM + 10) list.push({ ...r, s, i: i0 });
   }
-  return { list, unread: all.length > 0 && read.length === 0, partial: parts.some((x) => x === null) };
+  return { list, unread: all.length > 0 && read.length === 0, unreadHz, partial: parts.some((x) => x === null) };
 }
 // METARs and TAFs in boxes along the route
 // Altimeter setting (hPa) for an airport: its own current METAR, else the nearest current one
 // within 25 nm; { id, hpa } or null. The feed gives the altimeter in hPa (checked: 850-1100).
 function altimFor(metars, ap) {
   if (!Array.isArray(metars) || !ap) return null;
-  const ok = metars.filter((m) => m && posOk(m.lat, m.lon) && usableAge(m, OBS_MAX_AGE_MINUTES) && paOffsetFt(num(m.altim)) !== null);
+  const ok0 = metars.filter((m) => m && posOk(m.lat, m.lon) && usableAge(m, OBS_MAX_AGE_MINUTES) && paOffsetFt(num(m.altim)) !== null);
+  // The newest usable report for each station first (review of #126, Dec 2026: the first in the answer
+  // had been used, which could be an older one), then the airport's own, else the nearest within 25 nm
+  const byId = new Map();
+  for (const m of ok0) { const o = byId.get(m.icaoId); if (!o || reportAgeMin(m) < reportAgeMin(o)) byId.set(m.icaoId, m); }
+  const ok = [...byId.values()];
   const own = ok.find((m) => [ap.id, shortId(ap.id), `K${shortId(ap.id)}`].includes(m.icaoId));
   const m = own || ok.map((x) => ({ x, d: distNm({ lat: num(x.lat), lon: num(x.lon) }, ap) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d).map((o) => o.x)[0];
   return m ? { id: m.icaoId, hpa: num(m.altim) } : null;
 }
 async function loadStations(pts, key, extraIds = []) {
-  // Boxes about 150 nm long, padded by the corridor width
-  const n = Math.max(1, Math.ceil(pts.length / 15)), boxes = [];
+  // Boxes about METAR_BOX_NM of route long, by distance along the route (review of #126, Dec 2026:
+  // the count had come from the number of terrain points, 27 boxes on a 400-point route), each the
+  // bounding box of its stretch (a bend in a multi-leg route stays inside it), padded by the corridor
+  // width; neighbouring stretches share their end point, so no part of the line is between boxes
+  const D = pts.length ? pts[pts.length - 1].s : 0;
+  const n = Math.max(1, Math.ceil(D / METAR_BOX_NM)), boxes = [];
   for (let i = 0; i < n; i++) {
-    const seg = pts.slice(Math.floor((i * pts.length) / n), Math.ceil(((i + 1) * pts.length) / n) + 1);
+    const s0 = (D * i) / n, s1 = (D * (i + 1)) / n;
+    let a = pts.findIndex((p) => p.s >= s0), b = pts.findIndex((p) => p.s >= s1);
+    if (a < 0) a = pts.length - 1; if (b < 0) b = pts.length - 1;
+    const seg = pts.slice(Math.max(0, a - 1), b + 1);
     const pad = CORRIDOR_NM / 60 + 0.1;
     const la = seg.map((p) => p.lat), lo = seg.map((p) => p.lon);
     const lp = pad / Math.max(0.3, Math.cos((la[0] * Math.PI) / 180));
@@ -2294,7 +2347,12 @@ async function loadStations(pts, key, extraIds = []) {
     const url = `https://aviationweather.gov/api/data/${kind}?${ids ? `ids=${ids}` : `bbox=${b}`}&format=json`;
     return getJSON(url, 6).catch((e) => (remainingS() > 12 ? new Promise((r) => Timer.schedule(800, false, r)).then(() => getJSON(url, 5)) : Promise.reject(e)));
   };
-  const m = await Promise.all(boxes.map((b, i) => withCache(`metar-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("metar", b), Array.isArray, FRESH_H.metar)));
+  // At most METAR_PARALLEL at a time (aviationweather.gov allows about 100 requests a minute)
+  const m = new Array(boxes.length).fill(null);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(METAR_PARALLEL, boxes.length) }, async () => {
+    while (next < boxes.length) { const i = next++, b = boxes[i]; m[i] = await withCache(`metar-${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("metar", b), Array.isArray, FRESH_H.metar); }
+  }));
   // TAFs by station (one request for the whole corridor, instead of one per box): the reporting
   // stations near the route, plus both airports. A box whose METARs didn't load: its TAFs by box.
   const ids = new Set(extraIds);
@@ -3098,6 +3156,7 @@ function hazardLines(ctx) {
   if (cv.gair && hazards.gairUncovered && !cv.gairShort) gaps.push(`G-AIRMETs miss ${Math.round((hazards.gairUncovered / fine.length) * 100)}% of the route times`);
   if (!cv.pirep) gaps.push("PIREPs unavailable");
   else if (cv.pirepUnread) gaps.push("PIREPs couldn't be read");
+  else if (cv.pirepUnreadHz) gaps.push(`${cv.pirepUnreadHz} icing/turb PIREP${cv.pirepUnreadHz > 1 ? "s" : ""} unreadable (no position or altitude)`);
   if (cv.lampNoTs) gaps.push("no LAMP thunderstorm chance");
   if (cv.cwa && cv.cwaShort) gaps.push("CWAs: only those in effect now");
   if (cv.terrMissing) gaps.push(`terrain: ${cv.terrMissing} of ${fine.length} points unknown`);
@@ -3616,6 +3675,7 @@ try {
   coverage.lampNoTs = lampAll.length > 0 && lampAll.every((g) => g.lamp.every((x) => x.nolp));
   coverage.pirep = !!pireps && !pireps.partial;
   coverage.pirepUnread = !!pireps && pireps.unread;
+  coverage.pirepUnreadHz = pireps ? pireps.unreadHz || 0 : 0;
   RUN_DONE = true;
   for (const k of ["lamp", "mos", "nws"]) if (stations.some((st) => !st.none) && guide.every((g) => g[k] === null) && !Object.keys(SOURCES).some((n) => n.startsWith(k + "-"))) SOURCES[k] = "failed";
   stations.forEach((st, i) => {

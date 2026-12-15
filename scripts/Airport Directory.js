@@ -106,6 +106,31 @@ function surfaceKind(s) {
 const latLonOk = (la, lo) => la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
 const elevOk = (e) => e !== null && e >= -1500 && e <= 15000;
 
+// ---------- Airport position index (NEAREST) ----------
+// Every airport as [code, lat, lon], one entry per airport (the same airport is stored under several
+// codes). Built by Airport Directory with each generation (index.json in its folder; review of #126,
+// Dec 2026: the first NEAREST after an update had opened every shard during a widget refresh), and by
+// the widgets themselves when a generation has none (older installs) or it can't be read.
+const AIRPORT_INDEX_V = 2;
+// Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
+function bestCode(keys) {
+  return keys.find((k) => /^[KP][A-Z]{3}$/.test(k)) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
+    keys.find((k) => /^[A-Z0-9]{3,4}$/.test(k)) || keys[0];
+}
+// Adds one shard's records to seen (ident -> { la, lo, keys }); indexOf(seen) gives the entries
+function indexAdd(seen, shard) {
+  for (const [k, rec] of Object.entries(shard || {})) {
+    const la = num(rec && rec[0]), lo = num(rec && rec[1]);
+    if (!Array.isArray(rec) || la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || !/^[A-Z0-9]{2,7}$/.test(k)) continue;
+    const id = typeof rec[4] === "string" ? rec[4] : `${la},${lo}`;
+    (seen.get(id) || seen.set(id, { la, lo, keys: [] }).get(id)).keys.push(k);
+  }
+}
+const indexOf = (seen) => [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
+// An index's entries, checked: [code, lat, lon] each, enough of them for the airports the data holds
+const indexOk = (a, want) => Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
+  a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
+
 // ---------- Reader (every widget) ----------
 
 // iCloud: a file that hasn't arrived yet is downloaded when there's time, else counts as missing
@@ -652,6 +677,15 @@ async function install(fm, built, startGen, beat = () => {}) {
       const back = JSON.parse(fm.readString(fm.joinPath(dir, `${c}.json`)));
       if (Object.keys(back).length !== n) throw new Error(`${c}.json: ${Object.keys(back).length} of ${n} entries written`);
     }
+    // The airport position index for NEAREST, built from these shards and tied to this generation
+    // (review of #126, Dec 2026). Optional: if it can't be written, the widgets build it as before.
+    try {
+      const seen = new Map();
+      for (const shard of Object.values(built.shards)) indexAdd(seen, shard);
+      const ix = JSON.stringify({ v: AIRPORT_INDEX_V, gen, a: indexOf(seen) });
+      fm.writeString(fm.joinPath(dir, "index.json"), ix);
+      if (JSON.parse(fm.readString(fm.joinPath(dir, "index.json"))).gen !== gen) fm.remove(fm.joinPath(dir, "index.json"));
+    } catch (e) { try { fm.remove(fm.joinPath(dir, "index.json")); } catch (e2) { /* the widgets build it */ } }
     fm.writeString(fm.joinPath(dir, "manifest.json"), JSON.stringify(built.manifest));
     if (JSON.parse(fm.readString(fm.joinPath(dir, "manifest.json"))).gen !== gen) throw new Error("manifest not written");
   } catch (e) {

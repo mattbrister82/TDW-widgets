@@ -331,3 +331,28 @@ test("reader: local copy used while iCloud's file isn't downloaded; a newer gene
   assert.equal((await mk(icloud)("KAAA")).lat, 35.1);
   assert.equal(JSON.parse(local.files.get([...local.files.keys()].find((k) => k.endsWith("airport-copies/KAAA.json")))).gen, "20261208T000000Z");
 });
+
+// Review of #126 (Dec 2026): the first NEAREST after an update opened and parsed every shard during a
+// widget refresh. Airport Directory now writes the position index with each generation; the widgets
+// use it (no shard read), and still build it themselves when it's missing (older installs) or not for
+// this generation
+test("position index: written at install, used by the widgets, rebuilt when missing or for another generation", async () => {
+  const ix = (fm, local = memFS()) => loadCore(["core/airport.js"], ["airportIndex"],
+    { FileManager: { iCloud: () => fm, local: () => local }, args: { widgetParameter: "" }, Request: class {}, Date }, { remainingS: () => 20 });
+  const fm = memFS();
+  await D(fm).install(fm, built("20261201T000000Z"));
+  const gi = JSON.parse(fm.files.get("/docs/Airport Data/gen-20261201T000000Z/index.json"));
+  assert.equal(gi.gen, "20261201T000000Z");
+  same(gi.a.map((e) => [...e]).sort(), [["KAAA", 35, -100], ["KBBB", 36, -100]]);
+  // Used without opening a shard
+  const reads = []; const rs = fm.readString; fm.readString = (p) => { reads.push(p); return rs(p); };
+  same((await ix(fm).airportIndex()).map((e) => [...e]).sort(), [["KAAA", 35, -100], ["KBBB", 36, -100]]);
+  assert.ok(!reads.some((p) => /\/[A-Z0-9]\.json$/.test(p)), "no shard read");
+  // Missing (an install by an older Airport Directory): built from the shards, as before
+  fm.files.delete("/docs/Airport Data/gen-20261201T000000Z/index.json"); reads.length = 0;
+  same((await ix(fm).airportIndex()).map((e) => [...e]).sort(), [["KAAA", 35, -100], ["KBBB", 36, -100]]);
+  assert.ok(reads.some((p) => p.endsWith("/A.json")), "shards read when there's no index");
+  // An index for another generation is never used
+  put(fm, "/docs/Airport Data/gen-20261201T000000Z/index.json", { v: 2, gen: "20261101T000000Z", a: [["KZZZ", 1, 1], ["KYYY", 2, 2]] });
+  same((await ix(fm).airportIndex()).map((e) => e[0]).sort(), ["KAAA", "KBBB"]);
+});

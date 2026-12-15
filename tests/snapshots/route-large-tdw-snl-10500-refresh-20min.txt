@@ -58,12 +58,7 @@ drawing #1: 955 calls, sha1 4b8c98399424
 requests:
   GET https://aviationweather.gov/api/data/airsigmet?format=json&type=sigmet
   GET https://aviationweather.gov/api/data/cwa?format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=34.65,-102.46,35.73,-100.49&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=34.69,-101.80,35.76,-99.77&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=34.73,-101.09,35.79,-99.06&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=34.76,-100.38,35.82,-98.35&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=34.79,-99.66,35.84,-97.63&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=34.81,-98.95,35.86,-96.92&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=34.83,-98.24,35.88,-96.31&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=34.65,-102.46,35.81,-98.76&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=34.77,-100.07,35.88,-96.31&format=json
   GET https://aviationweather.gov/api/data/pirep?id=KPPA&distance=147&age=2&format=json
   GET https://aviationweather.gov/api/data/pirep?id=KRQO&distance=126&age=2&format=json

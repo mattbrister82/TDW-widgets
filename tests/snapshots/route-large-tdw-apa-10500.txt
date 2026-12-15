@@ -83,15 +83,9 @@ requests:
   GET https://aviationweather.gov/api/data/cwa?format=json
   GET https://aviationweather.gov/api/data/gairmet?format=json
   GET https://aviationweather.gov/api/data/gairmet?format=json&fore=3
-  GET https://aviationweather.gov/api/data/metar?bbox=34.65,-102.79,36.20,-101.20&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=35.13,-103.13,36.71,-101.50&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=35.64,-103.45,37.19,-101.83&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=36.12,-103.80,37.70,-102.15&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=36.63,-104.13,38.17,-102.49&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=37.10,-104.49,38.68,-102.81&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=37.61,-104.83,39.15,-103.16&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=38.08,-105.20,39.65,-103.48&format=json
-  GET https://aviationweather.gov/api/data/metar?bbox=38.58,-105.52,40.09,-103.84&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=34.65,-103.45,37.19,-101.20&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=36.12,-104.46,38.64,-102.15&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=37.57,-105.51,40.09,-103.13&format=json
   GET https://aviationweather.gov/api/data/pirep?id=KDHT&distance=149&age=2&format=json
   GET https://aviationweather.gov/api/data/pirep?id=KPUB&distance=159&age=2&format=json
   GET https://aviationweather.gov/api/data/taf?ids=KAMA,KAPA,KBKF,KCAO,KCOS,KDHT,KDUX,KFLY,KLHX,KPUB,KSPD,KTDW&format=json
