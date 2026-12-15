@@ -71,27 +71,37 @@ function fpPass(route, perf, env, tGuess) {
   const g = dc.maxFpm > 0 && dc.tas > 0 ? (dc.maxFpm * 60) / dc.tas : Infinity;
   // Each floor point's line comes down at g, or steeper when g can't reach the field from it (so the
   // floor never ends above the field, and no step has to make up the difference at the end)
-  const env0 = [], gi = [];
+  const env0 = [], gi = [], pmax = [];
   const lineAt = (i, s) => env0[i] - gi[i] * (s - fl[i].s);
+  // Scans stop early (review of #126, Dec 2026; same results): every line comes down at least at g,
+  // so no line from a point at or before j can be above pmax[j] (the highest start up to j) less g
+  // times the distance from point j; once that is no higher than the best so far, the rest can't change
+  // it. Only with a finite, positive g (otherwise every line is scanned, as before).
+  const prune = Number.isFinite(g) && g > 0;
+  const bestBefore = (k, s, h) => {             // max(h, lineAt(j, s)) over j = k down to 0
+    for (let j = k; j >= 0; j--) {
+      if (prune && fl[j].s <= s && pmax[j] - g * (s - fl[j].s) <= h) break;
+      h = Math.max(h, lineAt(j, s));
+    }
+    return h;
+  };
+  // Binary searches on the sorted points: the last index with s <= x (atOrBefore) or s < x (before); -1 when none
+  const search = (x, strict) => { let lo = 0, hi = fl.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (strict ? fl[m].s < x : fl[m].s <= x) { r = m; lo = m + 1; } else hi = m - 1; } return r; };
   fl.forEach((f, i) => {
-    let h = f.ft;
-    for (let j = 0; j < i; j++) h = Math.max(h, lineAt(j, f.s));
+    const h = bestBefore(i - 1, f.s, f.ft);
     env0.push(h);
+    pmax.push(i ? Math.max(pmax[i - 1], h) : h);
     const d = D - f.s, need = d > 1e-9 ? (Math.min(top, h) - e1) / d : 0;
     gi.push(Math.max(g, need));
   });
-  const floorAt = (s) => {
-    let lo = -Infinity;
-    for (let i = 0; i < fl.length && fl[i].s <= s + 1e-9; i++) lo = Math.max(lo, lineAt(i, s));
-    return lo;
-  };
+  const floorAt = (s) => bestBefore(search(s + 1e-9, false), s, -Infinity);
   {
     let s = D, a = e1, tau = 0;
     while (a < top - 1e-6 && s > 0) {
       const gs = step(dc.tas, env(s, tGuess(s), a), s);
       // A step ends exactly on the next floor point (none skipped, none cut between two points)
-      let nxt = -Infinity;
-      for (const f of fl) if (f.s < s - 1e-6) nxt = f.s;
+      const ni = search(s - 1e-6, true);
+      const nxt = ni >= 0 ? fl[ni].s : -Infinity;
       let dt = Math.min(FP_DT_MIN, (top - a) / dc.fpm);
       if (nxt > -Infinity && gs > 0) dt = Math.min(dt, ((s - nxt) * 60) / gs);
       const ds = (gs * dt) / 60;
@@ -100,7 +110,7 @@ function fpPass(route, perf, env, tGuess) {
       // Every floor point this step passed over counts too (descending, the aircraft is at least that
       // high before it), so a step never skips a ridge
       let need = floorAt(s);
-      for (let i = 0; i < fl.length; i++) if (fl[i].s >= s - 1e-9 && fl[i].s <= s + ds + 1e-9) need = Math.max(need, env0[i]);
+      for (let i = search(s - 1e-9, true) + 1; i < fl.length && fl[i].s <= s + ds + 1e-9; i++) need = Math.max(need, env0[i]);
       need = Math.min(top, need);
       const held = need > an;
       if (held) { an = need; st.descHeld++; }

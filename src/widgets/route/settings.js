@@ -54,6 +54,8 @@ const DESCENT_MAX_FPM = 1000;     // steepest descent planned after high terrain
 const DESCENT_CLEAR_FT = 1000;    // descent kept this far above the sampled terrain until past it
 const END_ZONE_NM = 3;            // within this of the destination: the approach (no descent floor)
 const DEFAULT_ALT_FT = 12000;    // when Parameter gives no altitude (shown as assumed)
+const METAR_BOX_NM = 150;        // METAR search boxes: one per this much route (review of #126)
+const METAR_PARALLEL = 4;        // METAR box requests at a time
 const CORRIDOR_NM = 25;          // weather stations this close to the route line are used
 const MAX_STATIONS = 10;         // stations in the surface strip (departure and destination included)
 // Saved copies used without asking again while younger than this (hours), by how often each source is

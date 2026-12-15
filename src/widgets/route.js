@@ -344,6 +344,7 @@ try {
   coverage.lampNoTs = lampAll.length > 0 && lampAll.every((g) => g.lamp.every((x) => x.nolp));
   coverage.pirep = !!pireps && !pireps.partial;
   coverage.pirepUnread = !!pireps && pireps.unread;
+  coverage.pirepUnreadHz = pireps ? pireps.unreadHz || 0 : 0;
   RUN_DONE = true;
   for (const k of ["lamp", "mos", "nws"]) if (stations.some((st) => !st.none) && guide.every((g) => g[k] === null) && !Object.keys(SOURCES).some((n) => n.startsWith(k + "-"))) SOURCES[k] = "failed";
   stations.forEach((st, i) => {

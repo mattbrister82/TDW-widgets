@@ -58,6 +58,15 @@ async function install(fm, built, startGen, beat = () => {}) {
       const back = JSON.parse(fm.readString(fm.joinPath(dir, `${c}.json`)));
       if (Object.keys(back).length !== n) throw new Error(`${c}.json: ${Object.keys(back).length} of ${n} entries written`);
     }
+    // The airport position index for NEAREST, built from these shards and tied to this generation
+    // (review of #126, Dec 2026). Optional: if it can't be written, the widgets build it as before.
+    try {
+      const seen = new Map();
+      for (const shard of Object.values(built.shards)) indexAdd(seen, shard);
+      const ix = JSON.stringify({ v: AIRPORT_INDEX_V, gen, a: indexOf(seen) });
+      fm.writeString(fm.joinPath(dir, "index.json"), ix);
+      if (JSON.parse(fm.readString(fm.joinPath(dir, "index.json"))).gen !== gen) fm.remove(fm.joinPath(dir, "index.json"));
+    } catch (e) { try { fm.remove(fm.joinPath(dir, "index.json")); } catch (e2) { /* the widgets build it */ } }
     fm.writeString(fm.joinPath(dir, "manifest.json"), JSON.stringify(built.manifest));
     if (JSON.parse(fm.readString(fm.joinPath(dir, "manifest.json"))).gen !== gen) throw new Error("manifest not written");
   } catch (e) {
