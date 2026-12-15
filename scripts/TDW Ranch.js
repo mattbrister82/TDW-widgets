@@ -138,13 +138,14 @@ const FIELDS = {
 };
 // Record times (review of #124, Dec 2026): each value keeps the time of the record it came from. A
 // record with no readable time, or one dated more than CLOCK_SKEW_S in the future, is never used (its
-// values could be from any time). The reading's time is its temperature's (else the newest value's);
-// a value more than FIELD_MAX_LAG_MIN older than that is left out ("—") and named in r.old, so a
-// stale wind or pressure is never shown under a fresh time.
+// values could be from any time). The reading's time is its newest value's (review of #125, Dec 2026:
+// it had been the temperature's, so a fresh wind showed under a 2-hour-old time); any value more than
+// FIELD_MAX_LAG_MIN older than that, the temperature included, is left out ("—") and named in r.old
+// ("no current temperature"), so values shown together are always from within 30 min of the time shown.
 const CLOCK_SKEW_S = 300;
 const FIELD_MAX_LAG_MIN = 30;
 const FIELD_NAMES = { wspd: "wind", wdir: "wind", wavg10: "wind", gust: "wind", bar: "pressure", barTrend: "pressure",
-  hum: "humidity", dew: "humidity", rainDay: "rain", rain24: "rain", rainRate: "rain", rainMonth: "rain", rainYear: "rain",
+  temp: "temperature", hum: "humidity", dew: "humidity", rainDay: "rain", rain24: "rain", rainRate: "rain", rainMonth: "rain", rainYear: "rain",
   solar: "sun", uv: "sun", thw: "feels-like", heat: "feels-like", chill: "feels-like" };
 function readingFrom(data, nowS = Date.now() / 1000) {
   const recs = [];
@@ -171,7 +172,7 @@ function readingFrom(data, nowS = Date.now() / 1000) {
     r.at[k] = best ? best.ts : null;
   }
   const times = Object.values(r.at).filter((t) => t !== null);
-  r.ts = r.at.temp ?? (times.length ? Math.max(...times) : null);
+  r.ts = times.length ? Math.max(...times) : null;
   if (r.ts !== null) for (const k of Object.keys(FIELDS)) {
     if (r[k] !== null && r.ts - r.at[k] > FIELD_MAX_LAG_MIN * 60) {
       r[k] = null;
@@ -224,6 +225,19 @@ function zoneText() { const df = new DateFormatter(); df.dateFormat = "zzz"; ret
 const ageMin = (sec) => Math.max(0, Math.round((Date.now() / 1000 - sec) / 60));
 const ageText = (m) => (m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.floor(m / 60)}h${m % 60 ? m % 60 : ""}` : `${Math.round(m / 1440)}d`);
 
+// Saved readings (offline fallback): versioned (review of #125, Dec 2026). A copy saved before
+// per-value times (no version) could mix values of different ages under one time, so it's never shown;
+// a current one is checked again: its own time not in the future, every value's time within
+// FIELD_MAX_LAG_MIN of it, at most SAVED_MAX_HOURS old.
+const SAVED_V = 2;
+function savedOk(sv, nowS = Date.now() / 1000) {
+  const r = sv && sv.reading;
+  if (!sv || sv.v !== SAVED_V || !usable(r) || !r.at || typeof r.at !== "object" || !Array.isArray(r.old)) return false;
+  const ts = num(r.ts);
+  if (ts > nowS + CLOCK_SKEW_S || nowS - ts > SAVED_MAX_HOURS * 3600) return false;
+  return Object.keys(FIELDS).every((k) => r[k] === null || r[k] === undefined || (num(r.at[k]) !== null && ts - num(r.at[k]) <= FIELD_MAX_LAG_MIN * 60 && num(r.at[k]) <= ts));
+}
+
 // ---------- Getting the reading ----------
 // { station: { id, name, place }, reading, saved (from this device), why (why the live one is missing) }
 // or { error } (nothing to show)
@@ -248,14 +262,14 @@ async function getReading() {
   const c = await wl(`current/${station.id}`, key, secret);
   const live = c.data ? readingFrom(c.data) : null;
   if (usable(live)) {
-    writeJson(savedFile(station.id), { station, reading: live, t: Date.now() });
+    writeJson(savedFile(station.id), { v: SAVED_V, station, reading: live, t: Date.now() });
     return { station, reading: live, saved: false, hilo: hiLo(station.id, live) };
   }
   const why = c.fail ? FAIL_TEXT[c.fail] : "WeatherLink returned no current reading for this station";
   // Key refused or no access: said, never covered by an old reading
   if (c.fail === "auth" || c.fail === "access" || c.fail === "nostation") return { error: why, station };
   const sv = readJson(savedFile(station.id));
-  if (sv && usable(sv.reading) && ageMin(sv.reading.ts) <= SAVED_MAX_HOURS * 60) return { station, reading: sv.reading, saved: true, why, hilo: hiLo(station.id, null) };
+  if (savedOk(sv)) return { station, reading: sv.reading, saved: true, why, hilo: hiLo(station.id, null) };
   return { error: why, station };
 }
 
@@ -271,9 +285,10 @@ function hiLo(id, r) {
   const name = `tdw-ranch-hilo-${id}.json`, today = dayKey(Date.now() / 1000);
   let h = readJson(name);
   if (!h || h.day !== today || !Number.isFinite(num(h.hi)) || !Number.isFinite(num(h.lo)) || !Array.isArray(h.seen)) h = null;
-  if (r && r.temp !== null && num(r.ts) !== null && dayKey(r.ts) === today && !(h && h.seen.includes(r.ts))) {
-    h = h ? { ...h, hi: Math.max(h.hi, r.temp), lo: Math.min(h.lo, r.temp), seen: [...h.seen, r.ts].slice(-200), first: Math.min(h.first, r.ts) }
-      : { day: today, hi: r.temp, lo: r.temp, seen: [r.ts], first: r.ts };
+  const tt = r && r.at && num(r.at.temp) !== null ? num(r.at.temp) : r ? num(r.ts) : null;   // the temperature's own time
+  if (r && r.temp !== null && tt !== null && dayKey(tt) === today && !(h && h.seen.includes(tt))) {
+    h = h ? { ...h, hi: Math.max(h.hi, r.temp), lo: Math.min(h.lo, r.temp), seen: [...h.seen, tt].slice(-200), first: Math.min(h.first, tt) }
+      : { day: today, hi: r.temp, lo: r.temp, seen: [tt], first: tt };
     writeJson(name, h);
   }
   return h ? { hi: h.hi, lo: h.lo, n: h.seen.length, first: h.first } : null;
@@ -489,16 +504,21 @@ async function enterKey() {
   }
   Keychain.set(KC_KEY, key);
   Keychain.set(KC_SECRET, secret);
-  writeJson("tdw-ranch-stations.json", { t: Date.now(), stations: stationList(s.data) });
-  return true;
-}
-async function pickStation() {
-  const key = kcGet(KC_KEY), secret = kcGet(KC_SECRET);
-  if (!key || !secret) return false;
-  const s = await wl("stations", key, secret);
-  if (!s.data) { await ask("Stations", FAIL_TEXT[s.fail] || "WeatherLink didn't answer", ["OK"], null); return false; }
   const list = stationList(s.data);
   writeJson("tdw-ranch-stations.json", { t: Date.now(), stations: list });
+  return list;                            // the station list just read: the first pick uses it (no second request)
+}
+// known: the station list just read with the key (first setup); otherwise it's asked for again
+async function pickStation(known) {
+  let list = Array.isArray(known) ? known : null;
+  if (!list) {
+    const key = kcGet(KC_KEY), secret = kcGet(KC_SECRET);
+    if (!key || !secret) return false;
+    const s = await wl("stations", key, secret);
+    if (!s.data) { await ask("Stations", FAIL_TEXT[s.fail] || "WeatherLink didn't answer", ["OK"], null); return false; }
+    list = stationList(s.data);
+    writeJson("tdw-ranch-stations.json", { t: Date.now(), stations: list });
+  }
   if (!list.length) { await ask("Stations", "This WeatherLink account has no stations.", ["OK"], null); return false; }
   const i = await ask("Which station?", "Shown on TDW Ranch widgets with no Parameter.", list.map((x) => (x.place ? `${x.name} — ${x.place}` : x.name)));
   if (i < 0 || i >= list.length) return false;
@@ -506,7 +526,7 @@ async function pickStation() {
   return true;
 }
 async function runInApp() {
-  if (!kcGet(KC_KEY) || !kcGet(KC_SECRET)) { if (!(await enterKey())) return; if (!(await pickStation())) return; }
+  if (!kcGet(KC_KEY) || !kcGet(KC_SECRET)) { const list = await enterKey(); if (!list) return; if (!(await pickStation(list))) return; }
   else if (!readJson(CHOICE_FILE) && !PARAM) { if (!(await pickStation())) return; }
   for (;;) {
     const choice = readJson(CHOICE_FILE);

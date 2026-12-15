@@ -407,3 +407,17 @@ test("model copies: at most 6 after a write, by file time, this route's copy kep
   assert.ok(files["/d/route-cache/terrain-x.json"], "other copies untouched");
   assert.equal(parsed.length, 0, "no forecast parsed");
 });
+
+// Review of #125 (Dec 2026): a blank HTTP 200 was read as an empty list (e.g. "no CWAs"). HTTP 204 is
+// the feed's "no data"; a 200 must hold JSON
+test("getJSON: 204 is an empty list, a blank 200 is an error, a 200 with [] is an empty list", async () => {
+  const reply = (status, text) => class { constructor(u) { this.url = u; } async loadString() { this.response = { statusCode: status }; return text; } };
+  const mk = (status, text) => loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["getJSON"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, Request: reply(status, text) },
+    { NET_OK: () => true, NET_TIMEOUT: () => 5 });
+  assert.deepEqual([...(await mk(204, "").getJSON("https://aviationweather.gov/api/data/cwa?format=json"))], []);
+  await assert.rejects(mk(200, "  \n").getJSON("https://aviationweather.gov/api/data/cwa?format=json"), /empty reply/);
+  await assert.rejects(mk(200, "").getJSON("https://aviationweather.gov/api/data/cwa?format=json"), /empty reply/);
+  assert.deepEqual([...(await mk(200, "[]").getJSON("https://aviationweather.gov/api/data/cwa?format=json"))], []);
+  await assert.rejects(mk(200, "<html>").getJSON("https://aviationweather.gov/api/data/cwa?format=json"));
+});

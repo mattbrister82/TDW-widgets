@@ -226,6 +226,10 @@ function noSideEffects(lines, i, j) {
   // A literal (number, string, boolean, null, regex) or an object/array literal: no call, no "new",
   // no template expression anywhere in it
   if (/[(]|\bnew\b|\$\{/.test(init)) return false;
+  // ...and no assignment, increment, delete, await or yield inside it (review of #125, Dec 2026:
+  // "const ignored = [state.enabled = true];" sets state.enabled, and had been removed). "=>", "==",
+  // "!=", "<=" and ">=" aren't assignments; an "=" inside a string makes it kept too (the safe side).
+  if (/=/.test(init.replace(/=>|[=!]==?|[<>]=/g, "")) || /\+\+|--|\b(?:delete|await|yield)\b/.test(init)) return false;
   return /^(?:-?\d|["'`]|true\b|false\b|null\b|\/|\{|\[)/.test(init);
 }
 export function pruneUnused(code, shared) {

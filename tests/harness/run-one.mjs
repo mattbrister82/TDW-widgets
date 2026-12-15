@@ -215,7 +215,9 @@ if (crash) out.push(`CRASH ${crash}`);
 out.push(...(shown ? dump(shown) : ["(no widget set)"]));
 for (const d of drawings) out.push(`drawing ${d.id}`, ...d.texts.map((t) => `  text "${t}"`));
 const norm = (u) => u.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, "<time>");   // times in a URL drift by seconds
-if (C.app) out.push("alerts:", ...alerts.map((x) => `  ${x}`), "keychain:", ...Object.keys(G.Keychain._k).sort().map((k) => `  ${k}`), "files:", ...fs.readdirSync(tmp).filter((f) => f === "tdw-ranch-station.json").map((f) => `  ${f} ${fs.readFileSync(path.join(tmp, f), "utf8")}`));
+if (C.app) out.push("alerts:", ...alerts.map((x) => `  ${x}`), "keychain:", ...Object.keys(G.Keychain._k).sort().map((k) => `  ${k}`), "files:", ...fs.readdirSync(tmp).filter((f) => f === "tdw-ranch-station.json").map((f) => `  ${f} ${fs.readFileSync(path.join(tmp, f), "utf8")}`),
+  // App runs (setup): how many requests in all, repeats included (review of #125: a repeated station list)
+  `request count: ${requests.length}`);
 out.push("requests:", ...[...new Set(requests.map(norm))].sort().map((r) => `  ${r}`));
 if (unanswered.length) out.push("unanswered:", ...[...new Set(unanswered.map(norm))].sort().map((r) => `  ${r}`));
 fs.rmSync(tmp, { recursive: true, force: true });

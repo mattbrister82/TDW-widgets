@@ -5,5 +5,6 @@ alerts:
   Not saved → OK (WeatherLink didn't accept that API Key and Secret. Check both (copy them again from weatherlink.com/account) and try again.)
 keychain:
 files:
+request count: 1
 requests:
   GET https://api.weatherlink.com/v2/stations?api-key=wrong

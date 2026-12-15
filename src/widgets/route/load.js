@@ -61,7 +61,6 @@ async function getJSON(url, tmo) {
   req.timeoutInterval = tmo ? Math.min(tmo, NET_TIMEOUT()) : NET_TIMEOUT();
   // aviationweather.gov asks for a custom user agent (requests without one can be filtered out)
   req.headers = { "User-Agent": "TDW Widgets (Scriptable; personal use)" };
-  // "Nothing to report" can come back empty (no list at all): that's an answer, an empty list
   const text = await req.loadString();
   const code = req.response && num(req.response.statusCode);
   if (om && code === 429) {
@@ -77,7 +76,11 @@ async function getJSON(url, tmo) {
     throw new Error(`HTTP 429${reason ? ` (${reason})` : ""}`);
   }
   if (code !== null && code >= 400) throw new Error(`HTTP ${code}`);
-  if (!String(text || "").trim()) return [];
+  // "Nothing to report" is HTTP 204 (aviationweather.gov: a valid request with no data): an answer, an
+  // empty list. Any other reply must be JSON (review of #125, Dec 2026): a blank HTTP 200 had been
+  // read as an empty list, i.e. as "no CWAs", when nothing was actually said
+  if (code === 204) return [];
+  if (!String(text || "").trim()) throw new Error(`empty reply (HTTP ${code ?? "?"})`);
   return JSON.parse(text);
 }
 
