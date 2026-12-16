@@ -85,7 +85,7 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
     <spacer 4>
     "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left"  {systemFont 9; #94A3B8; lines 1}
     <spacer 2>
-    "Flaps 50%: from 50′ 2,741′ · 69% (for comparison)"  {systemFont 10; #94A3B8; lines 1}
+    "Landing flaps 50%: 69%"  {systemFont 10; #94A3B8; lines 1}
   <spacer 7>
   [stack]
     "Other ends (+1 more)"  {systemFont 10; #94A3B8; lines 1}
