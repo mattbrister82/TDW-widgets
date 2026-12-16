@@ -5,7 +5,7 @@ case taf-medium-nearest-near-f21: TDW TAF, medium, Parameter "NEAREST", at 2026-
       [stack]  {centerAlignContent()}
         "🌙 📍F21 7nm TAF"  {boldSystemFont 10; #FFFFFF@0.82; lines 1}
         <spacer 4>
-        "from CDS 22nm"  {semiboldSystemFont 9; #FFD9A8; lines 1}
+        "WX CDS"  {semiboldSystemFont 9; #FFD9A8; lines 1}
       <spacer 2>
       [stack]  {centerAlignContent()}
         "VFR"  {heavySystemFont 30; #FFFFFF; lines 1}

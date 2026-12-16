@@ -127,18 +127,15 @@ case large-large-default-crosswind-gust: TDW Large, large, Parameter "", at 2026
       <spacer>
       "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
   <spacer>
-  [stack]  {bottomAlignContent()}
-    [stack]  {layoutVertically()}
-      "⛈️ PROB30 TS 2 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
-      <spacer 1>
-      "🌀 LLWS 6 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
-      <spacer 1>
-      "⚠️ PROB30 IFR 2 AM · +1 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
-    <spacer>
+  [stack]  {layoutVertically()}
+    "⛈️ PROB30 TS 2 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    <spacer 1>
+    "🌀 LLWS 6 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    <spacer 1>
+    "⚠️ PROB30 IFR 2 AM · +1 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
   <spacer 2>
-  [stack]
-  <spacer 2>
-  "Wind alignment only · Check NOTAMs · Not a briefing"  {systemFont 9; #94A3B8; lines 1}
+  [stack]  {centerAlignContent()}
+    "Wind alignment only · Check NOTAMs · Not a briefing"  {systemFont 9; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KTDW,KAMA&format=json
   GET https://aviationweather.gov/api/data/taf?ids=KTDW,KAMA&format=json

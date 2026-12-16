@@ -172,13 +172,17 @@ function whyNone(ev) {
 }
 
 // What makes the best runway's distances uncertain (null when nothing does)
+// (owner, 16 Dec 2026: the runway data's source and check are said on the footer's grey line, rwyNote;
+// only an FAA declared-distance conflict stays here)
 function rwyDoubt(e) {
-  const out = [];
-  if (!SITE.known) out.push("runway data approx (no slope or displaced thresholds)");
-  else if (!rwyVerified()) out.push(!SITE.known.offline ? "runway record not checked recently"
-    : SITE.known.source === "faa" ? `runway data FAA${SITE.known.faaCycle ? ` ${SITE.known.faaCycle}` : ""}, not checked` : "runway data from Airport Directory, not checked");
-  if (e && e.declSrc === "fix") out.push("FAA decl. dist conflict: shorter used");
-  return out.length ? out.join(" · ") : null;
+  return e && e.declSrc === "fix" ? "FAA decl. dist conflict: shorter used" : null;
+}
+// Where the runway data comes from when it isn't a checked built-in record, for the grey line
+function rwyNote() {
+  if (!SITE.known) return "rwy data approx (no slope or displaced thresholds)";
+  if (rwyVerified()) return "";
+  return !SITE.known.offline ? "rwy record not checked recently"
+    : SITE.known.source === "faa" ? `rwy data FAA${SITE.known.faaCycle ? ` ${SITE.known.faaCycle}` : ""}, not checked` : "rwy data Airport Directory, not checked";
 }
 
 function bestCard(w, ctx, compact) {
@@ -377,7 +381,7 @@ function footer(w, ctx) {
   if (ctx.stale) notes.push("cached wx");
   if (SITE.known && SITE.known.note) notes.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits applied" : SITE.known.note);
   // Whether the runway data is approximate or unchecked (and an FAA declared-distance conflict) is said
-  // once, under the runway's distances (rwyDoubt), not again here (owner, 15 Dec 2026)
+  // once, on the grey line below (rwyNote; owner, 16 Dec 2026), not as an alert
   if (!SITE.known && SITE.rwyPartial) notes.push("some rwy records unusable");
   else if (rwyVerified() && b && !b.slopeKnown) notes.push("slope unknown (level used)");
   if (SITE.notCompared && SITE.notCompared.length) {
@@ -387,8 +391,7 @@ function footer(w, ctx) {
   }
   // FAA data: where the best end's declared distances come from (owner's rules, 9 Dec 2026)
   // Published: nothing to caution about, so not listed (owner, 15 Dec 2026)
-  if (b && (b.declSrc === "part" || b.declSrc === "len")) notes.push({ part: "decl. dist: FAA published (part; rest from rwy length)",
-    len: "decl. dist = rwy length (AIM 4-3-6)" }[b.declSrc]);
+  // Declared distances not (fully) published: not listed (owner, 16 Dec 2026); a conflict is said under the distances
   if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx (from runway number, ±5° assumed)");
   if (ctx.ev.ends.some((e) => e.w.rangeBad)) notes.push("wind range unreadable: any direction assumed");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);
@@ -414,7 +417,7 @@ function footer(w, ctx) {
   ar.addSpacer(6);
   // Both takeoff distances have their own bar above, so the default basis isn't named; ROLL (takeoff
   // judged on the ground roll only) changes the colors and ranking, so it stays said (owner, 15 Dec 2026)
-  const as = txt(ar, `${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG tables 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · ×${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
+  const as = txt(ar, `${rwyNote() ? `${rwyNote()} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG tables 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · ×${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
   as.lineLimit = 2;
 }
 
