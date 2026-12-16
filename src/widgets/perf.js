@@ -412,7 +412,9 @@ function footer(w, ctx) {
   // alerts' ⚠️ (owner, 15 Dec 2026); the time zone is in the header
   const ar = f.addStack();
   ar.addSpacer(6);
-  const as = txt(ar, `${ROLL_ONLY ? "TO roll" : "TO 50′"}${ctx.weight < 3600 ? " · LDG tables 3,600 lb" : ""} · A/C ${AC_ON ? "on" : "off"} · ×${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
+  // Both takeoff distances have their own bar above, so the default basis isn't named; ROLL (takeoff
+  // judged on the ground roll only) changes the colors and ranking, so it stays said (owner, 15 Dec 2026)
+  const as = txt(ar, `${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG tables 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · ×${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
   as.lineLimit = 2;
 }
 
