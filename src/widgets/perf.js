@@ -174,7 +174,7 @@ function rwyDoubt(e) {
   const out = [];
   if (!SITE.known) out.push("runway data approx (no slope or displaced thresholds)");
   else if (!rwyVerified()) out.push(!SITE.known.offline ? "runway record not checked recently"
-    : SITE.known.source === "faa" ? "runway data FAA, not checked" : "runway data from Airport Directory, not checked");
+    : SITE.known.source === "faa" ? `runway data FAA${SITE.known.faaCycle ? ` ${SITE.known.faaCycle}` : ""}, not checked` : "runway data from Airport Directory, not checked");
   if (e && e.declSrc === "fix") out.push("FAA decl. dist conflict: shorter used");
   return out.length ? out.join(" · ") : null;
 }
@@ -374,12 +374,10 @@ function footer(w, ctx) {
   if (WET) notes.push(b && b.paved ? "DRY DATA ONLY — WET PERFORMANCE UNKNOWN" : "WET grass");
   if (ctx.stale) notes.push("cached wx");
   if (SITE.known && SITE.known.note) notes.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits applied" : SITE.known.note);
-  if (!SITE.known) notes.push("rwy data approx: no slope or displaced thresholds");
+  // Whether the runway data is approximate or unchecked (and an FAA declared-distance conflict) is said
+  // once, under the runway's distances (rwyDoubt), not again here (owner, 15 Dec 2026)
   if (!SITE.known && SITE.rwyPartial) notes.push("some rwy records unusable");
-  else if (!rwyVerified()) notes.push(!SITE.known.offline ? "rwy record not checked recently"
-    : SITE.known.source === "faa" ? `rwy data FAA ${SITE.known.faaCycle || ""}: unverified`.replace("  ", " ")
-    : "rwy data from Airport Directory: not verified");
-  else if (b && !b.slopeKnown) notes.push("slope unknown (level used)");
+  else if (rwyVerified() && b && !b.slopeKnown) notes.push("slope unknown (level used)");
   if (SITE.notCompared && SITE.notCompared.length) {
     const nh = SITE.noHdg || [], mag = SITE.notCompared.filter((x) => !nh.includes(x));
     if (mag.length) notes.push(`rwy ${mag.join(", ")} not evaluated (magnetic heading only)`);
@@ -387,8 +385,8 @@ function footer(w, ctx) {
   }
   // FAA data: where the best end's declared distances come from (owner's rules, 9 Dec 2026)
   // Published: nothing to caution about, so not listed (owner, 15 Dec 2026)
-  if (b && b.declSrc && b.declSrc !== "pub") notes.push({ part: "decl. dist: FAA published (part; rest from rwy length)",
-    len: "decl. dist = rwy length (AIM 4-3-6)", fix: "decl. dist: FAA data conflict, shorter used" }[b.declSrc]);
+  if (b && (b.declSrc === "part" || b.declSrc === "len")) notes.push({ part: "decl. dist: FAA published (part; rest from rwy length)",
+    len: "decl. dist = rwy length (AIM 4-3-6)" }[b.declSrc]);
   if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx (from runway number, ±5° assumed)");
   if (ctx.ev.ends.some((e) => e.w.rangeBad)) notes.push("wind range unreadable: any direction assumed");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);
