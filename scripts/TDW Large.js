@@ -2603,10 +2603,21 @@ function stationNm(m) {
 }
 // Why the best runway is amber (as TDW Runway's caution reasons), most important first: where the
 // winds come from and how old, whether runways could be compared, tailwinds, then data quality
+let METAR_IN_TOP = false;   // the runway-winds line gives the report's time (the bottom line doesn't repeat it)
 function largeCautions(metar, stale, ranked, newer) {
   const out = [];
   const r = { push: (t, p = 5) => out.push({ t, p }) };
-  if (metar._source && metar._source !== STATION) {
+  // Another airport's report, or one over an hour old: named with its time, age and distance here
+  // (owner, 15 Dec 2026: the METAR timing said once; the bottom line then leaves it out)
+  const other = !!(metar._source && metar._source !== STATION), oldR = reportAgeMin(metar) > 60;
+  if ((other || oldR) && !stale) {
+    const nm = other ? stationNm(metar) : null;
+    const ageM = Math.max(0, Math.round(reportAgeMin(metar)));
+    const age = !Number.isFinite(ageM) ? "?" : ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`;
+    const df0 = new DateFormatter();
+    df0.useShortTimeStyle();
+    r.push({ metar: true, toString: () => `${other ? `${shortId(metar._source)} ` : ""}METAR ${df0.string(obsDate(metar))} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})` }, 0);
+  } else if (other) {
     const nm = stationNm(metar);
     r.push(`${shortId(metar._source)} METAR${nm !== null ? ` (${nm} nm)` : " (dist?)"}`, 0);
   }
@@ -2615,7 +2626,7 @@ function largeCautions(metar, stale, ranked, newer) {
     df.useShortTimeStyle();
     r.push(`cached ${df.string(obsDate(metar))}${newer ? `; ${newerText(newer, metar)}` : ""}`, 0);
   }
-  if (reportAgeMin(metar) > 60) r.push("report >1 h", 1.5);
+  if (oldR && stale) r.push("report >1 h", 1.5);
   const rw = SITE.runways && SITE.runways.length > 0;
   if (rw && SITE.magVarUnknown) r.push("var?", 1);
   if (rw && SITE.hdgApprox) r.push("hdg est. (±5° assumed)");
@@ -2790,6 +2801,8 @@ function buildLarge(taf, tafStale, wx) {
     if (reasons.length) {
       // Up to 3, the count of the rest first so a cut line never loses it
       const shownR = reasons.slice(0, 3), more = reasons.length - shownR.length;
+      // The report's time is on this line: the bottom METAR line leaves it out when it's the same report
+      METAR_IN_TOP = shownR.some((x) => x && x.metar) && !!obs && obs._m === windM;
       const t = txt(w, `⚠️${more ? `+${more} more ·` : ""} Rwy winds: ${shownR.join(" · ")}`, 10, "semi", C.warn);
       t.minimumScaleFactor = 0.6;
       w.addSpacer(4);
@@ -2894,7 +2907,8 @@ function buildLarge(taf, tafStale, wx) {
     foot = w.addStack();     // its own line, left-aligned under the warnings
   }
   if (!list.length) foot.addSpacer();      // beside "No hazards flagged": right-aligned, as before
-  if (obs) addMetarAge(foot, obs, 10);                    // the observation's own time and age (not the refresh)
+  if (obs && METAR_IN_TOP) { /* said once, on the runway-winds line */ }
+  else if (obs) addMetarAge(foot, obs, 10);                // the observation's own time and age (not the refresh)
   else if (windM && windStale) txt(foot, `⚠️ Cached obs ${df.string(obsDate(windM))}`, 10, "", C.warn);
   else addMetarAge(foot, null, 10);                       // "⚠️ No recent METAR" or why it wasn't received
   w.addSpacer(2);

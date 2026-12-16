@@ -85,7 +85,7 @@ case perf-large-kapa-decl-toda-long: TDW Perf, large, Parameter "KAPA", at 2026-
     <spacer 4>
     "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left"  {systemFont 9; #94A3B8; lines 1}
     <spacer 2>
-    "Flaps 50%: from 50′ 2,828′ · 40% (for comparison)"  {systemFont 10; #94A3B8; lines 1}
+    "Landing flaps 50%: 40%"  {systemFont 10; #94A3B8; lines 1}
   <spacer 7>
   [stack]
     "Other ends"  {systemFont 10; #94A3B8; lines 1}

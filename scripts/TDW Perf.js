@@ -1921,7 +1921,7 @@ function bestCard(w, ctx, compact) {
     } else if (e.obsNote) {
       txt(card, `⚠️ ${e.obsNote}`, 10, "", COL.orangeT);
     } else {
-      txt(card, `Flaps ${LDG_FLAPS === 50 ? 100 : 50}%: from 50′ ${ft(e.ldgAlt.total)} · ${pctText(e.ldgAlt.pct)} (for comparison)`, 10, "", COL.label);
+      txt(card, `Landing flaps ${LDG_FLAPS === 50 ? 100 : 50}%: ${pctText(e.ldgAlt.pct)}`, 10, "", COL.label);
     }
     return;
   }
@@ -1944,7 +1944,7 @@ function bestCard(w, ctx, compact) {
   else if (to.basis === "roll" && to.obsPct > 100) txt(card, `⚠️ 50′ takeoff ${pctText(to.obsPct)} · doesn't fit · ${wind}`, 10, "semi", COL.redT);
   else if (notes.length) txt(card, `${wind} · ⚠️ ${notes.slice(0, 3).join(" · ")}${notes.length > 3 ? ` · +${notes.length - 3} more` : ""}`, 10, "semi", COL.orangeT);
   else if (ctx.ev.differs) txt(card, `${wind} · ${ctx.ev.differs.text}`, 10, "", ctx.ev.differs.warn ? COL.orangeT : COL.label);
-  else txt(card, `${wind} · flaps ${LDG_FLAPS === 50 ? 100 : 50}%: ${pctText(e.ldgAlt.pct)} (compare)`, 10, "", COL.label);
+  else txt(card, `${wind} · landing flaps ${LDG_FLAPS === 50 ? 100 : 50}%: ${pctText(e.ldgAlt.pct)}`, 10, "", COL.label);
 }
 
 // Short warnings for the small and medium widgets, most important first
@@ -2048,7 +2048,8 @@ function footer(w, ctx) {
     if (nh.length) notes.push(`rwy ${nh.join(", ")} not evaluated (no heading in FAA data)`);
   }
   // FAA data: where the best end's declared distances come from (owner's rules, 9 Dec 2026)
-  if (b && b.declSrc) notes.push({ pub: "decl. dist: FAA published", part: "decl. dist: FAA published (part; rest from rwy length)",
+  // Published: nothing to caution about, so not listed (owner, 15 Dec 2026)
+  if (b && b.declSrc && b.declSrc !== "pub") notes.push({ part: "decl. dist: FAA published (part; rest from rwy length)",
     len: "decl. dist = rwy length (AIM 4-3-6)", fix: "decl. dist: FAA data conflict, shorter used" }[b.declSrc]);
   if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx (from runway number, ±5° assumed)");
   if (ctx.ev.ends.some((e) => e.w.rangeBad)) notes.push("wind range unreadable: any direction assumed");
