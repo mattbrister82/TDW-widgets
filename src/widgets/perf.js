@@ -115,7 +115,8 @@ function header(w, ctx, size) {
   txt(h, `✈️ SR22T · ${LABEL}${rw}${wt}`, size === "small" ? 12 : 14, "bold", ctx.weight > 3600 && wt ? COL.redT : COL.white);
   h.addSpacer();
   // "AMA METAR 10:12 PM" (airport named when it's not this one), "⚠️ Cached AMA METAR …" offline
-  const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} est. ` : "";
+  // Another airport's weather (owner, 15 Dec 2026: one wording everywhere, no "est."): "AMA METAR …"
+  const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} ` : "";
   if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)})`, 10, "", ctx.stale || src ? COL.orangeT : COL.label);
 }
 
@@ -258,7 +259,7 @@ function bestCard(w, ctx, compact) {
     } else if (e.obsNote) {
       txt(card, `⚠️ ${e.obsNote}`, 10, "", COL.orangeT);
     } else {
-      txt(card, `Flaps ${LDG_FLAPS === 50 ? 100 : 50}%: from 50′ ${ft(e.ldgAlt.total)} · ${pctText(e.ldgAlt.pct)} (reference)`, 10, "", COL.label);
+      txt(card, `Flaps ${LDG_FLAPS === 50 ? 100 : 50}%: from 50′ ${ft(e.ldgAlt.total)} · ${pctText(e.ldgAlt.pct)} (for comparison)`, 10, "", COL.label);
     }
     return;
   }
@@ -281,7 +282,7 @@ function bestCard(w, ctx, compact) {
   else if (to.basis === "roll" && to.obsPct > 100) txt(card, `⚠️ 50′ takeoff ${pctText(to.obsPct)} · doesn't fit · ${wind}`, 10, "semi", COL.redT);
   else if (notes.length) txt(card, `${wind} · ⚠️ ${notes.slice(0, 3).join(" · ")}${notes.length > 3 ? ` · +${notes.length - 3} more` : ""}`, 10, "semi", COL.orangeT);
   else if (ctx.ev.differs) txt(card, `${wind} · ${ctx.ev.differs.text}`, 10, "", ctx.ev.differs.warn ? COL.orangeT : COL.label);
-  else txt(card, `${wind} · flaps ${LDG_FLAPS === 50 ? 100 : 50}%: ${pctText(e.ldgAlt.pct)} (ref.)`, 10, "", COL.label);
+  else txt(card, `${wind} · flaps ${LDG_FLAPS === 50 ? 100 : 50}%: ${pctText(e.ldgAlt.pct)} (compare)`, 10, "", COL.label);
 }
 
 // Short warnings for the small and medium widgets, most important first
@@ -292,10 +293,10 @@ function keyNotes(ctx) {
   const de = ctx.ev.ends.filter((e) => e.distErr);
   if (de.length) n.push(`rwy ${de.map((e) => e.id).join(",")} decl. dist error`);       // rejected, never repaired
   if (b && b.declSrc === "fix") n.push("FAA data conflict");                            // shorter distance used
-  if (ctx.m._source !== STATION) n.push(`${shortId(ctx.m._source)} wx est.`);
+  if (ctx.m._source !== STATION) n.push(`wx from ${shortId(ctx.m._source)}`);
   if (ctx.stale) n.push("cached wx");
   if (ctx.newer) n.push("newer METAR incomplete");
-  if (WT_INTERP(ctx.weight)) n.push("wt interp est.");
+  if (WT_INTERP(ctx.weight)) n.push(`TO ${ctx.weight.toLocaleString("en-US")} lb est.`);
   if (ctx.weight < 2900) n.push("2,900 lb TO table");
   if (ctx.ev.t < 0) n.push("<0°C: 0°C column");
   if (ctx.ev.pa < 0) n.push("PA<SL: SL row");
@@ -362,12 +363,13 @@ function footer(w, ctx) {
   notes.push(...ctx.ev.flags);
   const b = ctx.ev.best;
   if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
-  if (ctx.m._source !== STATION) notes.unshift(`WX est. ${shortId(ctx.m._source)} ${WX_NM !== null ? `${Math.round(WX_NM)} nm` : "(dist?)"}`);
+  if (ctx.m._source !== STATION) notes.unshift(`wx from ${shortId(ctx.m._source)}, ${WX_NM !== null ? `${Math.round(WX_NM)} nm` : "dist?"}`);
   if (ctx.newer) notes.unshift(`newer ${shortId(ctx.newer._source || ctx.m._source)} METAR ${clock(ctx.newer)} incomplete: ${clock(ctx.m)} used`);
   if (WT_INTERP(ctx.weight)) {
     const r = b && b.toRef;
-    notes.unshift(`TO ${ctx.weight.toLocaleString("en-US")} lb interp. (est., not AFM)` +
-      (r && Number.isFinite(r.pct) ? ` · 3,600 lb TO ${pctText(r.pct)}` : ""));
+    // Owner, 15 Dec 2026: short ("TO 3,200 lb est. · TO 3,600 lb @ 56%"); interpolated, not AFM
+    notes.unshift(`TO ${ctx.weight.toLocaleString("en-US")} lb est.` +
+      (r && Number.isFinite(r.pct) ? ` · TO 3,600 lb @ ${pctText(r.pct)}` : ""));
   }
   if (ctx.weight < 3600) notes.push("LDG tables 3,600 lb");
   if (WET) notes.push(b && b.paved ? "DRY DATA ONLY — WET PERFORMANCE UNKNOWN" : "WET grass");
@@ -410,7 +412,7 @@ function footer(w, ctx) {
   f.addSpacer();
   const zf = new DateFormatter(); zf.dateFormat = "zzz";
   // Assumptions: short enough to fit beside the notes; two lines allowed so the end is never cut off
-  const as = txt(f, `${ROLL_ONLY ? "TO roll" : "TO 50′"} · A/C ${AC_ON ? "on" : "off"} · LDG F${LDG_FLAPS} · ×${SAFETY_FACTOR} · ${zf.string(new Date())} · advisory`, 10, "", COL.label);
+  const as = txt(f, `${ROLL_ONLY ? "TO roll" : "TO 50′"} · A/C ${AC_ON ? "on" : "off"} · ×${SAFETY_FACTOR} · ${zf.string(new Date())} · advisory`, 10, "", COL.label);
   as.lineLimit = 2;
 }
 
@@ -477,7 +479,7 @@ function build(ctx) {
       txt(w, `⚠️ ${kn.slice(0, 2).join(" · ")}${kn.length > 2 ? ` · +${kn.length - 2} more` : ""}`, 10, "semi", COL.orangeT);
     }
     w.addSpacer();
-    const wx = `${ctx.m._source !== STATION ? shortId(ctx.m._source) + " est. " : ""}${clock(ctx.m)} (${ageText(ctx.m)}) · `;
+    const wx = `${ctx.m._source !== STATION ? shortId(ctx.m._source) + " " : ""}${clock(ctx.m)} (${ageText(ctx.m)}) · `;
     // Weather source and age, then the assumptions: weight (assumed or entered), A/C, takeoff
     // basis, margin. Two lines allowed so the end is never cut off
     const bl = txt(w, `${ctx.stale ? "⚠️ cached · " : ""}${wx}${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " asm" : ""} · A/C ${AC_ON ? "on" : "off"} · ${ROLL_ONLY ? "ROLL" : "TO 50′"} · × ${SAFETY_FACTOR} · ice-free`, 9, "",

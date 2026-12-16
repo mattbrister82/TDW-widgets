@@ -5,7 +5,7 @@ case taf-medium-default-shared-1min: TDW TAF, medium, Parameter "", at 2026-12-0
       [stack]  {centerAlignContent()}
         "🌙 TDW TAF"  {boldSystemFont 10; #FFFFFF@0.82; lines 1}
         <spacer 4>
-        "AMA 7nm est."  {semiboldSystemFont 9; #FFD9A8; lines 1}
+        "from AMA 7nm"  {semiboldSystemFont 9; #FFD9A8; lines 1}
       <spacer 2>
       [stack]  {centerAlignContent()}
         "VFR"  {heavySystemFont 30; #FFFFFF; lines 1}
@@ -20,7 +20,7 @@ case taf-medium-default-shared-1min: TDW TAF, medium, Parameter "", at 2026-12-0
       <spacer 1>
       "🌀 LLWS 6 AM · +2 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
       <spacer 1>
-      "⚠️ AMA est. METAR
+      "⚠️ AMA METAR
 7:43 PM (18m, 7 nm)"  {systemFont 9; #FFD9A8; lines 2}
     [stack]  {layoutVertically()}
       [stack]  {bg #FFFFFF@0.22; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}

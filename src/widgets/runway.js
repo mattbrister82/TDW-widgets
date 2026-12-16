@@ -325,7 +325,7 @@ function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
   daT.textColor = da === null ? C.label : da >= DA_ALERT_FT || usingBk ? C.warn : C.text;
   daT.lineLimit = 1;
   daT.minimumScaleFactor = 0.7;
-  const rest = [...reasons.filter((t) => !/^\S+ wx est\./.test(t) && t !== "report >1 h" && t !== "cached wx").map((t) => t.replace(/^cached wx; /, "")),
+  const rest = [...reasons.filter((t) => !/^wx from /.test(t) && t !== "report >1 h" && t !== "cached wx").map((t) => t.replace(/^cached wx; /, "")),
     ...tags.map((t) => `DA ${t}`), ...(ranked.unpavedBetter ? [`${rwyLabel(ranked.unpavedBetter)} aligns better`] : [])];
   row.addSpacer(4);
   if (rest.length) {
@@ -361,7 +361,7 @@ function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
 
 // Medium footer, matching TDW TAF medium so the same things are in the same place:
 //   left: DA≈… (amber with backup weather or high DA), then the METAR line in TDW TAF's wording
-//         ("⚠️ AMA est. METAR 9:53 PM (48m, 6 nm)", "METAR 9:53 PM (12m)", "⚠️ Cached METAR …"),
+//         ("⚠️ AMA METAR 9:53 PM (48m, 6 nm)", "METAR 9:53 PM (12m)", "⚠️ Cached METAR …"),
 //         then any other caution notes (amber, up to 2 lines);
 //   right, at the bottom: "Wind alignment only · check NOTAMs · CST" (the times' zone).
 // The weather-source, cached and age notes are in the METAR line, so they aren't repeated.
@@ -389,13 +389,13 @@ function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
   const age = isFinite(ageM) ? (ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`) : "?";
   const warn = stale || usingBk || old;
   // Backup weather: two lines split after "METAR", exactly as TDW TAF medium shows it
-  const mt = L.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} est. ` : ""}METAR${usingBk ? "\n" : " "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`);
+  const mt = L.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} ` : ""}METAR${usingBk ? "\n" : " "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`);
   mt.font = Font.systemFont(9);
   mt.textColor = warn ? C.warn : C.label;
   mt.lineLimit = usingBk ? 2 : 1;
   mt.minimumScaleFactor = 0.75;
   // Other caution notes (the weather-source, cached and age notes are in the METAR line above)
-  const rest = reasons.filter((t) => !/^\S+ wx est\./.test(t) && t !== "report >1 h" && t !== "cached wx")
+  const rest = reasons.filter((t) => !/^wx from /.test(t) && t !== "report >1 h" && t !== "cached wx")
     .map((t) => t.replace(/^cached wx; /, ""));
   if (ranked.unpavedBetter) rest.push(`${rwyLabel(ranked.unpavedBetter)} aligns better`);
   if (rest.length) {
@@ -427,7 +427,7 @@ function cautionReasons(metar, stale, ranked, newer = null) {
     const ml = num(metar.lat), mo = num(metar.lon), sl = num(SITE.lat), so = num(SITE.lon);
     const pos = (a, b) => a !== null && b !== null && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
     const nm = pos(ml, mo) && pos(sl, so) ? Math.round(distNm({ lat: sl, lon: so }, { lat: ml, lon: mo })) : null;
-    r.push(`${shortId(metar._source)} wx est.${nm !== null ? ` (${nm} nm)` : " (dist?)"}`, 0);
+    r.push(`wx from ${shortId(metar._source)}${nm !== null ? ` (${nm} nm)` : " (dist?)"}`, 0);
   }
   // Cached weather; a newer live report with incomplete wind is named with it, never hidden
   if (stale) r.push(newer ? `cached wx; ${newerText(newer, metar)}` : "cached wx", 0);

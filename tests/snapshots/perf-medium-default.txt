@@ -3,7 +3,7 @@ case perf-medium-default: TDW Perf, medium, Parameter "", at 2026-12-04T02:00:30
   [stack]  {centerAlignContent()}
     "✈️ SR22T · TDW · Rwy 17 · 3,600 lb (assumed)"  {boldSystemFont 14; #FFFFFF; lines 1}
     <spacer>
-    "AMA est. METAR 7:43 PM (17m)"  {systemFont 10; #FBBF77; lines 1}
+    "AMA METAR 7:43 PM (17m)"  {systemFont 10; #FBBF77; lines 1}
   <spacer 8>
   [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
@@ -38,7 +38,7 @@ case perf-medium-default: TDW Perf, medium, Parameter "", at 2026-12-04T02:00:30
       <spacer>
       "1,699′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
-    "HW 13 · XW 5R G9 · ⚠️ AMA wx est. · wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
+    "HW 13 · XW 5R G9 · ⚠️ wx from AMA · wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KTDW,KAMA&format=json

@@ -181,7 +181,7 @@ function buildMedium(w, ctx) {
   addLine(head, `${headerIcon(catKey)} ${LABEL} TAF`, Font.boldSystemFont(10), SOFT);
   head.addSpacer(4);
   const src = tafSourceText(taf);
-  const tag = [src ? `${src} est.` : "", stale ? "cached" : taf && taf._held ? "saved" : "", !taf ? "no TAF" : ""].filter(Boolean).join(" · ");
+  const tag = [src ? `from ${src}` : "", stale ? "cached" : taf && taf._held ? "saved" : "", !taf ? "no TAF" : ""].filter(Boolean).join(" · ");
   if (tag) addLine(head, tag, Font.semiboldSystemFont(9), stale || !taf || src ? WARN : SOFT);
   left.addSpacer(2);
   const big = left.addStack();

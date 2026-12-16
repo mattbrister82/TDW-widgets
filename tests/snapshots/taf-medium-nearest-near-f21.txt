@@ -5,7 +5,7 @@ case taf-medium-nearest-near-f21: TDW TAF, medium, Parameter "NEAREST", at 2026-
       [stack]  {centerAlignContent()}
         "🌙 📍F21 7nm TAF"  {boldSystemFont 10; #FFFFFF@0.82; lines 1}
         <spacer 4>
-        "CDS 22nm est."  {semiboldSystemFont 9; #FFD9A8; lines 1}
+        "from CDS 22nm"  {semiboldSystemFont 9; #FFD9A8; lines 1}
       <spacer 2>
       [stack]  {centerAlignContent()}
         "VFR"  {heavySystemFont 30; #FFFFFF; lines 1}
@@ -20,7 +20,7 @@ case taf-medium-nearest-near-f21: TDW TAF, medium, Parameter "NEAREST", at 2026-
       <spacer 1>
       "🌀 LLWS 6 AM · +2 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
       <spacer 1>
-      "⚠️ CDS est. METAR
+      "⚠️ CDS METAR
 7:43 PM (17m, 22 nm)"  {systemFont 9; #FFD9A8; lines 2}
     [stack]  {layoutVertically()}
       [stack]  {bg #FFFFFF@0.22; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}

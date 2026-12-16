@@ -85,7 +85,7 @@ case perf-large-kapa-vrb-4: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:
     <spacer 4>
     "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left · no-ice data"  {systemFont 9; #94A3B8; lines 1}
     <spacer 2>
-    "Flaps 50%: from 50′ 4,205′ · 53% (reference)"  {systemFont 10; #94A3B8; lines 1}
+    "Flaps 50%: from 50′ 4,205′ · 53% (for comparison)"  {systemFont 10; #94A3B8; lines 1}
   <spacer 7>
   [stack]
     "Other ends (+3 more)"  {systemFont 10; #94A3B8; lines 1}
@@ -111,7 +111,7 @@ case perf-large-kapa-vrb-4: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:
   [stack]
     "weight not entered: 3,600 lb assumed"  {systemFont 10; #FBBF77; lines 4}
     <spacer>
-    "TO 50′ · A/C on · LDG F100 · ×1.25 · CST · advisory"  {systemFont 10; #94A3B8; lines 2}
+    "TO 50′ · A/C on · ×1.25 · CST · advisory"  {systemFont 10; #94A3B8; lines 2}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KAPA,KBKF&format=json
