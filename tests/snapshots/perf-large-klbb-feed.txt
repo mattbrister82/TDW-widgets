@@ -114,7 +114,7 @@ case perf-large-klbb-feed: TDW Perf, large, Parameter "KLBB", at 2026-12-04T02:0
       "⚠️ weight not entered: 3,600 lb assumed"  {systemFont 10; #FBBF77; lines 2}
     [stack]
       <spacer 6>
-      "rwy data approx (no slope or displaced thresholds) · A/C on · ×1.25 · advisory"  {systemFont 10; #94A3B8; lines 2}
+      "rwy data approx (no slope or displaced thresholds) · A/C on · advisory"  {systemFont 10; #94A3B8; lines 2}
 requests:
   GET https://aviationweather.gov/api/data/airport?ids=KLBB&format=json
   GET https://aviationweather.gov/api/data/metar?bbox=32.660,-103.082,34.660,-100.558&format=json
