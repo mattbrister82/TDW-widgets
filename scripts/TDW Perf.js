@@ -1779,7 +1779,9 @@ function header(w, ctx, size) {
   // "AMA METAR 10:12 PM" (airport named when it's not this one), "⚠️ Cached AMA METAR …" offline
   // Another airport's weather (owner, 15 Dec 2026: one wording everywhere, no "est."): "AMA METAR …"
   const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} ` : "";
-  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)})`, 10, "", ctx.stale || src ? COL.orangeT : COL.label);
+  // Large: the times' zone after it (owner, 15 Dec 2026: moved up from the footer's grey line)
+  const zh = new DateFormatter(); zh.dateFormat = "zzz";
+  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)})${size === "large" ? ` · ${zh.string(new Date())}` : ""}`, 10, "", ctx.stale || src ? COL.orangeT : COL.label);
 }
 
 function chips(w, ctx) {
@@ -2068,9 +2070,13 @@ function footer(w, ctx) {
     const nt = txt(row, `⚠️ ${t}`, 10, "", COL.orangeT);
     nt.lineLimit = 2;   // wraps rather than cut off
   }
-  const zf = new DateFormatter(); zf.dateFormat = "zzz";
-  // Assumptions; the landing tables' weight beside them (owner: "after TO 50′")
-  const as = txt(f, `${ROLL_ONLY ? "TO roll" : "TO 50′"}${ctx.weight < 3600 ? " · LDG tables 3,600 lb" : ""} · A/C ${AC_ON ? "on" : "off"} · ×${SAFETY_FACTOR} · ${zf.string(new Date())} · advisory`, 10, "", COL.label);
+  // Assumptions; the landing tables' weight beside them (owner: "after TO 50′"), lined up under the
+  // alerts' ⚠️ (owner, 15 Dec 2026); the time zone is in the header
+  const ar = f.addStack();
+  ar.addSpacer(6);
+  // Both takeoff distances have their own bar above, so the default basis isn't named; ROLL (takeoff
+  // judged on the ground roll only) changes the colors and ranking, so it stays said (owner, 15 Dec 2026)
+  const as = txt(ar, `${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG tables 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · ×${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
   as.lineLimit = 2;
 }
 
