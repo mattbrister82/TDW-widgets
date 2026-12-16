@@ -365,6 +365,8 @@ function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
 //         then any other caution notes (amber, up to 2 lines);
 //   right, at the bottom: "Wind alignment only · check NOTAMs · CST" (the times' zone).
 // The weather-source, cached and age notes are in the METAR line, so they aren't repeated.
+// The phone's time zone, e.g. "CST"
+function zoneNow() { const zf = new DateFormatter(); zf.dateFormat = "zzz"; return zf.string(new Date()); }
 function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
   const foot = w.addStack();
   foot.bottomAlignContent();
@@ -389,7 +391,7 @@ function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
   const age = isFinite(ageM) ? (ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`) : "?";
   const warn = stale || usingBk || old;
   // Backup weather: two lines split after "METAR", exactly as TDW TAF medium shows it
-  const mt = L.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} ` : ""}METAR${usingBk ? "\n" : " "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`);
+  const mt = L.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} ` : ""}METAR${usingBk ? "\n" : " "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""}) · ${zoneNow()}`);
   mt.font = Font.systemFont(9);
   mt.textColor = warn ? C.warn : C.label;
   mt.lineLimit = usingBk ? 2 : 1;
@@ -408,8 +410,8 @@ function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
     c.minimumScaleFactor = 0.6;
   }
   foot.addSpacer();
-  const zf = new DateFormatter(); zf.dateFormat = "zzz";      // times are the phone's time zone, e.g. "CST"
-  const a = foot.addText(`Wind alignment only · check NOTAMs · ${zf.string(new Date())}`);
+  // The times' zone is on the METAR line (owner, 16 Dec 2026)
+  const a = foot.addText("Wind alignment only · check NOTAMs");
   a.font = Font.systemFont(8);
   a.textColor = C.label;
   a.lineLimit = 1;

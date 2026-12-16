@@ -2893,26 +2893,25 @@ function buildLarge(taf, tafStale, wx) {
   const list = cover.length && warnings.length ? [...warnings, { text: `⚠️ ${cover.join(" · ")}` }] : warnings;
   // With warnings, they get the full width and the METAR time goes on its own line below
   // (side by side, both were cut off: "fcst rwy 35 XW…", "(17m, 6 n…")
-  let foot = w.addStack();
-  foot.bottomAlignContent();
-  const wl = foot.addStack();
+  const wl = w.addStack();
   wl.layoutVertically();
   if (!addWarningLines(wl, list, 3)) {
     const t = cover.length ? `No hazards flagged · ${cover.join(" · ")}` : `No hazards flagged in available forecast · next ${TEMPO_LOOKAHEAD_HRS} h`;
     const nt = txt(wl, t, 10, "", cover.length ? C.warn : C.label);
     nt.minimumScaleFactor = 0.6;
-  } else {
-    foot.addSpacer();
-    w.addSpacer(2);
-    foot = w.addStack();     // its own line, left-aligned under the warnings
   }
-  if (!list.length) foot.addSpacer();      // beside "No hazards flagged": right-aligned, as before
-  if (obs && METAR_IN_TOP) { /* said once, on the runway-winds line */ }
-  else if (obs) addMetarAge(foot, obs, 10);                // the observation's own time and age (not the refresh)
-  else if (windM && windStale) txt(foot, `⚠️ Cached obs ${df.string(obsDate(windM))}`, 10, "", C.warn);
-  else addMetarAge(foot, null, 10);                       // "⚠️ No recent METAR" or why it wasn't received
   w.addSpacer(2);
-  addLargeAdvisory(w);
+  // Bottom line: the report's time first, then the advisory (owner, 16 Dec 2026: "in front of wind");
+  // the time is left out when the runway-winds line already gives it
+  const bot = w.addStack();
+  bot.centerAlignContent();
+  let mtShown = true;
+  if (obs && METAR_IN_TOP) mtShown = false;
+  else if (obs) addMetarAge(bot, obs, 9, 0.6);             // the observation's own time and age (not the refresh)
+  else if (windM && windStale) txt(bot, `⚠️ Cached obs ${df.string(obsDate(windM))}`, 9, "", C.warn);
+  else addMetarAge(bot, null, 9, 0.6);                     // "⚠️ No recent METAR" or why it wasn't received
+  const adv = txt(bot, `${mtShown ? " · " : ""}${LARGE_ADVISORY}`, 9, "", C.label);
+  adv.minimumScaleFactor = 0.6;
   return w;
 }
 

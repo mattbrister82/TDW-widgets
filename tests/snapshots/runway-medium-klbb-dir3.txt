@@ -53,10 +53,10 @@ case runway-medium-klbb-dir3: TDW Runway, medium, Parameter "KLBB", at 2026-12-0
     [stack]  {layoutVertically()}
       "DA≈2,600′"  {semiboldSystemFont 10; #E2E8F0; lines 1}
       <spacer 1>
-      "METAR 7:43 PM (17m)"  {systemFont 9; #94A3B8; lines 1}
+      "METAR 7:43 PM (17m) · CST"  {systemFont 9; #94A3B8; lines 1}
       <spacer 1>
       "⚠️ NE/SW not compared · hdg est. (±5° assumed)"  {systemFont 8; #FBBF77; lines 2}
     <spacer>
-    "Wind alignment only · check NOTAMs · CST"  {systemFont 8; #94A3B8; lines 1}
+    "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KLBB&format=json

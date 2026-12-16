@@ -5,7 +5,7 @@ case taf-large-default: TDW TAF, large, Parameter "", at 2026-12-04T02:00:30Z
       [stack]  {centerAlignContent()}
         "🌙 TDW TAF"  {boldSystemFont 10; #FFFFFF@0.82; lines 1}
         <spacer 4>
-        "from AMA 7nm"  {semiboldSystemFont 9; #FFD9A8; lines 1}
+        "WX AMA"  {semiboldSystemFont 9; #FFD9A8; lines 1}
       <spacer 2>
       [stack]  {centerAlignContent()}
         "VFR"  {heavySystemFont 30; #FFFFFF; lines 1}
