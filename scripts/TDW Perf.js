@@ -1912,7 +1912,7 @@ function bestCard(w, ctx, compact) {
     line("🛫", "Takeoff · over 50′", { roll: to.roll, total: to.total, need: to.obsNeed, pct: to.obsPct, basis: "obs" }, e.toda,
       `Over 50′ ${ft(to.total)} ${sf} = ${ft(to.obsNeed)}`, leftText(e.toda, to.obsNeed));
     line("🛬", `Landing · over 50′ · flaps ${LDG_FLAPS}%`, e.ldg, e.lda, `Roll ${ft(e.ldg.roll)} · 50′ ${ft(e.ldg.total)} ${sf} = ${ft(e.ldg.need)}`, leftText(e.lda, e.ldg.need));
-    txt(card, "Bar: solid = ground roll · mid = to 50′ · faint = ×" + SAFETY_FACTOR + " margin · empty = runway left · no-ice data", 9, "", COL.label);
+    txt(card, "Bar: solid = ground roll · mid = to 50′ · faint = ×" + SAFETY_FACTOR + " margin · empty = runway left", 9, "", COL.label);
     card.addSpacer(2);
     if (rollFitsObsNot) {
       txt(card, "Ground roll fits, but the factored 50′ takeoff distance exceeds the runway.", 10, "semi", COL.redT);
@@ -1955,7 +1955,7 @@ function keyNotes(ctx) {
   const de = ctx.ev.ends.filter((e) => e.distErr);
   if (de.length) n.push(`rwy ${de.map((e) => e.id).join(",")} decl. dist error`);       // rejected, never repaired
   if (b && b.declSrc === "fix") n.push("FAA data conflict");                            // shorter distance used
-  if (ctx.m._source !== STATION) n.push(`wx from ${shortId(ctx.m._source)}`);
+  if (ctx.m._source !== STATION) n.push(`WX from ${shortId(ctx.m._source)}`);
   if (ctx.stale) n.push("cached wx");
   if (ctx.newer) n.push("newer METAR incomplete");
   if (WT_INTERP(ctx.weight)) n.push(`TO ${ctx.weight.toLocaleString("en-US")} lb est.`);
@@ -2025,7 +2025,7 @@ function footer(w, ctx) {
   notes.push(...ctx.ev.flags);
   const b = ctx.ev.best;
   if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
-  if (ctx.m._source !== STATION) notes.unshift(`wx from ${shortId(ctx.m._source)}, ${WX_NM !== null ? `${Math.round(WX_NM)} nm` : "dist?"}`);
+  if (ctx.m._source !== STATION) notes.unshift(`WX from ${shortId(ctx.m._source)}, ${WX_NM !== null ? `${Math.round(WX_NM)} nm` : "dist?"}`);
   if (ctx.newer) notes.unshift(`newer ${shortId(ctx.newer._source || ctx.m._source)} METAR ${clock(ctx.newer)} incomplete: ${clock(ctx.m)} used`);
   if (WT_INTERP(ctx.weight)) {
     const r = b && b.toRef;
@@ -2033,7 +2033,6 @@ function footer(w, ctx) {
     notes.unshift(`TO ${ctx.weight.toLocaleString("en-US")} lb est.` +
       (r && Number.isFinite(r.pct) ? ` · TO 3,600 lb @ ${pctText(r.pct)}` : ""));
   }
-  if (ctx.weight < 3600) notes.push("LDG tables 3,600 lb");
   if (WET) notes.push(b && b.paved ? "DRY DATA ONLY — WET PERFORMANCE UNKNOWN" : "WET grass");
   if (ctx.stale) notes.push("cached wx");
   if (SITE.known && SITE.known.note) notes.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits applied" : SITE.known.note);
@@ -2054,27 +2053,22 @@ function footer(w, ctx) {
   if (ctx.ev.best && ctx.ev.best.hdgApprox) notes.push("rwy heading approx (from runway number, ±5° assumed)");
   if (ctx.ev.ends.some((e) => e.w.rangeBad)) notes.push("wind range unreadable: any direction assumed");
   if (SITE.elevApprox) notes.push(`field elev ≈${ft(ctx.elevFt)} (ground)`);
+  // Owner, 15 Dec 2026 (layout as TDW NOTAM's bottom): full-width lines, each warning on its own
+  // amber line (most important first, at most MAX_LINES; the last one starts with the count of the
+  // rest, so none is lost), then one grey line of assumptions
   const f = w.addStack();
-  // DA is in the chip row at the top. At most MAX_NOTES notes, then a count, so a note is never
-  // lost off the end of a line (most important first)
-  const MAX_NOTES = 6;
-  // ...and only as many as fit in the 4 lines beside the assumptions (about 46 characters a line on a
-  // 430-point iPhone, less a little for word wrap): the rest counted, never cut off mid-word
-  const sw0 = (typeof Device !== "undefined" && Device.screenSize) ? num(Device.screenSize().width) : null;
-  const sw = sw0 !== null && sw0 > 200 ? sw0 : 430;                  // unreadable: a 430-point iPhone
-  const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
-  const room = Math.round((pad ? 400 : sw) * 0.107) * 4 - 12;
-  const fits = (n) => (n < notes.length ? `+${notes.length - n} more · ` : "").length + notes.slice(0, n).join(" · ").length <= room;
-  let k = notes.length > MAX_NOTES ? MAX_NOTES - 1 : notes.length;
-  while (k > 1 && !fits(k)) k--;
-  // The count goes first ("+2 more ·"), so a line iOS cuts at the end never loses it (as TDW Runway)
-  const shown = k < notes.length ? [`+${notes.length - k} more`, ...notes.slice(0, k)] : notes;
-  const nt = txt(f, shown.join(" · "), 10, "", COL.orangeT);
-  nt.lineLimit = 4; // warnings wrap rather than get cut off (narrow iPhones need 4)
-  f.addSpacer();
+  f.layoutVertically();
+  f.spacing = 1;
+  const MAX_LINES = 3;
+  const lines = notes.length > MAX_LINES
+    ? [...notes.slice(0, MAX_LINES - 1), `+${notes.length - MAX_LINES + 1} more · ${notes[MAX_LINES - 1]}`] : notes;
+  for (const t of lines) {
+    const nt = txt(f, `⚠️ ${t}`, 10, "", COL.orangeT);
+    nt.lineLimit = 2;   // wraps rather than cut off
+  }
   const zf = new DateFormatter(); zf.dateFormat = "zzz";
-  // Assumptions: short enough to fit beside the notes; two lines allowed so the end is never cut off
-  const as = txt(f, `${ROLL_ONLY ? "TO roll" : "TO 50′"} · A/C ${AC_ON ? "on" : "off"} · ×${SAFETY_FACTOR} · ${zf.string(new Date())} · advisory`, 10, "", COL.label);
+  // Assumptions; the landing tables' weight beside them (owner: "after TO 50′")
+  const as = txt(f, `${ROLL_ONLY ? "TO roll" : "TO 50′"}${ctx.weight < 3600 ? " · LDG tables 3,600 lb" : ""} · A/C ${AC_ON ? "on" : "off"} · ×${SAFETY_FACTOR} · ${zf.string(new Date())} · advisory`, 10, "", COL.label);
   as.lineLimit = 2;
 }
 

@@ -325,7 +325,7 @@ function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
   daT.textColor = da === null ? C.label : da >= DA_ALERT_FT || usingBk ? C.warn : C.text;
   daT.lineLimit = 1;
   daT.minimumScaleFactor = 0.7;
-  const rest = [...reasons.filter((t) => !/^wx from /.test(t) && t !== "report >1 h" && t !== "cached wx").map((t) => t.replace(/^cached wx; /, "")),
+  const rest = [...reasons.filter((t) => !/^WX from /.test(t) && t !== "report >1 h" && t !== "cached wx").map((t) => t.replace(/^cached wx; /, "")),
     ...tags.map((t) => `DA ${t}`), ...(ranked.unpavedBetter ? [`${rwyLabel(ranked.unpavedBetter)} aligns better`] : [])];
   row.addSpacer(4);
   if (rest.length) {
@@ -395,7 +395,7 @@ function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
   mt.lineLimit = usingBk ? 2 : 1;
   mt.minimumScaleFactor = 0.75;
   // Other caution notes (the weather-source, cached and age notes are in the METAR line above)
-  const rest = reasons.filter((t) => !/^wx from /.test(t) && t !== "report >1 h" && t !== "cached wx")
+  const rest = reasons.filter((t) => !/^WX from /.test(t) && t !== "report >1 h" && t !== "cached wx")
     .map((t) => t.replace(/^cached wx; /, ""));
   if (ranked.unpavedBetter) rest.push(`${rwyLabel(ranked.unpavedBetter)} aligns better`);
   if (rest.length) {
@@ -427,7 +427,7 @@ function cautionReasons(metar, stale, ranked, newer = null) {
     const ml = num(metar.lat), mo = num(metar.lon), sl = num(SITE.lat), so = num(SITE.lon);
     const pos = (a, b) => a !== null && b !== null && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
     const nm = pos(ml, mo) && pos(sl, so) ? Math.round(distNm({ lat: sl, lon: so }, { lat: ml, lon: mo })) : null;
-    r.push(`wx from ${shortId(metar._source)}${nm !== null ? ` (${nm} nm)` : " (dist?)"}`, 0);
+    r.push(`WX from ${shortId(metar._source)}${nm !== null ? ` (${nm} nm)` : " (dist?)"}`, 0);
   }
   // Cached weather; a newer live report with incomplete wind is named with it, never hidden
   if (stale) r.push(newer ? `cached wx; ${newerText(newer, metar)}` : "cached wx", 0);
