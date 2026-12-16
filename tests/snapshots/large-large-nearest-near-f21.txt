@@ -25,7 +25,7 @@ case large-large-nearest-near-f21: TDW Large, large, Parameter "NEAREST", at 202
       "☁️ FEW060   👁️ 6+ SM"  {semiboldSystemFont 12; #E2E8F0; lines 1}
     <spacer>
   <spacer 8>
-  "⚠️ Rwy winds: CDS METAR est. (22 nm)"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⚠️ Rwy winds: CDS METAR (22 nm)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer 4>
   [stack]  {layoutHorizontally()}
     [stack]  {bg #FBBF77@0.22; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
@@ -137,7 +137,7 @@ case large-large-nearest-near-f21: TDW Large, large, Parameter "NEAREST", at 202
     <spacer>
   <spacer 2>
   [stack]
-    "⚠️ CDS est. METAR 7:43 PM (17m, 22 nm)"  {systemFont 10; #FFD9A8; lines 1}
+    "⚠️ CDS METAR 7:43 PM (17m, 22 nm)"  {systemFont 10; #FFD9A8; lines 1}
   <spacer 2>
   "Wind alignment only · Check NOTAMs · Not a briefing"  {systemFont 9; #94A3B8; lines 1}
 requests:

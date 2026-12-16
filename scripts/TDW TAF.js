@@ -2164,7 +2164,7 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
   df.useShortTimeStyle();
   const age = ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`;
   const t = addLine(stack, short ? `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : "METAR "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`
-    : `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} est. ` : ""}METAR${split && other ? "\n" : " "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`,
+    : `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : ""}METAR${split && other ? "\n" : " "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`,
     Font.systemFont(size), old || other ? WARN : FAINT);
   if (split && other) t.lineLimit = 2;
   t.minimumScaleFactor = minScale;   // small: shrinks further rather than cut off the age at the end
@@ -2337,7 +2337,7 @@ function buildMedium(w, ctx) {
   addLine(head, `${headerIcon(catKey)} ${LABEL} TAF`, Font.boldSystemFont(10), SOFT);
   head.addSpacer(4);
   const src = tafSourceText(taf);
-  const tag = [src ? `${src} est.` : "", stale ? "cached" : taf && taf._held ? "saved" : "", !taf ? "no TAF" : ""].filter(Boolean).join(" · ");
+  const tag = [src ? `from ${src}` : "", stale ? "cached" : taf && taf._held ? "saved" : "", !taf ? "no TAF" : ""].filter(Boolean).join(" · ");
   if (tag) addLine(head, tag, Font.semiboldSystemFont(9), stale || !taf || src ? WARN : SOFT);
   left.addSpacer(2);
   const big = left.addStack();

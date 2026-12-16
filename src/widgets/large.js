@@ -161,7 +161,7 @@ function largeCautions(metar, stale, ranked, newer) {
   const r = { push: (t, p = 5) => out.push({ t, p }) };
   if (metar._source && metar._source !== STATION) {
     const nm = stationNm(metar);
-    r.push(`${shortId(metar._source)} METAR est.${nm !== null ? ` (${nm} nm)` : " (dist?)"}`, 0);
+    r.push(`${shortId(metar._source)} METAR${nm !== null ? ` (${nm} nm)` : " (dist?)"}`, 0);
   }
   if (stale) {
     const df = new DateFormatter();
