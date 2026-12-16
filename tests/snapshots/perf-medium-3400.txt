@@ -38,7 +38,7 @@ case perf-medium-3400: TDW Perf, medium, Parameter "3400", at 2026-12-04T02:00:3
       <spacer>
       "1,699′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
-    "HW 13 · XW 5R G9 · ⚠️ wx from AMA · TO 3,400 lb est."  {semiboldSystemFont 10; #FBBF77; lines 1}
+    "HW 13 · XW 5R G9 · ⚠️ WX from AMA · TO 3,400 lb est."  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KTDW,KAMA&format=json

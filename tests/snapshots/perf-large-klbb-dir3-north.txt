@@ -85,7 +85,7 @@ case perf-large-klbb-dir3-north: TDW Perf, large, Parameter "KLBB", at 2026-12-0
       <spacer>
       "3,037′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 4>
-    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left · no-ice data"  {systemFont 9; #94A3B8; lines 1}
+    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left"  {systemFont 9; #94A3B8; lines 1}
     <spacer 2>
     "Flaps 50%: from 50′ 2,597′ · 55% (for comparison)"  {systemFont 10; #94A3B8; lines 1}
   <spacer 7>
@@ -110,9 +110,10 @@ case perf-large-klbb-dir3-north: TDW Perf, large, Parameter "KLBB", at 2026-12-0
     " · "  {systemFont 11; #94A3B8; lines 1}
     "46%"  {semiboldSystemFont 11; #FBBF77; lines 1}
   <spacer>
-  [stack]
-    "+2 more · weight not entered: 3,600 lb assumed · rwy data FAA 2026-11-26: unverified · rwy NE/SW not evaluated (no heading in FAA data)"  {systemFont 10; #FBBF77; lines 4}
-    <spacer>
+  [stack]  {layoutVertically()}
+    "⚠️ weight not entered: 3,600 lb assumed"  {systemFont 10; #FBBF77; lines 2}
+    "⚠️ rwy data FAA 2026-11-26: unverified"  {systemFont 10; #FBBF77; lines 2}
+    "⚠️ +3 more · rwy NE/SW not evaluated (no heading in FAA data)"  {systemFont 10; #FBBF77; lines 2}
     "TO 50′ · A/C on · ×1.25 · CST · advisory"  {systemFont 10; #94A3B8; lines 2}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=32.660,-103.082,34.660,-100.558&format=json

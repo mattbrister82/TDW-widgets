@@ -83,7 +83,7 @@ case perf-large-kapa-decl-toda-long: TDW Perf, large, Parameter "KAPA", at 2026-
       <spacer>
       "5,774′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 4>
-    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left · no-ice data"  {systemFont 9; #94A3B8; lines 1}
+    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left"  {systemFont 9; #94A3B8; lines 1}
     <spacer 2>
     "Flaps 50%: from 50′ 2,828′ · 40% (for comparison)"  {systemFont 10; #94A3B8; lines 1}
   <spacer 7>
@@ -100,9 +100,8 @@ case perf-large-kapa-decl-toda-long: TDW Perf, large, Parameter "KAPA", at 2026-
     " · "  {systemFont 11; #94A3B8; lines 1}
     "85%"  {semiboldSystemFont 11; #FBBF77; lines 1}
   <spacer>
-  [stack]
-    "weight not entered: 3,600 lb assumed"  {systemFont 10; #FBBF77; lines 4}
-    <spacer>
+  [stack]  {layoutVertically()}
+    "⚠️ weight not entered: 3,600 lb assumed"  {systemFont 10; #FBBF77; lines 2}
     "TO 50′ · A/C on · ×1.25 · CST · advisory"  {systemFont 10; #94A3B8; lines 2}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
