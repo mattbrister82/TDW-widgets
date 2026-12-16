@@ -2064,7 +2064,10 @@ function footer(w, ctx) {
   const lines = notes.length > MAX_LINES
     ? [...notes.slice(0, MAX_LINES - 1), `+${notes.length - MAX_LINES + 1} more · ${notes[MAX_LINES - 1]}`] : notes;
   for (const t of lines) {
-    const nt = txt(f, `⚠️ ${t}`, 10, "", COL.orangeT);
+    // Set in a little from the left edge (owner, 15 Dec 2026)
+    const row = f.addStack();
+    row.addSpacer(6);
+    const nt = txt(row, `⚠️ ${t}`, 10, "", COL.orangeT);
     nt.lineLimit = 2;   // wraps rather than cut off
   }
   const zf = new DateFormatter(); zf.dateFormat = "zzz";
