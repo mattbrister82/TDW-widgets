@@ -160,6 +160,8 @@ export const CASES = [
   c("TDW Runway", "small", "KAPA", {}),
   c("TDW NOTAM", "medium", ""), c("TDW NOTAM", "large", ""),
   // Airport Directory data: schema 2 (new), schema 1 (old layout, still read), an ambiguous code
+  // No airport data at all: the online feed's runways (approximate; owner, 15 Dec 2026: said once, under the distances)
+  c("TDW Perf", "large", "KLBB", { suffix: "feed" }),
   c("TDW Perf", "large", "KLBB", { suffix: "dir2", files: LBB2 }), c("TDW Runway", "medium", "KLBB", { suffix: "dir2", files: LBB2 }),
   // iCloud still downloading the airport data's file (iPhone, TDW Large at AMA, 10 Dec 2026): after
   // 6 s the online airport feed is used (approximate headings, said), not "No runway data"
