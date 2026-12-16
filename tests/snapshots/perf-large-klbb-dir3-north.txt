@@ -122,7 +122,7 @@ case perf-large-klbb-dir3-north: TDW Perf, large, Parameter "KLBB", at 2026-12-0
       "⚠️ rwy heading approx (from runway number, ±5° assumed)"  {systemFont 10; #FBBF77; lines 2}
     [stack]
       <spacer 6>
-      "rwy data FAA 2026-11-26, not checked · A/C on · ×1.25 · advisory"  {systemFont 10; #94A3B8; lines 2}
+      "rwy data FAA 2026-11-26 · A/C on · advisory"  {systemFont 10; #94A3B8; lines 2}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=32.660,-103.082,34.660,-100.558&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KLBB&format=json

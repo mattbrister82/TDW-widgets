@@ -182,7 +182,7 @@ function rwyNote() {
   if (!SITE.known) return "rwy data approx (no slope or displaced thresholds)";
   if (rwyVerified()) return "";
   return !SITE.known.offline ? "rwy record not checked recently"
-    : SITE.known.source === "faa" ? `rwy data FAA${SITE.known.faaCycle ? ` ${SITE.known.faaCycle}` : ""}, not checked` : "rwy data Airport Directory, not checked";
+    : SITE.known.source === "faa" ? `rwy data FAA${SITE.known.faaCycle ? ` ${SITE.known.faaCycle}` : ""}` : "rwy data Airport Directory";   // (owner, 16 Dec 2026: no "not checked")
 }
 
 function bestCard(w, ctx, compact) {
@@ -417,7 +417,7 @@ function footer(w, ctx) {
   ar.addSpacer(6);
   // Both takeoff distances have their own bar above, so the default basis isn't named; ROLL (takeoff
   // judged on the ground roll only) changes the colors and ranking, so it stays said (owner, 15 Dec 2026)
-  const as = txt(ar, `${rwyNote() ? `${rwyNote()} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG tables 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · ×${SAFETY_FACTOR} · advisory`, 10, "", COL.label);
+  const as = txt(ar, `${rwyNote() ? `${rwyNote()} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG tables 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · advisory`, 10, "", COL.label);   // ×1.25 is on every bar's line (owner, 16 Dec 2026)
   as.lineLimit = 2;
 }
 

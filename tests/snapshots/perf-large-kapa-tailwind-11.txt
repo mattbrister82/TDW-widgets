@@ -114,7 +114,7 @@ case perf-large-kapa-tailwind-11: TDW Perf, large, Parameter "KAPA", at 2026-12-
       "⚠️ weight not entered: 3,600 lb assumed"  {systemFont 10; #FBBF77; lines 2}
     [stack]
       <spacer 6>
-      "A/C on · ×1.25 · advisory"  {systemFont 10; #94A3B8; lines 2}
+      "A/C on · advisory"  {systemFont 10; #94A3B8; lines 2}
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KAPA,KBKF&format=json
