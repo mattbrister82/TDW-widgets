@@ -16,7 +16,7 @@ case route-large-tdw-cds-snl-9500: TDW Route, large, Parameter "TDW CDS SNL 9500
   "🧊 Model icing est. on your path · 200 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Not checked: terrain ±2 nm: 100 samples unknown"  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
+  "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 2}
 drawing #1: 787 calls, sha1 ccbb76c72d7e
   text "SFC"
   text "5k"

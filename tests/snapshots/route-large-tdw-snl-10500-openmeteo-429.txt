@@ -16,7 +16,7 @@ case route-large-tdw-snl-10500-openmeteo-429: TDW Route, large, Parameter "TDW S
   <spacer>
   "⚠️ Not checked: no model data (clouds, icing est., winds) · terrain: 97 of 97 points unknown · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
   "⚠️ Open-Meteo limit reached (daily): asked again after Fri 6:00 PM. ⚠️ didn't load: model (HTTP 429), terrain."  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
+  "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 2}
 drawing #1: 271 calls, sha1 e53897edc435
   text "SFC"
   text "5k"
