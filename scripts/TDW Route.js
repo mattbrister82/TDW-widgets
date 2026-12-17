@@ -3212,8 +3212,13 @@ function buildRoute(ctx) {
   // that didn't load or came from an old saved copy, are said in amber (above). The source list and
   // the reuse explanation (saved copies used while still current) were dropped (owner, 16 Dec 2026)
   if (problems) rtxt(w, problems, 9, "semi", R.warn, 2);
-  // "Not a briefing" first, so it's never the part cut off
-  rtxt(w, `Not a briefing · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 2);
+  // "Not a briefing" first, so it's never the part cut off. Centered, 9 pt grey, like the other large
+  // widgets' bottom lines (owner, 16 Dec 2026)
+  const adv = w.addStack();
+  adv.addSpacer();
+  const at = rtxt(adv, `Not a briefing · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 9, "", R.label, 2);
+  at.centerAlignText();
+  adv.addSpacer();
   return w;
 }
 

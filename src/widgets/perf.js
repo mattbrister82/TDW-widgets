@@ -413,12 +413,17 @@ function footer(w, ctx) {
   }
   // Assumptions; the landing tables' weight beside them (owner: "after TO 50′"), lined up under the
   // alerts' ⚠️ (owner, 15 Dec 2026); the time zone is in the header
+  // Centered, 9 pt grey, each point starting with a capital, like the other large widgets' bottom
+  // lines (owner, 16 Dec 2026)
   const ar = f.addStack();
-  ar.addSpacer(6);
+  ar.addSpacer();
   // Both takeoff distances have their own bar above, so the default basis isn't named; ROLL (takeoff
   // judged on the ground roll only) changes the colors and ranking, so it stays said (owner, 15 Dec 2026)
-  const as = txt(ar, `${rwyNote() ? `${rwyNote()} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG tables 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · advisory`, 10, "", COL.label);   // ×1.25 is on every bar's line (owner, 16 Dec 2026)
+  const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
+  const as = txt(ar, `${rwyNote() ? `${cap(rwyNote())} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG tables 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · Advisory only`, 9, "", COL.label);   // ×1.25 is on every bar's line (owner, 16 Dec 2026)
   as.lineLimit = 2;
+  as.centerAlignText();
+  ar.addSpacer();
 }
 
 function build(ctx) {

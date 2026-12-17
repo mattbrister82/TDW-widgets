@@ -16,7 +16,10 @@ case route-large-tdw-apa-9000-ifr: TDW Route, large, Parameter "TDW APA 9000 IFR
   "🧊 Model icing est. on your path · 129 nm (cloud -16 to 0°C; rough rule, not CIP/FIP) · +2 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Not checked: CWAs: only those in effect now · terrain ±2 nm: 100 samples unknown · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 2}
+  [stack]
+    <spacer>
+    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+    <spacer>
 drawing #1: 882 calls, sha1 36f3de36c5c6
   text "SFC"
   text "5k"
