@@ -99,8 +99,9 @@ async function getJSON(url, tmo) {
   if (om && !omReserve(omWeight(url))) throw new Error("held: Open-Meteo per-minute budget");
   const req = new Request(url);
   req.timeoutInterval = tmo ? Math.min(tmo, NET_TIMEOUT()) : NET_TIMEOUT();
-  // aviationweather.gov asks for a custom user agent (requests without one can be filtered out)
-  req.headers = { "User-Agent": "TDW Widgets (Scriptable; personal use)" };
+  // aviationweather.gov asks for a custom user agent (requests without one can be filtered out): the
+  // shared one (AWC_AGENT, core/airport-lookup.js), as every TDW widget sends (review, 16 Dec 2026)
+  req.headers = { "User-Agent": AWC_AGENT };
   const text = await req.loadString();
   const code = req.response && num(req.response.statusCode);
   if (om && code === 429) {
@@ -459,7 +460,8 @@ async function loadStations(pts, key, extraIds = []) {
 // Mesonet's copy of the NWS bulletins, through its newer API (api/1/mos.json): several stations in
 // one request, a few KB (the NWS's own files hold every station, ~3 MB, too big for a widget). NWS: the weather.gov forecast grid at each station
 // (ceiling and visibility when it has them; otherwise sky cover only).
-const GUIDE_UA = { "User-Agent": "TDW Widgets (Scriptable; personal use)", Accept: "application/geo+json" };
+// weather.gov asks for a User-Agent that names the app and a contact: the shared one, with the repo link
+const GUIDE_UA = { "User-Agent": AWC_AGENT, Accept: "application/geo+json" };
 // Ceiling and visibility categories (LAMP and MOS use the same ones) -> flight category
 // CIG: 1 <200 ft, 2 200-400, 3 500-900, 4 1000-1900, 5 2000-3000, 6-8 above 3000
 // VIS: 1 <1/2 mi, 2 1/2-<1, 3 1-<2, 4 2-<3, 5 3-5, 6 6, 7 >6
@@ -563,6 +565,7 @@ function iemBatch(model, id, blocked) {
         blocked();                            // a 429 while this one waited for its turn
         const req = new Request(`https://mesonet.agron.iastate.edu/api/1/mos.json?${nb.ids.map((x) => `station=${encodeURIComponent(x)}`).join("&")}&model=${model}`);
         req.timeoutInterval = Math.min(6, NET_TIMEOUT());
+        req.headers = { "User-Agent": AWC_AGENT };   // names the app and its repo, as for the other services
         const text = await req.loadString();
         const code = req.response && num(req.response.statusCode);
         if (code === 429) {

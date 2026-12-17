@@ -63,6 +63,11 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
   Directory data in the schema 3, 2 or schema 1 layout for the `*-dir3` / `*-dir2` / `*-dir1` cases (made up).
 - `snapshots/` holds the expected output of each case. A difference shows exactly which line
   changed; whether it's intended or a regression has to be decided by reading it.
+- Service rules (`harness/run-one.mjs`, from `docs/DEVELOPMENT.md` "Service limits"): every
+  aviationweather.gov and api.weather.gov request must carry the shared User-Agent (`AWC_AGENT`), a
+  run makes at most 100 aviationweather.gov requests and at most 600 Open-Meteo calls (weighed as
+  Open-Meteo counts them), and the simulated Mesonet answers HTTP 422 above 6 stations. A run that
+  breaks a rule gets a "service rules broken" section in its output, so its snapshot can't match.
 
 ## Limits
 

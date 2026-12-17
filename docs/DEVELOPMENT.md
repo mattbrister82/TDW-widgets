@@ -142,6 +142,25 @@ Settings → Branches (or Rules → Rulesets) → add a rule for `main`:
 
 A second rule for `backup/pre-core`: block force pushes, restrict deletions.
 
+## Service limits (what each outside service allows)
+
+Known limits only, each with where it comes from. A limit nobody has checked is left out, never
+guessed; when one is in doubt, check it on a device with a one-off Scriptable script that shows the
+raw answers. The simulated services in `tests/harness` enforce the ones marked "simulated": a run
+that breaks one gets a "service rules broken" line in its output, so its snapshot can't match.
+
+| Service | Limit | Source | Simulated |
+|---|---|---|---|
+| aviationweather.gov (METAR, TAF, PIREP, G-AIRMET, SIGMET, CWA, airport, bbox searches) | A User-Agent naming the app (`AWC_AGENT`); requests without one can be filtered out | AWC data API notes | yes: every request |
+| aviationweather.gov | About 100 requests a minute; more: HTTP 429. A valid request with no data: HTTP 204, no body | AWC data API notes (core/net.js) | yes: at most 100 a run |
+| api.weather.gov (NWS grids) | A User-Agent naming the app and a contact (the shared one has the repo link) | NWS API documentation | yes: every request |
+| Open-Meteo (forecast, elevation) | 10,000 calls a day, 5,000 an hour, 600 a minute, shared by every device on the connection; each location counts, and each 10 variables, and more than 2 weeks; HTTP 429 with a reason | Open-Meteo terms; the owner's devices (10 and 16 Dec 2026) | yes: at most 600 calls a run |
+| Iowa Mesonet `api/1/mos.json` (LAMP, GFS MOS) | At most 6 stations per request (7: HTTP 422 "List should have at most 6 items") | Owner's iPad, 16 Dec 2026 (TDW Check Mesonet) | yes: answers 422 above 6 |
+| Iowa Mesonet | Limits requests by address: HTTP 429 seen on the owner's devices with many single-station requests; the older `cgi-bin/request/mos.py` refused Route's requests | Owner's devices, 13 and 14 Dec 2026 | 429 only when a case asks for it |
+| FAA NOTAM Search | 30 NOTAMs a page; a wrong code answers with an error, never an empty list | Real answers, Dec 2026 | — |
+| tfr.faa.gov | No published limit; each TFR's details are saved and re-downloaded only when the list shows it changed | — | — |
+| WeatherLink v2 (TDW Ranch) | HTTP 429 when limited (handled as "rate") | WeatherLink API | — |
+
 ## Intentional differences: TDW Perf
 
 TDW Perf keeps some of its own code on purpose. Reviewed December 2026:
