@@ -3207,19 +3207,13 @@ function buildRoute(ctx) {
   w.addSpacer();
   // Sources and the advisory
   if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
-  // The data sources always used (a credit, not a status): labelled so they never read as part of the warning
   // The performance assumptions, always said: AFM cruise table weight, descent estimate, and the
-  // pressure altitude when no altimeter setting was found
-  // Open-Meteo and Mesonet limits reached: said (above), with when they're asked again
-  // Saved copies reused this run without asking again: the oldest one's age said (terrain and grid
-  // positions don't change, so they aren't counted)
-  const reusedAges = Object.entries(SOURCES).filter(([k, v]) => v === "reused" && !/^(terrain|nwspt)/.test(k)).map(([k]) => Number(SOURCE_AGE[k]) || 0);
-  const reusedMax = reusedAges.length ? Math.max(...reusedAges) : 0;
-  const reusedTxt = reusedMax >= 60000 ? `; this refresh reused copies up to ${reusedMax >= 3600000 ? `${(reusedMax / 3600000).toFixed(1).replace(/\.0$/, "")} h` : `${Math.round(reusedMax / 60000)} min`} old` : "";
+  // pressure altitude when no altimeter setting was found. Open-Meteo and Mesonet limits, and sources
+  // that didn't load or came from an old saved copy, are said in amber (above). The source list and
+  // the reuse explanation (saved copies used while still current) were dropped (owner, 16 Dec 2026)
   if (problems) rtxt(w, problems, 9, "semi", R.warn, 2);
-  // "Not a briefing" first, so it's never the part cut off; 3 lines, so the assumptions fit too (on the
-  // owner's iPhone, 14 Dec 2026, 2 lines ended at "descent…")
-  rtxt(w, `Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 3);
+  // "Not a briefing" first, so it's never the part cut off
+  rtxt(w, `Not a briefing · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 2);
   return w;
 }
 
