@@ -63,6 +63,13 @@ export const CASES = [
   c("TDW Runway", "small", "NEAREST", { location: [35.2, -101.7] }),
   c("TDW TAF", "small", ""), c("TDW TAF", "medium", ""), c("TDW TAF", "large", ""), c("TDW TAF", "medium", "KLBB"),
   c("TDW TAF", "medium", "", { suffix: "offline", world: { offline: true } }),
+  // More TAF situations (review of the repo, 16 Dec 2026): a gap in the forecast (N/A, never the
+  // previous group carried on), a group that can't be read (counted and said), AMA's new TAF not in
+  // effect yet, and no TAF at AMA at all (TDW has none of its own, so AMA is the TAF used)
+  c("TDW TAF", "medium", "", { suffix: "gap", world: { tafGap: true } }),
+  c("TDW TAF", "small", "", { suffix: "bad-group", world: { tafBad: true } }),
+  c("TDW TAF", "medium", "", { suffix: "not-started", world: { tafLater: ["KAMA"] } }),
+  c("TDW TAF", "medium", "", { suffix: "ama-no-taf", world: { noTaf: ["KAMA"] } }),
   // Fresh reports shared between widgets (core/net.js): a second run 1 min later uses the copy the
   // first saved (no METAR or TAF request); 6 min later the copy is too old and it downloads again
   c("TDW TAF", "medium", "", { suffix: "shared-1min", runs: 2, gapMin: 1 }),

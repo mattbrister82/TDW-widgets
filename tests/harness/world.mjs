@@ -41,14 +41,22 @@ export function makeWorld(nowMs, o = {}) {
   };
   // TAF: an opening group, a TEMPO, a PROB30 thunderstorm, an FM change with gusts and wind shear,
   // and a BECMG, all relative to the clock
+  // TAF options (review of the repo, 16 Dec 2026: more TAF situations simulated):
+  //   opts.tafLater: [ids]: that station's TAF starts in 2 h (a new TAF issued early, not in effect yet)
+  //   opts.tafGap: the opening group ends at +6 h and the FM change starts at +9 h (no forecast between)
+  //   opts.tafBad: one more group that can't be read (it ends before it starts)
+  //   opts.noTaf: [ids]: stations with no TAF at all (besides NO_TAF)
   const taf = ([id, la, lo]) => {
-    const vf = Math.floor(NOW / 3600) * 3600 - 2 * 3600, vt = vf + 30 * 3600, c = catOf(la, o);
+    const later = (o.tafLater || []).includes(id);
+    const vf = Math.floor(NOW / 3600) * 3600 + (later ? 2 * 3600 : -2 * 3600), vt = vf + 30 * 3600, c = catOf(la, o);
     const base = c === "IFR" ? [{ cover: "OVC", base: 800 }] : c === "MVFR" ? [{ cover: "BKN", base: 2500 }] : [{ cover: "SCT", base: 8000 }];
     const t = (h) => vf + h * 3600;
     return { icaoId: id, lat: la, lon: lo, issueTime: iso(vf - 1200), bulletinTime: iso(vf - 1200), validTimeFrom: vf, validTimeTo: vt,
       rawTAF: `TAF ${id} 000000Z 0000/0006 20014G24KT P6SM SCT080 TEMPO 0004/0008 3SM -SHRA BKN015 PROB30 0008/0012 2SM TSRA BKN010CB FM001200 34018G30KT P6SM BKN040 WS020/36045KT BECMG 0018/0020 33010KT`,
       fcsts: [
-        { timeFrom: t(0), timeTo: t(12), fcstChange: null, wdir: 200, wspd: 14, wgst: 24, visib: c === "IFR" ? 2 : "6+", clouds: base },
+        { timeFrom: t(0), timeTo: o.tafGap ? t(6) : t(12), fcstChange: null, wdir: 200, wspd: 14, wgst: 24, visib: c === "IFR" ? 2 : "6+", clouds: base },
+        ...(o.tafGap ? [{ timeFrom: t(9), timeTo: t(12), fcstChange: "FM", wdir: 220, wspd: 12, visib: "6+", clouds: base }] : []),
+        ...(o.tafBad ? [{ timeFrom: t(10), timeTo: t(9), fcstChange: "TEMPO", visib: 1, clouds: [{ cover: "OVC", base: 400 }] }] : []),
         { timeFrom: t(4), timeTo: t(8), fcstChange: "TEMPO", visib: 3, wxString: "-SHRA", clouds: [{ cover: "BKN", base: 1500 }] },
         { timeFrom: t(8), timeTo: t(12), fcstChange: "PROB", probability: 30, visib: 2, wxString: "TSRA", clouds: [{ cover: "BKN", base: 1000, type: "CB" }] },
         { timeFrom: t(12), timeTo: t(18), fcstChange: "FM", wdir: 340, wspd: 18, wgst: 30, visib: "6+", clouds: [{ cover: "BKN", base: 4000 }], wshearHgt: 20, wshearDir: 360, wshearSpd: 45 },
@@ -132,7 +140,7 @@ export function makeWorld(nowMs, o = {}) {
       // opts.newerIncomplete: each station also has a newer report (5 min old) with no temperature
       if (p.endsWith("/metar")) return listOr204(pick(metar).flatMap((m) => (o.newerIncomplete
         ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));
-      if (p.endsWith("/taf")) return listOr204(pick(taf, NO_TAF));
+      if (p.endsWith("/taf")) return listOr204(pick(taf, [...NO_TAF, ...(o.noTaf || [])]));
       if (p.endsWith("/airport")) return json(ids.map(find).filter(Boolean).map(airport));
       // No hazard filter: every hazard's areas in one answer (as the real feed does: checked on the
       // owner's device, 13 Dec 2026, every hazard identical both ways)
