@@ -159,7 +159,10 @@ export function makeWorld(nowMs, o = {}) {
     }
     // opts.mesonet429: every Mesonet request answered "too many requests"
     if (u.host === "mesonet.agron.iastate.edu") return o.mesonet429 ? { status: 429, text: "" }
-      : p === "/api/1/mos.json" ? { status: 200, text: iem(url) } : { status: 404, text: "" };   // the older service: no longer used
+      : p === "/api/1/mos.json" ? (q.getAll("station").length > 6
+        // The real API takes at most 6 stations (owner's iPad, 16 Dec 2026: 7 answered HTTP 422)
+        ? { status: 422, text: JSON.stringify({ detail: [{ type: "too_long", loc: ["query", "station"], msg: "List should have at most 6 items after validation" }] }) }
+        : { status: 200, text: iem(url) }) : { status: 404, text: "" };   // the older service: no longer used
     if (u.host === "api.weather.gov") {
       if (p.startsWith("/points/")) { const [la, lo] = p.split("/")[2].split(",").map(Number); return json({ properties: { forecastGridData: `https://api.weather.gov/gridpoints/AMA/${Math.round(la * 10)},${Math.round(-lo * 10)}` } }); }
       if (p.startsWith("/gridpoints/")) return json(nwsGrid(Number(p.split("/").pop().split(",")[0]) / 10));

@@ -525,7 +525,10 @@ function mosJson(d, ids) {
 // Each station and model is asked once per run (shared).
 const IEM_GAP_MS = 1000;
 const IEM_BATCH_MS = 60;
-const IEM_BATCH_MAX = 10;
+// The Mesonet API takes at most 6 stations per request (checked on the owner's iPad, 16 Dec 2026: 7
+// answered HTTP 422 "List should have at most 6 items"; 5, 3, 2 and 1 answered 200), so a full strip
+// (MAX_STATIONS = 10) goes in two requests per model
+const IEM_BATCH_MAX = 6;
 const IEM_BLOCK_MIN = 15;
 let IEM_LIMIT = null;                     // { until } while backing off
 const iemFile = () => cachePath("mesonet-limit");
