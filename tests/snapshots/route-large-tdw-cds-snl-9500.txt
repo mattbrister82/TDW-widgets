@@ -6,18 +6,18 @@ case route-large-tdw-cds-snl-9500: TDW Route, large, Parameter "TDW CDS SNL 9500
     <spacer>
     "ETE 1:22"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 783 calls, sha1 f23efdc6271c>  {size 336x210.99}
+  <image drawing #1: 787 calls, sha1 ccbb76c72d7e>  {size 336x210.99}
   <spacer 3>
   "9,500: TW 26 kt avg · OAT -8/-7°C · 0°C 5,300–6,000"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~25 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "⏱ Wind only: 17,500 ft 3 min faster · ICE AIRMET, model icing est. 50 nm, O2 required"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 47 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "⚡ LAMP thunderstorm 35% near SNL"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⚡ LAMP thunderstorm 35% near OKC (+1 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 Model icing est. on your path · 200 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Not checked: terrain ±2 nm: 100 samples unknown"  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS (named airports)/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
-drawing #1: 783 calls, sha1 f23efdc6271c
+  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
+drawing #1: 787 calls, sha1 ccbb76c72d7e
   text "SFC"
   text "5k"
   text "10k"
@@ -35,6 +35,7 @@ drawing #1: 783 calls, sha1 f23efdc6271c
   text "TAF"
   text "METAR"
   text "LAMP"
+  text "⚡35%"
   text "⚡"
   text "MOS"
   text "NWS"
@@ -68,5 +69,5 @@ requests:
   GET https://aviationweather.gov/api/data/pirep?id=KCDS&distance=146&age=2&format=json
   GET https://aviationweather.gov/api/data/pirep?id=KRQO&distance=154&age=2&format=json
   GET https://aviationweather.gov/api/data/taf?ids=KAMA,KCDS,KOKC,KRQO,KSNL,KTDW&format=json
-  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KCDS&station=KSNL&model=GFS
-  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KCDS&station=KSNL&model=LAV
+  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KCDS&station=KOKC&station=KSNL&model=GFS
+  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KCDS&station=KOKC&station=KSNL&model=LAV

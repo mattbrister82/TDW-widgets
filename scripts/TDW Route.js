@@ -2814,7 +2814,7 @@ function label(dc, str, x, y, size, color, align = "left", w = 200) {
   else { dc.setTextAlignedLeft(); dc.drawTextInRect(str, new Rect(x, y, w, size + 6)); }
 }
 // Why a guidance row (lamp, mos, nws) has no data at any station, or "" when some station has it.
-// LAMP and MOS are asked for the named airports only (the other stations stay dark by design).
+// LAMP and MOS are asked for every strip station; a station they don't cover stays dark.
 function emptyGuideWhy(k, stations) {
   if (stations.some((st) => st.guide && st.guide[k])) return "";
   if (!stations.some((st) => !st.none)) return "";
@@ -2823,7 +2823,7 @@ function emptyGuideWhy(k, stations) {
   return busy ? `not loaded · Mesonet busy until ${clockText(IEM_LIMIT.until)}`
     : states.includes("time") ? "not loaded · out of time"
     : states.includes("failed") || !states.length ? "not loaded"
-    : "none for these airports at your passing times";       // answered, but nothing at those times
+    : "none for these stations at your passing times";       // answered, but nothing at those times
 }
 function drawRoute(ctx) {
   const { D, prof, fine, mpts, model, terrain, hazards, topFt, stations, frz } = ctx;
@@ -3219,7 +3219,7 @@ function buildRoute(ctx) {
   if (problems) rtxt(w, problems, 9, "semi", R.warn, 2);
   // "Not a briefing" first, so it's never the part cut off; 3 lines, so the assumptions fit too (on the
   // owner's iPhone, 14 Dec 2026, 2 lines ended at "descent…")
-  rtxt(w, `Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS (named airports)/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 3);
+  rtxt(w, `Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 3);
   return w;
 }
 
@@ -3418,9 +3418,10 @@ try {
     try { PIR_EARLY = loadPireps(pirCenters(sta), key, fine); PIR_EARLY.catch(() => null); } catch (e) { console.log(`pirep: ${e}`); }
     let early = [];
     try { early = pickStations(sta).filter((st) => !st.none); } catch (e) { console.log(`stations: ${e}`); return; }
-    // LAMP and GFS MOS only for the airports you named (owner, 14 Dec 2026): the other strip stations get
-    // METAR, TAF and NWS only. The named airports go in one Mesonet API request per model (loadMos).
-    for (const model of ["LAV", "GFS"]) early.filter((st) => st.end || st.wp).forEach((st) => loadMos(model, st.via || st.id).catch(() => null));
+    // LAMP and GFS MOS for every strip station (owner, 16 Dec 2026: "we need all the LAMP and MOS data";
+    // until then the named airports only). They go in one Mesonet API request per model (up to
+    // IEM_BATCH_MAX stations: MAX_STATIONS fits in one), so all of them cost what the named ones did.
+    for (const model of ["LAV", "GFS"]) early.forEach((st) => loadMos(model, st.via || st.id).catch(() => null));
     early.filter((st) => posOk(st.lat, st.lon)).slice(0, 2).forEach((st) => loadNws(st).catch(() => null));
   }).catch(() => null);
   staP.then((sta) => {
@@ -3543,7 +3544,7 @@ try {
   const mosQ = [], nwsQ = [];
   stations.forEach((st, i) => {
     if (st.none) return;
-    if (st.end || st.wp) for (const [model, k] of [["LAV", "lamp"], ["GFS", "mos"]]) mosQ.push({ model, name: `${k}-${st.via || st.id}`, run: async () => {
+    for (const [model, k] of [["LAV", "lamp"], ["GFS", "mos"]]) mosQ.push({ model, name: `${k}-${st.via || st.id}`, run: async () => {
       const x = await loadMos(model, st.via || st.id).catch(() => null);   // a stand-in airport's own guidance
       if (!RUN_DONE) guide[i][k] = x;
     } });

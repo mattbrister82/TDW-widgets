@@ -17,7 +17,7 @@ case route-large-tdw-snl-10500-mesonet-slow: TDW Route, large, Parameter "TDW SN
   "🧊 Model icing est. on your path · 175 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ out of time: LAMP, GFS MOS (part of the strip)."  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS (named airports)/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
+  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
 drawing #1: 959 calls, sha1 af27a31033f0
   text "SFC"
   text "5k"
@@ -85,4 +85,4 @@ requests:
   GET https://aviationweather.gov/api/data/pirep?id=KPPA&distance=147&age=2&format=json
   GET https://aviationweather.gov/api/data/pirep?id=KRQO&distance=126&age=2&format=json
   GET https://aviationweather.gov/api/data/taf?ids=KAMA,KCSM,KOJA,KOKC,KPPA,KRQO,KSNL,KTDW&format=json
-  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KSNL&model=LAV
+  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KPPA&station=KCSM&station=KOJA&station=KRQO&station=KOKC&station=KSNL&model=LAV
