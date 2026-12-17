@@ -88,4 +88,4 @@ requests:
   GET https://aviationweather.gov/api/data/pirep?id=KPPA&distance=147&age=2&format=json
   GET https://aviationweather.gov/api/data/pirep?id=KRQO&distance=126&age=2&format=json
   GET https://aviationweather.gov/api/data/taf?ids=KAMA,KCSM,KOJA,KOKC,KPPA,KRQO,KSNL,KTDW&format=json
-  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KPPA&station=KCSM&station=KOJA&station=KRQO&station=KOKC&station=KSNL&model=LAV
+  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KPPA&station=KCSM&station=KOJA&station=KRQO&station=KOKC&model=LAV

@@ -606,6 +606,32 @@ test("loadMos: stations asked for together go in one request per model", async (
   assert.ok(all.every((x) => Array.isArray(x) && x.length === 1 && x[0].cat === "VFR"));
 });
 
+// Owner's iPad, 16 Dec 2026: the Mesonet answers HTTP 422 to more than 6 stations in one request, and a
+// full strip has up to 10. Each request carries at most 6, and every station gets its rows
+test("loadMos: a 10-station strip goes in requests of at most 6 stations", async () => {
+  const urls = [], files = {};
+  const fmStub = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
+    createDirectory() {}, readString: (p) => files[p], writeString: (p, v) => { files[p] = v; }, modificationDate: () => new Date() };
+  class Request {
+    constructor(u) { this.url = u; urls.push(u); }
+    async loadString() {
+      const st = new URL(this.url).searchParams.getAll("station");
+      if (st.length > 6) { this.response = { statusCode: 422 }; return JSON.stringify({ detail: [{ type: "too_long", msg: "List should have at most 6 items" }] }); }
+      this.response = { statusCode: 200 };
+      return JSON.stringify({ data: st.map((s) => mrow(s, "2026-12-15 03:00", "2026-12-15 04:00", 8, 7)) });
+    }
+  }
+  const Timer = { schedule: (ms, rep, fn) => { const h = setTimeout(fn, ms); return { invalidate: () => clearTimeout(h) }; } };
+  const L = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js", "widgets/route/evaluate.js", "core/weather.js"], ["loadMos"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => fmStub }, Request, Timer,
+      RUN_DONE: false, NET_OK: () => true, NET_TIMEOUT: () => 6, remainingS: () => 20 });
+  const ids = ["KMLI", "KDBQ", "KOLZ", "KDEH", "KRST", "KSYN", "KMSP", "KAMA", "KLBB", "KSNL"];
+  const all = await Promise.all(ids.map((id) => L.loadMos("LAV", id)));
+  assert.equal(urls.length, 2, "two requests");
+  assert.ok(urls.every((u) => new URL(u).searchParams.getAll("station").length <= 6));
+  assert.ok(all.every((x) => Array.isArray(x) && x.length === 1 && x[0].cat === "VFR"), "every station has its rows");
+});
+
 // Owner, 16 Dec 2026: a new route (ELP to SNL) asked Open-Meteo ~520 calls at once and the limit was
 // hit. Requests are weighed as Open-Meteo counts them, and one that would take this device past
 // OM_MINUTE_BUDGET in a minute isn't asked (held for the next refresh); older use is forgotten

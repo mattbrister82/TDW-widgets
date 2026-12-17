@@ -201,7 +201,7 @@ try {
     try { early = pickStations(sta).filter((st) => !st.none); } catch (e) { console.log(`stations: ${e}`); return; }
     // LAMP and GFS MOS for every strip station (owner, 16 Dec 2026: "we need all the LAMP and MOS data";
     // until then the named airports only). They go in one Mesonet API request per model (up to
-    // IEM_BATCH_MAX stations: MAX_STATIONS fits in one), so all of them cost what the named ones did.
+    // IEM_BATCH_MAX = 6 stations each, the Mesonet's limit: a full strip of 10 is two requests per model).
     for (const model of ["LAV", "GFS"]) early.forEach((st) => loadMos(model, st.via || st.id).catch(() => null));
     early.filter((st) => posOk(st.lat, st.lon)).slice(0, 2).forEach((st) => loadNws(st).catch(() => null));
   }).catch(() => null);
