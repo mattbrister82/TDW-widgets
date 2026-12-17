@@ -211,15 +211,31 @@ function blockEnd(lines, i) {
   }
   return -1;
 }
+// Text that can't run (review of #138, finding 6), taken out before the checks below: the contents of
+// plain strings ("..." and '...'), a comment after code (" // ...", only when the quotes before it are
+// balanced, so "a // b" inside a string is never taken for one), and a Scriptable color made from
+// literals (new Color("#FFD9A8") or new Color("#FFFFFF", 0.22)) or a named one (Color.white()): no code
+// of ours runs, nothing changes
+function inertText(init) {
+  return init.split("\n").map((l) => {
+    const c = l.search(/\s\/\/\s/);
+    if (c >= 0) { const before = l.slice(0, c); if ([/"/g, /'/g, /`/g].every((q) => ((before.match(q) || []).length % 2) === 0)) l = before; }
+    return l;
+  }).join("\n")
+    .replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
+    .replace(/\bnew Color\(\s*""\s*(?:,\s*-?\d+(?:\.\d+)?\s*)?\)/g, "0").replace(/\bColor\.(?:white|black|clear)\(\)/g, "0");
+}
 function noSideEffects(lines, i, j) {
   const first = lines[i];
   if (/^(?:async )?function \w+\(/.test(first)) return true;
   const m = first.match(/^(?:const|let) \w+ = (.*)$/);
   if (!m) return false;
-  const init = [m[1], ...lines.slice(i + 1, j + 1)].join("\n").replace(/;\s+\/\/.*$/gm, ";").trim();
+  const init = inertText([m[1], ...lines.slice(i + 1, j + 1)].join("\n").replace(/;\s+\/\/.*$/gm, ";")).trim();
   // An arrow function: not run here (an arrow can't be invoked without wrapping it in parentheses,
   // which the pattern doesn't match)
   if (/^(?:async\s*)?(?:\([^()]*\)|\w+)\s*=>/.test(init)) return true;
+  // Another variable's value, read (let BACKUP_TAF_STATION = BACKUP_STATION;): nothing runs
+  if (/^[A-Za-z_$][\w$]*;?$/.test(init) && !/^(?:await|yield|this|arguments)$/.test(init.replace(/;$/, ""))) return true;
   // A function expression: only when nothing follows its closing brace (review of #124, Dec 2026:
   // "function () { ... }();" runs it, and had been removed)
   if (/^(?:async\s+)?function\b/.test(init)) return /\}\s*;?$/.test(init);
@@ -240,7 +256,11 @@ export function pruneUnused(code, shared) {
     for (let i = 0; i < lines.length; i++) {
       const m = lines[i].match(DECL), n = m && (m[1] || m[2]);
       if (!n || !shared.has(n)) continue;
-      if ((code.match(new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`, "g")) || []).length !== 1) continue;
+      // Used anywhere else? Comment lines don't count (a name only mentioned in a comment is unused), nor
+      // does a property of the same name (p.addLine is Path's own method, never the shared addLine);
+      // a spread (...NAME) is a use
+      const re = new RegExp(`(?<![\\w$])(?<!(?:^|[^.])\\.)${n.replace(/\$/g, "\\$")}\\b`, "g");
+      if (lines.filter((l) => !/^\s*\/\//.test(l)).reduce((a, l) => a + (l.match(re) || []).length, 0) !== 1) continue;
       const j = blockEnd(lines, i);
       if (j < 0 || !noSideEffects(lines, i, j)) continue;
       let k = i;

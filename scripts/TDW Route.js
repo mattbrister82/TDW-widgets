@@ -63,7 +63,6 @@ let STATION = CUSTOM ? PARAM_CODES[0] : TDW.station;
 // Parameter is used for both.
 // A second code is always used, Tradewind included ("TDW LBB" = LBB as backup).
 let BACKUP_STATION = PARAM_CODES[1] || (CUSTOM ? null : TDW.backup);   // METAR backup
-let BACKUP_TAF_STATION = BACKUP_STATION;                               // TAF backup
 // Minutes since a weather report was issued, from its own time; NaN if it has none
 // or it can't be read. usableAge: a real time, at most 5 min in the future (clock
 // differences), and no older than maxMin. Used for live and saved reports alike.
@@ -152,26 +151,6 @@ const latLonOk = (la, lo) => la !== null && lo !== null && Math.abs(la) <= 90 &&
 const elevOk = (e) => e !== null && e >= -1500 && e <= 15000;
 
 // ---------- Airport position index (NEAREST) ----------
-// Every airport as [code, lat, lon], one entry per airport (the same airport is stored under several
-// codes). Built by Airport Directory with each generation (index.json in its folder; review of #126,
-// Dec 2026: the first NEAREST after an update had opened every shard during a widget refresh), and by
-// the widgets themselves when a generation has none (older installs) or it can't be read.
-const AIRPORT_INDEX_V = 2;
-// Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
-function bestCode(keys) {
-  return keys.find((k) => /^[KP][A-Z]{3}$/.test(k)) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
-    keys.find((k) => /^[A-Z0-9]{3,4}$/.test(k)) || keys[0];
-}
-// Adds one shard's records to seen (ident -> { la, lo, keys }); indexOf(seen) gives the entries
-function indexAdd(seen, shard) {
-  for (const [k, rec] of Object.entries(shard || {})) {
-    const la = num(rec && rec[0]), lo = num(rec && rec[1]);
-    if (!Array.isArray(rec) || la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || !/^[A-Z0-9]{2,7}$/.test(k)) continue;
-    const id = typeof rec[4] === "string" ? rec[4] : `${la},${lo}`;
-    (seen.get(id) || seen.set(id, { la, lo, keys: [] }).get(id)).keys.push(k);
-  }
-}
-const indexOf = (seen) => [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
 // An index's entries, checked: [code, lat, lon] each, enough of them for the airports the data holds
 const indexOk = (a, want) => Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
   a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
@@ -294,15 +273,6 @@ function offlineRecord(rec, src) {
 // NET_OK() false = start no new request (or iCloud download); NET_TIMEOUT() = seconds for one.
 let NET_OK = () => true;
 let NET_TIMEOUT = () => 8;
-// aviationweather.gov asks every app for its own User-Agent (requests without one can be filtered
-// out as unknown traffic). Sent with every aviationweather.gov request (here and core/net.js).
-const AWC_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbrister82/TDW-widgets)";
-// SITE_LOCKED: set when a widget stops waiting for the airport lookup; a lookup that
-// finishes later then changes nothing (SITE, the backups)
-let SITE_LOCKED = false;
-// BACKUP_LOCKED: the same for the automatic backup lookup (its own lock, so letting a backup
-// lookup run never reopens the airport lookup)
-let BACKUP_LOCKED = false;
 
 // A saved JSON file, or null if it's missing or damaged (never throws, so one bad
 // file can't take the whole widget down).
@@ -313,11 +283,6 @@ const shortId = (id) => (id ? String(id).replace(/^K(?=[A-Z]{3}$)/, "") : "");
 let LABEL = shortId(STATION);
 
 // ---------- Nearest airport (Parameter "NEAREST") ----------
-// Home bases: within 3 nm of one of these, use it (with its backup weather)
-// rather than whichever nearby airport happens to publish its own METAR.
-const HOME_BASES = [{ station: "KTDW", backup: "KAMA", lat: 35.17, lon: -101.83 }];
-let NEAREST_NM = null;
-let LOCATION_OLD = false;   // NEAREST used the last saved location (no fix right now)
 
 function distNm(a, b) {
   const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
@@ -325,103 +290,7 @@ function distNm(a, b) {
   return 3440.065 * 2 * Math.asin(Math.sqrt(h));
 }
 
-// Airports publishing a METAR or TAF near a point, nearest first.
-async function stationsNear(loc, kind) {
-  for (const span of [1.0, 2.5]) {
-    try {
-      // Longitude span widened by latitude, so the box always holds the whole circle of
-      // that radius (a degree of longitude is shorter the further north you are).
-      const lonSpan = (span * 1.05) / Math.max(0.3, Math.cos((loc.lat * Math.PI) / 180));
-      const box = [loc.lat - span, loc.lon - lonSpan, loc.lat + span, loc.lon + lonSpan].map((v) => v.toFixed(3)).join(",");
-      if (!NET_OK()) return [];
-      const req = new Request(`https://aviationweather.gov/api/data/${kind}?bbox=${box}&format=json`);
-      req.timeoutInterval = NET_TIMEOUT();
-      req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
-      const data = await req.loadJSON();
-      const list = (Array.isArray(data) ? data : [])
-        .filter((x) => x && /^[A-Z][A-Z0-9]{3}$/.test(x.icaoId || "") && num(x.lat) !== null && num(x.lon) !== null &&
-          Math.abs(num(x.lat)) <= 90 && Math.abs(num(x.lon)) <= 180 &&
-          // METAR search: only stations with a current report (90 min) that includes a wind speed
-          (kind !== "metar" || (usableAge(x, 90) && num(x.wspd) !== null && num(x.wspd) >= 0)) &&
-          // TAF search: only TAFs still valid (validTimeTo, as in the TAF data, when given)
-          (kind !== "taf" || x.validTimeTo === undefined || (num(x.validTimeTo) ?? 0) > Date.now() / 1000))
-        .map((x) => ({ id: x.icaoId, lat: num(x.lat), lon: num(x.lon), d: distNm(loc, { lat: num(x.lat), lon: num(x.lon) }) }))
-        .sort((a, b) => a.d - b.d);
-      const seen = new Set();
-      const unique = list.filter((x) => (seen.has(x.id) ? false : seen.add(x.id)));
-      // Nearest one more than 60 nm away: look in the wider box too, since a closer
-      // airport can sit just outside the small box (its corners reach further than its sides).
-      if (unique.length && (unique[0].d <= 60 || span === 2.5)) return unique;
-    } catch (e) { /* try a wider box, then give up */ }
-  }
-  return [];
-}
 
-// Every airport in the Airport Directory data, as [code, lat, lon]: for NEAREST (the nearest airport,
-// any kind), in TDW NOTAM and (owner, 12 Dec 2026) the weather widgets. Saved on the device and built
-// again only when the data changes (the same file TDW NOTAM has used since December 2026).
-// (AIRPORT_INDEX_V, bestCode, indexAdd, indexOf, indexOk: core/airport-data.js)
-// Built from one generation of the airport data only (never a mix): the current one, else the
-// previous one, else the schema 1 files (see core/airport-data.js); a generation with a file
-// missing or not yet synced is skipped as a whole. Codes shared by several airports aren't indexed.
-async function airportIndex() {
-  const spots = [];
-  try { spots.push(FileManager.iCloud()); } catch (e) { /* iCloud off */ }
-  spots.push(FileManager.local());
-  for (const fm of spots) {
-    let sources = [];
-    try { sources = await airportDataSources(fm); } catch (e) { continue; }
-    for (const src of sources) {
-      try {
-        if (!src.meta) continue;
-        const stamp = src.gen || src.meta.updated;
-        const lf = FileManager.local(), idxP = lf.joinPath(lf.documentsDirectory(), "notam-airport-index.json");
-        const idx = readJson(lf, idxP);
-        if (idx && idx.v === AIRPORT_INDEX_V && idx.updated === stamp && indexOk(idx.a)) return idx.a;
-        // The index Airport Directory wrote with this generation (one small file instead of every
-        // shard): used when it's for this generation and complete; else built below, as before
-        if (src.schema >= 2 && src.gen) {
-          const ip = fm.joinPath(src.dir, "index.json");
-          const gi = fm.fileExists(ip) ? await dataJson(fm, ip) : null;
-          if (gi && gi.v === AIRPORT_INDEX_V && gi.gen === src.gen && indexOk(gi.a, num(src.meta.airports))) {
-            writeJson(lf, idxP, { v: AIRPORT_INDEX_V, updated: stamp, a: gi.a });
-            return gi.a;
-          }
-        }
-        const files = src.schema >= 2 ? Object.keys(src.meta.files).map((c) => `${c}.json`)
-          : fm.listContents(src.dir).filter((f) => /^[A-Z0-9]\.json$/.test(f));
-        // Build: one entry per airport (the same airport appears under several codes)
-        const seen = new Map();
-        let complete = true;
-        for (const f of files) {
-          if (typeof remainingS === "function" ? remainingS() < 8 : !NET_OK()) return null;   // not enough time: next run
-          const pth = fm.joinPath(src.dir, f);
-          if (!(await dataFileReady(fm, pth))) { complete = false; break; }
-          indexAdd(seen, JSON.parse(fm.readString(pth)));
-        }
-        if (!complete) continue;                                    // part not synced: an older generation
-        const a = indexOf(seen);
-        // Complete only if it covers about all the airports the directory says it saved
-        const want = num(src.meta.airports);
-        if (want && a.length < want * 0.95) { console.log(`Airport index: ${a.length} of ${want}`); continue; }
-        writeJson(lf, idxP, { v: AIRPORT_INDEX_V, updated: stamp, a });
-        return a;
-      } catch (e) { console.log(`Airport index: ${e}`); }
-    }
-  }
-  return null;
-}
-// STATION_LOCKED: set when a widget stops waiting for the NEAREST search; a search that
-// finishes later can't change the airport mid-run
-let STATION_LOCKED = false;
-function setStation(id, backup, tafBackup = backup) {
-  if (STATION_LOCKED) return;
-  STATION = id;
-  BACKUP_STATION = backup && backup !== id ? backup : null;
-  BACKUP_TAF_STATION = tafBackup && tafBackup !== id ? tafBackup : null;
-  CUSTOM = id !== TDW.station;
-  LABEL = "📍" + shortId(id) + (LOCATION_OLD ? " (last fix)" : ""); // last fix = saved location, up to 12 h old
-}
 
 // Where the airport is, its elevation, variation and runways. TDW's are set
 // above; any other airport's come from aviationweather.gov airport info
@@ -524,8 +393,6 @@ function rwyRecordOk(r) {
   const s = String(r.surf || "").trim().toUpperCase();
   return diff <= 10 && !/WATER/.test(s) && s !== "W";
 }
-// Built-in airport records (KNOWN_AIRPORTS) checked longer ago than this, or never: marked
-const KNOWN_CHECK_MAX_DAYS = 730;
 
 // Offline airport data, saved by the "Airport Directory" script (OurAirports database; layout and
 // record format in core/airport-data.js). Headings there are TRUE, so magVarEast is 0.
@@ -537,12 +404,6 @@ const KNOWN_CHECK_MAX_DAYS = 730;
 // that place: older data is never used to bring back an airport the newer data no longer has.
 let OFFLINE_DATA = false;
 const OFFLINE_AMBIGUOUS = {};
-// SITE_TIMED_OUT: the airport lookup ran out of the widget's time (said so on the widget).
-// OFFLINE_SLOW: the iCloud airport data didn't answer within OFFLINE_WAIT_S (iOS still downloading
-// the file): the online airport feed is used instead (owner, 10 Dec 2026).
-let SITE_TIMED_OUT = false;
-let OFFLINE_SLOW = false;
-const OFFLINE_WAIT_S = 6;
 // Local copies (owner, 10 Dec 2026): each airport read from the airport data is also saved on this
 // device, so later runs don't wait for iCloud to download its file. A copy is used unless the data's
 // current generation, when it can be read without a download, is a different one (then the data is
@@ -630,93 +491,6 @@ const ELEV_OVERRIDE_FT = (() => {
   return t ? parseInt(t, 10) : null;
 })();
 
-// For "NEAREST": find where you are and pick the nearest airport (Airport Directory data; else the
-// nearest with a current METAR: the search only returns airports reporting now). Its METAR backup is the
-// next nearest one; with needTaf, the TAF backup is the nearest TAF airport.
-// No location: the last known one is used; failing that, TDW.
-let LOCATION_ROUGH = null;   // the fix's accuracy in meters, when worse than 1,500 m (or null)
-async function resolveNearest(needTaf) {
-  if (!NEAREST) return;
-  const fm = FileManager.local();
-  const cache = fm.joinPath(fm.documentsDirectory(), "nearest-location.json");
-  let loc = null;
-  try {
-    Location.setAccuracyToThreeKilometers();
-    const l = await Location.current();
-    const acc = l ? num(l.horizontalAccuracy) : null;        // meters, when Scriptable gives it
-    if (!STATION_LOCKED) LOCATION_ROUGH = acc === null || acc > 1500 ? acc : null;
-    const la = num(l && l.latitude), lo = num(l && l.longitude);
-    if (la === null || lo === null || Math.abs(la) > 90 || Math.abs(lo) > 180 || (la === 0 && lo === 0)) throw new Error("bad fix");
-    loc = { lat: la, lon: lo };
-    writeJson(fm, cache, { ...loc, t: Date.now() });
-  } catch (e) {
-    // No location right now: use the last one, if it's from the last 12 hours.
-    const saved = readJson(fm, cache);
-    const age = saved ? Date.now() - num(saved.t) : NaN;      // not from the future, at most 12 h old
-    const la = saved ? num(saved.lat) : null, lo = saved ? num(saved.lon) : null;
-    if (age >= -300000 && age < 12 * 3600000 && la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0)) {
-      loc = { lat: la, lon: lo };
-      if (!STATION_LOCKED) LOCATION_OLD = true;
-    }
-  }
-  if (STATION_LOCKED) return;
-  if (!loc) { LABEL = "TDW (no GPS)"; return; } // no location: Tradewind, and says so
-  for (const h of HOME_BASES) {
-    if (distNm(loc, h) <= 3) {
-      setStation(h.station, h.backup);
-      NEAREST_NM = distNm(loc, h);
-      return;
-    }
-  }
-  // The nearest airport of any kind in the Airport Directory data (owner, 12 Dec 2026), with weather
-  // from its own report or the nearest reporting airport within 60 nm of it (said as an estimate,
-  // with its distance, as when the airport is typed in). No data, or no weather within 60 nm: the
-  // nearest airport that reports weather, as before.
-  const idx = await airportIndex().catch(() => null);
-  if (STATION_LOCKED) return;
-  if (idx && idx.length) {
-    let best = null, bd = Infinity;
-    for (const [code, la, lo] of idx) { const d = distNm(loc, { lat: la, lon: lo }); if (d < bd) { bd = d; best = { code, lat: la, lon: lo }; } }
-    if (best) {
-      const ap = { lat: best.lat, lon: best.lon };
-      const near = await stationsNear(ap, "metar");
-      if (STATION_LOCKED) return;
-      const self = (x) => x.id === best.code || shortId(x.id) === shortId(best.code);
-      const own = near.find(self), others = near.filter((x) => !self(x) && x.d <= 60);
-      if (own || others.length) {
-        let tafBackup = null;
-        if (needTaf) {
-          const tafs = await stationsNear(ap, "taf");
-          const t = tafs.find((x) => !self(x) && x.d <= 60);
-          tafBackup = t ? t.id : null;
-        }
-        if (STATION_LOCKED) return;
-        setStation(best.code, others.length ? others[0].id : null, tafBackup);
-        NEAREST_NM = bd;
-        if (bd > 3) LABEL += ` ${Math.round(bd)}nm`;
-        return;
-      }
-    }
-  }
-  const mets = await stationsNear(loc, "metar");
-  if (STATION_LOCKED) return;
-  if (!mets.length) { LABEL = "TDW (none near)"; return; } // no reporting airport nearby
-  // Backup: the reporting airport nearest the CHOSEN airport (not you), within 60 nm of it
-  // (same limit as for airports typed in)
-  const near0 = (x) => distNm({ lat: mets[0].lat, lon: mets[0].lon }, { lat: x.lat, lon: x.lon });
-  const bk = mets.slice(1).map((x) => ({ id: x.id, d: near0(x) })).filter((x) => x.d <= 60).sort((a, b) => a.d - b.d)[0];
-  const backup = bk ? bk.id : null;
-  let tafBackup = null;
-  if (needTaf) {
-    const tafs = await stationsNear(loc, "taf");
-    const other = tafs.filter((t) => t.id !== mets[0].id).map((t) => ({ id: t.id, d: near0(t) })).filter((t) => t.d <= 60).sort((a, b) => a.d - b.d)[0];
-    tafBackup = other ? other.id : null;
-  }
-  setStation(mets[0].id, backup, tafBackup);
-  NEAREST_NM = mets[0].d;
-  // Far from the nearest reporting airport: show how far, e.g. "📍GUY 74nm"
-  if (NEAREST_NM > 25) LABEL += ` ${Math.round(NEAREST_NM)}nm`;
-}
 
 
 
@@ -739,37 +513,11 @@ async function groundElevFt(lat, lon) {
 
 
 
-// AUTO_BACKUP: the saved file behind each automatic backup, so a widget can drop it when that
-// backup stops reporting (the next run looks again instead of waiting 30 days)
-const AUTO_BACKUP = {};
 
 
 // ---------- Colors ----------
-const ROW_NOW = new Color("#FFFFFF", 0.22);
-const ROW_LATER = new Color("#000000", 0.14);
-const WARN = new Color("#FFD9A8");
-const WHITE = Color.white();
-const SOFT = new Color("#FFFFFF", 0.82);
-const FAINT = new Color("#FFFFFF", 0.65);
 
 // ---------- Data ----------
-// ANSWERED["taf:KAMA"] / ["metar:KAMA"]: the weather service replied for that station this run, so
-// "nothing usable" is real (not a timeout, no connection or no time left to ask)
-const ANSWERED = {};
-// WX_FAIL["taf:KAMA"] / ["metar:KAMA"]: why a request got no answer this run: "rate" (too many
-// requests, HTTP 429), "http" (another server error), "bad" (unreadable reply), "timeout", "net"
-const WX_FAIL = {};
-// Fresh reports shared between the widgets on this device (owner, 13 Dec 2026): after a METAR or
-// TAF download, each station's reports are saved in "TDW Shared Weather" (this device only), and
-// another widget asking for the same station within SHARED_WX_MIN minutes uses that copy instead of
-// downloading again. Optional: with no copy (a widget installed alone, or the first to refresh) the
-// widget downloads as before. A copy is used only when it is this kind and station, saved less than
-// SHARED_WX_MIN minutes ago (never in the future), readable, and holds only that station's reports;
-// each widget then checks the reports exactly as if it had just downloaded them.
-// A copy's age counts from when its request started (t). A newer report is never replaced by an older
-// one (review, 13 Dec 2026: a slow request finishing late had overwritten a newer copy): the copy is
-// replaced only when the new answer's newest report is newer, or as new and from a later request.
-const SHARED_WX_MIN = 5;
 
 
 // Forecast groups checked: a start time; an end after the start (when given); both within the
@@ -818,9 +566,6 @@ function tafUsable(taf) {
 
 
 
-// Why this airport's TAF or METAR is missing: null when the weather service answered (none
-// available), else a short reason the request failed
-const FAIL_TEXT = { rate: "service busy (rate limit)", http: "service error", bad: "unreadable reply", timeout: "timed out", net: "no connection" };
 
 // METAR -> the observation the widget shows (clouds and wind checked like forecast groups)
 function obsOf(m) {
@@ -1201,19 +946,6 @@ function timeline(taf, now, cur, count = 3, withWind = false) {
 const tafStart = (taf, now) => Math.max(now, taf.validTimeFrom || 0);
 
 
-// Significant weather in a weather string like "-TSRA BR", most serious first.
-const HAZARDS = [
-  { re: /FC/,            rank: 9, icon: "🌪️", code: "FC" },   // funnel cloud
-  { re: /TS/,            rank: 8, icon: "⛈️", code: "TS" },   // thunderstorm (incl. VCTS)
-  { re: /FZRA/,          rank: 7, icon: "🧊", code: "FZRA" }, // freezing rain
-  { re: /FZDZ/,          rank: 7, icon: "🧊", code: "FZDZ" }, // freezing drizzle
-  { re: /GR/,            rank: 7, icon: "🧊", code: "GR" },   // hail
-  { re: /PL/,            rank: 6, icon: "🧊", code: "PL" },   // ice pellets
-  { re: /\+[A-Z]*SN/,    rank: 6, icon: "❄️", code: "+SN" },  // heavy snow
-  { re: /SN/,            rank: 5, icon: "❄️", code: "SN" },   // snow
-  { re: /SQ/,            rank: 5, icon: "💨", code: "SQ" },   // squall
-  { re: /FZFG/,          rank: 4, icon: "🧊", code: "FZFG" }, // freezing fog
-];
 
 
 // The raw TAF text split into its parts, with times in epoch seconds:
@@ -1292,14 +1024,6 @@ function visText(v, q = "") {
 
 
 // ---------- Widget ----------
-function addLine(w, str, font, color) {
-  const t = w.addText(str);
-  t.font = font;
-  t.textColor = color;
-  t.lineLimit = 1;
-  t.minimumScaleFactor = 0.75;
-  return t;
-}
 
 
 // Timeline rows from the TAF, with the "Now" row taken from the METAR if there is one.

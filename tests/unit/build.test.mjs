@@ -181,6 +181,31 @@ test("shared code a script never uses is left out; used code, headings and odd s
   assert.ok(!asg.includes("const SAFE"), "a plain literal still goes");
   const st = { k: 0 }; new Function("state", asg)(st);
   assert.equal(st.enabled, true, "the assignment ran"); assert.equal(st.k, 1);
+  // Review of #138 (finding 6): a name only mentioned in comments, or only as another object's
+  // property (p.addLine), is unused; a spread or a template use is a use. Colors made from literals,
+  // a named color, a string holding "(" and another variable's value are inert; a call hidden behind
+  // " // " inside a string is never taken for a comment
+  put("core/refs.js", [
+    "// CMT_ONLY: said here, used nowhere",
+    "const CMT_ONLY = 1;",
+    "function addLine(w) { return w; }",
+    "const SPREAD = [1, 2];",
+    "const IN_TPL = 3;",
+    "const TINT = new Color(\"#FFFFFF\", 0.22);",
+    "const TINT2 = new Color(\"#FFD9A8\");",
+    "const WH = Color.white();",
+    "const TXT = { rate: \"service busy (rate limit)\" };",
+    "const ROWS = [",
+    "  { re: /TS/, code: \"TS\" },   // thunderstorm (incl. VCTS)",
+    "];",
+    "let ALIAS = SOMETHING;",
+    "const SNEAKY = { a: \" // \", b: run() };",
+    "const MADE = new Color(pick());",
+    "",
+  ].join("\n"));
+  const rf = B.buildTemplate(tpl("prune6", '//@include {"file": "core/refs.js"}\np.addLine(1); use([...SPREAD]); use(`${IN_TPL}`);\n'));
+  for (const gone of ["CMT_ONLY", "function addLine", "TINT", "TINT2", "const WH", "const TXT", "const ROWS", "let ALIAS"]) assert.ok(!rf.includes(gone), `${gone} removed`);
+  for (const kept of ["const SPREAD", "const IN_TPL", "const SNEAKY", "const MADE"]) assert.ok(rf.includes(kept), `${kept} kept`);
   // Unused code in a widget's own files is never removed by the build (it's deleted in src/)
   put("widgets/own/part.js", "function MINE2() {}\n");
   const own = B.buildTemplate(tpl("prune2", '//@include {"file": "widgets/own/part.js"}\n'));
