@@ -1995,7 +1995,8 @@ function failWhy(e) {
   const s = String((e && e.message) || e || "");
   return /timed? ?out/i.test(s) ? "timed out" : /^HTTP \d+/.test(s) ? s.match(/^HTTP \d+/)[0]
     : /no time/i.test(s) ? "out of time" : /offline|not connected|network connection/i.test(s) ? "no connection"
-    : /empty reply/i.test(s) ? "empty reply" : /JSON|Unexpected|parse/i.test(s) ? "unreadable reply" : "";
+    : /empty reply/i.test(s) ? "empty reply" : /JSON|Unexpected|parse/i.test(s) ? "unreadable reply"
+    : /budget/i.test(s) ? "next refresh" : "";
 }
 function cachePath(name) {
   const fm = FileManager.local();
@@ -2048,12 +2049,41 @@ function omBlocked() {
 }
 // "daily", "hourly", "per-minute" from Open-Meteo's own reason, else ""
 const omKind = (r) => (/daily/i.test(r) ? "daily" : /hourly/i.test(r) ? "hourly" : /minut/i.test(r) ? "per-minute" : "");
+// Open-Meteo's weight for a request, as it counts calls: each location is a call, and more than 10
+// variables or more than 2 weeks count as more (61 variables at 16 points: ~98 calls)
+function omWeight(url) {
+  // Read from the text (Scriptable has no URL object)
+  const q = (k) => { const m = String(url).match(new RegExp(`[?&]${k}=([^&]*)`)); return m ? decodeURIComponent(m[1]) : ""; };
+  const locs = q("latitude").split(",").filter(Boolean).length || 1;
+  const vars = q("hourly").split(",").filter(Boolean).length;
+  const days = (num(q("forecast_hours")) || 0) / 24;
+  return locs * Math.max(1, vars / 10) * Math.max(1, days / 14);
+}
+// Per-minute budget (owner, 16 Dec 2026: a new route, ELP to SNL, asked ~520 calls at once, close to
+// the 600-a-minute limit shared by every device on the connection, and the limit was hit). What this
+// device asked in the last minute is kept in a file (all widgets on it); a request that would take it
+// past OM_MINUTE_BUDGET isn't asked this run: its saved copy is used, or it's asked next refresh.
+// Requests reserve in the order they start (Route: model, then route-line terrain, then the side
+// samples), so the side samples wait first. Terrain is saved for a year once complete, so a new
+// route settles within a refresh or two and later runs ask only for the model (~100 an hour).
+const OM_MINUTE_BUDGET = 400;
+const omUsedFile = () => cachePath("openmeteo-used");
+function omReserve(w) {
+  const fm = FileManager.local(), now = Date.now();
+  const log = (readJson(fm, omUsedFile()) || []).filter((x) => x && num(x.t) !== null && now - x.t >= 0 && now - x.t < 60000);
+  const used = log.reduce((s, x) => s + (num(x.w) || 0), 0);
+  if (used + w > OM_MINUTE_BUDGET) return false;
+  log.push({ t: now, w: Math.round(w * 10) / 10 });
+  if (!RUN_DONE) writeJson(fm, omUsedFile(), log);
+  return true;
+}
 
 // tmo: a shorter limit for this request (seconds), for downloads done one after another
 async function getJSON(url, tmo) {
   if (!NET_OK()) throw new Error("no time");
   const om = /^https:\/\/api\.open-meteo\.com\//.test(url);
   if (om) { const b = omBlocked(); if (b) { OM_LIMIT = b; throw new Error("Open-Meteo limit reached: not asked"); } }
+  if (om && !omReserve(omWeight(url))) throw new Error("held: Open-Meteo per-minute budget");
   const req = new Request(url);
   req.timeoutInterval = tmo ? Math.min(tmo, NET_TIMEOUT()) : NET_TIMEOUT();
   // aviationweather.gov asks for a custom user agent (requests without one can be filtered out)
@@ -2094,13 +2124,13 @@ async function getJSON(url, tmo) {
 // value that can't be read, is used for this run only, not saved, and asked for again next refresh.
 const keyHash = (k) => { let h = 5381; for (let i = 0; i < k.length; i++) h = ((h * 33) ^ k.charCodeAt(i)) >>> 0; return h.toString(36); };
 async function loadTerrain(pts, key, base = "terrain") {
-  let partial = null;
+  let partial = null, held = 0;
   const name = `${base}-${keyHash(key)}`;
   const d = await withCache(name, key, 24 * 365, async () => {
     const chunks = [];
     for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
     const res = await Promise.all(chunks.map((c) => getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${c.map((p) => p.lat.toFixed(4)).join(",")}&longitude=${c.map((p) => p.lon.toFixed(4)).join(",")}`)
-      .then((j) => (j && Array.isArray(j.elevation) ? j.elevation : null), (e) => { console.log(`${name}: ${e}`); return null; })));
+      .then((j) => (j && Array.isArray(j.elevation) ? j.elevation : null), (e) => { console.log(`${name}: ${e}`); if (/budget/.test(String(e))) held++; return null; })));
     const out = [];
     const elev = (v) => { const m = num(v); return m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084); };
     res.forEach((e, ci) => chunks[ci].forEach((_, k) => out.push(e ? elev(e[k]) : null)));
@@ -2109,7 +2139,7 @@ async function loadTerrain(pts, key, base = "terrain") {
     const short = res.filter((e, ci) => e !== null && (e.length !== chunks[ci].length || e.some((v) => elev(v) === null))).length;
     if (failed || short) {
       partial = out;
-      throw new Error(`${failed ? `${failed} of ${res.length} requests failed` : ""}${failed && short ? "; " : ""}${short ? `${short} incomplete` : ""}`);
+      throw new Error(`${failed ? `${failed} of ${res.length} requests failed${held === failed ? " (held: per-minute budget)" : ""}` : ""}${failed && short ? "; " : ""}${short ? `${short} incomplete` : ""}`);
     }
     return out;
   }, (a) => Array.isArray(a) && a.length === pts.length && a.every((v) => v !== null && Number.isFinite(v)), 24 * 365);
@@ -3604,12 +3634,15 @@ try {
     for (const model of ["LAV", "GFS"]) aps.forEach((a) => { if (has(a.id)) loadMos(model, a.id).catch(() => null); });
   }).catch(() => null);
   timeStep("setup");
+  // The model asks Open-Meteo first, then the route-line terrain, then the side samples: the order
+  // they reserve the per-minute budget in (see omReserve), so the side samples wait first
+  const modelP = part(loadModel(mpts, Math.min(48, hours), `${key}-${modelN}-${Math.floor(P.depMs / 3600000)}`), "model");
   const [terrain0, sideAll, model, gair, sigs, sta, cwas] = await Promise.all([
     part(loadTerrain(fine, `${key}-${fineN}`), "terrain"),
     // Corridor samples on their own: failing, they're only counted as unknown (said), never the route line
     withTimeout(loadTerrain(side, `${key}-${fineN}-c${TERRAIN_CORRIDOR_NM}x${sideEvery}`, "terrain-side"), Math.max(1, remainingS() - 3))
       .catch((e) => { console.log(`terrain-side: ${e}`); return null; }),
-    part(loadModel(mpts, Math.min(48, hours), `${key}-${modelN}-${Math.floor(P.depMs / 3600000)}`), "model"),
+    modelP,
     part(loadGairmets(key, fine, fine[fine.length - 1].ms + 20 * 60000), "gairmet"),
     part(loadSigmets(), "sigmet"),
     part(staP, "stations"),

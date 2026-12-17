@@ -542,3 +542,32 @@ test("loadMos: stations asked for together go in one request per model", async (
   assert.ok(urls.every((u) => u.startsWith("https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KSNL&model=")));
   assert.ok(all.every((x) => Array.isArray(x) && x.length === 1 && x[0].cat === "VFR"));
 });
+
+// Owner, 16 Dec 2026: a new route (ELP to SNL) asked Open-Meteo ~520 calls at once and the limit was
+// hit. Requests are weighed as Open-Meteo counts them, and one that would take this device past
+// OM_MINUTE_BUDGET in a minute isn't asked (held for the next refresh); older use is forgotten
+test("Open-Meteo: requests weighed and held past the per-minute budget", async () => {
+  let now = Date.parse("2026-12-16T18:42:00Z");
+  const files = {}, asked = [];
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
+    createDirectory: () => {}, readString: (p) => files[p], writeString: (p, t) => { files[p] = t; } };
+  const Req = class { constructor(u) { this.url = u; } async loadString() { asked.push(this.url); this.response = { statusCode: 200 }; return "{\"elevation\":[1]}"; } };
+  const L = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["getJSON", "omWeight", "failWhy"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => fm },
+      Request: Req, Date: class extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } } },
+    { NET_OK: () => true, NET_TIMEOUT: () => 5 });
+  const pts = (n) => Array.from({ length: n }, (_, i) => 30 + i / 100);
+  const elev = (n) => `https://api.open-meteo.com/v1/elevation?latitude=${pts(n).join(",")}&longitude=${pts(n).join(",")}`;
+  const vars = Array.from({ length: 61 }, (_, i) => `v${i}`).join(",");
+  const model = `https://api.open-meteo.com/v1/forecast?latitude=${pts(16).join(",")}&longitude=${pts(16).join(",")}&hourly=${vars}&forecast_hours=48`;
+  assert.equal(L.omWeight(elev(100)), 100);
+  assert.ok(Math.abs(L.omWeight(model) - 97.6) < 0.01, "16 points × 6.1 for 61 variables");
+  await L.getJSON(model);                                                         // ~98
+  for (let i = 0; i < 3; i++) await L.getJSON(elev(100));                         // ~398
+  await assert.rejects(L.getJSON(elev(10)), (e) => L.failWhy(e) === "next refresh");  // ~408: held
+  assert.equal(asked.length, 4, "the held request was never sent");
+  await L.getJSON(elev(2));                                                       // ~400: still fits
+  now += 61000;                                                                   // a minute later
+  await L.getJSON(elev(100));
+  assert.equal(asked.length, 6, "asked again once the minute has passed");
+});

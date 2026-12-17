@@ -209,12 +209,15 @@ try {
     for (const model of ["LAV", "GFS"]) aps.forEach((a) => { if (has(a.id)) loadMos(model, a.id).catch(() => null); });
   }).catch(() => null);
   timeStep("setup");
+  // The model asks Open-Meteo first, then the route-line terrain, then the side samples: the order
+  // they reserve the per-minute budget in (see omReserve), so the side samples wait first
+  const modelP = part(loadModel(mpts, Math.min(48, hours), `${key}-${modelN}-${Math.floor(P.depMs / 3600000)}`), "model");
   const [terrain0, sideAll, model, gair, sigs, sta, cwas] = await Promise.all([
     part(loadTerrain(fine, `${key}-${fineN}`), "terrain"),
     // Corridor samples on their own: failing, they're only counted as unknown (said), never the route line
     withTimeout(loadTerrain(side, `${key}-${fineN}-c${TERRAIN_CORRIDOR_NM}x${sideEvery}`, "terrain-side"), Math.max(1, remainingS() - 3))
       .catch((e) => { console.log(`terrain-side: ${e}`); return null; }),
-    part(loadModel(mpts, Math.min(48, hours), `${key}-${modelN}-${Math.floor(P.depMs / 3600000)}`), "model"),
+    modelP,
     part(loadGairmets(key, fine, fine[fine.length - 1].ms + 20 * 60000), "gairmet"),
     part(loadSigmets(), "sigmet"),
     part(staP, "stations"),
