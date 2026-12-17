@@ -51,7 +51,7 @@ function label(dc, str, x, y, size, color, align = "left", w = 200) {
   else { dc.setTextAlignedLeft(); dc.drawTextInRect(str, new Rect(x, y, w, size + 6)); }
 }
 // Why a guidance row (lamp, mos, nws) has no data at any station, or "" when some station has it.
-// LAMP and MOS are asked for the named airports only (the other stations stay dark by design).
+// LAMP and MOS are asked for every strip station; a station they don't cover stays dark.
 function emptyGuideWhy(k, stations) {
   if (stations.some((st) => st.guide && st.guide[k])) return "";
   if (!stations.some((st) => !st.none)) return "";
@@ -60,7 +60,7 @@ function emptyGuideWhy(k, stations) {
   return busy ? `not loaded · Mesonet busy until ${clockText(IEM_LIMIT.until)}`
     : states.includes("time") ? "not loaded · out of time"
     : states.includes("failed") || !states.length ? "not loaded"
-    : "none for these airports at your passing times";       // answered, but nothing at those times
+    : "none for these stations at your passing times";       // answered, but nothing at those times
 }
 function drawRoute(ctx) {
   const { D, prof, fine, mpts, model, terrain, hazards, topFt, stations, frz } = ctx;
@@ -456,7 +456,7 @@ function buildRoute(ctx) {
   if (problems) rtxt(w, problems, 9, "semi", R.warn, 2);
   // "Not a briefing" first, so it's never the part cut off; 3 lines, so the assumptions fit too (on the
   // owner's iPhone, 14 Dec 2026, 2 lines ended at "descent…")
-  rtxt(w, `Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS (named airports)/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 3);
+  rtxt(w, `Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h${reusedTxt}) · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 8, "", R.faint, 3);
   return w;
 }
 

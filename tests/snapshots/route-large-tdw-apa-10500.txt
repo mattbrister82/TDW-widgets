@@ -6,7 +6,7 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
     <spacer>
     "ETE 2:02"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 1004 calls, sha1 86fef8329756>  {size 336x210.99}
+  <image drawing #1: 1004 calls, sha1 cd44c8228218>  {size 336x210.99}
   <spacer 3>
   "10,500: HW 19 kt avg · OAT -16/-10°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -16,8 +16,8 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
   "🧊 Model icing est. on your path · 134 nm (cloud -16 to 0°C; rough rule, not CIP/FIP) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Not checked: CWAs: only those in effect now · terrain ±2 nm: 100 samples unknown · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS (named airports)/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
-drawing #1: 1004 calls, sha1 86fef8329756
+  "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
+drawing #1: 1004 calls, sha1 cd44c8228218
   text "SFC"
   text "5k"
   text "10k"
@@ -88,5 +88,5 @@ requests:
   GET https://aviationweather.gov/api/data/pirep?id=KDHT&distance=149&age=2&format=json
   GET https://aviationweather.gov/api/data/pirep?id=KPUB&distance=159&age=2&format=json
   GET https://aviationweather.gov/api/data/taf?ids=KAMA,KAPA,KBKF,KCAO,KCOS,KDHT,KDUX,KFLY,KLHX,KPUB,KSPD,KTDW&format=json
-  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KAPA&model=GFS
-  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KAPA&model=LAV
+  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KDUX&station=KDHT&station=KCAO&station=KLHX&station=KPUB&station=KFLY&station=KAPA&model=GFS
+  GET https://mesonet.agron.iastate.edu/api/1/mos.json?station=KAMA&station=KDUX&station=KDHT&station=KCAO&station=KLHX&station=KPUB&station=KFLY&station=KAPA&model=LAV
