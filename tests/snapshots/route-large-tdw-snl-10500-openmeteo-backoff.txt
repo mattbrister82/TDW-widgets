@@ -16,7 +16,10 @@ case route-large-tdw-snl-10500-openmeteo-backoff: TDW Route, large, Parameter "T
   <spacer>
   "⚠️ Not checked: no model data (clouds, icing est., winds) · terrain: 97 of 97 points unknown · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
   "⚠️ Open-Meteo limit reached (hourly): asked again after 8:40 PM. ⚠️ didn't load: model, terrain."  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 2}
+  [stack]
+    <spacer>
+    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+    <spacer>
 drawing #1: 271 calls, sha1 e53897edc435
   text "SFC"
   text "5k"

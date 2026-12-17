@@ -1410,7 +1410,12 @@ function footer(w, ctx, size = 10, compact = false) {
     const n = tfrNotes(ctx, true), warnN = ctx.tfr.unmapped;
     if (n) txt(w, `${warnN ? "⚠️ " : ""}${n}`, size, "", warnN ? COL.orange : COL.label, 1);
     if (ctx.note) txt(w, `📍 ${ctx.note}`, size, "", COL.orange, 2);
-    txt(w, ADVISORY, size, "", COL.label, 1);
+    // Centered, 9 pt grey, each point starting with a capital, like the other large widgets' bottom
+    // lines (owner, 16 Dec 2026); the medium and small widgets keep theirs
+    const adv = w.addStack();
+    adv.addSpacer();
+    txt(adv, "Advisory only · Airport area, not a route · Full briefing required", 9, "", COL.label, 1);
+    adv.addSpacer();
     return;
   }
   txt(w, `${srcOk(ctx.notam) ? "" : "⚠️ "}${sourcesLine(ctx)}`, size, "", srcOk(ctx.notam) ? COL.label : COL.orange, 2);

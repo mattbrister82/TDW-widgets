@@ -60,7 +60,10 @@ case notam-large-default-tfr-unmapped: TDW NOTAM, large, Parameter "", at 2026-1
   "+1 other NOTAM (reference)"  {systemFont 10; #94A3B8; lines 1}
   "NOTAMs & TFRs CURRENT 8:00 PM · CST"  {systemFont 9; #94A3B8; lines 2}
   "⚠️ TFRs not mapped: 1 unmapped (check briefing)"  {systemFont 9; #FBBF77; lines 1}
-  "Advisory only · airport area, not a route · full briefing required"  {systemFont 9; #94A3B8; lines 1}
+  [stack]
+    <spacer>
+    "Advisory only · Airport area, not a route · Full briefing required"  {systemFont 9; #94A3B8; lines 1}
+    <spacer>
 requests:
   GET https://tfr.faa.gov/download/detail_6_1207.xml
   GET https://tfr.faa.gov/tfrapi/getTfrList

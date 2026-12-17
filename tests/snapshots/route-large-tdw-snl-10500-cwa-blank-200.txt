@@ -16,7 +16,10 @@ case route-large-tdw-snl-10500-cwa-blank-200: TDW Route, large, Parameter "TDW S
   <spacer>
   "⚠️ Not checked: CWAs unavailable · 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
   "⚠️ didn't load: CWA (empty reply)."  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 2}
+  [stack]
+    <spacer>
+    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+    <spacer>
 drawing #1: 963 calls, sha1 7cffe4d4af43
   text "SFC"
   text "5k"

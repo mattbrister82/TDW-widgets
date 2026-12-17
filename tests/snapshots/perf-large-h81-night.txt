@@ -119,8 +119,9 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
       <spacer 6>
       "⚠️ NIGHT limits applied"  {systemFont 10; #FBBF77; lines 2}
     [stack]
-      <spacer 6>
-      "A/C on · advisory"  {systemFont 10; #94A3B8; lines 2}
+      <spacer>
+      "A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+      <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=34.081,-103.039,36.081,-100.473&format=json
   GET https://aviationweather.gov/api/data/metar?ids=H81,KAMA&format=json

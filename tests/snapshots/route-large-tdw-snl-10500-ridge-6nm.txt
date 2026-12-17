@@ -16,7 +16,10 @@ case route-large-tdw-snl-10500-ridge-6nm: TDW Route, large, Parameter "TDW SNL 1
   "⚡ LAMP thunderstorm 35% near RQO (+2 more) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Not checked: 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 2}
+  [stack]
+    <spacer>
+    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+    <spacer>
 drawing #1: 963 calls, sha1 18027783bc2e
   text "SFC"
   text "5k"

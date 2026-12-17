@@ -17,7 +17,10 @@ case route-large-tdw-snl-10500-mesonet-429-then-5min: TDW Route, large, Paramete
   "🧊 Model icing est. on your path · 175 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after 8:15 PM. ⚠️ didn't load: LAMP, GFS MOS."  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 2}
+  [stack]
+    <spacer>
+    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+    <spacer>
 drawing #1: 959 calls, sha1 aace24a63922
   text "SFC"
   text "5k"

@@ -456,8 +456,10 @@ function buildLarge(taf, tafStale, wx) {
   w.addSpacer(2);
   // Bottom line: the report's time first, then the advisory (owner, 16 Dec 2026: "in front of wind");
   // the time is left out when the runway-winds line already gives it
+  // Centered, 9 pt grey, like the other large widgets' bottom lines (owner, 16 Dec 2026)
   const bot = w.addStack();
   bot.centerAlignContent();
+  bot.addSpacer();
   let mtShown = true;
   if (obs && METAR_IN_TOP) mtShown = false;
   else if (obs) addMetarAge(bot, obs, 9, 0.6);             // the observation's own time and age (not the refresh)
@@ -465,6 +467,7 @@ function buildLarge(taf, tafStale, wx) {
   else addMetarAge(bot, null, 9, 0.6);                     // "⚠️ No recent METAR" or why it wasn't received
   const adv = txt(bot, `${mtShown ? " · " : ""}${LARGE_ADVISORY}`, 9, "", C.label);
   adv.minimumScaleFactor = 0.6;
+  bot.addSpacer();
   return w;
 }
 
