@@ -139,21 +139,43 @@ const keyHash = (k) => { let h = 5381; for (let i = 0; i < k.length; i++) h = ((
 async function loadTerrain(pts, key, base = "terrain") {
   let partial = null, held = 0;
   const name = `${base}-${keyHash(key)}`;
+  // Each complete, valid batch of 100 is also saved on its own (review of #138: with the 4th of 4
+  // batches held, the first 3 were used once and then asked for again). Kept by the batch's own
+  // coordinates, so a saved batch is only ever used for exactly those points; the next refresh asks
+  // only for the missing batches. The whole line counts as complete (and is saved as before) only
+  // when every batch is in; until then it stays incomplete, and is said so.
+  const partsPath = cachePath(`${name}-parts`);
+  const elev = (v) => { const m = num(v); return m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084); };
   const d = await withCache(name, key, 24 * 365, async () => {
+    const fm = FileManager.local();
     const chunks = [];
     for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
-    const res = await Promise.all(chunks.map((c) => getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${c.map((p) => p.lat.toFixed(4)).join(",")}&longitude=${c.map((p) => p.lon.toFixed(4)).join(",")}`)
-      .then((j) => (j && Array.isArray(j.elevation) ? j.elevation : null), (e) => { console.log(`${name}: ${e}`); if (/budget/.test(String(e))) held++; return null; })));
+    const qs = chunks.map((c) => `latitude=${c.map((p) => p.lat.toFixed(4)).join(",")}&longitude=${c.map((p) => p.lon.toFixed(4)).join(",")}`);
+    const saved0 = readJson(fm, partsPath);
+    const saved = saved0 && saved0.key === key && saved0.parts && typeof saved0.parts === "object" ? saved0.parts : {};
+    // A saved batch: same coordinates, one valid elevation (feet) per point
+    const fromSaved = (ci) => { const b = saved[qs[ci]]; return Array.isArray(b) && b.length === chunks[ci].length && b.every((v) => Number.isFinite(v) && v >= -1510 && v <= 29530) ? b : null; };
+    const have = chunks.map((_, ci) => fromSaved(ci));
+    const res = await Promise.all(chunks.map((c, ci) => (have[ci] ? Promise.resolve(null) : getJSON(`https://api.open-meteo.com/v1/elevation?${qs[ci]}`)
+      .then((j) => (j && Array.isArray(j.elevation) ? j.elevation : null), (e) => { console.log(`${name}: ${e}`); if (/budget/.test(String(e))) held++; return null; }))));
+    // Newly complete batches saved (unless the run has finished)
+    const fresh = {};
+    res.forEach((e, ci) => { if (!have[ci] && e && e.length === chunks[ci].length && e.every((v) => elev(v) !== null)) fresh[qs[ci]] = e.map(elev); });
+    const keep = {};
+    qs.forEach((q, ci) => { if (have[ci]) keep[q] = have[ci]; else if (fresh[q]) keep[q] = fresh[q]; });
+    if (Object.keys(fresh).length && Object.keys(keep).length < chunks.length && !RUN_DONE) writeJson(fm, partsPath, { key, parts: keep });
     const out = [];
-    const elev = (v) => { const m = num(v); return m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084); };
-    res.forEach((e, ci) => chunks[ci].forEach((_, k) => out.push(e ? elev(e[k]) : null)));
+    res.forEach((e, ci) => chunks[ci].forEach((_, k) => out.push(have[ci] ? have[ci][k] : e ? elev(e[k]) : null)));
+    if (have.some(Boolean)) res.forEach((e, ci) => { if (have[ci]) res[ci] = have[ci]; });   // counted as answered below
     const failed = res.filter((e) => e === null).length;
     // A reply with the wrong number of elevations, or any it can't read: incomplete
-    const short = res.filter((e, ci) => e !== null && (e.length !== chunks[ci].length || e.some((v) => elev(v) === null))).length;
+    const short = res.filter((e, ci) => e !== null && !have[ci] && (e.length !== chunks[ci].length || e.some((v) => elev(v) === null))).length;
     if (failed || short) {
       partial = out;
       throw new Error(`${failed ? `${failed} of ${res.length} requests failed${held === failed ? " (held: per-minute budget)" : ""}` : ""}${failed && short ? "; " : ""}${short ? `${short} incomplete` : ""}`);
     }
+    // Complete: the saved batches are no longer needed (the whole line is saved by withCache)
+    if (have.some(Boolean) && !RUN_DONE) { try { if (fm.fileExists(partsPath)) fm.remove(partsPath); } catch (e) { /* stays */ } }
     return out;
   }, (a) => Array.isArray(a) && a.length === pts.length && a.every((v) => v !== null && Number.isFinite(v)), 24 * 365);
   if (base !== "terrain" && !RUN_DONE) delete SOURCES[name];   // side samples: unknown ones are counted, not listed
@@ -343,14 +365,22 @@ function pirepOf(p) {
 async function loadPireps(centers, key, fine) {
   const parts = await Promise.all(centers.map((c, i) => withCache(`pirep-${i}`, `${key}-${c.id}-${c.r}`, 1,
     () => getJSON(`https://aviationweather.gov/api/data/pirep?id=${c.id}&distance=${c.r}&age=2&format=json`), Array.isArray, FRESH_H.pirep)));
-  const all = parts.filter(Boolean).flat().filter((x) => x && typeof x === "object");
-  const read = all.map(pirepOf).filter(Boolean);
+  // One record per report before anything is counted (review of #138: search areas overlap, so the
+  // same unreadable report from two searches had been counted twice). Identity: the feed's id when it
+  // gives one, else the report's text, time and position as given
+  const pid = (p) => (p.pirepId !== undefined && p.pirepId !== null && String(p.pirepId) !== "" ? `id:${p.pirepId}`
+    : `${String(p.rawOb || "").replace(/\s+/g, " ").trim()}|${p.obsTime ?? ""}|${p.lat ?? ""}|${p.lon ?? ""}`);
+  const uniq = new Map();
+  for (const p of parts.filter(Boolean).flat()) if (p && typeof p === "object" && !uniq.has(pid(p))) uniq.set(pid(p), p);
+  const all = [...uniq.values()];
+  const parsed = all.map((p) => ({ p, r: pirepOf(p) }));
+  const read = parsed.map((x) => x.r).filter(Boolean);
   // Reports of icing or turbulence that can't be used (no position or altitude: review of #126, Dec
   // 2026: a severe icing report with no altitude had been dropped with nothing said, because the flag
   // only came on when every report failed): counted and said, the usable ones still shown. A report
   // says icing or turbulence by its decoded intensity, or by /IC or /TB in its text.
   const saysHz = (p) => Math.max(sevOf(p.icgInt1), sevOf(p.icgInt2), sevOf(p.tbInt1), sevOf(p.tbInt2)) > 0 || /\/(IC|TB)\b/.test(String(p.rawOb || ""));
-  const unreadHz = all.filter((p) => !pirepOf(p) && saysHz(p)).length;
+  const unreadHz = parsed.filter((x) => !x.r && saysHz(x.p)).length;
   const seen = new Set(), list = [];
   for (const r of read) {
     if (!(r.ice > 0 || r.turb > 0) || seen.has(r.raw + r.lat + r.lon)) continue;
@@ -433,7 +463,13 @@ const GUIDE_UA = { "User-Agent": "TDW Widgets (Scriptable; personal use)", Accep
 // Ceiling and visibility categories (LAMP and MOS use the same ones) -> flight category
 // CIG: 1 <200 ft, 2 200-400, 3 500-900, 4 1000-1900, 5 2000-3000, 6-8 above 3000
 // VIS: 1 <1/2 mi, 2 1/2-<1, 3 1-<2, 4 2-<3, 5 3-5, 6 6, 7 >6
+// Codes outside these ranges (review of #138: cig 99 and vis 99 had read as VFR) are unsupported:
+// the hour's category is UNK, never a category guessed from an unknown code.
+const CIG_CODES = [1, 8], VIS_CODES = [1, 7];
+const inCodes = (v, [a, b]) => v !== null && Number.isInteger(v) && v >= a && v <= b;
 function catFromCodes(cig, vis) {
+  if (!inCodes(cig, CIG_CODES)) cig = null;
+  if (!inCodes(vis, VIS_CODES)) vis = null;
   const c = cig === null ? null : cig <= 2 ? "LIFR" : cig === 3 ? "IFR" : cig <= 5 ? "MVFR" : "VFR";
   const v = vis === null ? null : vis <= 2 ? "LIFR" : vis <= 4 ? "IFR" : vis === 5 ? "MVFR" : "VFR";
   if (!c || !v) return "UNK";                                      // both needed: never VFR from half the data
@@ -462,15 +498,18 @@ function mosJson(d, ids) {
     const mine = rows.filter((r) => r && typeof r === "object" && String(r.station || "").trim().toUpperCase() === id)
       .map((r) => {
         // LAMP: chance of lightning (thunderstorm) in the hour, %: LP1 (newer LAMP), else TP2/TP1 (older)
+        // A chance outside 0-100% (review of #138: 999 had been kept and drawn) is unreadable: no
+        // number, and flagged (lpBad) so the gap is said, never read as "no thunderstorms"
         const lk = ["lp1", "tp2", "tp1"].find((k) => code(r[k]) !== null);
-        return { run: t(r, "runtime"), ms: t(r, "ftime"), cig: code(r.cig), vis: code(r.vis), lp: lk ? code(r[lk]) : null, nolp: !lk };
+        const lp = lk ? code(r[lk]) : null, lpOk = lp !== null && lp >= 0 && lp <= 100;
+        return { run: t(r, "runtime"), ms: t(r, "ftime"), cig: code(r.cig), vis: code(r.vis), lp: lpOk ? lp : null, nolp: !lk, lpBad: !!lk && !lpOk };
       })
       .filter((r) => Number.isFinite(r.run) && Number.isFinite(r.ms));
     if (!mine.length) { out[id] = []; continue; }
     const run = Math.max(...mine.map((r) => r.run));
     const latest = mine.filter((r) => r.run === run);
     const nolp = latest.every((r) => r.nolp);
-    out[id] = latest.map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis), lp: r.lp, ...(nolp ? { nolp: true } : {}) })).sort((a, b) => a.ms - b.ms);
+    out[id] = latest.map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis), lp: r.lp, ...(nolp ? { nolp: true } : {}), ...(r.lpBad ? { lpBad: true } : {}) })).sort((a, b) => a.ms - b.ms);
   }
   return out;
 }

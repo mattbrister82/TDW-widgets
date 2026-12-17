@@ -325,6 +325,49 @@ test("terrain: a short or unreadable reply is never saved; a complete one is, an
   assert.ok(asked > n0);
 });
 
+// Review of #138: a 250-point line with its 3rd batch of 100 held (per-minute budget) used the first
+// two once, saved nothing and asked for all three again. Now each complete batch is saved; the next
+// refresh asks only for the missing one, and the line is complete (and saved whole) only then
+test("terrain: complete batches kept across refreshes; only the missing batch asked for again", async () => {
+  const files = {}, urls = [];
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
+    createDirectory: () => {}, readString: (p) => files[p], writeString: (p, t) => { files[p] = t; }, remove: (p) => { delete files[p]; } };
+  let hold = () => false;
+  const T = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadTerrain"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => fm } },
+    { getJSON: async (u) => {
+      const lat = new URL(u).searchParams.get("latitude").split(",");
+      if (hold(lat)) throw new Error("held: Open-Meteo per-minute budget");
+      urls.push(u); return { elevation: lat.map((a) => 1000 + Number(a)) };
+    } });
+  const pts = Array.from({ length: 250 }, (_, i) => ({ lat: 30 + i / 1000, lon: -100 }));
+  const third = (lat) => lat.length === 50;                         // the last batch: 50 points
+  const ft = (i) => Math.round((1000 + Number((30 + i / 1000).toFixed(4))) * 3.28084);
+  // Refresh 1: batches 1 and 2 answered, 3 held; used now, the line incomplete
+  hold = third;
+  const a = await T.loadTerrain(pts, "k");
+  assert.equal(urls.length, 2);
+  assert.equal(a.filter((v) => v === null).length, 50, "the held batch unknown");
+  assert.equal(a[0], ft(0)); assert.equal(a[199], ft(199));
+  assert.equal(Object.keys(files).filter((k) => /-parts\.json$/.test(k)).length, 1, "the two batches saved");
+  assert.ok(!Object.keys(files).some((k) => /terrain-[a-z0-9]+\.json$/.test(k)), "the line not saved as complete");
+  // Refresh 2: only the missing batch asked for; now complete, saved whole, batches file removed
+  hold = () => false;
+  const b = await T.loadTerrain(pts, "k");
+  assert.equal(urls.length, 3, "one request");
+  assert.equal(new URL(urls[2]).searchParams.get("latitude").split(",").length, 50);
+  assert.ok(b.every((v, i) => v === ft(i)));
+  assert.ok(Object.keys(files).some((k) => /terrain-[a-z0-9]+\.json$/.test(k)), "saved whole");
+  assert.ok(!Object.keys(files).some((k) => /-parts\.json$/.test(k)), "batches file gone");
+  // Refresh 3: nothing asked
+  await T.loadTerrain(pts, "k");
+  assert.equal(urls.length, 3);
+  // Saved batches for other points (another route key) are never used
+  hold = third;
+  await T.loadTerrain(pts.map((p) => ({ ...p, lon: -101 })), "k2");
+  assert.equal(urls.length, 5);
+});
+
 // Review (13 Dec 2026): out-of-order forecast times made an exact hour be skipped
 test("model hours: out-of-order times are sorted with their samples; duplicates aren't used; gaps aren't bridged", () => {
   const H = 3600;
@@ -520,6 +563,26 @@ test("mosJson: runtime_utc / ftime_utc preferred; missing codes never VFR; not t
   assert.equal(MJ.mosJson({ detail: "error" }, ["KAMA"]), null);
   assert.equal(MJ.mosJson([{ station: "KAMA", foo: 1 }], ["KAMA"]), null);
   assert.deepEqual([...MJ.mosJson({ data: [] }, ["KAMA"]).KAMA], []);
+});
+// Review of #138: two overlapping PIREP searches returned the same unreadable icing report, which
+// was counted twice. Each unique report is counted once; distinct ones still count
+test("PIREPs: the same unreadable report from two searches counts once", async () => {
+  const bad = { lat: 35, lon: -98, obsTime: T0 / 1000, rawOb: "UUA /OV Y /IC SEV", icgInt1: "SEV" };
+  const bad2 = { lat: 35.5, lon: -98, obsTime: T0 / 1000, rawOb: "UA /OV W /TB MOD", tbInt1: "MOD" };
+  const good = { lat: 35, lon: -99, fltLvl: 80, obsTime: T0 / 1000, rawOb: "UA /OV X /FL080 /TB MOD", tbInt1: "MOD" };
+  const L = loadGair(() => [{ ...bad }, { ...good }, { ...bad2 }]);   // each search answers the same reports
+  const p = await L.loadPireps([{ id: "KAMA", r: 100 }, { id: "KLBB", r: 100 }], "k", line(21));
+  assert.equal(p.unreadHz, 2, "two distinct unreadable reports, each counted once");
+  assert.equal(p.list.length, 1, "the usable report drawn once");
+});
+// Review of #138: a row with cig 99, vis 99 and lp1 999 had read as VFR with a 999 % chance.
+// Unsupported codes give UNK; an impossible chance is no number and flagged; the valid ends still work
+test("mosJson: unsupported codes are UNK, an impossible lightning chance is flagged; boundary codes kept", () => {
+  const h = (n) => `2026-12-15 0${n}:00`;
+  const d = [mrow("KAMA", h(3), h(4), 99, 99, { lp1: 999 }), mrow("KAMA", h(3), h(5), 8, 7, { lp1: 100 }),
+    mrow("KAMA", h(3), h(6), 1, 1, { lp1: 0 }), mrow("KAMA", h(3), h(7), 0, 7), mrow("KAMA", h(3), h(8), 8, 8, { lp1: -1 })];
+  const r = MJ.mosJson(d, ["KAMA"]).KAMA;
+  assert.deepEqual(r.map((x) => [x.cat, x.lp, !!x.lpBad]), [["UNK", null, true], ["VFR", 100, false], ["LIFR", 0, false], ["UNK", null, false], ["UNK", null, true]]);
 });
 test("loadMos: stations asked for together go in one request per model", async () => {
   const urls = [], files = {};

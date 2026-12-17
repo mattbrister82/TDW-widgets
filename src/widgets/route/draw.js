@@ -278,6 +278,7 @@ function hazardLines(ctx) {
   else if (cv.pirepUnread) gaps.push("PIREPs couldn't be read");
   else if (cv.pirepUnreadHz) gaps.push(`${cv.pirepUnreadHz} icing/turb PIREP${cv.pirepUnreadHz > 1 ? "s" : ""} unreadable (no position or altitude)`);
   if (cv.lampNoTs) gaps.push("no LAMP thunderstorm chance");
+  else if (cv.lampTsBad) gaps.push("LAMP thunderstorm chance unreadable at some hours");
   if (cv.cwa && cv.cwaShort) gaps.push("CWAs: only those in effect now");
   if (cv.terrMissing) gaps.push(`terrain: ${cv.terrMissing} of ${fine.length} points unknown`);
   if (cv.terrSpacing > FINE_SPACING_NM * 1.05) gaps.push(`terrain every ${cv.terrSpacing.toFixed(1)} nm`);

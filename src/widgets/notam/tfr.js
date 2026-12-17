@@ -160,7 +160,10 @@ async function fetchTfrs(now, ap) {
   let failed = 0, skipped = 0, national = 0, unmapped = 0, badArea = 0, savedUsed = 0, oldest = Infinity;
   // Saved details first (no download), then the rest
   const unmappedIds = [], farIds = [];
-  const queue = [...L.list].sort((a, b) => tfrCached(fm, b.notam_id) - tfrCached(fm, a.notam_id));
+  // Each entry's file checked once (review of #138: the sort had checked the same files again and
+  // again), then a stable split: saved ones first, each group in the list's own order
+  const isSaved = L.list.map((t) => tfrCached(fm, t.notam_id));
+  const queue = [...L.list.filter((_, i) => isSaved[i]), ...L.list.filter((_, i) => !isSaved[i])];
   const one = async (t) => {
     let x;
     let outdated = false;
