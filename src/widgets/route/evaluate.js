@@ -153,14 +153,34 @@ const FEET = (v) => {
 const tms = (v) => { const n = num(v); return n !== null ? (n < 1e12 ? n * 1000 : n) : typeof v === "string" ? Date.parse(v) : NaN; };
 // Fine-point indexes inside an area at the time each point is passed (when: ms -> bool). A segment
 // between two points that crosses the area's edge adds both (a narrow area between samples).
-function areaIdx(fine, area, when) {
-  const inside = fine.map((p) => when(p.ms) && inArea(p, area));
+// g (optional): this area's saved answers for these positions ({ in: [], cross: [] }, filled as
+// they're needed), so profiles over the same points at other times and altitudes don't test the
+// same points again. Same tests, in the same order of need: never more work than without it.
+function areaIdx(fine, area, when, g) {
+  const inPt = g ? (i) => (g.in[i] !== undefined ? g.in[i] : (g.in[i] = inArea(fine[i], area))) : (i) => inArea(fine[i], area);
+  const crossSeg = g ? (i) => (g.cross[i] !== undefined ? g.cross[i] : (g.cross[i] = segCrossesArea(fine[i - 1], fine[i], area)))
+    : (i) => segCrossesArea(fine[i - 1], fine[i], area);
+  const inside = fine.map((p, i) => when(p.ms, i) && inPt(i));
   const idx = new Set();
   fine.forEach((p, i) => {
     if (inside[i]) idx.add(i);
-    else if (i && !inside[i - 1] && when(p.ms) && when(fine[i - 1].ms) && segCrossesArea(fine[i - 1], p, area)) { idx.add(i - 1); idx.add(i); }
+    else if (i && !inside[i - 1] && when(p.ms, i) && when(fine[i - 1].ms, i - 1) && crossSeg(i)) { idx.add(i - 1); idx.add(i); }
   });
   return [...idx].sort((x, y) => x - y);
+}
+// Advisory geometry worked out once for a route's points and reused by every profile over them
+// (review of #138: each candidate altitude parsed every polygon and tested every point again).
+// Only positions are shared: each profile still applies its own passing times, snapshots, validity
+// windows and altitudes. Used only for the same points (count and every position must match).
+const geoPos = (fine) => fine.map((p) => `${p.lat},${p.lon}`).join(";");
+function hazardGeo(fine) { return { n: fine.length, pos: geoPos(fine), recs: new Map() }; }
+const geoFits = (geo, fine) => !!geo && geo.n === fine.length && geo.pos === geoPos(fine);
+// A record's area (parsed once) and its saved point answers; g.in null when not shared
+function geoRecOf(geo, rec) {
+  if (!geo) return { area: areaOf(rec), in: null };
+  let g = geo.recs.get(rec);
+  if (!g) geo.recs.set(rec, (g = { area: areaOf(rec), in: [], cross: [] }));
+  return g;
 }
 // The advisories a "nothing found" summary speaks for (G-AIRMET, SIGMET, CWA) all loaded and reaching
 // time ms: SIGMETs and CWAs are only those in effect now (about 4 h and 2 h), G-AIRMETs reach their
@@ -175,20 +195,30 @@ function advisoriesCover(cv, ms, now) {
 // gair: { list, snaps: { hazard: [snapshot times] } }. G-AIRMET snapshots are every 3 h; a point uses
 // that hazard's snapshot nearest its time, within 90 min; a snapshot with no area for a hazard means none then
 // (an earlier snapshot's area is never carried forward).
-function hazardsAlong(fine, gair, sigs, cwas) {
+// geo (optional): hazardGeo(fine) from an earlier call over the same points (see above)
+function hazardsAlong(fine, gair, sigs, cwas, geo) {
   const out = [], unread = { gair: 0, sig: 0, cwa: 0 };
+  if (!geoFits(geo, fine)) geo = null;               // other points: nothing shared
+  const geoRec = (rec) => geoRecOf(geo, rec);
   let altBad = 0;
   const hz = { ICE: "ICE", "TURB-HI": "TURB", "TURB-LO": "TURB", IFR: "IFR", MT_OBSC: "MTN OBSC" };
   // Snapshot times answered, for each hazard ({ ICE: [...], ... }); a point is covered only when every
   // hazard has a snapshot near its time (no times anywhere: no G-AIRMETs at all, nothing to cover)
   const sn = gair && gair.snaps && !Array.isArray(gair.snaps) ? gair.snaps : { ALL: gair && Array.isArray(gair.snaps) ? gair.snaps : [] };
   const snapOf = (h, ms) => { const t0 = sn[h] || sn.ALL || []; let best = null, d = Infinity; for (const t of t0) { const dd = Math.abs(t - ms); if (dd < d) { d = dd; best = t; } } return d <= 90 * 60000 ? best : null; };
+  // The nearest snapshot depends only on the hazard and the point's time: worked out once per hazard
+  // and point in this call (review of #138: searched again for every record at every point)
+  const perPoint = (f) => { const memo = new Map(); return (h, list, i) => { let a = memo.get(h); if (!a) memo.set(h, (a = new Array(fine.length)));
+    return a[i] !== undefined ? a[i] : (a[i] = f(h, list, fine[i].ms)); }; };
+  const snapAt = perPoint((h, _l, ms) => snapOf(h, ms));
   const anyTimes = Object.values(sn).some((t) => t.length);
   out.gairUncovered = anyTimes ? fine.filter((p) => Object.keys(sn).some((h) => snapOf(h, p.ms) === null)).length : 0;
+  // The same for the times a hazard's areas are listed for (gair.shown), when given
+  const shownAt = perPoint((_h, list, ms) => { let t = null, d = Infinity; for (const x of list) { const dd = Math.abs(x - ms); if (dd < d) { d = dd; t = x; } } return d > 90 * 60000 ? null : t; });
   const bands = {};
   for (const g of (gair && gair.list) || []) {
     if (!g || !hz[g.hazard]) continue;
-    const vt = Date.parse(g.validTime), area = areaOf(g);
+    const gg = geoRec(g), vt = Date.parse(g.validTime), area = gg.area;
     if (!Number.isFinite(vt) || !area) { unread.gair++; continue; }
     let base = GAIR_HUNDREDS(g.base), top = GAIR_HUNDREDS(g.top);
     const fzl = GAIR_HUNDREDS(g.fzlbase);
@@ -196,9 +226,9 @@ function hazardsAlong(fine, gair, sigs, cwas) {
     // Drawn at the snapshot nearest each point's time among the times its hazard's areas are listed for
     // (gair.shown: includes a hazard that isn't covered because one of its records was unreadable)
     const shownT = gair && gair.shown && Array.isArray(gair.shown[g.hazard]) ? gair.shown[g.hazard] : null;
-    const at = (ms) => { let t = null; if (shownT) { let d = Infinity; for (const x of shownT) { const dd = Math.abs(x - ms); if (dd < d) { d = dd; t = x; } } if (d > 90 * 60000) t = null; } else t = snapOf(g.hazard, ms);
+    const at = (ms, i) => { const t = shownT ? shownAt(g.hazard, shownT, i) : snapAt(g.hazard, null, i);
       return t !== null && Math.abs(t - vt) < 5 * 60000; };
-    const idx = areaIdx(fine, area, at);
+    const idx = areaIdx(fine, area, at, gg.in ? gg : null);
     if (!idx.length) continue;
     const k = `${g.hazard}|${base}|${top}`;
     const b = bands[k] = bands[k] || { kind: g.hazard, label: hz[g.hazard], base, top, fzlFt: null, idx: new Set(), src: "G-AIRMET" };
@@ -208,7 +238,7 @@ function hazardsAlong(fine, gair, sigs, cwas) {
   for (const b of Object.values(bands)) out.push({ ...b, idx: [...b.idx].sort((x, y) => x - y) });
   // SIGMETs and CWAs: those in effect now (or starting within 30 min) at the times you'd pass
   const advisory = (rec, src) => {
-    const area = areaOf(rec);
+    const gg = geoRec(rec), area = gg.area;
     const vf = tms(src === "SIGMET" ? rec.validTimeFrom : rec.validTimeFrom ?? rec.validFrom);
     const vt = tms(src === "SIGMET" ? rec.validTimeTo : rec.validTimeTo ?? rec.validTo);
     if (!area || !Number.isFinite(vf) || !Number.isFinite(vt) || vt <= vf) return false;
@@ -222,7 +252,7 @@ function hazardsAlong(fine, gair, sigs, cwas) {
       if (base === undefined || top === undefined) { altBad++; base = 0; top = null; }
       base = base ?? 0;
     }
-    const idx = areaIdx(fine, area, (ms) => ms >= vf - 1800000 && ms <= vt);
+    const idx = areaIdx(fine, area, (ms) => ms >= vf - 1800000 && ms <= vt, gg.in ? gg : null);
     if (!idx.length) return true;
     const kind = String(rec.hazard || "").toUpperCase();
     if (src === "SIGMET") out.push({ kind: `SIG-${kind}`, label: `${kind === "CONVECTIVE" || kind === "CONV" ? "CONVECTIVE" : kind} SIGMET`, base, top, idx, src, sev: rec.severity });

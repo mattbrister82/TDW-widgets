@@ -283,7 +283,9 @@ try {
     p.multiFrz = !!(m && m.warmAloft);
   });
   const frz = mpts.map((p, j) => { const m = model ? modelAt(model, j, p.ms, 0, p.ground) : null; return { s: p.s, ft: m ? m.frzFt : null }; });
-  const hazards = hazardsAlong(fine, gair, sigs, cwas);
+  // Advisory geometry for the route's points, worked out once and shared with every candidate altitude
+  const hzGeo = hazardGeo(fine);
+  const hazards = hazardsAlong(fine, gair, sigs, cwas, hzGeo);
   // How far ahead the hazard products reach: G-AIRMET snapshots (every 3 h, about 12 h ahead; none
   // anywhere = assume 12 h), SIGMETs (only those in effect now are published: about 4 h)
   // (no G-AIRMETs anywhere for any hazard: nothing in effect, taken as covering their usual 12 h)
@@ -417,7 +419,7 @@ try {
         if (terrClose(q, q.alt, m ? m.t : null, q.pa, ph) !== null) terr = true;
       });
       // Official advisories at this profile's own passing times and altitudes
-      const hzList = hazardsAlong(pts, gair, sigs, cwas);
+      const hzList = hazardsAlong(pts, gair, sigs, cwas, hzGeo);
       const hz = new Set();
       for (const h of hzList) {
         if (h.kind === "IFR" || h.kind === "MT_OBSC") continue;

@@ -634,3 +634,44 @@ test("Open-Meteo: requests weighed and held past the per-minute budget", async (
   await L.getJSON(elev(100));
   assert.equal(asked.length, 6, "asked again once the minute has passed");
 });
+
+// Review of #138: every candidate altitude parsed each advisory polygon and tested every point again.
+// With the geometry shared (hazardGeo), each candidate's answer is exactly the same as without it,
+// at its own times (snapshots, validity windows, a narrow area between two points), with fewer tests
+test("hazards: geometry shared across profiles gives the same answers with fewer point tests", () => {
+  let tests = 0;
+  const H = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/evaluate.js"], ["hazardsAlong", "hazardGeo", "inArea", "segCrossesArea"],
+    { Color, args: { widgetParameter: "" }, config: { runsInWidget: false } });
+  const realIn = H.inArea, realSeg = H.segCrossesArea;
+  const C = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/evaluate.js"], ["hazardsAlong", "hazardGeo"],
+    { Color, args: { widgetParameter: "" }, config: { runsInWidget: false } },
+    { inArea: (p, a) => { tests++; return realIn(p, a); }, segCrossesArea: (a, b, ar) => { tests++; return realSeg(a, b, ar); } });
+  const T0 = Date.parse("2026-12-16T18:00Z");
+  const fine = Array.from({ length: 400 }, (_, i) => ({ lat: 32 + i * 0.02, lon: -106 + i * 0.02, s: i * 2.5 }));
+  const box = (la0, lo0, la1, lo1) => [{ lat: la0, lon: lo0 }, { lat: la0, lon: lo1 }, { lat: la1, lon: lo1 }, { lat: la1, lon: lo0 }];
+  const iso = (ms) => new Date(ms).toISOString();
+  const gair = { list: [
+      { hazard: "TURB-LO", validTime: iso(T0), base: "SFC", top: "120", coords: box(33, -105, 35, -103) },
+      { hazard: "TURB-LO", validTime: iso(T0 + 3 * 3600000), base: "SFC", top: "120", coords: box(36, -102, 38, -100) },
+      { hazard: "ICE", validTime: iso(T0), base: "FZL", top: "180", fzlbase: "080", coords: box(32.705, -105.5, 32.715, -105) },   // narrow: between two points
+    ], snaps: { "TURB-LO": [T0, T0 + 3 * 3600000], ICE: [T0, T0 + 3 * 3600000] } };
+  const sigs = [{ hazard: "CONVECTIVE", validTimeFrom: (T0 + 3600000) / 1000, validTimeTo: (T0 + 3 * 3600000) / 1000, altitudeHi2: 40000, coords: box(35, -103, 37, -101) }];
+  const cwas = [{ hazard: "IFR", validTimeFrom: (T0 - 3600000) / 1000, validTimeTo: (T0 + 2 * 3600000) / 1000, base: 0, top: 3000, coords: box(32.5, -105.8, 33.5, -104.8) }];
+  // Your profile and 8 candidates: same points, each at its own speed (its own passing times)
+  const profiles = [140, 150, 155, 160, 165, 170, 175, 180, 185].map((kt) => fine.map((p) => ({ ...p, ms: T0 + (p.s / kt) * 3600000 })));
+  const plain = (o) => JSON.stringify({ l: [...o], u: o.unread, a: o.altBad, g: o.gairUncovered });
+  tests = 0;
+  const without = profiles.map((pts) => plain(C.hazardsAlong(pts, gair, sigs, cwas)));
+  const nWithout = tests;
+  tests = 0;
+  const geo = C.hazardGeo(fine);
+  const withGeo = profiles.map((pts) => plain(C.hazardsAlong(pts, gair, sigs, cwas, geo)));
+  const nWith = tests;
+  assert.deepEqual(withGeo, without, "every profile's answer unchanged");
+  assert.ok(without.some((x) => /ICE/.test(x)) && without.some((x) => /SIGMET/.test(x)) && without.some((x) => /CWA/.test(x)), "each kind found somewhere");
+  assert.ok(new Set(without).size > 1, "profiles differ by their own times");
+  assert.ok(nWith < nWithout / 3, `point tests ${nWith} with sharing vs ${nWithout} without`);
+  // Other points (positions differ): nothing shared, same answer as without
+  const moved = profiles[0].map((p) => ({ ...p, lon: p.lon + 0.001 }));
+  assert.equal(plain(C.hazardsAlong(moved, gair, sigs, cwas, geo)), plain(C.hazardsAlong(moved, gair, sigs, cwas)));
+});
