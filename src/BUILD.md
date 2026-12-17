@@ -30,7 +30,7 @@ generated: `Airport Directory.js` from `src/widgets/directory.js`, `Update TDW W
 | `src/core/airport-faa.js` | FAA set on the phone: the release in effect, the set checked against its manifest and tag, the merge with OurAirports | Airport Directory |
 | `src/core/sha256.js` | SHA-256 and UTF-8 byte count (Scriptable has no crypto) | Airport Directory, Update TDW Widgets |
 | `src/core/wind-range.js` | METAR variable wind range and its worst case (included inside `core/airport-site.js`) | Runway, TAF, Large, Perf, Route |
-| `src/core/atmosphere.js` | Standard atmosphere: ISA temperature, pressure altitude from the altimeter, cold-temperature true altitude, CAS to TAS | Route |
+| `src/core/atmosphere.js` | Standard atmosphere: ISA temperature, pressure altitude from the altimeter, cold-temperature true altitude | Route |
 | `src/core/flight-profile.js` | Time-stepped climb, cruise and descent (aircraft-neutral; the SR22T numbers stay in `route.js`), the descent floor over terrain | Route |
 | `src/core/areas.js` | Advisory areas (SIGMET, CWA, G-AIRMET): coords, GeoJSON and WKT shapes, point and segment tests | Route |
 | `src/core/wind.js` | Runway wind components (cautious rounding), wind checks, variable-range checks, runway ranking | Runway, Large |

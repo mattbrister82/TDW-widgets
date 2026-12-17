@@ -11,7 +11,7 @@ const AFM = JSON.parse(fs.readFileSync(new URL("./fixtures/afm-sr22t-climb-cruis
 const R = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/profile.js"],
   ["CLIMB_TABLE", "CLIMB_HOT_PCT_PER_10C", "CRUISE", "DEFAULT_POWER", "AC_CRUISE_LOSS_KT", "EVS_CRUISE_LOSS_KT", "TAXI_GAL", "USABLE_GAL",
     "MAX_PA_FT", "MAX_AIRPORT_ELEV_FT", "DEFAULT_RESERVE_MIN", "DESCENT_FPM", "DESCENT_KTAS", "cruiseAt", "sr22tPerf", "fuelPlan",
-    "flyProfile", "groundSpeed", "isaTempC", "paOffsetFt", "coldTrueAltFt", "casToTasKt", "FP_SLOW_KT"],
+    "flyProfile", "groundSpeed", "isaTempC", "paOffsetFt", "coldTrueAltFt", "FP_SLOW_KT"],
   { DateFormatter, Color, args: { widgetParameter: "" }, config: { runsInWidget: false } });
 const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
 
@@ -86,7 +86,7 @@ test("cruise flags: gray cells, temperatures and altitudes outside the table, no
 });
 
 // ---- Atmosphere ----
-test("pressure altitude offset from the altimeter setting; cold-temperature true altitude; CAS to TAS", () => {
+test("pressure altitude offset from the altimeter setting; cold-temperature true altitude", () => {
   near(R.paOffsetFt(1013.25), 0, 1e-9);
   near(R.paOffsetFt(30.42 * 33.8639), -460, 15);                  // 0.5 inHg high ≈ 460-500 ft lower PA
   near(R.paOffsetFt(29.42 * 33.8639), 475, 15);
@@ -94,9 +94,6 @@ test("pressure altitude offset from the altimeter setting; cold-temperature true
   assert.equal(R.coldTrueAltFt(10000, 3600, R.isaTempC(10000) + 10, 10000), 10000);  // warm: no credit
   assert.ok(R.coldTrueAltFt(10000, 3600, R.isaTempC(10000) - 20, 10000) < 9600);     // cold: lower
   assert.equal(R.coldTrueAltFt(10000, 3600, null, 10000), 10000);
-  near(R.casToTasKt(120, 0, 15), 120, 0.01);
-  assert.ok(R.casToTasKt(120, 10000, R.isaTempC(10000)) > 138 && R.casToTasKt(120, 10000, R.isaTempC(10000)) < 140);
-  assert.ok(R.casToTasKt(120, 10000, R.isaTempC(10000) + 20) > R.casToTasKt(120, 10000, R.isaTempC(10000)));
 });
 
 // ---- Flight model ----
