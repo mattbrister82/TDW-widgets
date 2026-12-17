@@ -68,3 +68,18 @@ test("runway named as the end of a taxiway segment: taxiway closed, not runway c
   assert.match(c("TWY C BTN TWY D AND TWY E CLSD. RWY 17L/35R CLSD", "RWY").head, /^RUNWAY CLOSED/);
   assert.equal(c("PETERSON SPACE FORCE BASE: RWY 13/31 CLSD", "RWY").head, "RUNWAY CLOSED");
 });
+
+// Review of #138: sorting the TFR queue checked the same saved files again and again. Each entry's
+// file is checked once; saved ones still go first, each group in the list's own order
+test("TFR queue: each saved-file check done once; saved first, list order kept", async () => {
+  const exists = [], order = [];
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`,
+    fileExists: (p) => { exists.push(p); return /(B|D)\.xml\.json$/.test(p); } };
+  const T = loadCore(["core/airport-lookup.js", `${W}/settings.js`, `${W}/tfr.js`], ["fetchTfrs"],
+    { config: {}, args: {}, FileManager: { local: () => fm } },
+    { tfrList: async () => ({ list: ["A", "B", "C", "D", "E"].map((id) => ({ notam_id: id, mod_date: "" })), t: Date.now() }),
+      loadTfrDetail: async (_fm, id) => { order.push(id); throw new Error("not needed"); } });
+  await T.fetchTfrs(Date.now(), { lat: 35, lon: -101 });
+  assert.equal(exists.filter((p) => /\.xml\.json$/.test(p)).length, 5, "one check per entry");
+  assert.deepEqual(order.slice(0, 5), ["B", "D", "A", "C", "E"]);
+});
