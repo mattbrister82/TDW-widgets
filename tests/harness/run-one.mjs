@@ -30,6 +30,22 @@ globalThis.Date = FakeDate;
 
 // ---------- Recording ----------
 const log = [], requests = [], unanswered = [], drawings = [];
+// Service rules (docs/DEVELOPMENT.md, "Service limits"): a run that breaks one gets a line in its
+// output, so a snapshot can't match until it's fixed. Checked: aviationweather.gov and weather.gov
+// requests carry the shared User-Agent (AWC_AGENT); at most 100 aviationweather.gov requests a run;
+// Open-Meteo calls a run, weighed as Open-Meteo counts them, within its 600 a minute. (The Mesonet's
+// 6-station limit is answered with HTTP 422 by the simulated service itself: world.mjs.)
+const broken = new Set();
+const svc = { awc: 0, om: 0 };
+const omCalls = (url) => { const q = new URL(url).searchParams, n = (k) => String(q.get(k) || "").split(",").filter(Boolean).length;
+  return (n("latitude") || 1) * Math.max(1, n("hourly") / 10) * Math.max(1, (Number(q.get("forecast_hours")) || 0) / 24 / 14); };
+function checkRules(url, headers) {
+  const host = new URL(url).host, ua = String((headers && (headers["User-Agent"] || headers["user-agent"])) || "");
+  if ((host === "aviationweather.gov" || host === "api.weather.gov") && !/^TDW-Widgets\/\d/.test(ua))
+    broken.add(`${host}: request without the shared User-Agent (AWC_AGENT)${ua ? `: "${ua}"` : ""}`);
+  if (host === "aviationweather.gov" && ++svc.awc > 100) broken.add("aviationweather.gov: more than 100 requests in one run (limit about 100 a minute)");
+  if (host === "api.open-meteo.com" && (svc.om += omCalls(url)) > 600) broken.add("api.open-meteo.com: more than 600 calls in one run (limit 600 a minute)");
+}
 const r2 = (v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v);
 const colorText = (c) => (c && c.hex ? `${c.hex}${c.alpha !== undefined && c.alpha !== 1 ? `@${r2(c.alpha)}` : ""}` : c && c.gradient ? `gradient(${c.colors.map(colorText).join(",")})` : String(c));
 const fontText = (f) => (f ? `${f.name} ${f.size}` : "");
@@ -152,6 +168,7 @@ class Request {
   constructor(url) { this.url = url; this.method = "GET"; this.headers = {}; this.timeoutInterval = 60; this.response = null; }
   async _get() {
     requests.push(`${this.method} ${this.url}`);
+    checkRules(this.url, this.headers);
     // C.slowHosts: { host: ms } answers from these hosts take this long (e.g. a slow Mesonet)
     const slow = C.slowHosts && Object.entries(C.slowHosts).find(([h]) => this.url.includes(`//${h}/`));
     await new Promise((r) => setTimeout(r, slow ? slow[1] : C.delayMs || 5));
@@ -205,7 +222,7 @@ let crash = null;
 for (let run = 1; run <= (C.runs || 1); run++) {
   // C.worldSecondRun: the weather options change for the later runs (e.g. the connection lost)
   if (run > 1 && C.worldSecondRun) respond = makeWorld(base, { ...(C.world || {}), ...C.worldSecondRun });
-  if (run > 1) { skip += (C.gapMin || 0) * 60000; requests.length = 0; drawings.length = 0; log.length = 0; unanswered.length = 0; shown = null; crash = null; }
+  if (run > 1) { skip += (C.gapMin || 0) * 60000; requests.length = 0; drawings.length = 0; log.length = 0; unanswered.length = 0; shown = null; crash = null; broken.clear(); svc.awc = 0; svc.om = 0; }
   try { await new (Object.getPrototypeOf(async function () {}).constructor)("console", code)(G.console); }
   catch (e) { crash = String(e && e.stack || e).split("\n").slice(0, 3).join(" | "); }
 }
@@ -220,6 +237,7 @@ if (C.app) out.push("alerts:", ...alerts.map((x) => `  ${x}`), "keychain:", ...O
   `request count: ${requests.length}`);
 out.push("requests:", ...[...new Set(requests.map(norm))].sort().map((r) => `  ${r}`));
 if (unanswered.length) out.push("unanswered:", ...[...new Set(unanswered.map(norm))].sort().map((r) => `  ${r}`));
+if (broken.size) out.push("service rules broken:", ...[...broken].sort().map((r) => `  ${r}`));
 fs.rmSync(tmp, { recursive: true, force: true });
 // Exit only once the output has been handed to the pipe (review, Dec 2026: on Node 24 an exit straight
 // after write could lose it); exiting still drops any timers the script left pending
