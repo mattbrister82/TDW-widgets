@@ -356,6 +356,8 @@ async function fillBackup(needTaf) {
 const AUTO_BACKUP = {};
 let BACKUP_AUTO = false;   // the METAR backup was picked automatically (not typed in)
 let BACKUP_TAF_AUTO = false;   // ...and the TAF backup
+const BACKUP_NEAR_NM = 15;
+const BACKUP_RECHECK_MIN = 60;
 async function nearestWith(kind) {
   const fm = FileManager.local();
   const cache = fm.joinPath(fm.documentsDirectory(), `wx-near-${STATION}-${kind}.json`);
@@ -366,10 +368,21 @@ async function nearestWith(kind) {
   // older files without it: the file date
   try { if (saved) age = Date.now() - (num(saved.selectedAt) ?? fm.modificationDate(cache).getTime()); } catch (e) { /* look again */ }
   const nm = saved ? num(saved.nm) : null;
-  if (saved && age >= 0 && age < 30 * 86400000 && /^[A-Z][A-Z0-9]{3}$/.test(String(saved.id || "")) &&
-      saved.id !== STATION && saved.for === STATION && nm !== null && nm >= 0 && nm <= 60) return saved.id;
+  const savedOk = saved && age >= 0 && age < 30 * 86400000 && /^[A-Z][A-Z0-9]{3}$/.test(String(saved.id || "")) &&
+      saved.id !== STATION && saved.for === STATION && nm !== null && nm >= 0 && nm <= 60;
+  // A backup more than BACKUP_NEAR_NM away is looked for again every BACKUP_RECHECK_MIN (owner, 16 Dec
+  // 2026: END, 59 nm, had stuck for OKC while Tinker, 11 nm, was reporting again); a closer one
+  // reporting then takes its place. Close backups keep the 30 days.
+  const checked = saved ? num(saved.checkedAt) ?? num(saved.selectedAt) : null;
+  const recheck = savedOk && nm > BACKUP_NEAR_NM && !(checked !== null && Date.now() - checked >= 0 && Date.now() - checked < BACKUP_RECHECK_MIN * 60000);
+  if (savedOk && !recheck) return saved.id;
   const list = await stationsNear({ lat: SITE.lat, lon: SITE.lon }, kind);
   const pick = list.find((x) => x.id !== STATION && x.d <= 60);
+  if (recheck && !(pick && pick.id !== saved.id && pick.d < nm - 0.5)) {
+    // Nothing closer (or no answer): the saved backup stays, checked again after BACKUP_RECHECK_MIN
+    if (!BACKUP_LOCKED) writeJson(fm, cache, { ...saved, checkedAt: Date.now() });
+    return saved.id;
+  }
   if (!pick) return null;
   if (!BACKUP_LOCKED) writeJson(fm, cache, { id: pick.id, nm: Math.round(pick.d), for: STATION, selectedAt: Date.now() });
   return pick.id;

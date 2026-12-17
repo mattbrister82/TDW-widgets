@@ -1,6 +1,15 @@
 // ---------- Downloads ----------
 const SOURCES = {};          // name -> "live" | "reused" (recent saved copy, not downloaded) | "cached" (download failed) | "failed"
 const SOURCE_AGE = {};       // name -> age (ms) of the saved copy used
+// name -> why a download didn't give data, in a few words (owner, 16 Dec 2026: "didn't load" alone
+// didn't say whether it timed out or was refused): "timed out", "HTTP 503", "no connection" ...
+const SOURCE_WHY = {};
+function failWhy(e) {
+  const s = String((e && e.message) || e || "");
+  return /timed? ?out/i.test(s) ? "timed out" : /^HTTP \d+/.test(s) ? s.match(/^HTTP \d+/)[0]
+    : /no time/i.test(s) ? "out of time" : /offline|not connected|network connection/i.test(s) ? "no connection"
+    : /empty reply/i.test(s) ? "empty reply" : /JSON|Unexpected|parse/i.test(s) ? "unreadable reply" : "";
+}
 function cachePath(name) {
   const fm = FileManager.local();
   const dir = fm.joinPath(fm.documentsDirectory(), "route-cache");
@@ -22,14 +31,15 @@ async function withCache(name, key, maxH, load, ok, freshH = 0) {
   const started = Date.now();
   try {
     const d = await load();
-    if (ok(d)) {
+    if (!ok(d)) { if (!RUN_DONE) SOURCE_WHY[name] = "incomplete answer"; }
+    else {
       // Saved unless the run has finished, or another run (widget and app at once) saved a newer copy
       // since this download started
       if (!RUN_DONE) { const cur = readJson(fm, path); if (!(cur && num(cur.t) > started)) writeJson(fm, path, { key, t: Date.now(), d }); }
       if (!RUN_DONE) SOURCES[name] = "live";
       return d;
     }
-  } catch (e) { console.log(`${name}: ${e}`); }
+  } catch (e) { console.log(`${name}: ${e}`); if (!RUN_DONE) SOURCE_WHY[name] = failWhy(e); }
   const c = readJson(fm, path);
   const age = c ? Date.now() - num(c.t) : NaN;
   if (c && c.key === key && age >= 0 && age < maxH * 3600000 && ok(c.d)) { if (!RUN_DONE) { SOURCES[name] = "cached"; SOURCE_AGE[name] = age; } return c.d; }

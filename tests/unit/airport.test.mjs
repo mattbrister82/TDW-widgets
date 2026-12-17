@@ -56,3 +56,53 @@ test("a saved airport record with no runway list is not used; the online record 
   assert.ok(seen.some((r) => r.url.includes("/airport?ids=KQQQ")), "asked online");
   assert.ok(Array.isArray(JSON.parse(files["/docs/airport-KQQQ.json"]).runways), "good record saved");
 });
+
+// Automatic backup re-check (owner, 16 Dec 2026): END (59 nm) had stuck for 30 days as OKC's backup
+// while Tinker (11 nm) was reporting again. A backup over 15 nm away is looked for again every hour.
+const OKC = { icaoId: "KOKC", lat: 35.393, lon: -97.601, elev: 395, magdec: "4E", runways: [{ id: "17L/35R", dimension: "9800x150", surface: "C" }] };
+const rpt = (id, lat, lon) => ({ icaoId: id, lat, lon, obsTime: NOW / 1000 - 1800, wspd: 14 });
+const TIK = rpt("KTIK", 35.415, -97.386), END = rpt("KEND", 36.339, -97.917);
+const backupWorld = (near) => (url) => url.includes("/airport?") ? { status: 200, body: JSON.stringify([OKC]) }
+  : url.includes("/metar?bbox") ? { status: 200, body: JSON.stringify(near) } : { status: 200, body: "[]" };
+const loadB = () => loadCore(["core/airport.js"], ["nearestWith", "loadSite"],
+  { Request, FileManager, Date: fixedDate(NOW), args: { widgetParameter: "OKC" }, config: {}, Timer });
+const P = "/docs/wx-near-KOKC-metar.json";
+
+test("a far automatic backup is replaced by a closer reporting airport after an hour", async () => {
+  files[P] = JSON.stringify({ id: "KEND", nm: 59, for: "KOKC", selectedAt: NOW - 2 * 3600e3 });
+  answer = backupWorld([END, TIK]);
+  const C = loadB(); await C.loadSite();
+  assert.equal(await C.nearestWith("metar"), "KTIK");
+  assert.equal(JSON.parse(files[P]).id, "KTIK");
+});
+
+test("a far backup checked within the hour is kept without asking again", async () => {
+  files[P] = JSON.stringify({ id: "KEND", nm: 59, for: "KOKC", selectedAt: NOW - 30 * 60e3 });
+  answer = backupWorld([END, TIK]);
+  const C = loadB(); await C.loadSite();
+  seen = [];
+  assert.equal(await C.nearestWith("metar"), "KEND");
+  assert.ok(!seen.some((r) => r.url.includes("bbox")), "not looked for again");
+});
+
+test("a far backup with nothing closer stays, and isn't looked for again for an hour", async () => {
+  files[P] = JSON.stringify({ id: "KEND", nm: 59, for: "KOKC", selectedAt: NOW - 2 * 3600e3 });
+  answer = backupWorld([END]);
+  const C = loadB(); await C.loadSite();
+  assert.equal(await C.nearestWith("metar"), "KEND");
+  const f = JSON.parse(files[P]);
+  assert.equal(f.checkedAt, NOW);
+  assert.equal(f.selectedAt, NOW - 2 * 3600e3, "30-day age still counts from when it was picked");
+  seen = [];
+  assert.equal(await C.nearestWith("metar"), "KEND");
+  assert.ok(!seen.some((r) => r.url.includes("bbox")));
+});
+
+test("a close automatic backup keeps its 30 days", async () => {
+  files[P] = JSON.stringify({ id: "KTIK", nm: 11, for: "KOKC", selectedAt: NOW - 2 * 86400e3 });
+  answer = backupWorld([TIK]);
+  const C = loadB(); await C.loadSite();
+  seen = [];
+  assert.equal(await C.nearestWith("metar"), "KTIK");
+  assert.ok(!seen.some((r) => r.url.includes("bbox")));
+});

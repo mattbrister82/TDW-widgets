@@ -15,7 +15,7 @@ case route-large-tdw-snl-10500-cwa-blank-200: TDW Route, large, Parameter "TDW S
   "⚡ LAMP thunderstorm 35% near SNL · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Not checked: CWAs unavailable · 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
-  "⚠️ didn't load: CWA."  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "⚠️ didn't load: CWA (empty reply)."  {semiboldSystemFont 9; #FBBF77; lines 2}
   "Not a briefing · Data: Model · G-AIRMET/SIGMET/CWA · METAR/TAF · PIREP · LAMP/MOS (named airports)/NWS (each reused while current, 10 min–3 h) · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 8; #64748B; lines 3}
 drawing #1: 955 calls, sha1 0a4c4e1f4cb6
   text "SFC"

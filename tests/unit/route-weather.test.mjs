@@ -199,6 +199,9 @@ const F3 = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/ro
 test("sources: a reused recent guidance run isn't a warning; a saved copy after a failed download says its age", () => {
   assert.equal(F3.sourceNote({ "lamp-KAMA": "reused", model: "live" }), "");
   assert.equal(F3.sourceNote({ model: "cached" }, { model: 2 * 3600000 }), "⚠️ saved copy (up to 2 h old): model. ");
+  // Why a source didn't load, when known (owner, 16 Dec 2026)
+  assert.equal(F3.sourceNote({ model: "failed" }, {}, { model: "timed out" }), "⚠️ didn't load: model (timed out). ");
+  assert.equal(F3.sourceNote({ model: "failed", cwa: "failed" }, {}, { cwa: "HTTP 503" }), "⚠️ didn't load: model, CWA (HTTP 503). ");
 });
 
 // withCache: never overwrites a newer saved copy written by another run meanwhile
