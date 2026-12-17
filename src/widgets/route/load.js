@@ -343,14 +343,22 @@ function pirepOf(p) {
 async function loadPireps(centers, key, fine) {
   const parts = await Promise.all(centers.map((c, i) => withCache(`pirep-${i}`, `${key}-${c.id}-${c.r}`, 1,
     () => getJSON(`https://aviationweather.gov/api/data/pirep?id=${c.id}&distance=${c.r}&age=2&format=json`), Array.isArray, FRESH_H.pirep)));
-  const all = parts.filter(Boolean).flat().filter((x) => x && typeof x === "object");
-  const read = all.map(pirepOf).filter(Boolean);
+  // One record per report before anything is counted (review of #138: search areas overlap, so the
+  // same unreadable report from two searches had been counted twice). Identity: the feed's id when it
+  // gives one, else the report's text, time and position as given
+  const pid = (p) => (p.pirepId !== undefined && p.pirepId !== null && String(p.pirepId) !== "" ? `id:${p.pirepId}`
+    : `${String(p.rawOb || "").replace(/\s+/g, " ").trim()}|${p.obsTime ?? ""}|${p.lat ?? ""}|${p.lon ?? ""}`);
+  const uniq = new Map();
+  for (const p of parts.filter(Boolean).flat()) if (p && typeof p === "object" && !uniq.has(pid(p))) uniq.set(pid(p), p);
+  const all = [...uniq.values()];
+  const parsed = all.map((p) => ({ p, r: pirepOf(p) }));
+  const read = parsed.map((x) => x.r).filter(Boolean);
   // Reports of icing or turbulence that can't be used (no position or altitude: review of #126, Dec
   // 2026: a severe icing report with no altitude had been dropped with nothing said, because the flag
   // only came on when every report failed): counted and said, the usable ones still shown. A report
   // says icing or turbulence by its decoded intensity, or by /IC or /TB in its text.
   const saysHz = (p) => Math.max(sevOf(p.icgInt1), sevOf(p.icgInt2), sevOf(p.tbInt1), sevOf(p.tbInt2)) > 0 || /\/(IC|TB)\b/.test(String(p.rawOb || ""));
-  const unreadHz = all.filter((p) => !pirepOf(p) && saysHz(p)).length;
+  const unreadHz = parsed.filter((x) => !x.r && saysHz(x.p)).length;
   const seen = new Set(), list = [];
   for (const r of read) {
     if (!(r.ice > 0 || r.turb > 0) || seen.has(r.raw + r.lat + r.lon)) continue;
