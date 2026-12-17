@@ -528,10 +528,6 @@ const KNOWN_CHECK_MAX_DAYS = 730;
 // that place: older data is never used to bring back an airport the newer data no longer has.
 let OFFLINE_DATA = false;
 const OFFLINE_AMBIGUOUS = {};
-// SITE_TIMED_OUT: the airport lookup ran out of the widget's time (said so on the widget).
-// OFFLINE_SLOW: the iCloud airport data didn't answer within OFFLINE_WAIT_S (iOS still downloading
-// the file): the online airport feed is used instead (owner, 10 Dec 2026).
-let SITE_TIMED_OUT = false;
 let OFFLINE_SLOW = false;
 const OFFLINE_WAIT_S = 6;
 // Local copies (owner, 10 Dec 2026): each airport read from the airport data is also saved on this

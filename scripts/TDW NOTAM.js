@@ -289,12 +289,6 @@ let NET_TIMEOUT = () => 8;
 // aviationweather.gov asks every app for its own User-Agent (requests without one can be filtered
 // out as unknown traffic). Sent with every aviationweather.gov request (here and core/net.js).
 const AWC_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbrister82/TDW-widgets)";
-// SITE_LOCKED: set when a widget stops waiting for the airport lookup; a lookup that
-// finishes later then changes nothing (SITE, the backups)
-let SITE_LOCKED = false;
-// BACKUP_LOCKED: the same for the automatic backup lookup (its own lock, so letting a backup
-// lookup run never reopens the airport lookup)
-let BACKUP_LOCKED = false;
 
 // A saved JSON file, or null if it's missing or damaged (never throws, so one bad
 // file can't take the whole widget down).
@@ -516,8 +510,6 @@ function rwyRecordOk(r) {
   const s = String(r.surf || "").trim().toUpperCase();
   return diff <= 10 && !/WATER/.test(s) && s !== "W";
 }
-// Built-in airport records (KNOWN_AIRPORTS) checked longer ago than this, or never: marked
-const KNOWN_CHECK_MAX_DAYS = 730;
 
 // Offline airport data, saved by the "Airport Directory" script (OurAirports database; layout and
 // record format in core/airport-data.js). Headings there are TRUE, so magVarEast is 0.
@@ -529,12 +521,6 @@ const KNOWN_CHECK_MAX_DAYS = 730;
 // that place: older data is never used to bring back an airport the newer data no longer has.
 let OFFLINE_DATA = false;
 const OFFLINE_AMBIGUOUS = {};
-// SITE_TIMED_OUT: the airport lookup ran out of the widget's time (said so on the widget).
-// OFFLINE_SLOW: the iCloud airport data didn't answer within OFFLINE_WAIT_S (iOS still downloading
-// the file): the online airport feed is used instead (owner, 10 Dec 2026).
-let SITE_TIMED_OUT = false;
-let OFFLINE_SLOW = false;
-const OFFLINE_WAIT_S = 6;
 // Local copies (owner, 10 Dec 2026): each airport read from the airport data is also saved on this
 // device, so later runs don't wait for iCloud to download its file. A copy is used unless the data's
 // current generation, when it can be read without a download, is a different one (then the data is
