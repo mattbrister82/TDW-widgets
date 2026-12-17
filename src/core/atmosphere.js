@@ -27,10 +27,3 @@ function coldTrueAltFt(indFt, stationFt, oatC, paFt) {
   if (dev >= 0) return indFt;
   return indFt + (Math.max(0, indFt - stationFt) * dev) / (273.15 + isaTempC(paFt));
 }
-// True airspeed (kt) from calibrated airspeed at a pressure altitude and outside temperature
-// (density ratio from pressure and actual temperature; compressibility ignored, < 1 kt here)
-function casToTasKt(casKt, paFt, oatC) {
-  const pr = Math.pow(1 - 6.87559e-6 * paFt, 5.2559);
-  const t = (Number.isFinite(oatC) ? oatC : isaTempC(paFt)) + 273.15;
-  return casKt / Math.sqrt(pr / (t / 288.15));
-}
