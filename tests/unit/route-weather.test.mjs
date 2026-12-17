@@ -325,6 +325,49 @@ test("terrain: a short or unreadable reply is never saved; a complete one is, an
   assert.ok(asked > n0);
 });
 
+// Review of #138: a 250-point line with its 3rd batch of 100 held (per-minute budget) used the first
+// two once, saved nothing and asked for all three again. Now each complete batch is saved; the next
+// refresh asks only for the missing one, and the line is complete (and saved whole) only then
+test("terrain: complete batches kept across refreshes; only the missing batch asked for again", async () => {
+  const files = {}, urls = [];
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
+    createDirectory: () => {}, readString: (p) => files[p], writeString: (p, t) => { files[p] = t; }, remove: (p) => { delete files[p]; } };
+  let hold = () => false;
+  const T = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadTerrain"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => fm } },
+    { getJSON: async (u) => {
+      const lat = new URL(u).searchParams.get("latitude").split(",");
+      if (hold(lat)) throw new Error("held: Open-Meteo per-minute budget");
+      urls.push(u); return { elevation: lat.map((a) => 1000 + Number(a)) };
+    } });
+  const pts = Array.from({ length: 250 }, (_, i) => ({ lat: 30 + i / 1000, lon: -100 }));
+  const third = (lat) => lat.length === 50;                         // the last batch: 50 points
+  const ft = (i) => Math.round((1000 + Number((30 + i / 1000).toFixed(4))) * 3.28084);
+  // Refresh 1: batches 1 and 2 answered, 3 held; used now, the line incomplete
+  hold = third;
+  const a = await T.loadTerrain(pts, "k");
+  assert.equal(urls.length, 2);
+  assert.equal(a.filter((v) => v === null).length, 50, "the held batch unknown");
+  assert.equal(a[0], ft(0)); assert.equal(a[199], ft(199));
+  assert.equal(Object.keys(files).filter((k) => /-parts\.json$/.test(k)).length, 1, "the two batches saved");
+  assert.ok(!Object.keys(files).some((k) => /terrain-[a-z0-9]+\.json$/.test(k)), "the line not saved as complete");
+  // Refresh 2: only the missing batch asked for; now complete, saved whole, batches file removed
+  hold = () => false;
+  const b = await T.loadTerrain(pts, "k");
+  assert.equal(urls.length, 3, "one request");
+  assert.equal(new URL(urls[2]).searchParams.get("latitude").split(",").length, 50);
+  assert.ok(b.every((v, i) => v === ft(i)));
+  assert.ok(Object.keys(files).some((k) => /terrain-[a-z0-9]+\.json$/.test(k)), "saved whole");
+  assert.ok(!Object.keys(files).some((k) => /-parts\.json$/.test(k)), "batches file gone");
+  // Refresh 3: nothing asked
+  await T.loadTerrain(pts, "k");
+  assert.equal(urls.length, 3);
+  // Saved batches for other points (another route key) are never used
+  hold = third;
+  await T.loadTerrain(pts.map((p) => ({ ...p, lon: -101 })), "k2");
+  assert.equal(urls.length, 5);
+});
+
 // Review (13 Dec 2026): out-of-order forecast times made an exact hour be skipped
 test("model hours: out-of-order times are sorted with their samples; duplicates aren't used; gaps aren't bridged", () => {
   const H = 3600;

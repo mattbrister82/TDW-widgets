@@ -139,21 +139,43 @@ const keyHash = (k) => { let h = 5381; for (let i = 0; i < k.length; i++) h = ((
 async function loadTerrain(pts, key, base = "terrain") {
   let partial = null, held = 0;
   const name = `${base}-${keyHash(key)}`;
+  // Each complete, valid batch of 100 is also saved on its own (review of #138: with the 4th of 4
+  // batches held, the first 3 were used once and then asked for again). Kept by the batch's own
+  // coordinates, so a saved batch is only ever used for exactly those points; the next refresh asks
+  // only for the missing batches. The whole line counts as complete (and is saved as before) only
+  // when every batch is in; until then it stays incomplete, and is said so.
+  const partsPath = cachePath(`${name}-parts`);
+  const elev = (v) => { const m = num(v); return m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084); };
   const d = await withCache(name, key, 24 * 365, async () => {
+    const fm = FileManager.local();
     const chunks = [];
     for (let i = 0; i < pts.length; i += 100) chunks.push(pts.slice(i, i + 100));
-    const res = await Promise.all(chunks.map((c) => getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${c.map((p) => p.lat.toFixed(4)).join(",")}&longitude=${c.map((p) => p.lon.toFixed(4)).join(",")}`)
-      .then((j) => (j && Array.isArray(j.elevation) ? j.elevation : null), (e) => { console.log(`${name}: ${e}`); if (/budget/.test(String(e))) held++; return null; })));
+    const qs = chunks.map((c) => `latitude=${c.map((p) => p.lat.toFixed(4)).join(",")}&longitude=${c.map((p) => p.lon.toFixed(4)).join(",")}`);
+    const saved0 = readJson(fm, partsPath);
+    const saved = saved0 && saved0.key === key && saved0.parts && typeof saved0.parts === "object" ? saved0.parts : {};
+    // A saved batch: same coordinates, one valid elevation (feet) per point
+    const fromSaved = (ci) => { const b = saved[qs[ci]]; return Array.isArray(b) && b.length === chunks[ci].length && b.every((v) => Number.isFinite(v) && v >= -1510 && v <= 29530) ? b : null; };
+    const have = chunks.map((_, ci) => fromSaved(ci));
+    const res = await Promise.all(chunks.map((c, ci) => (have[ci] ? Promise.resolve(null) : getJSON(`https://api.open-meteo.com/v1/elevation?${qs[ci]}`)
+      .then((j) => (j && Array.isArray(j.elevation) ? j.elevation : null), (e) => { console.log(`${name}: ${e}`); if (/budget/.test(String(e))) held++; return null; }))));
+    // Newly complete batches saved (unless the run has finished)
+    const fresh = {};
+    res.forEach((e, ci) => { if (!have[ci] && e && e.length === chunks[ci].length && e.every((v) => elev(v) !== null)) fresh[qs[ci]] = e.map(elev); });
+    const keep = {};
+    qs.forEach((q, ci) => { if (have[ci]) keep[q] = have[ci]; else if (fresh[q]) keep[q] = fresh[q]; });
+    if (Object.keys(fresh).length && Object.keys(keep).length < chunks.length && !RUN_DONE) writeJson(fm, partsPath, { key, parts: keep });
     const out = [];
-    const elev = (v) => { const m = num(v); return m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084); };
-    res.forEach((e, ci) => chunks[ci].forEach((_, k) => out.push(e ? elev(e[k]) : null)));
+    res.forEach((e, ci) => chunks[ci].forEach((_, k) => out.push(have[ci] ? have[ci][k] : e ? elev(e[k]) : null)));
+    if (have.some(Boolean)) res.forEach((e, ci) => { if (have[ci]) res[ci] = have[ci]; });   // counted as answered below
     const failed = res.filter((e) => e === null).length;
     // A reply with the wrong number of elevations, or any it can't read: incomplete
-    const short = res.filter((e, ci) => e !== null && (e.length !== chunks[ci].length || e.some((v) => elev(v) === null))).length;
+    const short = res.filter((e, ci) => e !== null && !have[ci] && (e.length !== chunks[ci].length || e.some((v) => elev(v) === null))).length;
     if (failed || short) {
       partial = out;
       throw new Error(`${failed ? `${failed} of ${res.length} requests failed${held === failed ? " (held: per-minute budget)" : ""}` : ""}${failed && short ? "; " : ""}${short ? `${short} incomplete` : ""}`);
     }
+    // Complete: the saved batches are no longer needed (the whole line is saved by withCache)
+    if (have.some(Boolean) && !RUN_DONE) { try { if (fm.fileExists(partsPath)) fm.remove(partsPath); } catch (e) { /* stays */ } }
     return out;
   }, (a) => Array.isArray(a) && a.length === pts.length && a.every((v) => v !== null && Number.isFinite(v)), 24 * 365);
   if (base !== "terrain" && !RUN_DONE) delete SOURCES[name];   // side samples: unknown ones are counted, not listed
