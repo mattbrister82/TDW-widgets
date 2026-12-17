@@ -91,6 +91,30 @@ wait doesn't cancel the request: never say it does.
 - Never force-push to or delete `main` or `backup/pre-core`. Rollback steps: `docs/DEVELOPMENT.md`.
 - After a release, refresh the scriptable/*.js docs in the claude.ai project if one is attached.
 
+## Working with the owner (owner, 16 Dec 2026)
+- The owner works from an iPhone and iPad (no Mac) and reviews by screenshot. Write in plain words.
+- Ask with tappable choices (multiple-choice buttons) whenever an answer is needed, the recommended
+  option first. For a layout or wording change with real alternatives, show mockups of the options
+  before building.
+- Device checks: only the owner can run on a device. When a live service's behaviour is unknown,
+  write a one-off Scriptable script that shows the raw answers (status, start of the reply) and ask
+  for a screenshot; never guess a service's limits.
+- New tests must fail on the old code (check with `git stash push -- src`, or `-- tools`).
+- GitHub: use the REST API through `gh api` (`gh pr create`, `gh release list` and GraphQL may be
+  blocked). Open PRs with
+  `gh api repos/mattbrister82/TDW-widgets/pulls -f title=... -f head=<branch> -f base=main -F body=@/tmp/pr.md --jq .html_url`.
+  Commits and PR bodies end with the session's attribution lines.
+- After opening a PR: send its link (as a markdown link and the bare URL), then ask "merged?" with
+  the choices "Merged, release #N" / "Merged, don't release yet" / "Not yet" (a release PR: "Merged"
+  / "Not yet"). Re-check the merge state on GitHub before acting on the answer.
+- A release: from up-to-date `main`, branch `release/N`, set `manifest.json` to `"YYYY-MM-DD #N"` (the
+  next number), run the four checks, open the PR. After the owner merges: wait about a minute, then
+  confirm the `scripts-YYYY-MM-DD-N` tag is on the merge commit and the "Release tag" and "Check
+  widgets" workflows succeeded; then refresh the changed `scriptable/*.js` project docs.
+- Two open PRs both change `release.json`: after the first merges, merge `main` into the other branch,
+  rebuild, re-run the checks and push (no force-push).
+- One-off scripts and fixes made for a check are not committed; say when the owner can delete them.
+
 ## New widgets
 Reuse `src/core/`, add new shared parts there, add a template, a `WIDGETS` entry in
 `src/build.mjs`, the manifest entry, test cases and snapshots, and README documentation.
