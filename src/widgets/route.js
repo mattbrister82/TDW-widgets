@@ -344,6 +344,7 @@ try {
   // LAMP loaded but without a thunderstorm column: said, so no ⚡ isn't read as "no storms"
   const lampAll = guide.filter((g) => Array.isArray(g.lamp) && g.lamp.length);
   coverage.lampNoTs = lampAll.length > 0 && lampAll.every((g) => g.lamp.every((x) => x.nolp));
+  coverage.lampTsBad = lampAll.some((g) => g.lamp.some((x) => x.lpBad));
   coverage.pirep = !!pireps && !pireps.partial;
   coverage.pirepUnread = !!pireps && pireps.unread;
   coverage.pirepUnreadHz = pireps ? pireps.unreadHz || 0 : 0;

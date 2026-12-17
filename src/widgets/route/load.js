@@ -433,7 +433,13 @@ const GUIDE_UA = { "User-Agent": "TDW Widgets (Scriptable; personal use)", Accep
 // Ceiling and visibility categories (LAMP and MOS use the same ones) -> flight category
 // CIG: 1 <200 ft, 2 200-400, 3 500-900, 4 1000-1900, 5 2000-3000, 6-8 above 3000
 // VIS: 1 <1/2 mi, 2 1/2-<1, 3 1-<2, 4 2-<3, 5 3-5, 6 6, 7 >6
+// Codes outside these ranges (review of #138: cig 99 and vis 99 had read as VFR) are unsupported:
+// the hour's category is UNK, never a category guessed from an unknown code.
+const CIG_CODES = [1, 8], VIS_CODES = [1, 7];
+const inCodes = (v, [a, b]) => v !== null && Number.isInteger(v) && v >= a && v <= b;
 function catFromCodes(cig, vis) {
+  if (!inCodes(cig, CIG_CODES)) cig = null;
+  if (!inCodes(vis, VIS_CODES)) vis = null;
   const c = cig === null ? null : cig <= 2 ? "LIFR" : cig === 3 ? "IFR" : cig <= 5 ? "MVFR" : "VFR";
   const v = vis === null ? null : vis <= 2 ? "LIFR" : vis <= 4 ? "IFR" : vis === 5 ? "MVFR" : "VFR";
   if (!c || !v) return "UNK";                                      // both needed: never VFR from half the data
@@ -462,15 +468,18 @@ function mosJson(d, ids) {
     const mine = rows.filter((r) => r && typeof r === "object" && String(r.station || "").trim().toUpperCase() === id)
       .map((r) => {
         // LAMP: chance of lightning (thunderstorm) in the hour, %: LP1 (newer LAMP), else TP2/TP1 (older)
+        // A chance outside 0-100% (review of #138: 999 had been kept and drawn) is unreadable: no
+        // number, and flagged (lpBad) so the gap is said, never read as "no thunderstorms"
         const lk = ["lp1", "tp2", "tp1"].find((k) => code(r[k]) !== null);
-        return { run: t(r, "runtime"), ms: t(r, "ftime"), cig: code(r.cig), vis: code(r.vis), lp: lk ? code(r[lk]) : null, nolp: !lk };
+        const lp = lk ? code(r[lk]) : null, lpOk = lp !== null && lp >= 0 && lp <= 100;
+        return { run: t(r, "runtime"), ms: t(r, "ftime"), cig: code(r.cig), vis: code(r.vis), lp: lpOk ? lp : null, nolp: !lk, lpBad: !!lk && !lpOk };
       })
       .filter((r) => Number.isFinite(r.run) && Number.isFinite(r.ms));
     if (!mine.length) { out[id] = []; continue; }
     const run = Math.max(...mine.map((r) => r.run));
     const latest = mine.filter((r) => r.run === run);
     const nolp = latest.every((r) => r.nolp);
-    out[id] = latest.map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis), lp: r.lp, ...(nolp ? { nolp: true } : {}) })).sort((a, b) => a.ms - b.ms);
+    out[id] = latest.map((r) => ({ ms: r.ms, cat: catFromCodes(r.cig, r.vis), lp: r.lp, ...(nolp ? { nolp: true } : {}), ...(r.lpBad ? { lpBad: true } : {}) })).sort((a, b) => a.ms - b.ms);
   }
   return out;
 }

@@ -521,6 +521,15 @@ test("mosJson: runtime_utc / ftime_utc preferred; missing codes never VFR; not t
   assert.equal(MJ.mosJson([{ station: "KAMA", foo: 1 }], ["KAMA"]), null);
   assert.deepEqual([...MJ.mosJson({ data: [] }, ["KAMA"]).KAMA], []);
 });
+// Review of #138: a row with cig 99, vis 99 and lp1 999 had read as VFR with a 999 % chance.
+// Unsupported codes give UNK; an impossible chance is no number and flagged; the valid ends still work
+test("mosJson: unsupported codes are UNK, an impossible lightning chance is flagged; boundary codes kept", () => {
+  const h = (n) => `2026-12-15 0${n}:00`;
+  const d = [mrow("KAMA", h(3), h(4), 99, 99, { lp1: 999 }), mrow("KAMA", h(3), h(5), 8, 7, { lp1: 100 }),
+    mrow("KAMA", h(3), h(6), 1, 1, { lp1: 0 }), mrow("KAMA", h(3), h(7), 0, 7), mrow("KAMA", h(3), h(8), 8, 8, { lp1: -1 })];
+  const r = MJ.mosJson(d, ["KAMA"]).KAMA;
+  assert.deepEqual(r.map((x) => [x.cat, x.lp, !!x.lpBad]), [["UNK", null, true], ["VFR", 100, false], ["LIFR", 0, false], ["UNK", null, false], ["UNK", null, true]]);
+});
 test("loadMos: stations asked for together go in one request per model", async () => {
   const urls = [], files = {};
   const fmStub = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
