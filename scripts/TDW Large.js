@@ -2220,7 +2220,9 @@ function addWarningLines(stack, warnings, max, minScale = 0.75) {
 // split: another airport's report on two lines, broken after "METAR" ("⚠️ AMA est. METAR" /
 // "9:53 PM (59m, 6 nm)"), the same in TDW TAF and TDW Runway medium. Unknown distance: "dist?".
 // short (small widgets): "⚠️ AMA 10:53 PM (7m, 6 nm)" / "METAR 10:53 PM (7m)", as TDW Runway small.
-function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short = false) {
+// normal: the color when nothing needs a warning (TDW TAF passes SOFT, 82% white, for contrast on
+// the category colors: owner, 16 Dec 2026; TDW Large keeps FAINT)
+function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short = false, normal = FAINT) {
   if (!obs || !obs.time) {
     const why = missingWhy("metar");   // the service had no recent report, or couldn't be reached
     return addLine(stack, why ? `⚠️ METAR not received · ${why}` : "⚠️ No recent METAR", Font.semiboldSystemFont(size), WARN);
@@ -2237,7 +2239,7 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
   const age = ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`;
   const t = addLine(stack, short ? `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : "METAR "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`
     : `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : ""}METAR${split && other ? "\n" : " "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`,
-    Font.systemFont(size), old || other ? WARN : FAINT);
+    Font.systemFont(size), old || other ? WARN : normal);
   if (split && other) t.lineLimit = 2;
   t.minimumScaleFactor = minScale;   // small: shrinks further rather than cut off the age at the end
   return t;                          // the caller may allow a second line
@@ -2427,7 +2429,9 @@ let BEST_CAUTION = false;
 // color), each saying "Calm" and "no pref" in place of its headwind and crosswind.
 // The runway ends as a list for addGrid, every one marked calm
 const calmList = () => SITE.runways.map((r, i) => ({ ...r, _i: i, hw: 0, hwRaw: 0, xw: 0, side: "", calm: true }));
-function addGrid(w, list, maxLines = 2, noBest = false) {
+// big: one pair of ends only (TDW Runway medium at a one-runway airport): taller boxes and larger
+// text, filling the space that would otherwise sit empty (owner, 16 Dec 2026)
+function addGrid(w, list, maxLines = 2, noBest = false, big = false) {
   const bySlot = {};
   list.forEach((r) => (bySlot[r._i] = r));     // by position, so same-named runways stay separate
   const bestI = noBest ? -1 : list[0]._i;
@@ -2445,15 +2449,15 @@ function addGrid(w, list, maxLines = 2, noBest = false) {
     const line = w.addStack();
     line.layoutHorizontally();
     line.spacing = 8;
-    for (const i of pair) addRow(line, bySlot[i], i === bestI);
+    for (const i of pair) addRow(line, bySlot[i], i === bestI, big && shown.length === 1);
   });
 }
 
-function addRow(w, rwy, best) {
+function addRow(w, rwy, best, big = false) {
   const row = w.addStack();
   row.layoutHorizontally();
   row.centerAlignContent();
-  row.setPadding(5, 8, 5, 8);
+  row.setPadding(big ? 12 : 5, 8, big ? 12 : 5, 8);
   row.cornerRadius = 10;
   // Best wind alignment (not a runway approval): green ⭐ only when the inputs are reliable;
   // amber ⚠️ with backup/cached weather, approximate headings or a possible tailwind
@@ -2465,7 +2469,7 @@ function addRow(w, rwy, best) {
   // (owner, 13 Dec 2026, option B: it had been cut to "35L/R…"); the medium and large are unchanged
   const fam = typeof config !== "undefined" ? (config.runsInWidget ? config.widgetFamily : (typeof PREVIEW_SIZE !== "undefined" ? PREVIEW_SIZE : "")) : "";
   const small = fam === "small", long = String(rwyLabel(rwy)).length > 3;
-  name.font = Font.heavySystemFont(small && long ? 15 : 20);
+  name.font = Font.heavySystemFont(big ? 26 : small && long ? 15 : 20);
   name.textColor = C.white;
   name.lineLimit = 1;
   name.minimumScaleFactor = small ? 0.5 : 0.7;
@@ -2479,7 +2483,7 @@ function addRow(w, rwy, best) {
   if (rwy.calm) {                              // calm: no headwind or crosswind to give, no preference
     for (const s of ["Calm", "no pref"]) {
       const r0 = col.addStack(); r0.addSpacer();
-      const t0 = r0.addText(s); t0.font = Font.semiboldSystemFont(10); t0.textColor = C.rowText; t0.lineLimit = 1; t0.minimumScaleFactor = 0.7;
+      const t0 = r0.addText(s); t0.font = Font.semiboldSystemFont(big ? 13 : 10); t0.textColor = C.rowText; t0.lineLimit = 1; t0.minimumScaleFactor = 0.7;
     }
     return;
   }
@@ -2492,7 +2496,7 @@ function addRow(w, rwy, best) {
   const hwRow = col.addStack();
   hwRow.addSpacer();
   const hwT = hwRow.addText(hwLabel);
-  hwT.font = Font.semiboldSystemFont(10);
+  hwT.font = Font.semiboldSystemFont(big ? 13 : 10);
   hwT.textColor = tail ? C.warn : sub;
   hwT.lineLimit = 1;
   hwT.minimumScaleFactor = 0.7;
@@ -2504,7 +2508,7 @@ function addRow(w, rwy, best) {
   const xwRow = col.addStack();
   xwRow.addSpacer();
   const xwT = xwRow.addText(xwLabel);
-  xwT.font = Font.semiboldSystemFont(10);
+  xwT.font = Font.semiboldSystemFont(big ? 13 : 10);
   xwT.textColor = sub;
   xwT.lineLimit = 1;
   xwT.minimumScaleFactor = 0.7;

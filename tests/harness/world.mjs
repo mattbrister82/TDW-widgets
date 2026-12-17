@@ -106,6 +106,8 @@ export function makeWorld(nowMs, o = {}) {
   };
   const airport = (s) => ({ icaoId: s[0], faaId: s[0].replace(/^K/, ""), lat: s[1], lon: s[2], elev: Math.round(s[3] / 3.28084), magdec: "7E",
     runways: s[0] === "KLBB" ? [{ id: "17R/35L", dimension: "11500x150", surface: "C" }, { id: "08/26", dimension: "8000x150", surface: "A" }, { id: "17L/35R", dimension: "2891x75", surface: "A" }]
+      // opts.oneRunway: every other airport has one runway (two ends), as at a small field
+      : o.oneRunway ? [{ id: "04/22", dimension: "13502x200", surface: "C" }]
       : [{ id: "04/22", dimension: "13502x200", surface: "C" }, { id: "13/31", dimension: "7901x150", surface: "A" }] });
   const pireps = [
     { lat: 35.5, lon: -99.2, fltLvl: 80, obsTime: NOW - 2400, icgInt1: "MOD", rawOb: "CSM UA /OV CSM/FL080/IC MOD RIME" },

@@ -58,6 +58,8 @@ const RANCH_PICK = { "tdw-ranch-station.json": JSON.stringify({ id: 101, name: "
 export const CASES = [
   c("TDW Runway", "small", ""), c("TDW Runway", "medium", ""), c("TDW Runway", "medium", "KLBB"),
   c("TDW Runway", "medium", "F21"), c("TDW Runway", "medium", "", { suffix: "offline", world: { offline: true } }),
+  // One runway (owner, 16 Dec 2026): the two ends in taller boxes with larger text on the medium widget
+  c("TDW Runway", "medium", "KAMA", { suffix: "one-runway", world: { oneRunway: true } }),
   c("TDW Runway", "small", "NEAREST", { location: [35.2, -101.7] }),
   c("TDW TAF", "small", ""), c("TDW TAF", "medium", ""), c("TDW TAF", "large", ""), c("TDW TAF", "medium", "KLBB"),
   c("TDW TAF", "medium", "", { suffix: "offline", world: { offline: true } }),

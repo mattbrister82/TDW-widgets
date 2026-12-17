@@ -1399,17 +1399,27 @@ function footerSmall(w, ctx) {
 // complete; each still says CURRENT, CACHED, PARTIAL or UNAVAILABLE), the TFR note shorter
 function footer(w, ctx, size = 10, compact = false) {
   if (compact) {
-    const ok = srcOk(ctx.notam) && srcOk(ctx.tfr);
-    // Both current at the same minute: said once ("NOTAMs & TFRs CURRENT 10:42 PM"), so it fits one line
-    const z = clock(Date.now(), true).split(" ").pop(), tf = ctx.tfr;
-    const same = ok && ctx.notam.t && tf.t && clock(ctx.notam.t) === clock(tf.t);
-    const saved = tf.savedUsed && tf.oldest ? ` (${tf.savedUsed} TFR details saved, ≤${ageText(tf.oldest)})` : "";
-    // The time zone alone at the end ("CST", not "times CST": owner, 14 Dec 2026, so it fits one line)
-    txt(w, same ? `NOTAMs & TFRs CURRENT ${clock(tf.t)}${saved} · ${z}`
-      : `${ok ? "" : "⚠️ "}${srcText("NOTAMs", ctx.notam)} · ${srcText("TFRs", tf, true)} · ${z}`, size, "", ok ? COL.label : COL.orange, 2);
-    const n = tfrNotes(ctx, true), warnN = ctx.tfr.unmapped;
-    if (n) txt(w, `${warnN ? "⚠️ " : ""}${n}`, size, "", warnN ? COL.orange : COL.label, 1);
-    if (ctx.note) txt(w, `📍 ${ctx.note}`, size, "", COL.orange, 2);
+    const ok = srcOk(ctx.notam) && srcOk(ctx.tfr), tf = ctx.tfr;
+    const z = clock(Date.now(), true).split(" ").pop();
+    // Both NOTAMs and TFRs current and complete (owner, 16 Dec 2026, option C): one line, 10 pt, with the
+    // TFRs that can't be mapped after the time; amber with ⚠️ when any is unmapped (they hold back green),
+    // grey when there are only nationwide or far-away notices. The saved-details note is dropped (saved
+    // TFR details are reused only while the FAA list shows them unchanged)
+    if (ok) {
+      const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+      const bits = [tf.unmapped ? `${pl(tf.unmapped, "TFR")} unmapped` : "", tf.national ? `${tf.unmapped ? "" : "TFRs: "}${tf.national} nationwide` : "",
+        tf.far ? `${tf.far} far` : ""].filter(Boolean);
+      const when = ctx.notam.t && tf.t && clock(ctx.notam.t) !== clock(tf.t)
+        ? `NOTAMs ${clock(ctx.notam.t)}, TFRs ${clock(tf.t)} ${z}` : `${clock(tf.t || ctx.notam.t)} ${z}`;
+      txt(w, `${tf.unmapped ? "⚠️ " : ""}${bits.length ? "Current" : "NOTAMs & TFRs current"} ${when}${bits.length ? ` · ${bits.join(", ")}` : ""}`,
+        10, "", tf.unmapped ? COL.orange : COL.label, 2);
+    } else {
+      // Cached, partial or unavailable: each source says which, as before, and the TFR notes on their own line
+      txt(w, `⚠️ ${srcText("NOTAMs", ctx.notam)} · ${srcText("TFRs", tf, true)} · ${z}`, 10, "", COL.orange, 2);
+      const n = tfrNotes(ctx, true), warnN = tf.unmapped;
+      if (n) txt(w, `${warnN ? "⚠️ " : ""}${n}`, 10, "", warnN ? COL.orange : COL.label, 1);
+    }
+    if (ctx.note) txt(w, `📍 ${ctx.note}`, 10, "", COL.orange, 2);
     // Centered, 9 pt grey, each point starting with a capital, like the other large widgets' bottom
     // lines (owner, 16 Dec 2026); the medium and small widgets keep theirs
     const adv = w.addStack();

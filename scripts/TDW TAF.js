@@ -2157,7 +2157,9 @@ function addWarningLines(stack, warnings, max, minScale = 0.75) {
 // split: another airport's report on two lines, broken after "METAR" ("⚠️ AMA est. METAR" /
 // "9:53 PM (59m, 6 nm)"), the same in TDW TAF and TDW Runway medium. Unknown distance: "dist?".
 // short (small widgets): "⚠️ AMA 10:53 PM (7m, 6 nm)" / "METAR 10:53 PM (7m)", as TDW Runway small.
-function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short = false) {
+// normal: the color when nothing needs a warning (TDW TAF passes SOFT, 82% white, for contrast on
+// the category colors: owner, 16 Dec 2026; TDW Large keeps FAINT)
+function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short = false, normal = FAINT) {
   if (!obs || !obs.time) {
     const why = missingWhy("metar");   // the service had no recent report, or couldn't be reached
     return addLine(stack, why ? `⚠️ METAR not received · ${why}` : "⚠️ No recent METAR", Font.semiboldSystemFont(size), WARN);
@@ -2174,7 +2176,7 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
   const age = ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`;
   const t = addLine(stack, short ? `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : "METAR "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`
     : `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : ""}METAR${split && other ? "\n" : " "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`,
-    Font.systemFont(size), old || other ? WARN : FAINT);
+    Font.systemFont(size), old || other ? WARN : normal);
   if (split && other) t.lineLimit = 2;
   t.minimumScaleFactor = minScale;   // small: shrinks further rather than cut off the age at the end
   return t;                          // the caller may allow a second line
@@ -2188,7 +2190,7 @@ function addIssuedLine(stack, taf, stale) {
   const next = !stale && taf._newFrom ? ` · new ${nx}${timeText(taf._newFrom)}` : "";
   const until = !next && num(taf.validTimeTo) ? ` · to ${dayTimeText(taf.validTimeTo)}` : "";
   addLine(stack, `${stale ? "⚠️ Cached " : taf._held ? "Saved " : ""}${src}TAF ${issuedText(taf)}${next}${until} ${zoneText()}`,
-    Font.systemFont(9), stale ? WARN : FAINT);
+    Font.systemFont(9), stale ? WARN : SOFT);   // 82% white (owner, 16 Dec 2026; was 65%)
 }
 
 // Time zone the widget's times are in (the phone's), e.g. "CST"
@@ -2323,10 +2325,10 @@ function buildSmall(w, ctx) {
   if (!ctx.warnShown) {
     const until = !taf ? noTafText() : !started ? `TAF starts ${dayTimeText(taf.validTimeFrom)}`
       : taf.validTimeTo ? `Valid until ${dayTimeText(taf.validTimeTo)} ${zoneText()}` : `Issued ${issuedText(taf)}`;
-    addLine(w, until, Font.systemFont(9), taf ? FAINT : WARN);
+    addLine(w, until, Font.systemFont(9), taf ? SOFT : WARN);   // 82% white (owner, 16 Dec 2026)
   }
   w.addSpacer(1);
-  addMetarAge(w, obs, 9, 0.75, false, true);   // short wording, the same line as TDW Runway small
+  addMetarAge(w, obs, 9, 0.75, false, true, SOFT);   // short wording, the same line as TDW Runway small
   addBottomLine(w, ctx, true);
 }
 
@@ -2367,7 +2369,7 @@ function buildMedium(w, ctx) {
   if (addWarningLines(left, warnings, 2)) left.addSpacer(1);
   if (taf && !started) addLine(left, `TAF starts ${dayTimeText(taf.validTimeFrom)}`, Font.semiboldSystemFont(9), WARN);
   // A backup report's line on two lines, split after "METAR", exactly as in TDW Runway medium
-  addMetarAge(left, obs, 9, 0.75, true);
+  addMetarAge(left, obs, 9, 0.75, true, false, SOFT);
 
   // Right column: timeline with wind (4 rows, leaving room for the advisory)
   const right = body.addStack();
