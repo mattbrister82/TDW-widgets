@@ -1559,7 +1559,9 @@ const calmPairs = () => {
   for (let i = 0; i + 1 < SITE.runways.length; i += 2) out.push({ id: `${SITE.runways[i].id}/${SITE.runways[i + 1].id}`, surf: SITE.runways[i].surf, calm: true });
   return out.sort(pavedFirst);
 };
-function addGrid(w, list, maxLines = 2, noBest = false) {
+// big: one pair of ends only (TDW Runway medium at a one-runway airport): taller boxes and larger
+// text, filling the space that would otherwise sit empty (owner, 16 Dec 2026)
+function addGrid(w, list, maxLines = 2, noBest = false, big = false) {
   const bySlot = {};
   list.forEach((r) => (bySlot[r._i] = r));     // by position, so same-named runways stay separate
   const bestI = noBest ? -1 : list[0]._i;
@@ -1577,15 +1579,15 @@ function addGrid(w, list, maxLines = 2, noBest = false) {
     const line = w.addStack();
     line.layoutHorizontally();
     line.spacing = 8;
-    for (const i of pair) addRow(line, bySlot[i], i === bestI);
+    for (const i of pair) addRow(line, bySlot[i], i === bestI, big && shown.length === 1);
   });
 }
 
-function addRow(w, rwy, best) {
+function addRow(w, rwy, best, big = false) {
   const row = w.addStack();
   row.layoutHorizontally();
   row.centerAlignContent();
-  row.setPadding(5, 8, 5, 8);
+  row.setPadding(big ? 12 : 5, 8, big ? 12 : 5, 8);
   row.cornerRadius = 10;
   // Best wind alignment (not a runway approval): green ⭐ only when the inputs are reliable;
   // amber ⚠️ with backup/cached weather, approximate headings or a possible tailwind
@@ -1597,7 +1599,7 @@ function addRow(w, rwy, best) {
   // (owner, 13 Dec 2026, option B: it had been cut to "35L/R…"); the medium and large are unchanged
   const fam = typeof config !== "undefined" ? (config.runsInWidget ? config.widgetFamily : (typeof PREVIEW_SIZE !== "undefined" ? PREVIEW_SIZE : "")) : "";
   const small = fam === "small", long = String(rwyLabel(rwy)).length > 3;
-  name.font = Font.heavySystemFont(small && long ? 15 : 20);
+  name.font = Font.heavySystemFont(big ? 26 : small && long ? 15 : 20);
   name.textColor = C.white;
   name.lineLimit = 1;
   name.minimumScaleFactor = small ? 0.5 : 0.7;
@@ -1611,7 +1613,7 @@ function addRow(w, rwy, best) {
   if (rwy.calm) {                              // calm: no headwind or crosswind to give, no preference
     for (const s of ["Calm", "no pref"]) {
       const r0 = col.addStack(); r0.addSpacer();
-      const t0 = r0.addText(s); t0.font = Font.semiboldSystemFont(10); t0.textColor = C.rowText; t0.lineLimit = 1; t0.minimumScaleFactor = 0.7;
+      const t0 = r0.addText(s); t0.font = Font.semiboldSystemFont(big ? 13 : 10); t0.textColor = C.rowText; t0.lineLimit = 1; t0.minimumScaleFactor = 0.7;
     }
     return;
   }
@@ -1624,7 +1626,7 @@ function addRow(w, rwy, best) {
   const hwRow = col.addStack();
   hwRow.addSpacer();
   const hwT = hwRow.addText(hwLabel);
-  hwT.font = Font.semiboldSystemFont(10);
+  hwT.font = Font.semiboldSystemFont(big ? 13 : 10);
   hwT.textColor = tail ? C.warn : sub;
   hwT.lineLimit = 1;
   hwT.minimumScaleFactor = 0.7;
@@ -1636,7 +1638,7 @@ function addRow(w, rwy, best) {
   const xwRow = col.addStack();
   xwRow.addSpacer();
   const xwT = xwRow.addText(xwLabel);
-  xwT.font = Font.semiboldSystemFont(10);
+  xwT.font = Font.semiboldSystemFont(big ? 13 : 10);
   xwT.textColor = sub;
   xwT.lineLimit = 1;
   xwT.minimumScaleFactor = 0.7;
@@ -1693,7 +1695,7 @@ function buildWidget(metar, stale, newer = null) {
       const t = w.addText("Calm · no wind preference");
       t.font = Font.semiboldSystemFont(12); t.textColor = C.white; t.lineLimit = 1; t.minimumScaleFactor = 0.8;
       w.addSpacer(4);
-      addGrid(w, calmList(), 2, true);
+      addGrid(w, calmList(), 2, true, true);
     } else {
       const ps = calmPairs();
       addRow(w, ps[0], false);
@@ -1714,7 +1716,7 @@ function buildWidget(metar, stale, newer = null) {
     s.lineLimit = 1;
     s.minimumScaleFactor = 0.7;
   } else if (widgetSize() === "medium") {
-    addGrid(w, list);
+    addGrid(w, list, 2, false, true);   // one runway: taller boxes (owner, 16 Dec 2026)
   } else {
     addRow(w, list[0], true);
     w.addSpacer(reasons.length ? 4 : 6);

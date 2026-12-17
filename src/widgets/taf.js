@@ -158,10 +158,10 @@ function buildSmall(w, ctx) {
   if (!ctx.warnShown) {
     const until = !taf ? noTafText() : !started ? `TAF starts ${dayTimeText(taf.validTimeFrom)}`
       : taf.validTimeTo ? `Valid until ${dayTimeText(taf.validTimeTo)} ${zoneText()}` : `Issued ${issuedText(taf)}`;
-    addLine(w, until, Font.systemFont(9), taf ? FAINT : WARN);
+    addLine(w, until, Font.systemFont(9), taf ? SOFT : WARN);   // 82% white (owner, 16 Dec 2026)
   }
   w.addSpacer(1);
-  addMetarAge(w, obs, 9, 0.75, false, true);   // short wording, the same line as TDW Runway small
+  addMetarAge(w, obs, 9, 0.75, false, true, SOFT);   // short wording, the same line as TDW Runway small
   addBottomLine(w, ctx, true);
 }
 
@@ -202,7 +202,7 @@ function buildMedium(w, ctx) {
   if (addWarningLines(left, warnings, 2)) left.addSpacer(1);
   if (taf && !started) addLine(left, `TAF starts ${dayTimeText(taf.validTimeFrom)}`, Font.semiboldSystemFont(9), WARN);
   // A backup report's line on two lines, split after "METAR", exactly as in TDW Runway medium
-  addMetarAge(left, obs, 9, 0.75, true);
+  addMetarAge(left, obs, 9, 0.75, true, false, SOFT);
 
   // Right column: timeline with wind (4 rows, leaving room for the advisory)
   const right = body.addStack();

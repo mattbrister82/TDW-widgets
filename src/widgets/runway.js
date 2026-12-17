@@ -271,7 +271,7 @@ function buildWidget(metar, stale, newer = null) {
       const t = w.addText("Calm · no wind preference");
       t.font = Font.semiboldSystemFont(12); t.textColor = C.white; t.lineLimit = 1; t.minimumScaleFactor = 0.8;
       w.addSpacer(4);
-      addGrid(w, calmList(), 2, true);
+      addGrid(w, calmList(), 2, true, true);
     } else {
       const ps = calmPairs();
       addRow(w, ps[0], false);
@@ -292,7 +292,7 @@ function buildWidget(metar, stale, newer = null) {
     s.lineLimit = 1;
     s.minimumScaleFactor = 0.7;
   } else if (widgetSize() === "medium") {
-    addGrid(w, list);
+    addGrid(w, list, 2, false, true);   // one runway: taller boxes (owner, 16 Dec 2026)
   } else {
     addRow(w, list[0], true);
     w.addSpacer(reasons.length ? 4 : 6);

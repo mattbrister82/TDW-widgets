@@ -56,7 +56,7 @@ case notam-large-default-mil-wording: TDW NOTAM, large, Parameter "", at 2026-12
   <spacer 4>
   <spacer>
   "+1 other NOTAM (reference)"  {systemFont 10; #94A3B8; lines 1}
-  "⚠️ NOTAMs CURRENT 8:00 PM · TFRs PARTIAL (2 unread) 8:00 PM · CST"  {systemFont 9; #FBBF77; lines 2}
+  "⚠️ NOTAMs CURRENT 8:00 PM · TFRs PARTIAL (2 unread) 8:00 PM · CST"  {systemFont 10; #FBBF77; lines 2}
   [stack]
     <spacer>
     "Advisory only · Airport area, not a route · Full briefing required"  {systemFont 9; #94A3B8; lines 1}
