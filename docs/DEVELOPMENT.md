@@ -74,7 +74,7 @@ Full form (changes to shared code, behaviour changes, releases):
   Claude can't change repository settings or delete branches on GitHub from its sessions.
 - A release is a commit that changes `manifest.json`'s version (`YYYY-MM-DD #N`). Bump it only when
   a generated script's output changes, every check passes and the owner approves. The build writes
-  `release.json` to match. When the owner merges it, the "Release tag" job checks the commit
+  `release.json` to match. Once it's merged (by the owner, or by Claude after the owner approves it in the chat), the "Release tag" job checks the commit
   (`--check`, `release.json`'s version, the unit tests and the simulated runs, on that exact commit) and tags it `scripts-YYYY-MM-DD-N` ("2026-12-10 #102" →
   `scripts-2026-12-10-102`). A tag is never moved; a tag that already exists on another commit stops
   the job. The phone gets the release when Update TDW Widgets is run.
@@ -137,8 +137,8 @@ Full form (changes to shared code, behaviour changes, releases):
 Settings → Branches (or Rules → Rulesets) → add a rule for `main`:
 - Require status checks to pass: "check" (the "Check widgets" workflow)
 - Block force pushes; restrict deletions
-- Optional: require a pull request before merging (every change, even a one-line fix, then waits
-  for the owner to merge on GitHub)
+- Optional: require a pull request before merging (every change, even a one-line fix, then goes
+  through a PR that the owner approves; Claude merges it after the owner approves in the chat)
 
 A second rule for `backup/pre-core`: block force pushes, restrict deletions.
 

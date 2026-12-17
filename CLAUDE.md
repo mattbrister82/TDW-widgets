@@ -81,11 +81,11 @@ wait doesn't cancel the request: never say it does.
 ## Git and releases
 - Substantial changes go on a branch with a pull request (open it with
   `gh api repos/mattbrister82/TDW-widgets/pulls -f title=... -f head=<branch> -f base=main -f body=...`);
-  the owner merges on GitHub after approval. Small fixes only with the owner's go-ahead.
+  merged only when the owner says so (see "Merging" below). Small fixes only with the owner's go-ahead.
   Focused commits with clear messages.
 - Bump `manifest.json`'s version only when a generated script's output changes, all checks pass
   and the owner approves the release. Never publish without approval. The build then rewrites
-  `release.json` (each script's size and SHA-256); after the owner merges, the "Release tag" job
+  `release.json` (each script's size and SHA-256); once the release PR is merged, the "Release tag" job
   tags that commit `scripts-YYYY-MM-DD-N`, and Update TDW Widgets installs only from such a tag.
   Never create, move or delete a `scripts-*` tag by hand.
 - Never force-push to or delete `main` or `backup/pre-core`. Rollback steps: `docs/DEVELOPMENT.md`.
@@ -104,11 +104,17 @@ wait doesn't cancel the request: never say it does.
   blocked). Open PRs with
   `gh api repos/mattbrister82/TDW-widgets/pulls -f title=... -f head=<branch> -f base=main -F body=@/tmp/pr.md --jq .html_url`.
   Commits and PR bodies end with the session's attribution lines.
-- After opening a PR: send its link (as a markdown link and the bare URL), then ask "merged?" with
-  the choices "Merged, release #N" / "Merged, don't release yet" / "Not yet" (a release PR: "Merged"
-  / "Not yet"). Re-check the merge state on GitHub before acting on the answer.
+- Merging (owner, 17 Dec 2026): Claude merges, but only after the owner taps to approve that PR in
+  the chat; never on Claude's own judgement, and an approval covers that one PR only. After opening
+  a PR: send its link (as a markdown link and the bare URL), then ask with the choices "Merge it,
+  release #N" / "Merge it, don't release yet" / "Not yet" (a release PR: "Merge it" / "Not yet").
+  Before merging: confirm the PR is still open, its head is the commit that was checked, and the
+  "Check widgets" run on that commit succeeded; then merge with
+  `gh api -X PUT repos/mattbrister82/TDW-widgets/pulls/<n>/merge -f merge_method=merge -f sha=<head sha>`.
+  If GitHub refuses (checks failing, ruleset, conflict), report why and don't work around it.
+  The owner may still merge on GitHub; re-check the merge state before acting either way.
 - A release: from up-to-date `main`, branch `release/N`, set `manifest.json` to `"YYYY-MM-DD #N"` (the
-  next number), run the four checks, open the PR. After the owner merges: wait about a minute, then
+  next number), run the four checks, open the PR, and merge it once the owner approves. Then wait about a minute and
   confirm the `scripts-YYYY-MM-DD-N` tag is on the merge commit and the "Release tag" and "Check
   widgets" workflows succeeded; then refresh the changed `scriptable/*.js` project docs.
 - Two open PRs both change `release.json`: after the first merges, merge `main` into the other branch,
