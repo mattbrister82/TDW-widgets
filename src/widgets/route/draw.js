@@ -428,7 +428,7 @@ function buildRoute(ctx) {
   // data credit (owner, 13 Dec 2026, option B), so the row budget leaves room for it
   const iemNote = IEM_LIMIT ? `⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after ${clockText(IEM_LIMIT.until)}. ` : "";
   const omNote = OM_LIMIT ? `⚠️ Open-Meteo limit reached${omKind(OM_LIMIT.reason) ? ` (${omKind(OM_LIMIT.reason)})` : ""}: asked again after ${clockText(OM_LIMIT.until)}. ` : "";
-  const srcNote = sourceNote(SOURCES, SOURCE_AGE);
+  const srcNote = sourceNote(SOURCES, SOURCE_AGE, SOURCE_WHY);
   const problems = `${omNote}${iemNote}${srcNote}`.trim();
   // Fit: the highest priorities first (the order lines were added breaks ties), drawn in screen order
   const budget = (gaps) => (gaps ? ROUTE_ROWS - 2 : ROUTE_ROWS) - (problems ? 1 : 0);
@@ -476,12 +476,16 @@ function routeError(msg) {
 // (several MOS or TAF requests): partly saved copy, partly missing, said once.
 // "reused" (a recent saved guidance run or airport position, by design) isn't a warning; the data
 // credit says guidance runs are reused. ages: name -> ms; the oldest saved copy is said.
-function sourceNote(sources, ages = {}) {
+// why: name -> the reason a download failed (said after the source that didn't load, when known)
+function sourceNote(sources, ages = {}, why = {}) {
   const src = Object.entries(sources).filter(([, v]) => v !== "live" && v !== "reused");
   const NAMES = { stations: "METAR/TAF", cwa: "CWA", pirep: "PIREP", gairmet: "G-AIRMET", sigmet: "SIGMET", metar: "METAR", taf: "TAF", terrain: "terrain", model: "model", lamp: "LAMP", mos: "GFS MOS", nws: "NWS" };
   const grp = (st) => [...new Set(src.filter(([, v]) => v === st).map(([k]) => NAMES[k.replace(/-.*$/, "")] || k))];
   const cached = grp("cached"), failed = grp("failed"), both = cached.filter((n) => failed.includes(n)), time = grp("time").filter((n) => !failed.includes(n));
-  const onlyC = cached.filter((n) => !both.includes(n)), onlyF = failed.filter((n) => !both.includes(n));
+  const onlyC = cached.filter((n) => !both.includes(n));
+  // Each source that didn't load, with why when known: "model (timed out)"
+  const whyOf = (n) => [...new Set(src.filter(([k, v]) => v === "failed" && (NAMES[k.replace(/-.*$/, "")] || k) === n).map(([k]) => why[k]).filter(Boolean))].join(", ");
+  const onlyF = failed.filter((n) => !both.includes(n)).map((n) => (whyOf(n) ? `${n} (${whyOf(n)})` : n));
   const oldest = Math.max(0, ...src.filter(([, v]) => v === "cached").map(([k]) => Number(ages[k]) || 0));
   const ageTxt = oldest >= 3600000 ? ` (up to ${Math.round(oldest / 3600000)} h old)` : oldest >= 60000 ? ` (up to ${Math.round(oldest / 60000)} min old)` : "";
   return src.length ? `⚠️ ${[onlyC.length ? `saved copy${ageTxt}: ${onlyC.join(", ")}` : "",
