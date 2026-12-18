@@ -55,6 +55,70 @@ test("partial NOTAM download: unreadable live dates keep the saved copy's timing
   assert.match(N.timeText(items[0]), /^dates unclear now · cached 2 h old: until /);
 });
 
+// Review of #149 (Dec 2026): a COMPLETE download whose record for a saved NOTAM had an unreadable end
+// date overwrote the saved end date and showed no cached timing. Now: the live record is shown with
+// its dates unclear and the last usable timing labelled cached with its age; that timing is carried
+// through further unreadable refreshes while no older than MAX_CACHE_HOURS (12 h); a valid live
+// update replaces it. The download stays "current" (all pages read).
+test("complete NOTAM download with unreadable dates: last usable timing kept across refreshes, then replaced", async () => {
+  const H = 3600000, T0 = Date.parse("2026-12-12T18:00:00Z"), files = {};
+  let now = T0, answer = null;
+  const Clock = class extends Date { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return now; } };
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files,
+    readString: (p) => files[p], writeString: (p, v) => { files[p] = v; } };
+  const rec = (start, end, tx = 1) => ({ icaoId: "KTDW", facilityDesignator: "TDW", notamNumber: "12/001", transactionID: tx, status: "Active",
+    startDate: start, endDate: end, traditionalMessageFrom4thWord: "RWY 17/35 CLSD" });
+  const N = loadCore(["core/airport-lookup.js", `${W}/settings.js`, `${W}/notams.js`, `${W}/text.js`, `${W}/status.js`],
+    ["fetchNotams", "notamItems", "timeText"],
+    { FileManager: { local: () => fm, iCloud: () => { throw new Error("off"); } }, DateFormatter, Date: Clock,
+      args: { widgetParameter: "" }, config: {} },
+    { searchNotams: async () => answer });
+  const run = async () => { const r = await N.fetchNotams({ id: "KTDW" }); return { r, items: N.notamItems(r.list, now) }; };
+  files["/d/notam-KTDW.json"] = JSON.stringify({ v: 2, station: "KTDW", t: T0 - 2 * H, complete: true, total: 1,
+    list: [rec("12/12/2026 1200", "12/13/2026 2300")] });
+  // 1. Complete answer, garbled end date: current, the live text, the saved timing labelled cached (2 h old)
+  answer = { list: [rec("12/12/2026 1200", "garbled", 2)], complete: true, total: 1, why: "" };
+  let { r, items } = await run();
+  assert.equal(r.state, "current");
+  assert.equal(items.length, 1);
+  assert.equal(items[0].badDates, true);
+  assert.equal(items[0].text, "RWY 17/35 closed");
+  assert.match(N.timeText(items[0]), /^dates unclear now · cached 2 h old: until /);
+  assert.equal(items[0].cachedTiming.end, Date.parse("2026-12-13T23:00:00Z"));
+  // 2. One hour later, garbled again: the same timing, still dated from when it was last readable (3 h)
+  now = T0 + H;
+  ({ r, items } = await run());
+  assert.equal(r.state, "current");
+  assert.match(N.timeText(items[0]), /^dates unclear now · cached 3 h old: until /);
+  assert.equal(items[0].cachedTiming.end, Date.parse("2026-12-13T23:00:00Z"));
+  // ... and offline right after, the saved copy still carries it
+  const saved = JSON.parse(files["/d/notam-KTDW.json"]);
+  assert.equal(saved.list[0].endDate, "garbled");
+  assert.equal(saved.list[0]._cachedTiming.endDate, "12/13/2026 2300");
+  const live = answer;
+  answer = null;                                            // no answer: the saved copy (state "cached")
+  ({ r, items } = await run());
+  assert.equal(r.state, "cached");
+  assert.match(N.timeText(items[0]), /^dates unclear now · cached 3 h old: until /);
+  answer = live;
+  // 3. Past MAX_CACHE_HOURS since the timing was readable: no longer shown as cached timing
+  now = T0 + 11 * H;
+  ({ items } = await run());
+  assert.equal(items[0].badDates, true);
+  assert.equal(items[0].cachedTiming, null);
+  assert.match(N.timeText(items[0]), /^dates unclear: see NOTAM/);
+  // 4. A valid update replaces any cached timing (new end date, nothing cached kept with it)
+  files["/d/notam-KTDW.json"] = JSON.stringify({ v: 2, station: "KTDW", t: T0, complete: true, total: 1,
+    list: [rec("12/12/2026 1200", "garbled", 2)].map((n) => ({ ...n, _cachedTiming: { startDate: "12/12/2026 1200", endDate: "12/13/2026 2300", t: T0 - 2 * H } })) });
+  now = T0 + H;
+  answer = { list: [rec("12/12/2026 1200", "12/14/2026 0600", 3)], complete: true, total: 1, why: "" };
+  ({ r, items } = await run());
+  assert.equal(items[0].badDates, false);
+  assert.equal(items[0].cachedTiming, null);
+  assert.equal(items[0].end, Date.parse("2026-12-14T06:00:00Z"));
+  assert.equal(JSON.parse(files["/d/notam-KTDW.json"]).list[0]._cachedTiming, undefined);
+});
+
 // iPad check (13 Dec 2026, KCOS): a Peterson SFB taxiway NOTAM was headed "RUNWAY CLOSED". A
 // runway named only as the end of a closed taxiway segment is a taxiway closure; a runway closed in
 // its own sentence still counts as a runway closure.

@@ -194,12 +194,13 @@ function feelsLike(r) {
 }
 const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 const compass = (d) => COMPASS[Math.round((((d % 360) + 360) % 360) / 22.5) % 16];
-// "N 3 mph", "Calm", "—"; gust added when it's above the wind ("G 12")
+// "N 3 mph", "Calm", "—"; gust added when it's above the wind: "G 12" (small), or with gust = "long"
+// "· Gust 12" (medium: owner's review of #149, Dec 2026, "0 mph G 2" was unclear); false: no gust
 function windText(r, withGust = true) {
   if (r.wspd === null) return "—";
   if (Math.round(r.wspd) === 0 && !(r.gust > 0)) return "Calm";
   const dir = r.wdir === null || Math.round(r.wspd) === 0 ? "" : `${compass(r.wdir)} `;
-  const g = withGust && r.gust !== null && Math.round(r.gust) > Math.round(r.wspd) ? ` G ${Math.round(r.gust)}` : "";
+  const g = withGust && r.gust !== null && Math.round(r.gust) > Math.round(r.wspd) ? `${withGust === "long" ? " · Gust " : " G "}${Math.round(r.gust)}` : "";
   return `${dir}${Math.round(r.wspd)} mph${g}`;
 }
 const deg = (v) => (v === null ? "—" : `${Math.round(v)}°`.replace("-", "−"));
@@ -261,7 +262,12 @@ async function getReading() {
   const c = await wl(`current/${station.id}`, key, secret);
   const live = c.data ? readingFrom(c.data) : null;
   if (usable(live)) {
-    writeJson(savedFile(station.id), { v: SAVED_V, station, reading: live, t: Date.now() });
+    // Saved only when it's at least as new as the station's saved reading (review of #149, Dec 2026):
+    // a slower request (another widget, or the app) carrying an older observation never replaces a newer
+    // one. Compared by the readings' own validated times; an equal time replaces it (the same observation).
+    // A saved copy that fails its checks (old version, too old, bad times) is always replaced.
+    const prev = readJson(savedFile(station.id));
+    if (!(savedOk(prev) && num(prev.reading.ts) > num(live.ts))) writeJson(savedFile(station.id), { v: SAVED_V, station, reading: live, t: Date.now() });
     return { station, reading: live, saved: false, hilo: hiLo(station.id, live) };
   }
   const why = c.fail ? FAIL_TEXT[c.fail] : "WeatherLink returned no current reading for this station";
@@ -387,7 +393,7 @@ function buildMedium(w, res) {
   // and pressure
   const top = right.addStack();
   top.spacing = 4;
-  tile(top, "Wind", windText(r), r.wavg10 !== null ? `10-min avg ${Math.round(r.wavg10)} mph` : null, RC.text, true);
+  tile(top, "Wind", windText(r, "long"), r.wavg10 !== null ? `10-min avg ${Math.round(r.wavg10)} mph` : null, RC.text, true);
   const hl = res.hilo;
   tile(top, "Today hi / lo", hl ? `${deg(hl.hi)} / ${deg(hl.lo)}` : "—",
     hl ? (sinceMidnightMin(hl.first) > 60 ? `since ${timeText(hl.first)}` : `${hl.n} reading${hl.n > 1 ? "s" : ""}`) : "no reading today", RC.text, true);
@@ -396,7 +402,8 @@ function buildMedium(w, res) {
   // Each bottom tile has a second line, so the three are the same height, and the rate's unit sits
   // on it so the number is drawn at full size (owner, 14 Dec 2026)
   const r2 = (v) => (v === null ? "—" : v.toFixed(2));
-  if (r.rain24 !== null) tile(row, "Rain 24 h", inch(r.rain24), `today ${r2(r.rainDay)}`, RC.text, true);
+  // "Today 0.00 in" (owner's review of #149, Dec 2026: "today 0.00" had no unit); not reported: "Today —"
+  if (r.rain24 !== null) tile(row, "Rain 24 h", inch(r.rain24), `Today ${inch(r.rainDay)}`, RC.text, true);
   else tile(row, "Rain today", inch(r.rainDay), r.rainMonth !== null ? `month ${r2(r.rainMonth)}` : "in", RC.text, true);
   tile(row, "Rain rate", r2(r.rainRate), "in/h", r.rainRate ? RC.warn : RC.text, true);
   const tr = trendText(r.barTrend);

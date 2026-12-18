@@ -66,3 +66,56 @@ test("saved readings: a copy from before per-value times is refused; a current o
   assert.equal(R.savedOk({ v: 2, reading: { ...good.reading, ts: NOW + 86400 } }, NOW), false);   // dated ahead
   assert.equal(R.savedOk(good, NOW + 25 * 3600), false);                                           // over 24 h old
 });
+
+// Review of #149 (Dec 2026): any usable live answer replaced the station's saved reading, so a slower
+// request carrying an older observation could replace a newer one used offline. Now the saved reading
+// is replaced only by one at least as new (same time: replaced, the same observation).
+test("saved reading: an older answer arriving late never replaces a newer saved one", async () => {
+  const files = {}, MS = NOW * 1000;
+  const fmS = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files,
+    readString: (p) => files[p], writeString: (p, v) => { files[p] = v; } };
+  class Clock extends Date { constructor(...a) { if (a.length) super(...a); else super(MS); } static now() { return MS; } }
+  let answer = null;
+  const G = loadCore([{ file: "widgets/ranch.js", from: "// ---------- Settings ----------", to: "// ---------- Widget ----------" }],
+    ["getReading"],
+    { Color: class { constructor(h, a) { this.hex = h; this.a = a; } static white() { return new this("#FFFFFF"); } },
+      config: { runsInWidget: true }, FileManager: { local: () => fmS }, Date: Clock,
+      Keychain: { contains: () => true, get: () => "k" }, args: { widgetParameter: "" } },
+    { wl: async () => answer });
+  files["/d/tdw-ranch-station.json"] = JSON.stringify({ id: 7, name: "Brister Creek Ranch", place: "" });
+  const obs = (ts, temp) => ({ data: { sensors: [{ data: [{ ts, temp, wind_speed_last: 3, wind_dir_last: 180 }] }] } });
+  const savedTs = () => JSON.parse(files["/d/tdw-ranch-7.json"]).reading.ts;
+  answer = obs(NOW - 60, 46);                               // the newer observation, saved
+  assert.equal((await G.getReading()).reading.ts, NOW - 60);
+  assert.equal(savedTs(), NOW - 60);
+  answer = obs(NOW - 900, 44);                              // an older one arriving late: shown live, not saved
+  const late = await G.getReading();
+  assert.equal(late.saved, false);
+  assert.equal(late.reading.ts, NOW - 900);
+  assert.equal(savedTs(), NOW - 60);
+  answer = { fail: "net" };                                 // offline: the newer saved reading
+  const off = await G.getReading();
+  assert.equal(off.saved, true);
+  assert.equal(off.reading.ts, NOW - 60);
+  assert.equal(off.reading.temp, 46);
+  answer = obs(NOW - 60, 47);                               // the same time again: replaces it
+  await G.getReading();
+  assert.equal(JSON.parse(files["/d/tdw-ranch-7.json"]).reading.temp, 47);
+});
+
+// Owner's review of #149 (Dec 2026): the medium widget's "0 mph G 2" now reads "0 mph · Gust 2"; the
+// small widget keeps the short "G" form; the large widget shows the gust in its own tile
+test("wind wording: medium spells out the gust, small keeps G, missing data stays a dash", () => {
+  const W = loadCore([{ file: "widgets/ranch.js", from: "const num =", to: "const fm =" },
+    { file: "widgets/ranch.js", from: "const COMPASS", to: "const deg =" }], ["windText"], {});
+  const w = (wspd, gust, wdir = null) => ({ wspd, gust, wdir });
+  assert.equal(W.windText(w(0, 2), "long"), "0 mph · Gust 2");
+  assert.equal(W.windText(w(0, 2)), "0 mph G 2");
+  assert.equal(W.windText(w(12, 25, 200), "long"), "SSW 12 mph · Gust 25");
+  assert.equal(W.windText(w(99, 105, 290), "long"), "WNW 99 mph · Gust 105");
+  assert.equal(W.windText(w(3, null, 0), "long"), "N 3 mph");
+  assert.equal(W.windText(w(3, 3, 0), "long"), "N 3 mph");               // gust not above the wind: not shown
+  assert.equal(W.windText(w(0, 0), "long"), "Calm");
+  assert.equal(W.windText(w(null, 9), "long"), "—");
+  assert.equal(W.windText(w(12, 25, 200), false), "SSW 12 mph");
+});

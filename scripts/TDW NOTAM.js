@@ -714,6 +714,9 @@ const wellFormed = (r) => { const str = (v) => typeof v === "string" && v.trim()
     (str(r.traditionalMessageFrom4thWord) || str(r.traditionalMessage)); };
 const isInt = (v) => Number.isInteger(v) && v >= 0;
 // Start and end both readable, and the end after the start
+// A cached timing still usable: readable dates, saved no more than MAX_CACHE_HOURS ago (never in the future)
+const timingEligible = (ct, nowMs) => { const a = ct ? nowMs - num(ct.t) : NaN;
+  return !!ct && typeof ct === "object" && datesUsable(ct) && a >= 0 && a <= MAX_CACHE_HOURS * 3600000; };
 const datesUsable = (r) => { const a = notamTime(r && r.startDate), b = notamTime(r && r.endDate); return Number.isFinite(a) && !Number.isNaN(b) && b > a; };
 
 // NOTAM state: "current" (complete download), "incomplete" (some pages missing),
@@ -729,23 +732,36 @@ async function fetchNotams(ap) {
       c.list.every(wellFormed) && (!Number.isInteger(c.total) || c.total === c.list.length) &&
       age >= 0 && age <= MAX_CACHE_HOURS * 3600000 ? c : null;
   };
+  // A live record whose dates can't be read (review, Dec 2026): the last usable timing for the same
+  // NOTAM is kept with it, labelled as cached; the live record itself (its text) is still shown. That
+  // timing is the saved copy's own dates when usable, else the timing the saved copy already carried
+  // from an earlier refresh with unreadable dates, while that timing is no older than MAX_CACHE_HOURS.
+  // Applied to complete and partial downloads alike: a complete download (every page read) says
+  // nothing about whether each record's dates can be read (review of #149, Dec 2026: a complete
+  // answer with a garbled end date had overwritten the saved end date). A live record with usable
+  // dates always replaces the cached timing.
+  const keepTiming = (list, c) => (c ? list.map((n) => {
+    if (!wellFormed(n) || datesUsable(n)) return n;
+    const old = c.list.find((o) => notamId(o) === notamId(n));
+    const ct = !old ? null : datesUsable(old) ? { startDate: old.startDate, endDate: old.endDate, t: c.t }
+      : timingEligible(old._cachedTiming, Date.now()) ? old._cachedTiming : null;
+    return ct ? { ...n, _cachedTiming: { startDate: ct.startDate, endDate: ct.endDate, t: num(ct.t) } } : n;
+  }) : list);
   try {
     const r = await searchNotams(ID);
     const t = Date.now();
-    if (r.complete) { writeJson(fm, cache, { v: CACHE_SCHEMA, station: ID, t, list: r.list, total: r.list.length, complete: true }); return { state: "current", list: r.list, t }; }
+    if (r.complete) {
+      const list = keepTiming(r.list, saved());   // the saved copy is read before it is replaced
+      writeJson(fm, cache, { v: CACHE_SCHEMA, station: ID, t, list, total: list.length, complete: true });
+      return { state: "current", list, t };
+    }
     // Partial: never replaces a complete saved copy. Restrictions from that copy (up to
     // MAX_CACHE_HOURS old) that the partial download didn't reach are added, marked "cached".
     const c = saved();
     // Only well-formed live records count as "already have": a malformed one can't hide a saved restriction
     const have = new Set(r.list.filter(wellFormed).map(notamId));
     const extra = c ? c.list.filter((n) => !have.has(notamId(n))).map((n) => ({ ...n, _cached: c.t })) : [];
-    // A live record whose dates can't be read (review, Dec 2026): the saved copy's usable timing for
-    // the same NOTAM is kept with it, labelled as cached; the live record itself is still shown
-    const live = c ? r.list.map((n) => {
-      if (!wellFormed(n) || datesUsable(n)) return n;
-      const old = c.list.find((o) => notamId(o) === notamId(n) && datesUsable(o));
-      return old ? { ...n, _cachedTiming: { startDate: old.startDate, endDate: old.endDate, t: c.t } } : n;
-    }) : r.list;
+    const live = keepTiming(r.list, c);
     return { state: "incomplete", list: [...live, ...extra], t, got: r.list.length, total: r.total, why: r.why,
       cachedT: extra.length ? c.t : null, cachedN: extra.length };
   } catch (e) {
@@ -886,7 +902,7 @@ function notamItems(list, now) {
     items.push({ ...c, sev: badDates && c.sev === "info" ? "orange" : c.sev, text: plain(n) || `Unreadable NOTAM ${n.notamNumber || ""}: see briefing`.trim(), start: badDates ? now : start,
       end: badDates ? NaN : end, endEst, estPassed: !badDates && endEst && end <= now, badDates, daily,
       active: badDates || start <= now, unverified: statusOdd || !wellFormed(n), id: n.notamNumber, cached: n._cached ? num(n._cached) || true : false,
-      cachedTiming: badDates && n._cachedTiming && datesUsable(n._cachedTiming) ? { start: notamTime(n._cachedTiming.startDate), end: notamTime(n._cachedTiming.endDate),
+      cachedTiming: badDates && timingEligible(n._cachedTiming, now) ? { start: notamTime(n._cachedTiming.startDate), end: notamTime(n._cachedTiming.endDate),
         endEst: /EST/i.test(String(n._cachedTiming.endDate || "")), t: num(n._cachedTiming.t) } : null });
   }
   return items;

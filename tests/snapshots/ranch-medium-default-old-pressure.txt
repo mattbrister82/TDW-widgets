@@ -17,7 +17,7 @@ case ranch-medium-default-old-pressure: TDW Ranch, medium, Parameter "", at 2026
             "Wind"  {systemFont 9; #94A3B8; lines 1}
             <spacer>
           [stack]
-            "N 3 mph G 9"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+            "N 3 mph · Gust 9"  {semiboldSystemFont 13; #E2E8F0; lines 1}
             <spacer>
           [stack]
             "10-min avg 3 mph"  {systemFont 9; #94A3B8; lines 1}
@@ -41,7 +41,7 @@ case ranch-medium-default-old-pressure: TDW Ranch, medium, Parameter "", at 2026
             "0.20 in"  {semiboldSystemFont 13; #E2E8F0; lines 1}
             <spacer>
           [stack]
-            "today 0.12"  {systemFont 9; #94A3B8; lines 1}
+            "Today 0.12 in"  {systemFont 9; #94A3B8; lines 1}
             <spacer>
         [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
           [stack]
