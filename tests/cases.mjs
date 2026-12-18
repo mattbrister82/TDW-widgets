@@ -206,6 +206,8 @@ export const CASES = [
   c("TDW Ranch", "medium", "", { suffix: "stale", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { ageMin: 45 } } }),
   c("TDW Ranch", "medium", "", { suffix: "not-reporting", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { ageMin: 60 * 24 * 30 } } }),
   c("TDW Ranch", "small", "", { suffix: "offline-saved", keychain: RANCH_KEY, files: RANCH_PICK, runs: 2, gapMin: 30, worldSecondRun: { offline: true } }),
+  // Review of #149 (Dec 2026): the medium wording ("· Gust", "Today … in") on a saved reading
+  c("TDW Ranch", "medium", "", { suffix: "offline-saved", keychain: RANCH_KEY, files: RANCH_PICK, runs: 2, gapMin: 30, worldSecondRun: { offline: true } }),
   c("TDW Ranch", "small", "", { suffix: "offline-nothing-saved", keychain: RANCH_KEY, files: RANCH_PICK, world: { offline: true } }),
   c("TDW Ranch", "medium", "", { suffix: "key-refused", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { status: 401 } } }),
   c("TDW Ranch", "medium", "", { suffix: "rate-limited", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { status: 429 } } }),
