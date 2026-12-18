@@ -56,5 +56,5 @@ case runway-medium-default-shared-1min: TDW Runway, medium, Parameter "", at 202
       "⚠️ AMA METAR
 7:43 PM (18m, 7 nm) · CST"  {systemFont 9; #FBBF77; lines 2}
     <spacer>
-    "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+    "Wind alignment only · Check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
 requests:

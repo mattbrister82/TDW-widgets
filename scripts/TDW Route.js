@@ -3110,7 +3110,7 @@ function buildRoute(ctx) {
   const P = ROUTE_PARAM;
   // Header: route, altitude, departure, time en route
   const h = w.addStack(); h.centerAlignContent();
-  rtxt(h, P.codes.map(disp).join(" → "), 14, "bold", R.white);
+  rtxt(h, `✈️ ${P.codes.map(disp).join(" → ")}`, 14, "bold", R.white);   // an icon like the other large widgets (owner, 17 Dec 2026)
   const altTxt = P.fl && !ctx.prof.capped ? `FL${Math.round(P.alt / 100)}` : `${ftText(ctx.prof.top)} ft`;
   rtxt(h, `  ${altTxt}${P.ifr ? " IFR" : ""}${P.altAssumed ? " (assumed)" : ctx.prof.capped ? " (peak: short route)" : ""} · ${Math.round(ctx.D)} nm `, 11, "", P.altAssumed || ctx.prof.capped ? R.warn : R.label);
   h.addSpacer();
@@ -3240,7 +3240,7 @@ function routeError(msg) {
   rtxt(w, `⚠️ ${msg}`, 12, "", R.warn, 4);
   w.addSpacer();
   rtxt(w, "Parameter: FROM [VIA ...] TO ALTITUDE [time] [IFR] [55%/65%/85%] [FUEL80] [RES60], e.g. \"T82 MTJ 14000\", \"TDW CDS SNL 9500\" or \"TDW SNL 9000 IFR 65% FUEL70\"", 9, "", R.label, 3);
-  rtxt(w, "Advisory only · get a full briefing", 9, "", R.faint);
+  rtxt(w, "Advisory only · Get a full briefing", 9, "", R.faint);
   w.refreshAfterDate = new Date(Date.now() + 10 * 60000);
   return w;
 }

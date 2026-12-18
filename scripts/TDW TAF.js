@@ -1019,7 +1019,10 @@ const NIGHT_ICON = { VFR: "🌙", MVFR: "🌙☁️" };
 const DOT = { VFR: "🟢", MVFR: "🔵", IFR: "🔴", LIFR: "🟣", UNK: "⚪️" };
 const ROW_NOW = new Color("#FFFFFF", 0.22);
 const ROW_LATER = new Color("#000000", 0.14);
-const WARN = new Color("#FFD9A8");
+// Amber for the category colors (TDW TAF's green/blue/red backgrounds). TDW Large, on a dark
+// background, sets WARN to the runway amber (C.warn) so it has one amber (owner, 17 Dec 2026)
+const WARN_ON_COLOR = new Color("#FFD9A8");
+let WARN = WARN_ON_COLOR;
 const WHITE = Color.white();
 const SOFT = new Color("#FFFFFF", 0.82);
 const FAINT = new Color("#FFFFFF", 0.65);
@@ -2256,7 +2259,7 @@ function tafSourceText(taf) {
     ? Math.round(distNm({ lat: num(SITE.lat), lon: num(SITE.lon) }, { lat: num(taf.lat), lon: num(taf.lon) })) : null;
   return `${shortId(taf._source)}${nm !== null ? ` ${nm}nm` : ""}`;
 }
-const ADVISORY = "Forecast summary only · get a full briefing";
+const ADVISORY = "Forecast summary only · Get a full briefing";   // each point capitalized (owner, 17 Dec 2026)
 // Bottom line: data notes first (amber), then (small) the TAF's end and time zone, then the advisory.
 // Small: the TAF's end only when a warning took the line that otherwise shows "Valid until" (never twice),
 // and at most two notes plus a count, so the advisory at the end always fits in the two lines.
@@ -2266,7 +2269,7 @@ function addBottomLine(w, ctx, small) {
     ? `to ${dayTimeText(taf.validTimeTo)} ${zoneText()}` : "";
   const list = small && notes.length > 2 ? [...notes.slice(0, 2), `+${notes.length - 2} more`] : notes;
   // Small is narrow: a short advisory, and up to 2 lines when there are data notes
-  const adv = small ? "not a briefing" : notes.length ? "summary only" : ADVISORY;
+  const adv = small ? "Not a briefing" : notes.length ? "Summary only" : ADVISORY;
   const text = [list.length ? `⚠️ ${list.join(" · ")}` : "", until, adv].filter(Boolean).join(" · ");
   const t = addLine(w, text, Font.systemFont(8), notes.length ? WARN : FAINT);
   t.lineLimit = small && notes.length ? 2 : 1;
@@ -2406,7 +2409,7 @@ function errorWidget(msg) {
   const m = addLine(w, `⚠️ ${msg}`, Font.systemFont(11), WHITE);
   m.lineLimit = 3;
   w.addSpacer();
-  addLine(w, "Forecast summary only · get a full briefing", Font.systemFont(8), FAINT);
+  addLine(w, ADVISORY, Font.systemFont(8), FAINT);
   w.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
   return w;
 }

@@ -29,7 +29,7 @@ case taf-small-default-bad-group: TDW TAF, small, Parameter "", at 2026-12-04T02
   "⛈️ PROB30 TS 2 AM · +3 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
   <spacer 1>
   "⚠️ AMA 7:43 PM (17m, 7 nm)"  {systemFont 9; #FFD9A8; lines 1}
-  "⚠️ 1 TAF group unreadable · to Sat 12 AM CST · not a briefing"  {systemFont 8; #FFD9A8; lines 2}
+  "⚠️ 1 TAF group unreadable · to Sat 12 AM CST · Not a briefing"  {systemFont 8; #FFD9A8; lines 2}
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KTDW,KAMA&format=json
   GET https://aviationweather.gov/api/data/taf?ids=KTDW,KAMA&format=json

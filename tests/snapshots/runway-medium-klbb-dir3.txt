@@ -57,6 +57,6 @@ case runway-medium-klbb-dir3: TDW Runway, medium, Parameter "KLBB", at 2026-12-0
       <spacer 1>
       "⚠️ NE/SW not compared · hdg est. (±5° assumed)"  {systemFont 8; #FBBF77; lines 2}
     <spacer>
-    "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+    "Wind alignment only · Check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KLBB&format=json

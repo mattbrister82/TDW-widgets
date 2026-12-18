@@ -1085,7 +1085,10 @@ const NIGHT_ICON = { VFR: "🌙", MVFR: "🌙☁️" };
 const DOT = { VFR: "🟢", MVFR: "🔵", IFR: "🔴", LIFR: "🟣", UNK: "⚪️" };
 const ROW_NOW = new Color("#FFFFFF", 0.22);
 const ROW_LATER = new Color("#000000", 0.14);
-const WARN = new Color("#FFD9A8");
+// Amber for the category colors (TDW TAF's green/blue/red backgrounds). TDW Large, on a dark
+// background, sets WARN to the runway amber (C.warn) so it has one amber (owner, 17 Dec 2026)
+const WARN_ON_COLOR = new Color("#FFD9A8");
+let WARN = WARN_ON_COLOR;
 const WHITE = Color.white();
 const SOFT = new Color("#FFFFFF", 0.82);
 const FAINT = new Color("#FFFFFF", 0.65);
@@ -1107,6 +1110,9 @@ const C = {
   // The METAR time line, the same 82% white in every widget (owner, 17 Dec 2026: every widget's title bright white, every METAR time line the same 82% white)
   metar: new Color("#FFFFFF", 0.82),
 };
+// One amber on this dark widget, the runway amber (owner, 17 Dec 2026): the TAF warnings, gust winds and METAR
+// line used the paler amber made for TDW TAF's colored backgrounds. The green category box keeps it.
+WARN = C.warn;
 
 // ---------- Data ----------
 // ANSWERED["taf:KAMA"] / ["metar:KAMA"]: the weather service replied for that station this run, so
@@ -2760,13 +2766,13 @@ function buildLarge(taf, tafStale, wx) {
   const b1 = badge.addStack(); b1.addSpacer(); txt(b1, CAT[catKey].label, 26, "heavy", WHITE); b1.addSpacer();
   // "rptd VFR": the METAR says VFR but its sky or visibility is missing, so it isn't confirmed (N/A)
   const b2 = badge.addStack(); b2.addSpacer();
-  txt(b2, obs ? (obs.rptdCat ? "rptd VFR" : "Observed") : shown ? "Forecast" : "no obs", 11, "semi", obs && obs.rptdCat ? WARN : SOFT); b2.addSpacer();
+  txt(b2, obs ? (obs.rptdCat ? "rptd VFR" : "Observed") : shown ? "Forecast" : "no obs", 11, "semi", obs && obs.rptdCat ? WARN_ON_COLOR : SOFT); b2.addSpacer();
   // The observation's age right under "Observed" (review, 14 Dec 2026), amber past METAR_OLD_MINUTES;
   // the METAR line at the bottom still gives its time
   if (obs && obs.time) {
     const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
     const b3 = badge.addStack(); b3.addSpacer();
-    txt(b3, `${ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`} old`, 11, "semi", ageM > METAR_OLD_MINUTES ? WARN : SOFT); b3.addSpacer();
+    txt(b3, `${ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`} old`, 11, "semi", ageM > METAR_OLD_MINUTES ? WARN_ON_COLOR : SOFT); b3.addSpacer();
   }
   const info = top.addStack();
   info.layoutVertically();
@@ -2877,7 +2883,7 @@ function buildLarge(taf, tafStale, wx) {
     const nx = taf._next && taf._next._source && taf._next._source !== taf._source ? `${shortId(taf._next._source)} ` : "";
     const next = !tafStale && taf._newFrom ? ` · new ${nx}TAF ${timeText(taf._newFrom)}` : "";
     const starts = !tafStarted ? ` · starts ${dayTimeText(taf.validTimeFrom)}` : "";
-    const ht = txt(th, `${tafStale ? "⚠️ cached " : taf._held ? "saved " : ""}${taf._source} · issued ${issuedText(taf)}${starts || next || valid} ${zoneText()}`, 10, "",
+    const ht = txt(th, `${tafStale ? "⚠️ cached " : taf._held ? "saved " : ""}${shortId(taf._source)} · issued ${issuedText(taf)}${starts || next || valid} ${zoneText()}`, 10, "",
       tafStale || !tafStarted || taf._source !== STATION ? WARN : C.label);
     ht.minimumScaleFactor = 0.6;
   }

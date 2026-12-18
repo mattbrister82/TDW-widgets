@@ -57,6 +57,6 @@ case runway-medium-kapa-calm: TDW Runway, medium, Parameter "KAPA", at 2026-12-0
       <spacer 1>
       "METAR 7:43 PM (17m) · CST"  {systemFont 9; #FFFFFF@0.82; lines 1}
     <spacer>
-    "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+    "Wind alignment only · Check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KAPA&format=json
