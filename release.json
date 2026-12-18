@@ -25,8 +25,8 @@
     },
     "TDW Large": {
       "path": "scripts/TDW Large.js",
-      "bytes": 179020,
-      "sha256": "ce8beff93cf3f3a0bb6a517de2f122b8d8f23d11a7cc86476f1432c602f8f2c6"
+      "bytes": 179257,
+      "sha256": "e7d22a483e06e97f71ec132578f9d32f015352fff8d9f96870faba4fb669b807"
     },
     "TDW Perf": {
       "path": "scripts/TDW Perf.js",
