@@ -1129,6 +1129,8 @@ const C = {
   rowBg: new Color("#FFFFFF", 0.08),
   rowText: new Color("#CBD5E1"),
   warn: new Color("#FBBF77"),
+  // The METAR time line, the same 82% white in every widget (owner, 17 Dec 2026: every widget's title bright white, every METAR time line the same 82% white)
+  metar: new Color("#FFFFFF", 0.82),
 };
 
 // ---------- Data ----------
@@ -1662,7 +1664,7 @@ function buildWidget(metar, stale, newer = null) {
   const usingBackup = metar._source && metar._source !== STATION;
   const title = head.addText(usingBackup ? `🛬 ${LABEL}·${shortId(metar._source)}` : `🛬 ${LABEL}`);
   title.font = Font.boldSystemFont(10);
-  title.textColor = usingBackup ? C.warn : C.label;
+  title.textColor = usingBackup ? C.warn : C.white;   // bright white (owner, 17 Dec 2026: every widget's title bright white, every METAR time line the same 82% white)
   title.lineLimit = 1;
   title.minimumScaleFactor = 0.6;   // long codes and backup names shrink rather than get cut
   head.addSpacer();
@@ -1772,7 +1774,7 @@ function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
   const warn = stale || usingBk || old;
   const mt = w.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} ` : "METAR "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`);
   mt.font = Font.systemFont(9);
-  mt.textColor = warn ? C.warn : C.label;
+  mt.textColor = warn ? C.warn : C.metar;
   mt.lineLimit = 1;
   mt.minimumScaleFactor = 0.75;
   w.addSpacer(1);
@@ -1817,7 +1819,7 @@ function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
   // Backup weather: two lines split after "METAR", exactly as TDW TAF medium shows it
   const mt = L.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} ` : ""}METAR${usingBk ? "\n" : " "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""}) · ${zoneNow()}`);
   mt.font = Font.systemFont(9);
-  mt.textColor = warn ? C.warn : C.label;
+  mt.textColor = warn ? C.warn : C.metar;
   mt.lineLimit = usingBk ? 2 : 1;
   mt.minimumScaleFactor = 0.75;
   // Other caution notes (the weather-source, cached and age notes are in the METAR line above)

@@ -1,7 +1,7 @@
 case taf-small-default-bad-group: TDW TAF, small, Parameter "", at 2026-12-04T02:00:30Z
 [widget]  {bg gradient(#22A447,#146C2E); url https://aviationweather.gov/data/taf/?ids=KAMA; refresh +30 min; setPadding(12,13,12,13)}
   [stack]  {centerAlignContent()}
-    "🌙 TDW TAF"  {boldSystemFont 10; #FFFFFF@0.82; lines 1}
+    "🌙 TDW TAF"  {boldSystemFont 10; #FFFFFF; lines 1}
     <spacer>
     "AMA 5:40 PM"  {semiboldSystemFont 9; #FFD9A8; lines 1}
   <spacer 2>

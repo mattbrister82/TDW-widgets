@@ -3,7 +3,7 @@ case taf-medium-default-shared-1min: TDW TAF, medium, Parameter "", at 2026-12-0
   [stack]  {layoutHorizontally()}
     [stack]  {size 118x0; layoutVertically()}
       [stack]  {centerAlignContent()}
-        "🌙 TDW TAF"  {boldSystemFont 10; #FFFFFF@0.82; lines 1}
+        "🌙 TDW TAF"  {boldSystemFont 10; #FFFFFF; lines 1}
         <spacer 4>
         "WX AMA"  {semiboldSystemFont 9; #FFD9A8; lines 1}
       <spacer 2>

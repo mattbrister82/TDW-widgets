@@ -1,6 +1,6 @@
 case taf-medium-default-offline: TDW TAF, medium, Parameter "", at 2026-12-04T02:00:30Z
 [widget]  {bg gradient(#475569,#1E293B); refresh +10 min}
-  "❔ TDW TAF"  {boldSystemFont 10; #FFFFFF@0.82; lines 1}
+  "❔ TDW TAF"  {boldSystemFont 10; #FFFFFF; lines 1}
   <spacer 8>
   "N/A"  {heavySystemFont 36; #FFFFFF; lines 1}
   "⚠️ Weather service not reachable (no connection)"  {systemFont 11; #FFFFFF; lines 3}

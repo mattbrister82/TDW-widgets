@@ -3,7 +3,7 @@ case perf-large-kapa-decl-zero: TDW Perf, large, Parameter "KAPA", at 2026-12-04
   [stack]  {centerAlignContent()}
     "✈️ SR22T · APA"  {boldSystemFont 14; #FFFFFF; lines 1}
     <spacer>
-    "METAR 7:43 PM (17m) · CST"  {systemFont 10; #CBD5E1; lines 1}
+    "METAR 7:43 PM (17m) · CST"  {systemFont 10; #FFFFFF@0.82; lines 1}
   <spacer 8>
   "DECLARED DISTANCE ERROR · no valid runway distances for APA"  {semiboldSystemFont 13; #F87171; lines 1}
   <spacer>

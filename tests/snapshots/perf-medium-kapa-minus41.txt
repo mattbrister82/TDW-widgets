@@ -3,7 +3,7 @@ case perf-medium-kapa-minus41: TDW Perf, medium, Parameter "KAPA", at 2026-12-04
   [stack]  {centerAlignContent()}
     "✈️ SR22T · APA · 3,600 lb (assumed)"  {boldSystemFont 14; #FFFFFF; lines 1}
     <spacer>
-    "METAR 7:43 PM (17m)"  {systemFont 10; #CBD5E1; lines 1}
+    "METAR 7:43 PM (17m)"  {systemFont 10; #FFFFFF@0.82; lines 1}
   <spacer 8>
   "BELOW MIN TAKEOFF TEMP"  {heavySystemFont 15; #F87171; lines 1}
   <spacer 4>

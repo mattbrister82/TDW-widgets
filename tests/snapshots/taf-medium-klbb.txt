@@ -3,7 +3,7 @@ case taf-medium-klbb: TDW TAF, medium, Parameter "KLBB", at 2026-12-04T02:00:30Z
   [stack]  {layoutHorizontally()}
     [stack]  {size 118x0; layoutVertically()}
       [stack]  {centerAlignContent()}
-        "🌙 LBB TAF"  {boldSystemFont 10; #FFFFFF@0.82; lines 1}
+        "🌙 LBB TAF"  {boldSystemFont 10; #FFFFFF; lines 1}
         <spacer 4>
       <spacer 2>
       [stack]  {centerAlignContent()}
