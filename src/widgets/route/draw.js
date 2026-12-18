@@ -444,7 +444,8 @@ function buildRoute(ctx) {
   w.addSpacer();
   // Sources and the advisory
   if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
-  // The performance assumptions, always said: AFM cruise table weight, descent estimate, and the
+  // The performance assumptions, always said: AFM cruise table weight (the descent estimate isn't
+  // named here any more: owner, 17 Dec 2026), and the
   // pressure altitude when no altimeter setting was found. Open-Meteo and Mesonet limits, and sources
   // that didn't load or came from an old saved copy, are said in amber (above). The source list and
   // the reuse explanation (saved copies used while still current) were dropped (owner, 16 Dec 2026)
@@ -453,7 +454,7 @@ function buildRoute(ctx) {
   // widgets' bottom lines (owner, 16 Dec 2026)
   const adv = w.addStack();
   adv.addSpacer();
-  const at = rtxt(adv, `Not a briefing · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.${ctx.paSrc ? "" : ", PA≈alt"})`, 9, "", R.label, 2);
+  const at = rtxt(adv, `Not a briefing · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb${ctx.paSrc ? "" : ", PA≈alt"})`, 9, "", R.label, 2);
   at.centerAlignText();
   adv.addSpacer();
   return w;

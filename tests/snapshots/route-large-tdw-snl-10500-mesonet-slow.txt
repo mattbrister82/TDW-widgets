@@ -19,7 +19,7 @@ case route-large-tdw-snl-10500-mesonet-slow: TDW Route, large, Parameter "TDW SN
   "⚠️ out of time: LAMP, GFS MOS (part of the strip)."  {semiboldSystemFont 9; #FBBF77; lines 2}
   [stack]
     <spacer>
-    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
 drawing #1: 959 calls, sha1 af27a31033f0
   text "SFC"
