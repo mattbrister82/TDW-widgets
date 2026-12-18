@@ -279,39 +279,40 @@ function buildLarge(taf, tafStale, wx) {
   // ── Now: category badge + current conditions
   // The badge and the conditions share the width equally, 8 pt apart like the runway boxes below, so
   // the badge is as wide as a runway box (owner, 17 Dec 2026, option B: the badge had filled most of
-  // the width; the conditions beside it are larger now that they have half)
+  // the width; the conditions beside it are larger now that they have half). Height kept to what it
+  // was before (owner, 17 Dec 2026, option A: #146 made the widget too tall, cutting off its top and the
+  // bottom line): the source back beside the airport, the badge's padding and small lines trimmed
   const top = w.addStack();
   top.centerAlignContent();
   top.spacing = 8;
   const badge = top.addStack();
   badge.layoutVertically();
   badge.centerAlignContent();
-  badge.setPadding(10, 4, 10, 4);
+  badge.setPadding(4, 4, 4, 4);
   badge.cornerRadius = 10;
   badge.backgroundColor = new Color(CAT[catKey].top);
   const b1 = badge.addStack(); b1.addSpacer(); txt(b1, CAT[catKey].label, 26, "heavy", WHITE); b1.addSpacer();
   // "rptd VFR": the METAR says VFR but its sky or visibility is missing, so it isn't confirmed (N/A)
   const b2 = badge.addStack(); b2.addSpacer();
-  txt(b2, obs ? (obs.rptdCat ? "rptd VFR" : "Observed") : shown ? "Forecast" : "no obs", 12, "semi", obs && obs.rptdCat ? WARN : SOFT); b2.addSpacer();
+  txt(b2, obs ? (obs.rptdCat ? "rptd VFR" : "Observed") : shown ? "Forecast" : "no obs", 11, "semi", obs && obs.rptdCat ? WARN : SOFT); b2.addSpacer();
   // The observation's age right under "Observed" (review, 14 Dec 2026), amber past METAR_OLD_MINUTES;
   // the METAR line at the bottom still gives its time
   if (obs && obs.time) {
     const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
     const b3 = badge.addStack(); b3.addSpacer();
-    txt(b3, `${ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`} old`, 12, "semi", ageM > METAR_OLD_MINUTES ? WARN : SOFT); b3.addSpacer();
+    txt(b3, `${ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`} old`, 11, "semi", ageM > METAR_OLD_MINUTES ? WARN : SOFT); b3.addSpacer();
   }
   const info = top.addStack();
   info.layoutVertically();
-  // Where the conditions shown come from: the METAR (named if a backup airport), or the TAF; on its
-  // own line under the airport
-  const srcNote = obs ? (obs.source && obs.source !== STATION ? `${shortId(obs.source)} METAR` : "")
-    : shown && taf ? `${shortId(taf._source || STATION)} TAF` : "";
+  // Where the conditions shown come from: the METAR (named if a backup airport), or the TAF
+  const srcNote = obs ? (obs.source && obs.source !== STATION ? ` · ${shortId(obs.source)} METAR` : "")
+    : shown && taf ? ` · ${shortId(taf._source || STATION)} TAF` : "";
   const l1 = info.addStack();
   const lt = txt(l1, `${headerIcon(catKey)} ${LABEL}`, 15, "bold", WHITE);
   lt.minimumScaleFactor = 0.6;
+  if (srcNote) { const st = txt(l1, srcNote, 12, "", C.label); st.minimumScaleFactor = 0.6; }
   l1.addSpacer();                       // flexible: the conditions take their half of the width
-  if (srcNote) txt(info, srcNote, 12, "", C.label);
-  info.addSpacer(3);
+  info.addSpacer(2);
   if (shown) {
     // Wind from the same report as the ceiling and visibility (never a saved METAR's wind with the
     // TAF's sky); the runway grid below names its own source
@@ -334,7 +335,7 @@ function buildLarge(taf, tafStale, wx) {
     txt(info, `TAF starts ${dayTimeText(taf.validTimeFrom)}`, 10, "semi", C.warn);
   }
 
-  w.addSpacer(8);
+  w.addSpacer(6);
 
   // ── Runways: one report (windM), its source and limits named on the amber line above the grid
   const ranked = windM ? rankRunways(windM) : null;
