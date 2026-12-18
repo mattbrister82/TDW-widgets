@@ -28,6 +28,7 @@
 const COL = {
   bg1: new Color("#1E293B"), bg2: new Color("#0F172A"), card: new Color("#FFFFFF", 0.08),
   label: new Color("#94A3B8"), text: new Color("#E2E8F0"), white: Color.white(),
+  metar: new Color("#CBD5E1"),   // the METAR time in the header: a little whiter than label (owner, 17 Dec 2026)
   green: new Color("#34C759"), greenT: new Color("#B9F5C9"), orange: new Color("#F59E0B"),
   orangeT: new Color("#FBBF77"), red: new Color("#EF4444"), redT: new Color("#F87171"),
 };
@@ -119,7 +120,7 @@ function header(w, ctx, size) {
   const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} ` : "";
   // Large: the times' zone after it (owner, 15 Dec 2026: moved up from the footer's grey line)
   const zh = new DateFormatter(); zh.dateFormat = "zzz";
-  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)})${size === "large" ? ` · ${zh.string(new Date())}` : ""}`, 10, "", ctx.stale || src ? COL.orangeT : COL.label);
+  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)})${size === "large" ? ` · ${zh.string(new Date())}` : ""}`, 10, "", ctx.stale || src ? COL.orangeT : COL.metar);
 }
 
 function chips(w, ctx) {
@@ -420,7 +421,7 @@ function footer(w, ctx) {
   // Both takeoff distances have their own bar above, so the default basis isn't named; ROLL (takeoff
   // judged on the ground roll only) changes the colors and ranking, so it stays said (owner, 15 Dec 2026)
   const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
-  const as = txt(ar, `${rwyNote() ? `${cap(rwyNote())} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG tables 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · Advisory only`, 9, "", COL.label);   // ×1.25 is on every bar's line (owner, 16 Dec 2026)
+  const as = txt(ar, `${rwyNote() ? `${cap(rwyNote())} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · Advisory only`, 9, "", COL.label);   // ×1.25 is on every bar's line (owner, 16 Dec 2026)
   as.lineLimit = 2;
   as.centerAlignText();
   ar.addSpacer();

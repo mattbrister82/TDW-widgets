@@ -120,7 +120,7 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
       "⚠️ 08: touch down beyond the paved runway (FAA)"  {systemFont 10; #FBBF77; lines 2}
     [stack]
       <spacer>
-      "LDG tables 3,600 lb · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+      "LDG 3,600 lb · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
       <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=33.740,-101.807,35.740,-99.252&format=json
