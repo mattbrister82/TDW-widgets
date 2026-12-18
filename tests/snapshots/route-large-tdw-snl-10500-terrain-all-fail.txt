@@ -18,7 +18,7 @@ case route-large-tdw-snl-10500-terrain-all-fail: TDW Route, large, Parameter "TD
   "⚠️ didn't load: terrain."  {semiboldSystemFont 9; #FBBF77; lines 2}
   [stack]
     <spacer>
-    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
 drawing #1: 995 calls, sha1 6a2a19004f91
   text "SFC"

@@ -19,7 +19,7 @@ case route-large-tdw-snl-fl190-ifr-85-fuel60: TDW Route, large, Parameter "TDW S
   <spacer>
   [stack]
     <spacer>
-    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
 drawing #1: 871 calls, sha1 79fe7012e5e9
   text "SFC"

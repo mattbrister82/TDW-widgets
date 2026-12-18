@@ -18,7 +18,7 @@ case route-large-tdw-snl-10500-terrain-sides-fail: TDW Route, large, Parameter "
   "⚠️ Not checked: terrain ±2 nm: 194 samples unknown · 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
   [stack]
     <spacer>
-    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
 drawing #1: 963 calls, sha1 e72b40f87479
   text "SFC"

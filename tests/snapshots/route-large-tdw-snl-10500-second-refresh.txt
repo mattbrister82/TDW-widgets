@@ -19,7 +19,7 @@ case route-large-tdw-snl-10500-second-refresh: TDW Route, large, Parameter "TDW 
   <spacer>
   [stack]
     <spacer>
-    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb, descent est.)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
 drawing #1: 963 calls, sha1 7cffe4d4af43
   text "SFC"
