@@ -38,7 +38,7 @@ case large-large-h81-calm: TDW Large, large, Parameter "H81", at 2026-12-04T02:0
           <spacer>
           "no pref"  {semiboldSystemFont 10; #CBD5E1; lines 1}
     [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
-      "35"  {heavySystemFont 20; #FFFFFF; lines 1}
+      "35 RP"  {heavySystemFont 20; #FFFFFF; lines 1}
       <spacer>
       [stack]  {layoutVertically()}
         [stack]
@@ -50,7 +50,7 @@ case large-large-h81-calm: TDW Large, large, Parameter "H81", at 2026-12-04T02:0
   <spacer 6>
   [stack]  {layoutHorizontally()}
     [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
-      "04 🌱"  {heavySystemFont 20; #FFFFFF; lines 1}
+      "04 🌱 RP"  {heavySystemFont 20; #FFFFFF; lines 1}
       <spacer>
       [stack]  {layoutVertically()}
         [stack]

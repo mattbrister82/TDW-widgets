@@ -48,11 +48,12 @@ function addRow(w, rwy, best, big = false) {
   const tailRisk = rwy.hw < 0 || rwy.gtw > 0 || rwy.vtw > 0;
   const caution = best && (BEST_CAUTION || tailRisk || !!SITE.hdgApprox || !!SITE.recordOld || rwy.surf === "unknown");
   row.backgroundColor = best ? (caution ? C.cautionBg : C.bestBg) : C.rowBg;
-  const name = row.addText(best ? `${rwyLabel(rwy)} ${caution ? "⚠️" : "⭐"}` : rwyLabel(rwy));
+  // "RP": right traffic published for this end (owner, 17 Dec 2026, option A); nothing when left or not known
+  const name = row.addText((best ? `${rwyLabel(rwy)} ${caution ? "⚠️" : "⭐"}` : rwyLabel(rwy)) + (rwy.rp === true ? " RP" : ""));
   // Small widget, a long name ("35L/R", "17 🌱"): smaller text, so the whole name and its marker fit
   // (owner, 13 Dec 2026, option B: it had been cut to "35L/R…"); the medium and large are unchanged
   const fam = typeof config !== "undefined" ? (config.runsInWidget ? config.widgetFamily : (typeof PREVIEW_SIZE !== "undefined" ? PREVIEW_SIZE : "")) : "";
-  const small = fam === "small", long = String(rwyLabel(rwy)).length > 3;
+  const small = fam === "small", long = String(rwyLabel(rwy)).length > 3 || rwy.rp === true;
   name.font = Font.heavySystemFont(big ? 26 : small && long ? 15 : 20);
   name.textColor = C.white;
   name.lineLimit = 1;

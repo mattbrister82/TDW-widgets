@@ -56,6 +56,10 @@ export const REQUIRED = {
   // SITE_TYPE_CODE, ..., LEGACY_ELEMENT_NUMBER, TAB_NAME, REF_COL_NAME, ELEMENT, REF_COL_SEQ_NO, REMARK
   rmk: ["SITE_NO", "SITE_TYPE_CODE", "ELEMENT", "REMARK"],
 };
+// Read when present, never required: a file without them still converts, and the report says which
+// were missing. RIGHT_HAND_TRAFFIC_PAT_FLAG: Y = right traffic for that end, N (or blank) = left
+// (14 CFR 91.126: left unless marked otherwise); anything else is "not known".
+export const OPTIONAL = { end: ["RIGHT_HAND_TRAFFIC_PAT_FLAG"] };
 // A runway closed indefinitely, as the FAA writes it in a remark: "RWY 16/34 CLSD INDEFLY." (KEDC,
 // Chart Supplement remark A30-16/34, Nov 2026); also CLOSED and INDEFINITELY spelled out
 const CLOSED_RWY = /\bRWY\s+([0-9]{1,2}[LRC]?\/[0-9]{1,2}[LRC]?|[NSEW]{1,3}\/[NSEW]{1,3})\s+(?:CLSD|CLOSED)\s+(?:INDEFLY|INDEFINITELY)\b/g;
@@ -90,7 +94,7 @@ function field(v, lo, hi) {
 // texts: { base, rwy, end } file contents. opts: { cycle, minimums, now }
 export function convertNasr(texts, opts = {}) {
   const mins = { ...MINIMUMS, ...(opts.minimums || {}) };
-  const problems = [], conflicts = [], dropped = {}, headers = {};
+  const problems = [], conflicts = [], dropped = {}, headers = {}, optionalMissing = [];
   const drop = (why) => { dropped[why] = (dropped[why] || 0) + 1; };
   const small = [];   // within ROUNDING_FT: listed apart
   const conflict = (id, what, diff = Infinity) => { (Math.abs(diff) <= ROUNDING_FT ? small : conflicts).push(`${id}: ${what}`); };
@@ -102,12 +106,13 @@ export function convertNasr(texts, opts = {}) {
     headers[FILES[k]] = p[k].header;
     const missing = REQUIRED[k].filter((c) => !p[k].header.includes(c));
     if (missing.length) problems.push(`${FILES[k]}: missing columns ${missing.join(", ")}`);
+    for (const c of OPTIONAL[k] || []) if (!p[k].header.includes(c)) optionalMissing.push(`${FILES[k]}: ${c}`);
     if (p[k].quoteOpen) problems.push(`${FILES[k]}: ends inside a quoted field (incomplete)`);
     if (p[k].lastBad || !p[k].endsClean) problems.push(`${FILES[k]}: last record incomplete`);
     if (p[k].bad > Math.max(5, p[k].rows.length * 0.001)) problems.push(`${FILES[k]}: ${p[k].bad} malformed records`);
   }
   const report = { problems, conflicts, roundingConflicts: [], dropped, headers, counts: {}, fill: {}, known: [], oddRunwayIds: [],
-    closedRunways: [], failedRunways: [] };
+    closedRunways: [], failedRunways: [], optionalMissing };
   if (problems.length) return { ok: false, report };
   const col = (k) => Object.fromEntries(p[k].header.map((h, i) => [h, i]));
   const B = col("base"), R = col("rwy"), E = col("end"), M = col("rmk");
@@ -195,7 +200,7 @@ export function convertNasr(texts, opts = {}) {
 
   // Runway ends, each attached to its runway; values checked, blanks kept as null
   let endOrphans = 0;
-  const fill = { hdgT: 0, elev: 0, dthr: 0, dthrZero: 0, tora: 0, toda: 0, asda: 0, lda: 0 };
+  const fill = { hdgT: 0, elev: 0, dthr: 0, dthrZero: 0, tora: 0, toda: 0, asda: 0, lda: 0, rightTraffic: 0 };
   let endCount = 0;
   for (const r of p.end.rows) {
     const site = `${r[E.SITE_NO].trim()}|${r[E.SITE_TYPE_CODE].trim()}`, rid = r[E.RWY_ID].trim().toUpperCase();
@@ -213,7 +218,9 @@ export function convertNasr(texts, opts = {}) {
     const end = { id: eid, hdgT: g("TRUE_ALIGNMENT", 0, 360, "true heading"), lat: g("LAT_DECIMAL", -90, 90, "latitude"),
       lon: g("LONG_DECIMAL", -180, 180, "longitude"), elev: g("RWY_END_ELEV", -1500, 15000, "end elevation"),
       dthr: g("DISPLACED_THR_LEN", 0, 30000, "displaced threshold"), tora: g("TKOF_RUN_AVBL", 1, 30000, "TORA"),
-      toda: g("TKOF_DIST_AVBL", 1, 30000, "TODA"), asda: g("ACLT_STOP_DIST_AVBL", 1, 30000, "ASDA"), lda: g("LNDG_DIST_AVBL", 1, 30000, "LDA") };
+      toda: g("TKOF_DIST_AVBL", 1, 30000, "TODA"), asda: g("ACLT_STOP_DIST_AVBL", 1, 30000, "ASDA"), lda: g("LNDG_DIST_AVBL", 1, 30000, "LDA"),
+      rp: rpFlag(E.RIGHT_HAND_TRAFFIC_PAT_FLAG === undefined ? undefined : r[E.RIGHT_HAND_TRAFFIC_PAT_FLAG]) };
+    if (end.rp === null && E.RIGHT_HAND_TRAFFIC_PAT_FLAG !== undefined) conflict(label, `traffic pattern flag unreadable "${r[E.RIGHT_HAND_TRAFFIC_PAT_FLAG]}" (kept as not known)`);
     // Consistency with the runway (recorded, never corrected)
     if (end.dthr !== null && end.dthr >= rw.len) conflict(label, `displaced threshold ${end.dthr} ft not shorter than the runway (${rw.len} ft)`);
     if (end.tora !== null && end.tora > rw.len) conflict(label, `TORA ${end.tora} ft longer than the runway (${rw.len} ft)`, end.tora - rw.len);
@@ -224,6 +231,7 @@ export function convertNasr(texts, opts = {}) {
     endCount++;
     for (const k of ["hdgT", "elev", "dthr", "tora", "toda", "asda", "lda"]) if (end[k] !== null) fill[k]++;
     if (end.dthr === 0) fill.dthrZero++;
+    if (end.rp === true) fill.rightTraffic++;
   }
   // Runways missing an end: kept, recorded (the reader decides what an end it can't see means)
   let rwys = 0, halfRwys = 0;
@@ -257,6 +265,13 @@ export function convertNasr(texts, opts = {}) {
 
 // The built-in airports (checked by hand against the FAA record) next to what this data says, so
 // each run shows whether the two agree. Differences are listed for a person to look at, never used.
+// The FAA's right-traffic flag: true (Y), false (N or blank: left), null (column missing or unreadable)
+export function rpFlag(v) {
+  if (typeof v !== "string") return null;
+  const t = v.trim().toUpperCase();
+  return t === "Y" ? true : t === "N" || t === "" ? false : null;
+}
+
 export function compareKnown(airports) {
   const out = [];
   for (const [code, k] of Object.entries(S.KNOWN_AIRPORTS)) {
@@ -276,6 +291,7 @@ export function compareKnown(airports) {
         const landing = e.lda ?? (e.dthr !== null ? rw.len - e.dthr : null);
         if (landing !== null && landing !== kr.lda[i]) diffs.push(`${eid} landing distance ${landing} (${e.lda !== null ? "LDA" : "length less displaced threshold"}) vs ${kr.lda[i]}`);
         if (e.elev !== null && kr.elev[i] !== null && Math.abs(e.elev - kr.elev[i]) > 1) diffs.push(`${eid} end elevation ${e.elev} vs ${kr.elev[i]}`);
+        if (Array.isArray(kr.rp) && typeof e.rp === "boolean" && e.rp !== kr.rp[i]) diffs.push(`${eid} traffic ${e.rp ? "right" : "left"} vs ${kr.rp[i] ? "right" : "left"}`);
       });
     }
     out.push({ id, found: true, diffs });
@@ -296,6 +312,7 @@ export function reportMarkdown(r, ok) {
   if (r.oddRunwayIds && r.oddRunwayIds.length) L.push(`## Runway ids left out (not a numbered or compass pair): ${r.oddRunwayIds.length} kinds`, r.oddRunwayIds.slice(0, 40).join(" · "), "");
   L.push(`## Conflicts over ${ROUNDING_FT} ft (${r.conflicts.length}, kept as given)`, ...r.conflicts.slice(0, 100).map((x) => `- ${x}`), r.conflicts.length > 100 ? `- … ${r.conflicts.length - 100} more in report.json` : "", "");
   if (r.roundingConflicts && r.roundingConflicts.length) L.push(`## Conflicts within ${ROUNDING_FT} ft (rounding, kept as given): ${r.roundingConflicts.length}`, "Listed in report.json.", "");
+  if (r.optionalMissing && r.optionalMissing.length) L.push("## Optional columns not found (left as not known)", ...r.optionalMissing.map((x) => `- ${x}`), "");
   L.push("## Headers found", ...Object.entries(r.headers).map(([f, h]) => `- ${f}: ${h.join(", ")}`));
   return L.join("\n") + "\n";
 }

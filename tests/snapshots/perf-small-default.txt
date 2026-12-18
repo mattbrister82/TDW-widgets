@@ -4,7 +4,7 @@ case perf-small-default: TDW Perf, small, Parameter "", at 2026-12-04T02:00:30Z
     "✈️ SR22T · TDW"  {boldSystemFont 12; #FFFFFF; lines 1}
     <spacer>
   <spacer 4>
-  "Rwy 17"  {heavySystemFont 20; #FFFFFF; lines 1}
+  "Rwy 17 RP"  {heavySystemFont 20; #FFFFFF; lines 1}
   "HW 13 · XW 5R G9"  {systemFont 10; #94A3B8; lines 1}
   <spacer 6>
   [stack]

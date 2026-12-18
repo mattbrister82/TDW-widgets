@@ -7,7 +7,7 @@ case runway-medium-default-shared-1min: TDW Runway, medium, Parameter "", at 202
   <spacer 7>
   [stack]  {layoutHorizontally()}
     [stack]  {bg #FBBF77@0.22; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
-      "17 ⚠️"  {heavySystemFont 20; #FFFFFF; lines 1}
+      "17 ⚠️ RP"  {heavySystemFont 20; #FFFFFF; lines 1}
       <spacer>
       [stack]  {layoutVertically()}
         [stack]
@@ -39,7 +39,7 @@ case runway-medium-default-shared-1min: TDW Runway, medium, Parameter "", at 202
           <spacer>
           "XW 9R G15"  {semiboldSystemFont 10; #CBD5E1; lines 1}
     [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
-      "23"  {heavySystemFont 20; #FFFFFF; lines 1}
+      "23 RP"  {heavySystemFont 20; #FFFFFF; lines 1}
       <spacer>
       [stack]  {layoutVertically()}
         [stack]

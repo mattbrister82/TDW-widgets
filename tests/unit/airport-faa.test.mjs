@@ -162,3 +162,24 @@ test("compass-named runways: with a true heading compared; without one listed as
   assert.equal(A.rwyRecordOk({ ids: ["17", "36"], hdg: [170, 350] }), false);
   assert.equal(A.rwyRecordOk({ ids: ["N", "S"], hdg: [null, null] }), false);           // no heading and not marked: refused
 });
+
+// Right traffic (owner, 17 Dec 2026): indices 19, 20; older records (19 fields) have none
+test("reader, traffic pattern: 1 right, 0 left, null or missing not known; never right unless the data says so", () => {
+  same(F.offlineRecord(faaRec([...rw19(), 1, 0]), SRC).runways[0].rp, [true, false]);
+  same(F.offlineRecord(faaRec([...rw19(), null, "Y"]), SRC).runways[0].rp, [null, null]);
+  assert.equal(F.offlineRecord(faaRec(rw19()), SRC).runways[0].rp, undefined);
+  A.applyRecord(F.offlineRecord(faaRec([...rw19(), 1, 0]), SRC));
+  same(A.getSite().runways.map((x) => [x.id, x.rp]), [["17", true], ["35", false]]);
+  A.applyRecord(F.offlineRecord(faaRec(rw19()), SRC));
+  same(A.getSite().runways.map((x) => [x.id, x.rp]), [["17", false], ["35", false]]);
+});
+
+test("parallels: merged when their patterns agree, kept apart when they differ (an RP mark never shared wrongly)", () => {
+  const rec = (a, b) => [35, -101, 3600, [[...rw19({ ids: ["17L", "35R"] }), ...a], [...rw19({ ids: ["17R", "35L"] }), ...b]], "TST", 8, "faa", "c"];
+  A.applyRecord(F.offlineRecord(rec([0, 0], [0, 0]), SRC));
+  same(A.getSite().runways.map((x) => x.id), ["17L/R", "35L/R"]);
+  A.applyRecord(F.offlineRecord(rec([1, 0], [1, 0]), SRC));
+  same(A.getSite().runways.map((x) => [x.id, x.rp]), [["17L/R", true], ["35L/R", false]]);
+  A.applyRecord(F.offlineRecord(rec([0, 1], [1, 0]), SRC));
+  same(A.getSite().runways.map((x) => [x.id, x.rp]), [["17L", false], ["35R", true], ["17R", true], ["35L", false]]);
+});

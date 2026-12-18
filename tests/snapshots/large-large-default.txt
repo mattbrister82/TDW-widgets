@@ -28,7 +28,7 @@ case large-large-default: TDW Large, large, Parameter "", at 2026-12-04T02:00:30
   <spacer 4>
   [stack]  {layoutHorizontally()}
     [stack]  {bg #FBBF77@0.22; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
-      "17 ⚠️"  {heavySystemFont 20; #FFFFFF; lines 1}
+      "17 ⚠️ RP"  {heavySystemFont 20; #FFFFFF; lines 1}
       <spacer>
       [stack]  {layoutVertically()}
         [stack]
@@ -60,7 +60,7 @@ case large-large-default: TDW Large, large, Parameter "", at 2026-12-04T02:00:30
           <spacer>
           "XW 9R G15"  {semiboldSystemFont 10; #CBD5E1; lines 1}
     [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
-      "23"  {heavySystemFont 20; #FFFFFF; lines 1}
+      "23 RP"  {heavySystemFont 20; #FFFFFF; lines 1}
       <spacer>
       [stack]  {layoutVertically()}
         [stack]
