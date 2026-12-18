@@ -11,4 +11,6 @@ const C = {
   rowBg: new Color("#FFFFFF", 0.08),
   rowText: new Color("#CBD5E1"),
   warn: new Color("#FBBF77"),
+  // The METAR time line, the same 82% white in every widget (owner, 17 Dec 2026: every widget's title bright white, every METAR time line the same 82% white)
+  metar: new Color("#FFFFFF", 0.82),
 };

@@ -28,7 +28,7 @@
 const COL = {
   bg1: new Color("#1E293B"), bg2: new Color("#0F172A"), card: new Color("#FFFFFF", 0.08),
   label: new Color("#94A3B8"), text: new Color("#E2E8F0"), white: Color.white(),
-  metar: new Color("#CBD5E1"),   // the METAR time in the header: a little whiter than label (owner, 17 Dec 2026)
+  metar: new Color("#FFFFFF", 0.82),   // the METAR time in the header (owner, 17 Dec 2026: every widget's title bright white, every METAR time line the same 82% white)
   green: new Color("#34C759"), greenT: new Color("#B9F5C9"), orange: new Color("#F59E0B"),
   orangeT: new Color("#FBBF77"), red: new Color("#EF4444"), redT: new Color("#F87171"),
 };

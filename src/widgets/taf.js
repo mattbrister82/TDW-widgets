@@ -111,7 +111,7 @@ function buildSmall(w, ctx) {
   // Header: icon + name, then the TAF's source and issue time (orange ⚠️ when cached or saved)
   const head = w.addStack();
   head.centerAlignContent();
-  addLine(head, `${headerIcon(catKey)} ${LABEL} TAF`, Font.boldSystemFont(10), SOFT);
+  addLine(head, `${headerIcon(catKey)} ${LABEL} TAF`, Font.boldSystemFont(10), WHITE);   // bright white (owner, 17 Dec 2026: every widget's title bright white, every METAR time line the same 82% white)
   head.addSpacer();
   // Backup TAF: its airport, and its distance unless the METAR line below already gives it (same
   // airport), so the issue time fits
@@ -178,7 +178,7 @@ function buildMedium(w, ctx) {
   left.size = new Size(118, 0);
   const head = left.addStack();
   head.centerAlignContent();
-  addLine(head, `${headerIcon(catKey)} ${LABEL} TAF`, Font.boldSystemFont(10), SOFT);
+  addLine(head, `${headerIcon(catKey)} ${LABEL} TAF`, Font.boldSystemFont(10), WHITE);   // bright white (owner, 17 Dec 2026: every widget's title bright white, every METAR time line the same 82% white)
   head.addSpacer(4);
   const src = tafSourceText(taf);
   const tag = [src ? `WX ${shortId(taf._source)}` : "", stale ? "cached" : taf && taf._held ? "saved" : "", !taf ? "no TAF" : ""].filter(Boolean).join(" · ");
@@ -233,7 +233,7 @@ function errorWidget(msg) {
   g.colors = [new Color(CAT.UNK.top), new Color(CAT.UNK.bottom)];
   g.locations = [0, 1];
   w.backgroundGradient = g;
-  addLine(w, `${ICON.UNK} ${LABEL} TAF`, Font.boldSystemFont(10), SOFT);
+  addLine(w, `${ICON.UNK} ${LABEL} TAF`, Font.boldSystemFont(10), WHITE);
   w.addSpacer(8);
   addLine(w, "N/A", Font.heavySystemFont(36), WHITE);
   const m = addLine(w, `⚠️ ${msg}`, Font.systemFont(11), WHITE);

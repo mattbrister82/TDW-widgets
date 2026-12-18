@@ -467,7 +467,7 @@ function buildLarge(taf, tafStale, wx) {
   bot.addSpacer();
   let mtShown = true;
   if (obs && METAR_IN_TOP) mtShown = false;
-  else if (obs) addMetarAge(bot, obs, 9, 0.6);             // the observation's own time and age (not the refresh)
+  else if (obs) addMetarAge(bot, obs, 9, 0.6, false, false, C.metar);   // 82% white, as every METAR line             // the observation's own time and age (not the refresh)
   else if (windM && windStale) txt(bot, `⚠️ Cached obs ${df.string(obsDate(windM))}`, 9, "", C.warn);
   else addMetarAge(bot, null, 9, 0.6);                     // "⚠️ No recent METAR" or why it wasn't received
   const adv = txt(bot, `${mtShown ? " · " : ""}${LARGE_ADVISORY}`, 9, "", C.label);
