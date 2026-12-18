@@ -77,7 +77,7 @@ test("weights: 3,600 and 2,900 lb are the AFM tables; between is a straight line
 });
 
 test("landing has no weight correction: the 3,600 lb tables at any weight", () => {
-  // landing() takes no weight at all; the flags/footer say "LDG tables at 3,600 lb"
+  // landing() takes no weight at all; the footer says "LDG 3,600 lb"
   assert.equal(P.landing.length, 5);
 });
 

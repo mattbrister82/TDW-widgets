@@ -3,7 +3,7 @@ case perf-large-kapa-decl-roll-short: TDW Perf, large, Parameter "KAPA", at 2026
   [stack]  {centerAlignContent()}
     "✈️ SR22T · APA"  {boldSystemFont 14; #FFFFFF; lines 1}
     <spacer>
-    "METAR 7:43 PM (17m) · CST"  {systemFont 10; #94A3B8; lines 1}
+    "METAR 7:43 PM (17m) · CST"  {systemFont 10; #CBD5E1; lines 1}
   <spacer 8>
   [stack]
     [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
