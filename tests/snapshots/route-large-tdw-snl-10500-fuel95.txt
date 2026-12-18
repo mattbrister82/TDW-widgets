@@ -5,5 +5,5 @@ case route-large-tdw-snl-10500-fuel95: TDW Route, large, Parameter "TDW SNL 1050
   "⚠️ Parameter: FUEL must be 1 to 92 usable gal"  {systemFont 12; #FBBF77; lines 4}
   <spacer>
   "Parameter: FROM [VIA ...] TO ALTITUDE [time] [IFR] [55%/65%/85%] [FUEL80] [RES60], e.g. "T82 MTJ 14000", "TDW CDS SNL 9500" or "TDW SNL 9000 IFR 65% FUEL70""  {systemFont 9; #94A3B8; lines 3}
-  "Advisory only · get a full briefing"  {systemFont 9; #64748B; lines 1}
+  "Advisory only · Get a full briefing"  {systemFont 9; #64748B; lines 1}
 requests:

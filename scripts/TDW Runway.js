@@ -1728,7 +1728,7 @@ function buildWidget(metar, stale, newer = null) {
   w.addSpacer();
 
   // Medium: laid out like TDW TAF medium (bottom left: DA, then the METAR line, then caution notes;
-  // bottom right: "Wind alignment only · check NOTAMs")
+  // bottom right: "Wind alignment only · Check NOTAMs")
   if (widgetSize() === "medium") { mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk); return w; }
 
   // Small: DA (other cautions to its right), then the METAR line as TDW TAF small shows it
@@ -1739,7 +1739,7 @@ function buildWidget(metar, stale, newer = null) {
 
 // Small footer, matching TDW TAF small (owner's choice, Option B): line 1 DA≈… with any other
 // caution notes on its right (amber); line 2 the METAR line in TDW TAF small's short wording;
-// line 3 "Wind alignment only · check NOTAMs". The weather-source, cached and age notes are in the
+// line 3 "Wind alignment only · Check NOTAMs". The weather-source, cached and age notes are in the
 // METAR line, so they aren't repeated. Same three lines as before: never taller.
 function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
   const row = w.addStack();
@@ -1778,7 +1778,7 @@ function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
   mt.lineLimit = 1;
   mt.minimumScaleFactor = 0.75;
   w.addSpacer(1);
-  const a = w.addText("Wind alignment only · check NOTAMs");
+  const a = w.addText("Wind alignment only · Check NOTAMs");
   a.font = Font.systemFont(8);
   a.textColor = C.label;
   a.lineLimit = 1;
@@ -1789,7 +1789,7 @@ function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
 //   left: DA≈… (amber with backup weather or high DA), then the METAR line in TDW TAF's wording
 //         ("⚠️ AMA METAR 9:53 PM (48m, 6 nm)", "METAR 9:53 PM (12m)", "⚠️ Cached METAR …"),
 //         then any other caution notes (amber, up to 2 lines);
-//   right, at the bottom: "Wind alignment only · check NOTAMs · CST" (the times' zone).
+//   right, at the bottom: "Wind alignment only · Check NOTAMs · CST" (the times' zone).
 // The weather-source, cached and age notes are in the METAR line, so they aren't repeated.
 // The phone's time zone, e.g. "CST"
 function zoneNow() { const zf = new DateFormatter(); zf.dateFormat = "zzz"; return zf.string(new Date()); }
@@ -1837,7 +1837,7 @@ function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
   }
   foot.addSpacer();
   // The times' zone is on the METAR line (owner, 16 Dec 2026)
-  const a = foot.addText("Wind alignment only · check NOTAMs");
+  const a = foot.addText("Wind alignment only · Check NOTAMs");
   a.font = Font.systemFont(8);
   a.textColor = C.label;
   a.lineLimit = 1;
@@ -1903,7 +1903,7 @@ function addAdvisory(w, reasons = [], unpaved = null) {
     c.minimumScaleFactor = 0.6;
   }
   w.addSpacer(1);
-  const a = w.addText("Wind alignment only · check NOTAMs");   // always its own line
+  const a = w.addText("Wind alignment only · Check NOTAMs");   // always its own line
   a.font = Font.systemFont(8);
   a.textColor = C.label;
   a.lineLimit = 1;

@@ -20,7 +20,7 @@ case large-large-default: TDW Large, large, Parameter "", at 2026-12-04T02:00:30
         " · AMA METAR"  {systemFont 12; #94A3B8; lines 1}
         <spacer>
       <spacer 2>
-      "🧭 200@14G24"  {semiboldSystemFont 17; #FFD9A8; lines 1}
+      "🧭 200@14G24"  {semiboldSystemFont 17; #FBBF77; lines 1}
       <spacer 1>
       "☁️ FEW060   👁️ 6+ SM"  {semiboldSystemFont 17; #E2E8F0; lines 1}
   <spacer 6>
@@ -84,12 +84,12 @@ case large-large-default: TDW Large, large, Parameter "", at 2026-12-04T02:00:30
   [stack]  {centerAlignContent()}
     "TAF"  {boldSystemFont 12; #FFFFFF; lines 1}
     <spacer>
-    "KAMA · issued 5:40 PM · valid until Sat 12 AM CST"  {systemFont 10; #FFD9A8; lines 1}
+    "AMA · issued 5:40 PM · valid until Sat 12 AM CST"  {systemFont 10; #FBBF77; lines 1}
   <spacer 5>
   [stack]  {bg #FFFFFF@0.22; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}
     "🟢 Now"  {semiboldSystemFont 10; #FFFFFF; lines 1}
     <spacer>
-    "200@14G24"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    "200@14G24"  {semiboldSystemFont 10; #FBBF77; lines 1}
     [stack]  {size 40x0}
       <spacer>
       "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
@@ -97,7 +97,7 @@ case large-large-default: TDW Large, large, Parameter "", at 2026-12-04T02:00:30
   [stack]  {bg #000000@0.14; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}
     "🟢 6 AM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
     <spacer>
-    "340@18G30"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    "340@18G30"  {semiboldSystemFont 10; #FBBF77; lines 1}
     [stack]  {size 40x0}
       <spacer>
       "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
@@ -127,11 +127,11 @@ case large-large-default: TDW Large, large, Parameter "", at 2026-12-04T02:00:30
       "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
   <spacer>
   [stack]  {layoutVertically()}
-    "⛈️ PROB30 TS 2 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    "⛈️ PROB30 TS 2 AM"  {semiboldSystemFont 10; #FBBF77; lines 1}
     <spacer 1>
-    "🌀 LLWS 6 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    "🌀 LLWS 6 AM"  {semiboldSystemFont 10; #FBBF77; lines 1}
     <spacer 1>
-    "⚠️ PROB30 IFR 2 AM · +1 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    "⚠️ PROB30 IFR 2 AM · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer 2>
   [stack]  {centerAlignContent()}
     <spacer>

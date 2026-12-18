@@ -1,7 +1,7 @@
 case route-large-tdw-apa-9000-ifr: TDW Route, large, Parameter "TDW APA 9000 IFR", at 2026-12-04T02:00:30Z
 [widget]  {bg gradient(#111827,#0B1220); url https://aviationweather.gov/gfa/; refresh +30 min; setPadding(12,12,10,12)}
   [stack]  {centerAlignContent()}
-    "TDW → APA"  {boldSystemFont 14; #FFFFFF; lines 1}
+    "✈️ TDW → APA"  {boldSystemFont 14; #FFFFFF; lines 1}
     "  9,000 ft IFR · 301 nm "  {systemFont 11; #94A3B8; lines 1}
     <spacer>
     "ETE 2:02"  {semiboldSystemFont 11; #E2E8F0; lines 1}

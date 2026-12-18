@@ -12,7 +12,10 @@ const NIGHT_ICON = { VFR: "🌙", MVFR: "🌙☁️" };
 const DOT = { VFR: "🟢", MVFR: "🔵", IFR: "🔴", LIFR: "🟣", UNK: "⚪️" };
 const ROW_NOW = new Color("#FFFFFF", 0.22);
 const ROW_LATER = new Color("#000000", 0.14);
-const WARN = new Color("#FFD9A8");
+// Amber for the category colors (TDW TAF's green/blue/red backgrounds). TDW Large, on a dark
+// background, sets WARN to the runway amber (C.warn) so it has one amber (owner, 17 Dec 2026)
+const WARN_ON_COLOR = new Color("#FFD9A8");
+let WARN = WARN_ON_COLOR;
 const WHITE = Color.white();
 const SOFT = new Color("#FFFFFF", 0.82);
 const FAINT = new Color("#FFFFFF", 0.65);

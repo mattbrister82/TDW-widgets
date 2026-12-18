@@ -84,7 +84,7 @@ case large-large-h81-calm: TDW Large, large, Parameter "H81", at 2026-12-04T02:0
   [stack]  {centerAlignContent()}
     "TAF"  {boldSystemFont 12; #FFFFFF; lines 1}
     <spacer>
-    "KAMA · issued 5:40 PM · valid until Sat 12 AM CST"  {systemFont 10; #FFD9A8; lines 1}
+    "AMA · issued 5:40 PM · valid until Sat 12 AM CST"  {systemFont 10; #FBBF77; lines 1}
   <spacer 5>
   [stack]  {bg #FFFFFF@0.22; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}
     "🟢 Now"  {semiboldSystemFont 10; #FFFFFF; lines 1}
@@ -97,7 +97,7 @@ case large-large-h81-calm: TDW Large, large, Parameter "H81", at 2026-12-04T02:0
   [stack]  {bg #000000@0.14; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}
     "🟢 6 AM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
     <spacer>
-    "340@18G30"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    "340@18G30"  {semiboldSystemFont 10; #FBBF77; lines 1}
     [stack]  {size 40x0}
       <spacer>
       "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
@@ -127,15 +127,15 @@ case large-large-h81-calm: TDW Large, large, Parameter "H81", at 2026-12-04T02:0
       "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
   <spacer>
   [stack]  {layoutVertically()}
-    "⛈️ PROB30 TS 2 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    "⛈️ PROB30 TS 2 AM"  {semiboldSystemFont 10; #FBBF77; lines 1}
     <spacer 1>
-    "🌀 LLWS 6 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    "🌀 LLWS 6 AM"  {semiboldSystemFont 10; #FBBF77; lines 1}
     <spacer 1>
-    "⚠️ PROB30 IFR 2 AM · +1 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+    "⚠️ PROB30 IFR 2 AM · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer 2>
   [stack]  {centerAlignContent()}
     <spacer>
-    "⚠️ AMA METAR 7:43 PM (17m, 9 nm)"  {systemFont 9; #FFD9A8; lines 1}
+    "⚠️ AMA METAR 7:43 PM (17m, 9 nm)"  {systemFont 9; #FBBF77; lines 1}
     " · Wind alignment only · Check NOTAMs · Not a briefing"  {systemFont 9; #94A3B8; lines 1}
     <spacer>
 requests:

@@ -35,7 +35,7 @@ case runway-medium-kama-one-runway: TDW Runway, medium, Parameter "KAMA", at 202
       <spacer 1>
       "⚠️ hdg est. (±5° assumed)"  {systemFont 8; #FBBF77; lines 2}
     <spacer>
-    "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+    "Wind alignment only · Check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/airport?ids=KAMA&format=json
   GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json

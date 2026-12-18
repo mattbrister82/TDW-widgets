@@ -32,6 +32,6 @@ case runway-small-default-calm: TDW Runway, small, Parameter "", at 2026-12-04T0
     <spacer 4>
   "⚠️ AMA 7:43 PM (17m, 7 nm)"  {systemFont 9; #FBBF77; lines 1}
   <spacer 1>
-  "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+  "Wind alignment only · Check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KTDW,KAMA&format=json

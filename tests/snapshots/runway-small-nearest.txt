@@ -34,7 +34,7 @@ case runway-small-nearest: TDW Runway, small, Parameter "NEAREST", at 2026-12-04
     "⚠️ hdg est. (±5° assumed)"  {systemFont 8; #FBBF77; lines 1}
   "METAR 7:43 PM (17m)"  {systemFont 9; #FFFFFF@0.82; lines 1}
   <spacer 1>
-  "Wind alignment only · check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
+  "Wind alignment only · Check NOTAMs"  {systemFont 8; #94A3B8; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/airport?ids=KAMA&format=json
   GET https://aviationweather.gov/api/data/metar?bbox=34.200,-102.985,36.200,-100.415&format=json
