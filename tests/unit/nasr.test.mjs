@@ -2,7 +2,7 @@
 // Column names as in the public copies of the FAA tables; the GitHub job checks them on real data.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { convertNasr, reportMarkdown, REQUIRED } from "../../tools/nasr/convert.mjs";
+import { convertNasr, reportMarkdown, REQUIRED, rpFlag } from "../../tools/nasr/convert.mjs";
 import { cycleFor, parseCycle, cycleInfo, nextCycle } from "../../tools/nasr/cycle.mjs";
 import { buildSchema3, declared, headings, manifestFor } from "../../tools/nasr/schema3.mjs";
 
@@ -343,3 +343,36 @@ test("a closure filed under the runway itself (ELEMENT), as for KEDC in cycle 20
   assert.equal(n("OTH"), 1, "names another runway: not this one");
   assert.equal(n("APT"), 1, "no runway element: not a runway closure");
 });
+
+// Right traffic (owner, 17 Dec 2026): RIGHT_HAND_TRAFFIC_PAT_FLAG, read when the file has it
+test("traffic pattern flag: Y right, N or blank left, anything else not known; schema 3 writes 1 / 0 / null", () => {
+  assert.equal(rpFlag("Y"), true); assert.equal(rpFlag(" y "), true);
+  assert.equal(rpFlag("N"), false); assert.equal(rpFlag(""), false);
+  assert.equal(rpFlag("X"), null); assert.equal(rpFlag(undefined), null);
+  const withFlag = (list) => {
+    const f = files(list);
+    f.end = csv([...END_H, "RIGHT_HAND_TRAFFIC_PAT_FLAG"], list.flatMap((x) => x.e));
+    return convertNasr(f, { minimums: SMALL, cycle: "2026-11-26" });
+  };
+  const out = withFlag([airport("1.A", "TST", { e17: { RIGHT_HAND_TRAFFIC_PAT_FLAG: "Y" }, e35: { RIGHT_HAND_TRAFFIC_PAT_FLAG: "N" } }),
+    airport("2.A", "TSU", { e17: { RIGHT_HAND_TRAFFIC_PAT_FLAG: "?" } })]);
+  assert.equal(out.ok, true);
+  same3(out.data.airports.TST.runways[0].ends.map((e) => e.rp), [true, false]);
+  same3(out.data.airports.TSU.runways[0].ends.map((e) => e.rp), [null, false]);
+  assert.ok(out.report.conflicts.some((c) => /TSU 17: traffic pattern flag unreadable/.test(c)));
+  assert.equal(out.report.fill.rightTraffic.n, 1);
+  assert.deepEqual(out.report.optionalMissing, []);
+  const set = buildSchema3(out.data).set;
+  assert.deepEqual(rwOf(set, "TST").slice(19), [1, 0]);
+  assert.deepEqual(rwOf(set, "TSU").slice(19), [null, 0]);
+});
+
+test("traffic pattern flag missing from the file: converts, every end not known, the report says so", () => {
+  const out = convertNasr(files([airport("1.A", "TST")]), { minimums: SMALL, cycle: "2026-11-26" });
+  assert.equal(out.ok, true);
+  same3(out.data.airports.TST.runways[0].ends.map((e) => e.rp), [null, null]);
+  assert.deepEqual(out.report.optionalMissing, ["APT_RWY_END.csv: RIGHT_HAND_TRAFFIC_PAT_FLAG"]);
+  assert.match(reportMarkdown(out.report, true), /Optional columns not found[\s\S]*RIGHT_HAND_TRAFFIC_PAT_FLAG/);
+  assert.deepEqual(rwOf(buildSchema3(out.data).set, "TST").slice(19), [null, null]);
+});
+const same3 = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);

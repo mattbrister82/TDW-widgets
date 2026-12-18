@@ -101,7 +101,7 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
     "107%"  {semiboldSystemFont 11; #F87171; lines 1}
   <spacer 2>
   [stack]
-    "35 · 5,000′"  {systemFont 11; #E2E8F0; lines 1}
+    "35 RP · 5,000′"  {systemFont 11; #E2E8F0; lines 1}
     <spacer>
     "TW 23 · XW 5L G9 TW>10   "  {systemFont 10; #F87171; lines 1}
     "141%"  {semiboldSystemFont 11; #F87171; lines 1}

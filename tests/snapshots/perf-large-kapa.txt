@@ -93,7 +93,7 @@ case perf-large-kapa: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:00:30Z
     "TO · LDG"  {systemFont 10; #94A3B8; lines 1}
   <spacer 2>
   [stack]
-    "17R · 7,001′"  {systemFont 11; #E2E8F0; lines 1}
+    "17R RP · 7,001′"  {systemFont 11; #E2E8F0; lines 1}
     <spacer>
     "HW 12 · XW 6R G9   "  {systemFont 10; #94A3B8; lines 1}
     "57%"  {semiboldSystemFont 11; #B9F5C9; lines 1}
@@ -101,7 +101,7 @@ case perf-large-kapa: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:00:30Z
     "44%"  {semiboldSystemFont 11; #B9F5C9; lines 1}
   <spacer 2>
   [stack]
-    "35R · 10,001′"  {systemFont 11; #E2E8F0; lines 1}
+    "35R RP · 10,001′"  {systemFont 11; #E2E8F0; lines 1}
     <spacer>
     "TW 23 · XW 6L G9 TW>10   "  {systemFont 10; #F87171; lines 1}
     "74%"  {semiboldSystemFont 11; #FBBF77; lines 1}

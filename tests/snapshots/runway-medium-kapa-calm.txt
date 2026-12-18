@@ -9,7 +9,7 @@ case runway-medium-kapa-calm: TDW Runway, medium, Parameter "KAPA", at 2026-12-0
   <spacer 4>
   [stack]  {layoutHorizontally()}
     [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
-      "17L/R"  {heavySystemFont 20; #FFFFFF; lines 1}
+      "17L"  {heavySystemFont 20; #FFFFFF; lines 1}
       <spacer>
       [stack]  {layoutVertically()}
         [stack]
@@ -19,7 +19,7 @@ case runway-medium-kapa-calm: TDW Runway, medium, Parameter "KAPA", at 2026-12-0
           <spacer>
           "no pref"  {semiboldSystemFont 10; #CBD5E1; lines 1}
     [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
-      "35L/R"  {heavySystemFont 20; #FFFFFF; lines 1}
+      "35R RP"  {heavySystemFont 20; #FFFFFF; lines 1}
       <spacer>
       [stack]  {layoutVertically()}
         [stack]
@@ -31,7 +31,7 @@ case runway-medium-kapa-calm: TDW Runway, medium, Parameter "KAPA", at 2026-12-0
   <spacer 6>
   [stack]  {layoutHorizontally()}
     [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
-      "10"  {heavySystemFont 20; #FFFFFF; lines 1}
+      "17R RP"  {heavySystemFont 20; #FFFFFF; lines 1}
       <spacer>
       [stack]  {layoutVertically()}
         [stack]
@@ -41,7 +41,7 @@ case runway-medium-kapa-calm: TDW Runway, medium, Parameter "KAPA", at 2026-12-0
           <spacer>
           "no pref"  {semiboldSystemFont 10; #CBD5E1; lines 1}
     [stack]  {bg #FFFFFF@0.08; layoutHorizontally() centerAlignContent() setPadding(5,8,5,8)}
-      "28"  {heavySystemFont 20; #FFFFFF; lines 1}
+      "35L"  {heavySystemFont 20; #FFFFFF; lines 1}
       <spacer>
       [stack]  {layoutVertically()}
         [stack]

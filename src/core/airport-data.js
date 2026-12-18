@@ -197,6 +197,9 @@ function offlineRecord(rec, src) {
       hdgSource: hsrc,
       ...(pub ? { tora: [dd[0][0], dd[1][0]], toda: [dd[0][1], dd[1][1]] } : {}),
       ...(v3 ? { declSrc: [r[16], r[17]], faa: true } : {}),
+      // Traffic pattern per end (FAA, indices 19, 20): 1 right, 0 left, null not given. Older data
+      // has no such fields: not known (never shown as right)
+      ...(v3 && r.length >= 21 ? { rp: [r[19] === 1 ? true : r[19] === 0 ? false : null, r[20] === 1 ? true : r[20] === 0 ? false : null] } : {}),
       ...(noHdg ? { noHdg: true } : {}),
       ...(bad ? { distErr: "FAA declared distances unreadable" } : {}),
     };

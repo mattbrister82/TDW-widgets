@@ -35,7 +35,9 @@ function runwayEnds() {
         surf: r.paved ? null : (r.surf || "unknown"),          // never assumed grass or paved
         obsTO: !!(r.obsTO && r.obsTO[k]), obsNote: (r.obsNote && r.obsNote[k]) || null, hdgApprox: !!r.hdgApprox,
         // FAA data (Airport Directory): where this end's distances come from (pub/part/len/fix)
-        declSrc: Array.isArray(r.declSrc) ? r.declSrc[k] : null });
+        declSrc: Array.isArray(r.declSrc) ? r.declSrc[k] : null,
+        // Right traffic published for this end (FAA); false when left or not known
+        rp: Array.isArray(r.rp) && r.rp[k] === true });
     }
   };
   if (SITE.known) {
@@ -79,6 +81,9 @@ function runwayEnds() {
 function rwyName(e) {
   return e.paved ? e.id : rwyLabel({ id: e.id, surf: e.surf || "grass" });
 }
+// The same with "RP" when right traffic is published for the end (owner, 17 Dec 2026, option A): the
+// best card's title and the "Other ends" rows; sentences keep the plain name
+const rwyTagged = (e) => rwyName(e) + (e.rp ? " RP" : "");
 // Surface notes. Unknown, dirt and gravel surfaces have no POH data and never get numbers.
 const surfNote = (e) => (e.paved ? (WET ? " · wet: dry data only" : "") : e.noData ? ` · ${e.surf === "unknown" ? "surface unknown" : e.surf}: no POH data`
   : WET ? " · wet grass" : ` · ${e.surf}`);

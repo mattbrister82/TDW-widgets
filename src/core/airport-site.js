@@ -115,8 +115,10 @@ function mergeParallels(pairs) {
   const groups = {};
   for (const [a, b] of pairs) {
     const n = (x) => String(x.id).replace(/[LRC]$/, "").padStart(2, "0");
-    const key = `${n(a)}/${n(b)}/${a.hdg}/${b.hdg}/${a.surf || ""}`; // same numbers and headings only; grass next to paved stays separate
-    (groups[key] = groups[key] || { a: [], b: [], ha: a.hdg, hb: b.hdg, surf: a.surf || null }).a.push(a.id);
+    // Same numbers and headings only; grass next to paved stays separate, and so do parallels whose
+    // traffic patterns differ (KAPA: 17L left, 17R right), so an "RP" mark is never shared wrongly
+    const key = `${n(a)}/${n(b)}/${a.hdg}/${b.hdg}/${a.surf || ""}/${a.rp === true}/${b.rp === true}`;
+    (groups[key] = groups[key] || { a: [], b: [], ha: a.hdg, hb: b.hdg, surf: a.surf || null, ra: a.rp === true, rb: b.rp === true }).a.push(a.id);
     groups[key].b.push(b.id);
   }
   const order = { L: 0, C: 1, R: 2 };
@@ -127,7 +129,8 @@ function mergeParallels(pairs) {
     return n + [...new Set(sides)].join("/");
   };
   const out = [];
-  for (const g of Object.values(groups)) out.push({ id: name(g.a), hdg: g.ha, surf: g.surf }, { id: name(g.b), hdg: g.hb, surf: g.surf });
+  // rp: right traffic published for that end (FAA); false when left or not known (no mark either way)
+  for (const g of Object.values(groups)) out.push({ id: name(g.a), hdg: g.ha, surf: g.surf, rp: g.ra }, { id: name(g.b), hdg: g.hb, surf: g.surf, rp: g.rb });
   return out;
 }
 
@@ -151,7 +154,8 @@ function applyRecord(k) {
   const magOnly = usable.filter((r) => r.hdgMag || r.noHdg);
   const pairs = usable.filter((r) => !r.hdgMag && !r.noHdg).map((r) => {
     const surf = r.paved ? null : r.surf || "unknown";
-    return [{ id: r.ids[0], hdg: r.hdg[0], surf }, { id: r.ids[1], hdg: r.hdg[1], surf }];
+    const rp = (k) => Array.isArray(r.rp) && r.rp[k] === true;   // right traffic only when the record says so
+    return [{ id: r.ids[0], hdg: r.hdg[0], surf, rp: rp(0) }, { id: r.ids[1], hdg: r.hdg[1], surf, rp: rp(1) }];
   });
   SITE = { lat: k.lat, lon: k.lon, elevFt: k.elevFt, elevRaw: null, magVarEast: k.magVarEast,
     runways: mergeParallels(pairs), exact: true, known: k,

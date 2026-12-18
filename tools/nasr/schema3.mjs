@@ -48,6 +48,7 @@
 //     16,17 where they come from: "pub" (published), "part" (part published, rest by rule 2),
 //           "len" (none published: rule 2), "fix" (published but contradictory: rule 1 applied)
 //     18    the FAA surface code as given
+//     19,20 traffic pattern per end: 1 right, 0 left, null not known (RIGHT_HAND_TRAFFIC_PAT_FLAG)
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
@@ -55,6 +56,8 @@ import { fileURLToPath } from "url";
 import { dirPairOk } from "./convert.mjs";
 
 export const SCHEMA = 3;
+// Traffic pattern for one end: 1 right, 0 left, null not known (no end, or no flag in the file)
+const tp = (e) => (e && e.rp === true ? 1 : e && e.rp === false ? 0 : null);
 const DROP_LIMIT = 0.05;   // 5% fewer airports, runways or ends than the last published set: refused
 
 const bearing = (a, b) => {
@@ -124,7 +127,7 @@ export function buildSchema3(nasr, opts = {}) {
       const [h0, h1, hsrc, approx] = headings(rw, e0, e1);
       const d0 = declared(rw.len, e0), d1 = declared(rw.len, e1);
       rwys.push([id0, id1, h0, h1, rw.len, d0.d[3], d1.d[3], e0 ? e0.elev : null, e1 ? e1.elev : null, rw.surf, approx,
-        d0.dthr, d1.dthr, hsrc, d0.d, d1.d, d0.src, d1.src, rw.surface]);
+        d0.dthr, d1.dthr, hsrc, d0.d, d1.d, d0.src, d1.src, rw.surface, tp(e0), tp(e1)]);
       tally.runways++; tally.ends += 2;
       tally.src[d0.src]++; tally.src[d1.src]++;
       tally.hdg[hsrc] = (tally.hdg[hsrc] || 0) + 1;

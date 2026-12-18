@@ -265,6 +265,9 @@ function offlineRecord(rec, src) {
       hdgSource: hsrc,
       ...(pub ? { tora: [dd[0][0], dd[1][0]], toda: [dd[0][1], dd[1][1]] } : {}),
       ...(v3 ? { declSrc: [r[16], r[17]], faa: true } : {}),
+      // Traffic pattern per end (FAA, indices 19, 20): 1 right, 0 left, null not given. Older data
+      // has no such fields: not known (never shown as right)
+      ...(v3 && r.length >= 21 ? { rp: [r[19] === 1 ? true : r[19] === 0 ? false : null, r[20] === 1 ? true : r[20] === 0 ? false : null] } : {}),
       ...(noHdg ? { noHdg: true } : {}),
       ...(bad ? { distErr: "FAA declared distances unreadable" } : {}),
     };
@@ -437,11 +440,13 @@ const KNOWN_AIRPORTS = {
     runways: [
     // FAA: displaced thresholds 290 ft (17) and 289 ft (35): landing 4,808 / 4,809 ft
     // Obstacles off the departure end both ways (trees at the 35 end, a tree at the 17 end)
+    // Traffic pattern (FAA record via AirNav, eff. 26 Nov 2026; SkyVector agrees): 17 right, 35 left,
+    // 05 left, 23 right
     { ids: ["17", "35"], hdg: [172, 352], len: 5098, lda: [4808, 4809], elev: [3648.5, 3639.2], paved: true,
-      obsTO: [true, true] },
+      obsTO: [true, true], rp: [true, false] },
     { ids: ["05", "23"], hdg: [48, 228], len: 3000, lda: [3000, 3000], elev: [3642.6, 3626.9], paved: true,
       // Off the departure end from 05: pole, housing and school (rwy 23 end); from 23: fence (rwy 05 end)
-      obsTO: [true, true], obsNote: ["houses & school off departure end", null] },
+      obsTO: [true, true], obsNote: ["houses & school off departure end", null], rp: [false, true] },
   ] },
   // Memphis Muni. Checked against the FAA record (AirNav, FAA information effective 25 Dec 2025):
   // 17/35 4,670 x 75 asphalt, 173/353 magnetic = 181/001 true (var 8E), ends 2,102 / 2,070 ft;
@@ -453,9 +458,10 @@ const KNOWN_AIRPORTS = {
     note: "08: touch down beyond the paved runway (FAA)",
     runways: [
     { ids: ["17", "35"], hdg: [173, 353], len: 4670, lda: [4670, 4670], elev: [2102.0, 2070.0], paved: true,
-      obsTO: [true, false], obsNote: ["25 ft trees off departure end", null] },
+      // Traffic pattern (FAA record via AirNav and SkyVector, eff. 29 Oct 2026): left both ways, both runways
+      obsTO: [true, false], obsNote: ["25 ft trees off departure end", null], rp: [false, false] },
     { ids: ["08", "26"], hdg: [82, 262], len: 2750, lda: [2750, 2750], elev: [null, null], paved: false, surf: "grass",
-      obsTO: [true, true], obsNote: ["22 ft trees close off departure end", "8 ft road off departure end"] },
+      obsTO: [true, true], obsNote: ["22 ft trees close off departure end", "8 ft road off departure end"], rp: [false, false] },
   ] },
   // River Falls, Amarillo. Checked against the FAA record (AirNav, FAA information effective 21 Mar
   // 2024): 17/35 6,015 x 60 asphalt, ends at the same longitude = true N-S (180/360); FAA var 08E, so
@@ -471,17 +477,21 @@ const KNOWN_AIRPORTS = {
     checked: "2026-12-08", checkNote: "FAA record via AirNav (eff. 26 Nov 2026): position, elevation, var 8E, both runways' length, width, surface and end elevations, night length 5,000 ft, obstacles match; RWY 17 displaced threshold conflict in FAA data (151 ft field vs 415 ft remark): 415 ft used; no declared distances",
     runways: [
     { ids: ["17", "35"], hdg: [172, 352], len: 6015, lda: [5600, 6015], elev: [3585.0, 3570.0], paved: true, nightLen: 5000,
-      obsTO: [false, true], obsNote: [null, "road & fence off departure end"] },
-    { ids: ["04", "22"], hdg: [36, 216], len: 3200, lda: [3200, 3200], elev: [3575.0, 3580.0], paved: false, surf: "grass" },
+      // Traffic pattern (FAA data via SkyVector, eff. 26 Nov 2026): 35 and 04 right; 17 and 22 not
+      // flagged right, i.e. left (FlightAware lists 17 as left)
+      obsTO: [false, true], obsNote: [null, "road & fence off departure end"], rp: [false, true] },
+    { ids: ["04", "22"], hdg: [36, 216], len: 3200, lda: [3200, 3200], elev: [3575.0, 3580.0], paved: false, surf: "grass", rp: [true, false] },
   ] },
   KAPA: { lat: 39.57, lon: -104.85, elevFt: 5885, magVarEast: 8,
     // FAA (via AirNav/SkyVector, FAA data effective 29 Oct 2026; FAA Flight Deck page): rwy 10
     // threshold displaced 400 ft (landing 10: 4,400 ft); no declared distances published
     checked: "2026-12-08", checkNote: "FAA record via AirNav/SkyVector (eff. 29 Oct 2026): lengths, 10/28 111/291 true, 400 ft displaced threshold on rwy 10 match; no declared distances",
     runways: [
-    { ids: ["17L", "35R"], hdg: [170, 350], len: 10001, lda: [10001, 10001], elev: [5793.0, 5884.9], paved: true },
-    { ids: ["17R", "35L"], hdg: [170, 350], len: 7001, lda: [7001, 7001], elev: [5803.7, 5868.7], paved: true },
-    { ids: ["10", "28"], hdg: [103, 283], len: 4800, lda: [4400, 4800], elev: [5824.1, 5793.8], paved: true },
+    // Traffic pattern (FAA record via AirNav, SkyVector and AOPA, 2026): 17L left, 35R right, 17R right,
+    // 35L left, 10/28 left (towered: ATC instructions come first)
+    { ids: ["17L", "35R"], hdg: [170, 350], len: 10001, lda: [10001, 10001], elev: [5793.0, 5884.9], paved: true, rp: [false, true] },
+    { ids: ["17R", "35L"], hdg: [170, 350], len: 7001, lda: [7001, 7001], elev: [5803.7, 5868.7], paved: true, rp: [true, false] },
+    { ids: ["10", "28"], hdg: [103, 283], len: 4800, lda: [4400, 4800], elev: [5824.1, 5793.8], paved: true, rp: [false, false] },
   ] },
 };
 

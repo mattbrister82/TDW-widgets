@@ -112,7 +112,7 @@ function header(w, ctx, size) {
   h.centerAlignContent();
   const wt = size === "medium" ? ` · ${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " (assumed)" : ""}` : "";
   // Medium (layout C): the best runway in the header, so the card has room for the two bars
-  const rw = size === "medium" && ctx.ev && ctx.ev.best && !ctx.block ? ` · Rwy ${rwyName(ctx.ev.best)}` : "";
+  const rw = size === "medium" && ctx.ev && ctx.ev.best && !ctx.block ? ` · Rwy ${rwyTagged(ctx.ev.best)}` : "";
   txt(h, `✈️ SR22T · ${LABEL}${rw}${wt}`, size === "small" ? 12 : 14, "bold", ctx.weight > 3600 && wt ? COL.redT : COL.white);
   h.addSpacer();
   // "AMA METAR 10:12 PM" (airport named when it's not this one), "⚠️ Cached AMA METAR …" offline
@@ -199,7 +199,7 @@ function bestCard(w, ctx, compact) {
   const top = compact ? null : card.addStack();
   if (top) {
   top.centerAlignContent();
-  txt(top, `Rwy ${rwyName(e)}`, 17, "heavy", COL.white);
+  txt(top, `Rwy ${rwyTagged(e)}`, 17, "heavy", COL.white);
   // No usable runway: say why (distance, or gust crosswind over XW_LIMIT_KT)
   const note = !ctx.ev.anyUsable ? `  ${whyNone(ctx.ev)}`
     // "best for wind" only when it is the end most into the wind; else what it was picked for
@@ -350,7 +350,7 @@ function otherEnds(w, ctx, max) {
     w.addSpacer(2);
     const r = w.addStack();
     const lenNote = e.lda !== e.tora ? ` (LDA ${ft(e.lda)})` : "";
-    txt(r, `${rwyName(e)} · ${ft(e.tora)}${lenNote}`, 11, "", COL.text);
+    txt(r, `${rwyTagged(e)} · ${ft(e.tora)}${lenNote}`, 11, "", COL.text);
     r.addSpacer();
     const lim = !e.twOk ? ` TW>${TW_LIMIT_KT}` : !e.xwOk ? ` XW>${XW_LIMIT_KT}` : "";
     txt(r, windText(e) + lim + "   ", 10, "", !e.xwOk || !e.twOk ? COL.redT : e.w.tw > 0 ? COL.orangeT : COL.label);
@@ -465,7 +465,7 @@ function build(ctx) {
     const e = ctx.ev.best;
     header(w, ctx, size);
     w.addSpacer(4);
-    txt(w, `Rwy ${rwyName(e)}`, 20, "heavy", COL.white);
+    txt(w, `Rwy ${rwyTagged(e)}`, 20, "heavy", COL.white);
     txt(w, windText(e) + surfNote(e), 10, "", e.xwOk ? COL.label : COL.redT);
     w.addSpacer(6);
     const row = (name, r) => {
