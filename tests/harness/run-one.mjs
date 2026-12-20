@@ -17,6 +17,14 @@ const [, , scriptFile, caseName] = process.argv;
 const C = CASES.find((c) => c.name === caseName);
 if (!C) { console.error(`no case named ${caseName}`); process.exit(2); }
 
+// ---------- Time zone: one zone for the whole run ----------
+// The script's own local-time code (getHours, toDateString, "today" and midnight logic) and the
+// DateFormatter stand-in below use the same zone: the case's (C.tz), America/Chicago by default, as on
+// the owner's devices. (Review of #151, Dec 2026: the formatter was Central while local-time code ran
+// in UTC, so day changes were tested at UTC midnight.) Set before any Date is made.
+const TZ = C.tz || "America/Chicago";
+process.env.TZ = TZ;
+
 // ---------- Clock: starts at the case's time and runs at normal speed ----------
 // C.gapMin: minutes the clock moves on between runs (see C.runs)
 const RealDate = Date, t0 = RealDate.now(), base = RealDate.parse(C.now);
@@ -130,7 +138,6 @@ const DC = new Proxy(DrawContext, { construct(T) {
 } });
 
 // DateFormatter: the patterns the widgets use, in the case's time zone (America/Chicago by default)
-const TZ = C.tz || "America/Chicago";
 class DateFormatter {
   set dateFormat(f) { this.f = f; } get dateFormat() { return this.f; }
   useShortTimeStyle() { this.f = "h:mm a"; } useNoDateStyle() {} useShortDateStyle() { this.f = "M/d/yy"; }

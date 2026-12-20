@@ -34,7 +34,7 @@ case notam-large-default: TDW NOTAM, large, Parameter "", at 2026-12-04T02:00:30
       [stack]
         "Fuel"  {systemFont 10; #94A3B8; lines 1}
         <spacer>
-      "Upcoming: FUEL 100LL not available (12/004) · starts 8:16 AM"  {semiboldSystemFont 12; #FBBF77; lines 2}
+      "Upcoming: FUEL 100LL not available (12/004) · starts Fri 8:16 AM"  {semiboldSystemFont 12; #FBBF77; lines 2}
     <spacer>
   <spacer 4>
   [stack]  {bg #FBBF77@0.16; setPadding(5,9,5,9)}

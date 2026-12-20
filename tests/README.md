@@ -27,6 +27,8 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
   loaded files define (e.g. a download) after loading. Slices cut by text markers (`{ file, from,
   to }`) still work but none are used: they break when a heading is renamed. The simulated runs and snapshots below still cover the built scripts.
 - `cases.mjs` lists the cases: widget, size, Parameter, clock time and weather options.
+  Each run uses one time zone for everything (a case's `tz`, America/Chicago by default): the
+  script's own local-time code ("today", midnight, weekday names) and the displayed times.
 - `harness/run-one.mjs` runs one widget script in a stand-in for Scriptable. It records the
   widget it builds (each text with its font and color, stacks, spacers, refresh time) and every
   drawing call (summarized as a count and a fingerprint, plus the drawn text).
