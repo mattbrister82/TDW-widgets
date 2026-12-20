@@ -12,7 +12,7 @@ const TFR_PARALLEL = 6;         // TFR detail downloads at a time
 const RUN_BUDGET_S = 24;         // whole run: airport, NOTAM pages and TFR details stop starting new requests after this
                                 // (Scriptable ends widget runs at about 30 s); what's missing is marked partial
 const T_START = Date.now();
-const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
+//@include {"file": "core/run-budget.js"}
 // Request timeout: at most 10 s, never past the run budget
 const timeoutS = () => Math.max(2, Math.min(10, remainingS() - 1));
 const CACHE_SCHEMA = 2;         // saved NOTAM files from another version are ignored

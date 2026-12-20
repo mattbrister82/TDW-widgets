@@ -76,12 +76,8 @@ const ROUTE_PARAM = (() => {
 // ---------- Time budget ----------
 const RUN_BUDGET_S = 24;
 const T_START = Date.now();
-const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
-const withTimeout = (p, s) => {
-  let tm = null;
-  return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])
-    .finally(() => { try { if (tm && tm.invalidate) tm.invalidate(); } catch (e) { /* already fired */ } });
-};
+//@include {"file": "core/run-budget.js"}
+//@include {"file": "core/with-timeout.js"}
 let RUN_DONE = false;
 
 // ---------- Geometry ----------

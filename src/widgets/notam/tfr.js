@@ -179,7 +179,7 @@ async function fetchTfrs(now, ap) {
   const L = await tfrList(fm);
   if (!L) return { state: "unavailable", items: [], t: null, why: "TFR list unavailable" };
   const items = [];
-  let failed = 0, skipped = 0, national = 0, unmapped = 0, badArea = 0, savedUsed = 0, oldest = Infinity;
+  let failed = 0, skipped = 0, national = 0, badArea = 0, savedUsed = 0, oldest = Infinity;
   // Saved details first (no download), then the rest
   const unmappedIds = [], farIds = [];
   // Each entry's file checked once (review of #138: the sort had checked the same files again and

@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
   pull_request:
+# Read-only: the checks never write to the repository
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest

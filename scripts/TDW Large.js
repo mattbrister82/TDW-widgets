@@ -2149,6 +2149,8 @@ function headerIcon(cat) {
 }
 
 // ---------- Widget ----------
+// A short age from whole minutes: "12m", "1h", "1h 5m" (owner, 19 Dec 2026: was "1h5")
+const ageShort = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`);
 function addLine(w, str, font, color) {
   const t = w.addText(str);
   t.font = font;
@@ -2252,13 +2254,12 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
   const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
   const old = ageM > METAR_OLD_MINUTES;
   const other = obs.source && obs.source !== STATION;
-  const src = other ? `${shortId(obs.source)} ` : "";
   // Another airport's report: its distance from this one, when both positions are known
   const nm = other && posValid(obs.lat, obs.lon) && posValid(SITE.lat, SITE.lon)
     ? Math.round(distNm({ lat: num(SITE.lat), lon: num(SITE.lon) }, { lat: num(obs.lat), lon: num(obs.lon) })) : null;
   const df = new DateFormatter();
   df.useShortTimeStyle();
-  const age = ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`;
+  const age = ageShort(ageM);
   const t = addLine(stack, short ? `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : "METAR "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`
     : `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : ""}METAR${split && other ? "\n" : " "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`,
     Font.systemFont(size), old || other ? WARN : normal);
@@ -2440,6 +2441,19 @@ function obsDate(m) {
   if (m.obsTime) return new Date(m.obsTime * 1000);
   if (m.reportTime) return new Date(m.reportTime);
   return new Date(NaN); // no time: never shown as "now"
+}
+
+// The newer incomplete report beside a saved one, in a few words: "newer 9:53 PM: dir missing,
+// 25G35 kt" (its wind shown when it's stronger than the saved report's: a known worse wind isn't hidden)
+function newerText(newer, used) {
+  if (!newer) return "";
+  const df = new DateFormatter();
+  df.useShortTimeStyle();
+  const w = windCheck(newer), u = windCheck(used);
+  const what = w.none ? "wind missing" : w.bad ? "wind invalid" : "dir missing";
+  const peak = (x) => (x.none || x.bad ? 0 : Math.max(x.spd, x.gst || 0));
+  const stronger = !w.none && !w.bad && peak(w) > peak(u) ? `, ${w.spd}${w.gst ? `G${w.gst}` : ""} kt` : "";
+  return `newer ${df.string(obsDate(newer))}: ${what}${stronger}`;
 }
 
 // Medium: one line per runway, both ends side by side (17 | 35, 05 | 23).
@@ -2624,18 +2638,6 @@ function offlineLargeMetar() {
   return { own: null, bk: null, now: null, windM: c ? c.m : null, windStale: !!c, newer: null, perfM: c ? c.m : null, perfStale: !!c };
 }
 
-// The newer incomplete report beside a saved one: "newer 9:53 PM: dir missing, 25G35 kt" (its wind
-// shown when stronger than the saved report's: a known worse wind isn't hidden)
-function newerText(newer, used) {
-  if (!newer) return "";
-  const df = new DateFormatter();
-  df.useShortTimeStyle();
-  const w = windCheck(newer), u = windCheck(used);
-  const what = w.none ? "wind missing" : w.bad ? "wind invalid" : "dir missing";
-  const peak = (x) => (x.none || x.bad ? 0 : Math.max(x.spd, x.gst || 0));
-  const stronger = !w.none && !w.bad && peak(w) > peak(u) ? `, ${w.spd}${w.gst ? `G${w.gst}` : ""} kt` : "";
-  return `newer ${df.string(obsDate(newer))}: ${what}${stronger}`;
-}
 // Distance from this airport to another report's station, or null when either position is unknown
 function stationNm(m) {
   return posValid(m && m.lat, m && m.lon) && posValid(SITE.lat, SITE.lon)
@@ -2653,7 +2655,7 @@ function largeCautions(metar, stale, ranked, newer) {
   if ((other || oldR) && !stale) {
     const nm = other ? stationNm(metar) : null;
     const ageM = Math.max(0, Math.round(reportAgeMin(metar)));
-    const age = !Number.isFinite(ageM) ? "?" : ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`;
+    const age = !Number.isFinite(ageM) ? "?" : ageShort(ageM);
     const df0 = new DateFormatter();
     df0.useShortTimeStyle();
     r.push({ metar: true, toString: () => `${other ? `${shortId(metar._source)} ` : ""}METAR ${df0.string(obsDate(metar))} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})` }, 0);
@@ -2787,7 +2789,7 @@ function buildLarge(taf, tafStale, wx) {
   if (obs && obs.time) {
     const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
     const b3 = badge.addStack(); b3.addSpacer();
-    txt(b3, `${ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`} old`, 11, "semi", ageM > METAR_OLD_MINUTES ? WARN_ON_COLOR : SOFT); b3.addSpacer();
+    txt(b3, `${ageShort(ageM)} old`, 11, "semi", ageM > METAR_OLD_MINUTES ? WARN_ON_COLOR : SOFT); b3.addSpacer();
   }
   const info = top.addStack();
   info.layoutVertically();
@@ -2995,7 +2997,10 @@ function logTiming(widgetName) {
 // (Giving up on a slow request doesn't cancel it in Scriptable; it may still finish, changing nothing.)
 const RUN_BUDGET_S = 24;
 const T_START = Date.now();
+// Seconds left in this run's budget. The widget sets RUN_BUDGET_S and T_START before this.
 const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
+// Stops waiting after s seconds. It does not cancel the work itself (Scriptable can't cancel a
+// request: it may still finish later). The timer is stopped as soon as the work finishes, either way.
 const withTimeout = (p, s) => {
   let tm = null;
   return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])

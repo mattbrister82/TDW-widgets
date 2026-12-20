@@ -1097,11 +1097,14 @@ const PREVIEW_SIZE = "small";
 // always time to show what was found or a clear error (Scriptable ends widget runs at ~30 s)
 const RUN_BUDGET_S = 24;
 const T_START = Date.now();
+// Seconds left in this run's budget. The widget sets RUN_BUDGET_S and T_START before this.
 const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
 const reqTimeout = () => Math.max(2, Math.min(8, remainingS() - 2));
 // Stops waiting after s seconds (the request itself can't be cancelled in Scriptable: it may still
 // finish later, which RUN_DONE and the locks keep from changing anything). The timer is stopped as
 // soon as the work finishes, either way.
+// Stops waiting after s seconds. It does not cancel the work itself (Scriptable can't cancel a
+// request: it may still finish later). The timer is stopped as soon as the work finishes, either way.
 const withTimeout = (p, s) => {
   let tm = null;
   return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])
@@ -1354,19 +1357,6 @@ async function fetchMetar() {
     : "Weather service not reachable (no connection)");
 }
 
-// The newer incomplete report beside a saved one, in a few words: "newer 9:53 PM: dir missing,
-// 25G35 kt" (its wind shown when it's stronger than the saved report's: a known worse wind isn't hidden)
-function newerText(newer, used) {
-  if (!newer) return "";
-  const df = new DateFormatter();
-  df.useShortTimeStyle();
-  const w = windCheck(newer), u = windCheck(used);
-  const what = w.none ? "wind missing" : w.bad ? "wind invalid" : "dir missing";
-  const peak = (x) => (x.none || x.bad ? 0 : Math.max(x.spd, x.gst || 0));
-  const stronger = !w.none && !w.bad && peak(w) > peak(u) ? `, ${w.spd}${w.gst ? `G${w.gst}` : ""} kt` : "";
-  return `newer ${df.string(obsDate(newer))}: ${what}${stronger}`;
-}
-
 function normalize(deg) {
   // -> range -180..180
   let d = ((deg % 360) + 360) % 360;
@@ -1553,6 +1543,21 @@ function obsDate(m) {
   if (m.reportTime) return new Date(m.reportTime);
   return new Date(NaN); // no time: never shown as "now"
 }
+
+// The newer incomplete report beside a saved one, in a few words: "newer 9:53 PM: dir missing,
+// 25G35 kt" (its wind shown when it's stronger than the saved report's: a known worse wind isn't hidden)
+function newerText(newer, used) {
+  if (!newer) return "";
+  const df = new DateFormatter();
+  df.useShortTimeStyle();
+  const w = windCheck(newer), u = windCheck(used);
+  const what = w.none ? "wind missing" : w.bad ? "wind invalid" : "dir missing";
+  const peak = (x) => (x.none || x.bad ? 0 : Math.max(x.spd, x.gst || 0));
+  const stronger = !w.none && !w.bad && peak(w) > peak(u) ? `, ${w.spd}${w.gst ? `G${w.gst}` : ""} kt` : "";
+  return `newer ${df.string(obsDate(newer))}: ${what}${stronger}`;
+}
+// A short age from whole minutes: "12m", "1h", "1h 5m" (owner, 19 Dec 2026: was "1h5")
+const ageShort = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`);
 
 // ---------- Widget ----------
 function widgetSize() {
@@ -1785,7 +1790,7 @@ function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
   const ml = num(metar.lat), mo = num(metar.lon), sl = num(SITE.lat), so = num(SITE.lon);
   const pos = (a, b) => a !== null && b !== null && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
   const nm = usingBk && pos(ml, mo) && pos(sl, so) ? Math.round(distNm({ lat: sl, lon: so }, { lat: ml, lon: mo })) : null;
-  const age = isFinite(ageM) ? (ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`) : "?";
+  const age = isFinite(ageM) ? ageShort(ageM) : "?";
   const warn = stale || usingBk || old;
   const mt = w.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} ` : "METAR "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`);
   mt.font = Font.systemFont(9);
@@ -1829,7 +1834,7 @@ function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
   const ml = num(metar.lat), mo = num(metar.lon), sl = num(SITE.lat), so = num(SITE.lon);
   const pos = (a, b) => a !== null && b !== null && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
   const nm = usingBk && pos(ml, mo) && pos(sl, so) ? Math.round(distNm({ lat: sl, lon: so }, { lat: ml, lon: mo })) : null;
-  const age = isFinite(ageM) ? (ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`) : "?";
+  const age = isFinite(ageM) ? ageShort(ageM) : "?";
   const warn = stale || usingBk || old;
   // Backup weather: two lines split after "METAR", exactly as TDW TAF medium shows it
   const mt = L.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} ` : ""}METAR${usingBk ? "\n" : " "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""}) · ${zoneNow()}`);

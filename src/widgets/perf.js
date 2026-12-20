@@ -93,7 +93,7 @@ function bar(stack, r, len, width, h = 10) {
   let used = 0;
   used += seg(r.roll / len, 1);
   if (r.basis !== "roll") used += seg(Math.min(r.total / len, 1) - used / width, 0.55);
-  used += seg(Math.min(r.need / len, 1) - used / width, 0.25);
+  seg(Math.min(r.need / len, 1) - used / width, 0.25);
   b.addSpacer();
 }
 
@@ -543,12 +543,8 @@ function errorWidget(msg) {
 // backup or saved weather once the widget has moved on. (Scriptable can't cancel a request.)
 const RUN_BUDGET_S = 24;
 const T_START = Date.now();
-const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
-const withTimeout = (p, s) => {
-  let tm = null;
-  return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])
-    .finally(() => { try { if (tm && tm.invalidate) tm.invalidate(); } catch (e) { /* already fired */ } });
-};
+//@include {"file": "core/run-budget.js"}
+//@include {"file": "core/with-timeout.js"}
 let RUN_DONE = false;   // weather final: a late answer saves nothing
 // Parameter problems are checked before anything is downloaded
 const PARAM_ISSUE = (() => {

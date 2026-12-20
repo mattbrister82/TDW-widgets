@@ -5,7 +5,9 @@ function clock(ms, zone = false) {
   df.dateFormat = zone ? "h:mm a zzz" : "h:mm a";
   return df.string(new Date(ms));
 }
-const ageText = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m} min old` : `${Math.round(m / 60)} h old`; };
+const ageText = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); 
+  // Hours and minutes (owner, 19 Dec 2026): it had been rounded to the nearest hour (2 h 29 min read "2 h old")
+  return m < 60 ? `${m} min old` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""} old`; };
 // "NOTAMs 8:05 PM", "NOTAMs cached 2 h old", "NOTAMs partial (60 of 135)", "TFRs partial (3 unread,
 // 1 unmapped)", "TFRs cached 2 h old, partial (...)", "NOTAMs unavailable"
 // short: the saved-details note in fewer words (the large widget's one-line status, 14 Dec 2026)

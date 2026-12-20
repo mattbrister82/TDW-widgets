@@ -115,7 +115,7 @@ function drawRoute(ctx) {
   // Terrain
   const tp = new Path();
   tp.move(new Point(X(0), Y(0)));
-  fine.forEach((p, i) => tp.addLine(new Point(X(p.s), Y(p.ground ?? p.groundNear ?? 0))));
+  fine.forEach((p) => tp.addLine(new Point(X(p.s), Y(p.ground ?? p.groundNear ?? 0))));
   tp.addLine(new Point(X(D), Y(0))); tp.closeSubpath();
   dc.addPath(tp); dc.setFillColor(new Color("#8B5E34", 0.9)); dc.fillPath();
   // Mountain obscuration: hatched band above the terrain where the AIRMET applies
