@@ -119,3 +119,9 @@ test("wind wording: medium spells out the gust, small keeps G, missing data stay
   assert.equal(W.windText(w(null, 9), "long"), "—");
   assert.equal(W.windText(w(12, 25, 200), false), "SSW 12 mph");
 });
+
+// Owner, 19 Dec 2026: an age over an hour reads "1h 5m" (was "1h5"), on every widget that shows one
+test("short ages: minutes, whole hours, hours and minutes", () => {
+  const { ageShort } = loadCore(["core/age-text.js"], ["ageShort"]);
+  assert.deepEqual([0, 37, 59, 60, 65, 125, 600].map(ageShort), ["0m", "37m", "59m", "1h", "1h 5m", "2h 5m", "10h"]);
+});

@@ -1432,10 +1432,12 @@ function cachedMetar() {
   return null;
 }
 
-// Report age at this refresh, e.g. "12m", "1h5" (iOS decides when the widget refreshes)
+// A short age from whole minutes: "12m", "1h", "1h 5m" (owner, 19 Dec 2026: was "1h5")
+const ageShort = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`);
+// Report age at this refresh, e.g. "12m", "1h 5m" (iOS decides when the widget refreshes)
 function ageText(m) {
   const a = Math.max(0, Math.round(reportAgeMin(m)));
-  return !Number.isFinite(a) ? "?" : a < 60 ? `${a}m` : `${Math.floor(a / 60)}h${a % 60 ? a % 60 : ""}`;
+  return !Number.isFinite(a) ? "?" : ageShort(a);
 }
 function obsDate(m) {
   if (m.obsTime) return new Date(m.obsTime * 1000);
@@ -1808,7 +1810,7 @@ function bar(stack, r, len, width, h = 10) {
   let used = 0;
   used += seg(r.roll / len, 1);
   if (r.basis !== "roll") used += seg(Math.min(r.total / len, 1) - used / width, 0.55);
-  used += seg(Math.min(r.need / len, 1) - used / width, 0.25);
+  seg(Math.min(r.need / len, 1) - used / width, 0.25);
   b.addSpacer();
 }
 
@@ -2269,7 +2271,10 @@ function logTiming(widgetName) {
 // backup or saved weather once the widget has moved on. (Scriptable can't cancel a request.)
 const RUN_BUDGET_S = 24;
 const T_START = Date.now();
+// Seconds left in this run's budget. The widget sets RUN_BUDGET_S and T_START before this.
 const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
+// Stops waiting after s seconds. It does not cancel the work itself (Scriptable can't cancel a
+// request: it may still finish later). The timer is stopped as soon as the work finishes, either way.
 const withTimeout = (p, s) => {
   let tm = null;
   return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])

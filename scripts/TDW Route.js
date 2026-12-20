@@ -1269,7 +1269,10 @@ const ROUTE_PARAM = (() => {
 // ---------- Time budget ----------
 const RUN_BUDGET_S = 24;
 const T_START = Date.now();
+// Seconds left in this run's budget. The widget sets RUN_BUDGET_S and T_START before this.
 const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
+// Stops waiting after s seconds. It does not cancel the work itself (Scriptable can't cancel a
+// request: it may still finish later). The timer is stopped as soon as the work finishes, either way.
 const withTimeout = (p, s) => {
   let tm = null;
   return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])
@@ -2897,7 +2900,7 @@ function drawRoute(ctx) {
   // Terrain
   const tp = new Path();
   tp.move(new Point(X(0), Y(0)));
-  fine.forEach((p, i) => tp.addLine(new Point(X(p.s), Y(p.ground ?? p.groundNear ?? 0))));
+  fine.forEach((p) => tp.addLine(new Point(X(p.s), Y(p.ground ?? p.groundNear ?? 0))));
   tp.addLine(new Point(X(D), Y(0))); tp.closeSubpath();
   dc.addPath(tp); dc.setFillColor(new Color("#8B5E34", 0.9)); dc.fillPath();
   // Mountain obscuration: hatched band above the terrain where the AIRMET applies

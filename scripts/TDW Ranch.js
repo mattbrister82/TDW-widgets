@@ -224,7 +224,9 @@ function timeText(sec) {
 }
 function zoneText() { const df = new DateFormatter(); df.dateFormat = "zzz"; return df.string(new Date()); }
 const ageMin = (sec) => Math.max(0, Math.round((Date.now() / 1000 - sec) / 60));
-const ageText = (m) => (m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.floor(m / 60)}h${m % 60 ? m % 60 : ""}` : `${Math.round(m / 1440)}d`);
+// A short age from whole minutes: "12m", "1h", "1h 5m" (owner, 19 Dec 2026: was "1h5")
+const ageShort = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`);
+const ageText = (m) => (m < 48 * 60 ? ageShort(m) : `${Math.round(m / 1440)}d`);
 
 // Saved readings (offline fallback): versioned (review of #125, Dec 2026). A copy saved before
 // per-value times (no version) could mix values of different ages under one time, so it's never shown;

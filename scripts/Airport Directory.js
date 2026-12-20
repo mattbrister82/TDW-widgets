@@ -780,7 +780,7 @@ async function runLocked(fm, icloud, now, gen, beat) {
 
 const al = new Alert();
 try {
-  const { m, oa, faa, bytes, icloud, faaPending } = await run();
+  const { m, oa, bytes, icloud, faaPending } = await run();
   const f = (n) => Number(n).toLocaleString("en-US");
   const s = m.sources;
   const rej = oa ? Object.values(oa.manifest.validation.rejected).reduce((x, y) => x + y, 0) : 0;

@@ -107,7 +107,7 @@ function addBottomLine(w, ctx, small) {
 }
 
 function buildSmall(w, ctx) {
-  const { taf, stale, now, cur, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
+  const { taf, stale, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
   // Header: icon + name, then the TAF's source and issue time (orange ⚠️ when cached or saved)
   const head = w.addStack();
   head.centerAlignContent();
@@ -167,7 +167,7 @@ function buildSmall(w, ctx) {
 
 // Medium: current conditions on the left, a longer timeline with wind on the right.
 function buildMedium(w, ctx) {
-  const { taf, stale, now, cur, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
+  const { taf, stale, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
   const body = w.addStack();
   body.layoutHorizontally();
   body.spacing = 12;
@@ -251,13 +251,9 @@ function errorWidget(msg) {
 // doesn't cancel it in Scriptable; the locks below keep a late answer from changing anything.)
 const RUN_BUDGET_S = 24;
 const T_START = Date.now();
-const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
+//@include {"file": "core/run-budget.js"}
 // Stops waiting after s seconds; the timer is stopped once the work finishes first
-const withTimeout = (p, s) => {
-  let tm = null;
-  return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])
-    .finally(() => { try { if (tm && tm.invalidate) tm.invalidate(); } catch (e) { /* already fired */ } });
-};
+//@include {"file": "core/with-timeout.js"}
 let ICON_POS = null;
 let RUN_DONE = false;   // set once the widget's data is final: later answers save nothing   // the TAF station's position, for the day/night icon only
 // Parameter problems are shown, never guessed around (same rules as TDW Runway, so one Parameter

@@ -67,10 +67,11 @@ function cachedMetar() {
   return null;
 }
 
-// Report age at this refresh, e.g. "12m", "1h5" (iOS decides when the widget refreshes)
+//@include {"file": "core/age-text.js"}
+// Report age at this refresh, e.g. "12m", "1h 5m" (iOS decides when the widget refreshes)
 function ageText(m) {
   const a = Math.max(0, Math.round(reportAgeMin(m)));
-  return !Number.isFinite(a) ? "?" : a < 60 ? `${a}m` : `${Math.floor(a / 60)}h${a % 60 ? a % 60 : ""}`;
+  return !Number.isFinite(a) ? "?" : ageShort(a);
 }
 function obsDate(m) {
   if (m.obsTime) return new Date(m.obsTime * 1000);

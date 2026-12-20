@@ -2077,6 +2077,8 @@ function headerIcon(cat) {
 }
 
 // ---------- Widget ----------
+// A short age from whole minutes: "12m", "1h", "1h 5m" (owner, 19 Dec 2026: was "1h5")
+const ageShort = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`);
 function addLine(w, str, font, color) {
   const t = w.addText(str);
   t.font = font;
@@ -2184,13 +2186,12 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
   const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
   const old = ageM > METAR_OLD_MINUTES;
   const other = obs.source && obs.source !== STATION;
-  const src = other ? `${shortId(obs.source)} ` : "";
   // Another airport's report: its distance from this one, when both positions are known
   const nm = other && posValid(obs.lat, obs.lon) && posValid(SITE.lat, SITE.lon)
     ? Math.round(distNm({ lat: num(SITE.lat), lon: num(SITE.lon) }, { lat: num(obs.lat), lon: num(obs.lon) })) : null;
   const df = new DateFormatter();
   df.useShortTimeStyle();
-  const age = ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`;
+  const age = ageShort(ageM);
   const t = addLine(stack, short ? `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : "METAR "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`
     : `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : ""}METAR${split && other ? "\n" : " "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`,
     Font.systemFont(size), old || other ? WARN : normal);
@@ -2291,7 +2292,7 @@ function addBottomLine(w, ctx, small) {
 }
 
 function buildSmall(w, ctx) {
-  const { taf, stale, now, cur, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
+  const { taf, stale, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
   // Header: icon + name, then the TAF's source and issue time (orange ⚠️ when cached or saved)
   const head = w.addStack();
   head.centerAlignContent();
@@ -2351,7 +2352,7 @@ function buildSmall(w, ctx) {
 
 // Medium: current conditions on the left, a longer timeline with wind on the right.
 function buildMedium(w, ctx) {
-  const { taf, stale, now, cur, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
+  const { taf, stale, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
   const body = w.addStack();
   body.layoutHorizontally();
   body.spacing = 12;
@@ -2446,8 +2447,11 @@ function logTiming(widgetName) {
 // doesn't cancel it in Scriptable; the locks below keep a late answer from changing anything.)
 const RUN_BUDGET_S = 24;
 const T_START = Date.now();
+// Seconds left in this run's budget. The widget sets RUN_BUDGET_S and T_START before this.
 const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
 // Stops waiting after s seconds; the timer is stopped once the work finishes first
+// Stops waiting after s seconds. It does not cancel the work itself (Scriptable can't cancel a
+// request: it may still finish later). The timer is stopped as soon as the work finishes, either way.
 const withTimeout = (p, s) => {
   let tm = null;
   return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])

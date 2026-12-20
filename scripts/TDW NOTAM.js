@@ -623,6 +623,7 @@ const TFR_PARALLEL = 6;         // TFR detail downloads at a time
 const RUN_BUDGET_S = 24;         // whole run: airport, NOTAM pages and TFR details stop starting new requests after this
                                 // (Scriptable ends widget runs at about 30 s); what's missing is marked partial
 const T_START = Date.now();
+// Seconds left in this run's budget. The widget sets RUN_BUDGET_S and T_START before this.
 const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
 // Request timeout: at most 10 s, never past the run budget
 const timeoutS = () => Math.max(2, Math.min(10, remainingS() - 1));
@@ -1089,7 +1090,7 @@ async function fetchTfrs(now, ap) {
   const L = await tfrList(fm);
   if (!L) return { state: "unavailable", items: [], t: null, why: "TFR list unavailable" };
   const items = [];
-  let failed = 0, skipped = 0, national = 0, unmapped = 0, badArea = 0, savedUsed = 0, oldest = Infinity;
+  let failed = 0, skipped = 0, national = 0, badArea = 0, savedUsed = 0, oldest = Infinity;
   // Saved details first (no download), then the rest
   const unmappedIds = [], farIds = [];
   // Each entry's file checked once (review of #138: the sort had checked the same files again and
@@ -1268,6 +1269,8 @@ const pick = (id, backup) => { if (!SEARCH_DONE) setStation(id, backup); return 
 // Stops waiting after s seconds. It does not cancel the request itself (Scriptable can't), so the
 // run budget is a best-effort limit: each request also gets a timeout from the time left.
 // The timer is cleared when the step finishes first, so it never fires later in the run
+// Stops waiting after s seconds. It does not cancel the work itself (Scriptable can't cancel a
+// request: it may still finish later). The timer is stopped as soon as the work finishes, either way.
 const withTimeout = (p, s) => {
   let tm = null;
   return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])
@@ -1386,7 +1389,9 @@ function clock(ms, zone = false) {
   df.dateFormat = zone ? "h:mm a zzz" : "h:mm a";
   return df.string(new Date(ms));
 }
-const ageText = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m} min old` : `${Math.round(m / 60)} h old`; };
+const ageText = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); 
+  // Hours and minutes (owner, 19 Dec 2026): it had been rounded to the nearest hour (2 h 29 min read "2 h old")
+  return m < 60 ? `${m} min old` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""} old`; };
 // "NOTAMs 8:05 PM", "NOTAMs cached 2 h old", "NOTAMs partial (60 of 135)", "TFRs partial (3 unread,
 // 1 unmapped)", "TFRs cached 2 h old, partial (...)", "NOTAMs unavailable"
 // short: the saved-details note in fewer words (the large widget's one-line status, 14 Dec 2026)
@@ -1508,8 +1513,6 @@ function counts(items, long) {
 // Small: the single most important item, big; the next ones as short tags
 function buildSmall(w, ctx) {
   const top = ctx.items.filter((i) => i.sev !== "info");
-  const act = ctx.items.filter((i) => i.active).length;
-  const up = ctx.items.length - act;
   header(w, ctx, counts(ctx.items, false));
   w.addSpacer(8);
   if (!top.length) {
@@ -1541,7 +1544,6 @@ function buildMedium(w, ctx) {
   const shown = ctx.items.slice(0, room);
   const more = ctx.items.length - shown.length;
   const morePri = ctx.items.slice(room).filter((i) => i.sev !== "info").length;
-  const act = ctx.items.filter((i) => i.active).length, up = ctx.items.length - act;
   header(w, ctx, `${counts(ctx.items, true)}${more > 0 ? ` · +${more} not shown${morePri ? ` (${morePri} priority)` : ""}` : ""}`);
   w.addSpacer(7);
   if (!shown.length) {
@@ -1570,7 +1572,6 @@ function buildMedium(w, ctx) {
 
 // Large: one box per category, worst first inside each
 function buildLarge(w, ctx) {
-  const act = ctx.items.filter((i) => i.active).length, up = ctx.items.length - act;
   header(w, ctx, counts(ctx.items, true));
   w.addSpacer(7);
   for (const cat of ["rwy", "twy", "lgt", "fuel", "nav", "tfr"]) {

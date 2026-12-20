@@ -213,6 +213,8 @@ export const CASES = [
   // side of local midnight (11:50 PM and 12:20 AM Central): today's high/low starts over
   c("TDW Ranch", "medium", "", { suffix: "past-midnight", keychain: RANCH_KEY, files: RANCH_PICK, now: "2026-12-04T05:50:30Z", runs: 2, gapMin: 30 }),
   c("TDW Ranch", "medium", "", { suffix: "before-midnight", keychain: RANCH_KEY, files: RANCH_PICK, now: "2026-12-04T05:10:30Z", runs: 2, gapMin: 30 }),
+  // Owner, 19 Dec 2026: an age over an hour reads "1h 5m" (was "1h5")
+  c("TDW Ranch", "medium", "", { suffix: "age-65min", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { ageMin: 65 } } }),
   c("TDW Ranch", "small", "", { suffix: "offline-nothing-saved", keychain: RANCH_KEY, files: RANCH_PICK, world: { offline: true } }),
   c("TDW Ranch", "medium", "", { suffix: "key-refused", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { status: 401 } } }),
   c("TDW Ranch", "medium", "", { suffix: "rate-limited", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { status: 429 } } }),

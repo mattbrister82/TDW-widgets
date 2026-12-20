@@ -141,8 +141,6 @@ function counts(items, long) {
 // Small: the single most important item, big; the next ones as short tags
 function buildSmall(w, ctx) {
   const top = ctx.items.filter((i) => i.sev !== "info");
-  const act = ctx.items.filter((i) => i.active).length;
-  const up = ctx.items.length - act;
   header(w, ctx, counts(ctx.items, false));
   w.addSpacer(8);
   if (!top.length) {
@@ -174,7 +172,6 @@ function buildMedium(w, ctx) {
   const shown = ctx.items.slice(0, room);
   const more = ctx.items.length - shown.length;
   const morePri = ctx.items.slice(room).filter((i) => i.sev !== "info").length;
-  const act = ctx.items.filter((i) => i.active).length, up = ctx.items.length - act;
   header(w, ctx, `${counts(ctx.items, true)}${more > 0 ? ` · +${more} not shown${morePri ? ` (${morePri} priority)` : ""}` : ""}`);
   w.addSpacer(7);
   if (!shown.length) {
@@ -203,7 +200,6 @@ function buildMedium(w, ctx) {
 
 // Large: one box per category, worst first inside each
 function buildLarge(w, ctx) {
-  const act = ctx.items.filter((i) => i.active).length, up = ctx.items.length - act;
   header(w, ctx, counts(ctx.items, true));
   w.addSpacer(7);
   for (const cat of ["rwy", "twy", "lgt", "fuel", "nav", "tfr"]) {

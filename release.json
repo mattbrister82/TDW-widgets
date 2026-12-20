@@ -15,43 +15,43 @@
   "files": {
     "TDW Runway": {
       "path": "scripts/TDW Runway.js",
-      "bytes": 120911,
-      "sha256": "9ba7e5b3f0ea2828b78b3e66bc22899ca7adc1f0dc9669a44d4d628d088f7c1b"
+      "bytes": 121253,
+      "sha256": "e9e1bfbeb8609f8f1eed5226a17b85f0a4e4f4707e0547ca81f98c03b69c191c"
     },
     "TDW TAF": {
       "path": "scripts/TDW TAF.js",
-      "bytes": 150222,
-      "sha256": "4bf20dd812e9d9a1a20c5d8b064aab2cb89cb5fae7375fa26d37c35e84c562ed"
+      "bytes": 150561,
+      "sha256": "cda50fffdf3702e75b15ccb9eaac89d35ac1078ea5ad84b7a4b4ad5e3d7fd68d"
     },
     "TDW Large": {
       "path": "scripts/TDW Large.js",
-      "bytes": 181676,
-      "sha256": "c6beb98c3ab07e6d69e462256132b4b5f77787ca2982db03bee5281597ae0b7e"
+      "bytes": 181923,
+      "sha256": "ff502aa84a7e170b93488b7923b6474370f92245817c5eca17b2d26347df0f54"
     },
     "TDW Perf": {
       "path": "scripts/TDW Perf.js",
-      "bytes": 151534,
-      "sha256": "41d3dc1797f0f0e5626607cbda40bb339c20bbc1d608b8e8c2e755b367a81249"
+      "bytes": 151953,
+      "sha256": "72b0d14b8c6e972ea259c23dd14dd5ea485fce0a5782fa15039879def06329c3"
     },
     "TDW Route": {
       "path": "scripts/TDW Route.js",
-      "bytes": 253091,
-      "sha256": "758dc4f055fad795eefe9adfe449e32c609c02d165442a17885bf60d6f4a8725"
+      "bytes": 253379,
+      "sha256": "e8868307585ba41e499b9383019ee6616d0b5471750d884f35ff20ef2c156a2b"
     },
     "TDW NOTAM": {
       "path": "scripts/TDW NOTAM.js",
-      "bytes": 113964,
-      "sha256": "98851f057da54500c77d310cf3af960f7808c52a6a13bf2778cfcec4b3552bcf"
+      "bytes": 114127,
+      "sha256": "0a664acc334d736376094355744be3ef579be600ba34d6b9879162b38b5d4252"
     },
     "TDW Ranch": {
       "path": "scripts/TDW Ranch.js",
-      "bytes": 31867,
-      "sha256": "da565e725077959530897f5511f4abb92426c1994d3dba9adbd561147e79ec71"
+      "bytes": 32001,
+      "sha256": "5b5bde2860d0a43ab75c8419bb97e742e0d6164cb4ea3f6017c6d55a9f535ab5"
     },
     "Airport Directory": {
       "path": "scripts/Airport Directory.js",
-      "bytes": 51938,
-      "sha256": "266f60e214ca74714c20210c3edbb08e66f5318efc3372c52d6a4804f4a9efa1"
+      "bytes": 51933,
+      "sha256": "3d555f9afcb02653ecf39cdbb83fa5dcd7b3977dee71e072450dbdb8458d8b17"
     },
     "Update TDW Widgets": {
       "path": "scripts/Update TDW Widgets.js",

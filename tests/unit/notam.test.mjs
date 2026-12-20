@@ -193,3 +193,12 @@ test("TFR detail: an unchanged TFR's saved copy is reused for 24 h, and download
   assert.equal((await T.loadTfrDetail(fm, "6/1001", modMs + 60000, "12/18/2026 10:01:00")).saved, false);
   assert.equal(asked.length, 2);
 });
+
+// Owner, 19 Dec 2026: cached ages in hours and minutes (they had been rounded to the nearest hour)
+test("NOTAM ages: hours and minutes, never rounded to the nearest hour", () => {
+  const NOW = Date.parse("2026-12-19T18:00:00Z");
+  const { ageText } = loadCore(["core/airport-lookup.js", `${W}/settings.js`, `${W}/status.js`], ["ageText"],
+    { config: {}, args: {}, Date: fixedDate(NOW), DateFormatter, FileManager });
+  const ago = (min) => ageText(NOW - min * 60000);
+  assert.deepEqual([5, 59, 60, 149, 151, 720].map(ago), ["5 min old", "59 min old", "1 h old", "2 h 29 min old", "2 h 31 min old", "12 h old"]);
+});

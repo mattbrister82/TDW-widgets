@@ -38,16 +38,12 @@ const PREVIEW_SIZE = "small";
 // always time to show what was found or a clear error (Scriptable ends widget runs at ~30 s)
 const RUN_BUDGET_S = 24;
 const T_START = Date.now();
-const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
+//@include {"file": "core/run-budget.js"}
 const reqTimeout = () => Math.max(2, Math.min(8, remainingS() - 2));
 // Stops waiting after s seconds (the request itself can't be cancelled in Scriptable: it may still
 // finish later, which RUN_DONE and the locks keep from changing anything). The timer is stopped as
 // soon as the work finishes, either way.
-const withTimeout = (p, s) => {
-  let tm = null;
-  return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])
-    .finally(() => { try { if (tm && tm.invalidate) tm.invalidate(); } catch (e) { /* already fired */ } });
-};
+//@include {"file": "core/with-timeout.js"}
 let RUN_DONE = false;   // set once the widget's weather is final: a late answer saves nothing
 // Errors meant for the widget face (not a script fault)
 // SITE_TIMED_OUT (core/airport.js): the airport lookup ran out of time (said so on the widget)
@@ -183,19 +179,6 @@ async function fetchMetar() {
     : "Weather service not reachable (no connection)");
 }
 
-// The newer incomplete report beside a saved one, in a few words: "newer 9:53 PM: dir missing,
-// 25G35 kt" (its wind shown when it's stronger than the saved report's: a known worse wind isn't hidden)
-function newerText(newer, used) {
-  if (!newer) return "";
-  const df = new DateFormatter();
-  df.useShortTimeStyle();
-  const w = windCheck(newer), u = windCheck(used);
-  const what = w.none ? "wind missing" : w.bad ? "wind invalid" : "dir missing";
-  const peak = (x) => (x.none || x.bad ? 0 : Math.max(x.spd, x.gst || 0));
-  const stronger = !w.none && !w.bad && peak(w) > peak(u) ? `, ${w.spd}${w.gst ? `G${w.gst}` : ""} kt` : "";
-  return `newer ${df.string(obsDate(newer))}: ${what}${stronger}`;
-}
-
 //@include {"file": "core/wind.js"}
 
 // "180T@15G25": METAR wind direction is TRUE. Missing direction: "dir?"; invalid wind: "Wind ?"
@@ -211,6 +194,7 @@ function windText(m) {
 //@include {"file": "core/density-altitude.js"}
 
 //@include {"file": "core/obs-date.js"}
+//@include {"file": "core/age-text.js"}
 
 // ---------- Widget ----------
 function widgetSize() {
@@ -344,7 +328,7 @@ function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
   const ml = num(metar.lat), mo = num(metar.lon), sl = num(SITE.lat), so = num(SITE.lon);
   const pos = (a, b) => a !== null && b !== null && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
   const nm = usingBk && pos(ml, mo) && pos(sl, so) ? Math.round(distNm({ lat: sl, lon: so }, { lat: ml, lon: mo })) : null;
-  const age = isFinite(ageM) ? (ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`) : "?";
+  const age = isFinite(ageM) ? ageShort(ageM) : "?";
   const warn = stale || usingBk || old;
   const mt = w.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} ` : "METAR "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`);
   mt.font = Font.systemFont(9);
@@ -388,7 +372,7 @@ function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
   const ml = num(metar.lat), mo = num(metar.lon), sl = num(SITE.lat), so = num(SITE.lon);
   const pos = (a, b) => a !== null && b !== null && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
   const nm = usingBk && pos(ml, mo) && pos(sl, so) ? Math.round(distNm({ lat: sl, lon: so }, { lat: ml, lon: mo })) : null;
-  const age = isFinite(ageM) ? (ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`) : "?";
+  const age = isFinite(ageM) ? ageShort(ageM) : "?";
   const warn = stale || usingBk || old;
   // Backup weather: two lines split after "METAR", exactly as TDW TAF medium shows it
   const mt = L.addText(`${warn ? "⚠️ " : ""}${stale ? "Cached " : ""}${usingBk ? `${shortId(metar._source)} ` : ""}METAR${usingBk ? "\n" : " "}${df.string(obsDate(metar))} (${age}${usingBk ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""}) · ${zoneNow()}`);

@@ -43,7 +43,10 @@ generated: `Airport Directory.js` from `src/widgets/directory.js`, `Update TDW W
 | `src/core/taf-colors.js` | Flight-category colors and icons, timeline row colors | TAF, Large, Route |
 | `src/core/taf-display.js` | TAF timeline rows, warning lines, METAR age, issued line | TAF, Large, Route |
 | `src/core/runway-colors.js` | Runway widget colors | Runway, Large |
-| `src/core/obs-date.js` | A METAR's report time | Runway, Large |
+| `src/core/obs-date.js` | A METAR's report time; the note for a newer incomplete report (`newerText`) | Runway, Large |
+| `src/core/run-budget.js` | `remainingS`: seconds left in the run's budget (the widget sets `RUN_BUDGET_S` and `T_START` first) | Runway, TAF, Large, Perf, Route, NOTAM |
+| `src/core/with-timeout.js` | `withTimeout`: stop waiting for a step after a number of seconds | Runway, TAF, Large, Perf, Route, NOTAM |
+| `src/core/age-text.js` | `ageShort`: a short age, "12m", "1h 5m" (included by `core/taf-display.js` too) | Runway, TAF, Large, Perf, Route, Ranch |
 | `src/core/runway-display.js` | Runway grid and rows (best runway, caution color) | Runway, Large |
 | `src/widgets/runway.js` | TDW Runway | |
 | `src/widgets/taf.js` | TDW TAF | |

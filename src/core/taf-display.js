@@ -1,3 +1,4 @@
+//@include {"file": "core/age-text.js"}
 function addLine(w, str, font, color) {
   const t = w.addText(str);
   t.font = font;
@@ -105,13 +106,12 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
   const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
   const old = ageM > METAR_OLD_MINUTES;
   const other = obs.source && obs.source !== STATION;
-  const src = other ? `${shortId(obs.source)} ` : "";
   // Another airport's report: its distance from this one, when both positions are known
   const nm = other && posValid(obs.lat, obs.lon) && posValid(SITE.lat, SITE.lon)
     ? Math.round(distNm({ lat: num(SITE.lat), lon: num(SITE.lon) }, { lat: num(obs.lat), lon: num(obs.lon) })) : null;
   const df = new DateFormatter();
   df.useShortTimeStyle();
-  const age = ageM < 60 ? `${ageM}m` : `${Math.floor(ageM / 60)}h${ageM % 60 ? ageM % 60 : ""}`;
+  const age = ageShort(ageM);
   const t = addLine(stack, short ? `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : "METAR "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`
     : `${old || other ? "⚠️ " : ""}${other ? `${shortId(obs.source)} ` : ""}METAR${split && other ? "\n" : " "}${df.string(obs.time)} (${age}${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""})`,
     Font.systemFont(size), old || other ? WARN : normal);

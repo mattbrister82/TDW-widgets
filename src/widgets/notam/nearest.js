@@ -10,11 +10,7 @@ const pick = (id, backup) => { if (!SEARCH_DONE) setStation(id, backup); return 
 // Stops waiting after s seconds. It does not cancel the request itself (Scriptable can't), so the
 // run budget is a best-effort limit: each request also gets a timeout from the time left.
 // The timer is cleared when the step finishes first, so it never fires later in the run
-const withTimeout = (p, s) => {
-  let tm = null;
-  return Promise.race([p, new Promise((_, rej) => { tm = Timer.schedule(Math.max(500, s * 1000), false, () => rej(new Error("timeout"))); })])
-    .finally(() => { try { if (tm && tm.invalidate) tm.invalidate(); } catch (e) { /* already fired */ } });
-};
+//@include {"file": "core/with-timeout.js"}
 let LOCATION_WHY = "";   // why the location fix failed, when it did
 let LOCATION_FIX = "";   // what to change in Settings, when the cause is a setting
 // iOS's reason for no fix, in words, with the Settings change when that's the cause. Location
