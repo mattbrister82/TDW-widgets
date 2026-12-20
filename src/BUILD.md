@@ -34,7 +34,7 @@ generated: `Airport Directory.js` from `src/widgets/directory.js`, `Update TDW W
 | `src/core/flight-profile.js` | Time-stepped climb, cruise and descent (aircraft-neutral; the SR22T numbers stay in `route.js`), the descent floor over terrain | Route |
 | `src/core/areas.js` | Advisory areas (SIGMET, CWA, G-AIRMET): coords, GeoJSON and WKT shapes, point and segment tests | Route |
 | `src/core/wind.js` | Runway wind components (cautious rounding), wind checks, variable-range checks, runway ranking | Runway, Large |
-| `src/core/density-altitude.js` | Density altitude (station pressure, virtual temperature) | Runway, Large |
+| `src/core/density-altitude.js` | Density altitude (station pressure, virtual temperature) | Runway, Large, Perf |
 | `src/core/net.js` | aviationweather.gov requests: User-Agent, HTTP 204 (no data), 429 (rate limit), errors, timeouts; one request for an airport and its backup (`awcStations`); fresh copies shared between widgets on the device ("TDW Shared Weather", under 5 min) (included inside `core/weather-data.js`; Perf and Runway include it directly) | Runway, TAF, Large, Route, Perf |
 | `src/core/timing.js` | Run-time log: one line per run in Scriptable's log with each step's time | Runway, TAF, Large, Perf, Route, NOTAM |
 | `src/core/weather-data.js` | METAR and TAF downloads, saved TAFs, backups, METAR interpretation (category, sky, incomplete reports) | TAF, Large, Route |

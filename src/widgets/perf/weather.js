@@ -88,14 +88,8 @@ function pressureAltitude(m, elevFt) {
   return 145366.45 * (1 - Math.pow(p / 1013.25, 0.190284));
 }
 
-// Density altitude (ft), exact NWS method with humidity, for display.
-function densityAltitude(m, elevFt) {
-  let alt = num(m.altim);
-  if (alt < 100) alt *= 33.8639;
-  const p = alt * Math.pow((288 - 0.0065 * elevFt * 0.3048) / 288, 5.2561);
-  let T = num(m.temp) + 273.15;
-  const d = num(m.dewp);
-  if (d !== null) T = T / (1 - ((6.1078 * Math.pow(10, (7.5 * d) / (237.3 + d))) / p) * (1 - 0.622));
-  return 145442.16 * (1 - Math.pow(p / 1013.25 / (T / 288.15), 0.234969));
-}
+// Density altitude (ft), for display: the shared code TDW Runway and Large use (review of #151,
+// Dec 2026: Perf's own copy lacked its checks, so a dewpoint above the temperature showed a wrong
+// density altitude here and none there). null when an input is missing or impossible.
+//@include {"file": "core/density-altitude.js"}
 

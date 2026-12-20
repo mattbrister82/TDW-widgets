@@ -147,3 +147,49 @@ test("TFR queue: each saved-file check done once; saved first, list order kept",
   assert.equal(exists.filter((p) => /\.xml\.json$/.test(p)).length, 5, "one check per entry");
   assert.deepEqual(order.slice(0, 5), ["B", "D", "A", "C", "E"]);
 });
+
+// Review of #151 (Dec 2026): saved TFR detail files were never deleted, and every one was downloaded
+// again every 6 h even when the FAA list showed it unchanged.
+const tfrXml = (seq) => `<XNOTAM-Update><noSeqNo>${seq}</noSeqNo><dateIndexYear>2026</dateIndexYear></XNOTAM-Update>`;
+function tfrFiles(now) {
+  const files = {}, removed = [], asked = [];
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/notam-tfr",
+    createDirectory() {}, readString: (p) => files[p], writeString: (p, v) => { files[p] = v; },
+    listContents: (d) => Object.keys(files).filter((p) => p.startsWith(`${d}/`)).map((p) => p.slice(d.length + 1)),
+    remove: (p) => { removed.push(p); delete files[p]; } };
+  class Request { constructor(url) { this.url = url; } async loadString() { asked.push(this.url); return tfrXml(this.url.match(/_(\d+)\.xml/)[1]); } }
+  const T = loadCore(["core/airport-lookup.js", `${W}/settings.js`, `${W}/tfr.js`], ["fetchTfrs", "loadTfrDetail", "pruneTfrFiles"],
+    { config: {}, args: {}, Request, Date: fixedDate(now), FileManager: { local: () => fm } });
+  return { files, removed, asked, fm, T };
+}
+test("TFR files: those of TFRs no longer listed are deleted; listed ones and other files are kept", async () => {
+  const NOW = Date.parse("2026-12-19T18:00:00Z"), { files, removed, fm, T } = tfrFiles(NOW);
+  for (const id of ["6_1001", "6_1002", "6_1003"]) { files[`/d/notam-tfr/${id}.xml`] = tfrXml(id.slice(2)); files[`/d/notam-tfr/${id}.xml.json`] = JSON.stringify({ mod: "x", t: NOW }); }
+  files["/d/notam-tfr/notes.txt"] = "not ours";
+  assert.equal(T.pruneTfrFiles(fm, [{ notam_id: "6/1002" }]), 4);
+  assert.deepEqual(removed.sort(), ["/d/notam-tfr/6_1001.xml", "/d/notam-tfr/6_1001.xml.json", "/d/notam-tfr/6_1003.xml", "/d/notam-tfr/6_1003.xml.json"]);
+  assert.ok("/d/notam-tfr/6_1002.xml" in files && "/d/notam-tfr/6_1002.xml.json" in files && "/d/notam-tfr/notes.txt" in files);
+});
+test("TFR files: nothing is deleted when the list is a saved copy (offline)", async () => {
+  const NOW = Date.parse("2026-12-19T18:00:00Z"), { files, removed, T } = tfrFiles(NOW);
+  files["/d/notam-tfr/6_1001.xml"] = tfrXml(1001); files["/d/notam-tfr/6_1001.xml.json"] = JSON.stringify({ mod: "x", t: NOW });
+  // No answer for the list (the Request stand-in has no loadJSON): the saved list is used
+  files["/d/notam-tfr-list.json"] = JSON.stringify({ v: 2, t: NOW - 3600000, list: [{ notam_id: "6/2000", mod_date: "12/19/2026 10:00:00" }] });
+  const r = await T.fetchTfrs(NOW, { lat: 35, lon: -101 });
+  assert.equal(r.cached, true);
+  assert.deepEqual(removed, []);
+});
+test("TFR detail: an unchanged TFR's saved copy is reused for 24 h, and downloaded again when the FAA's change date differs", async () => {
+  const NOW = Date.parse("2026-12-19T18:00:00Z"), { files, asked, fm, T } = tfrFiles(NOW);
+  const mod = "12/18/2026 10:00:00", modMs = Date.parse("2026-12-18T10:00:00Z");
+  const save = (ageH) => { files["/d/notam-tfr/6_1001.xml"] = tfrXml(1001); files["/d/notam-tfr/6_1001.xml.json"] = JSON.stringify({ mod, t: NOW - ageH * 3600000 }); };
+  save(7);                                   // older than the old 6 h limit, unchanged: reused
+  assert.equal((await T.loadTfrDetail(fm, "6/1001", modMs, mod)).saved, true);
+  assert.equal(asked.length, 0);
+  save(25);                                  // over a day: downloaded again
+  assert.equal((await T.loadTfrDetail(fm, "6/1001", modMs, mod)).saved, false);
+  assert.equal(asked.length, 1);
+  save(1);                                   // the FAA's change date differs: downloaded again
+  assert.equal((await T.loadTfrDetail(fm, "6/1001", modMs + 60000, "12/18/2026 10:01:00")).saved, false);
+  assert.equal(asked.length, 2);
+});

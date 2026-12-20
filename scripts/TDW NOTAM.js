@@ -8,7 +8,7 @@
 // Sources: NOTAMs from the FAA NOTAM Search site (notams.aim.faa.gov; no official app interface,
 // so if the FAA changes it this widget says NOTAMs are unavailable, or shows the last complete
 // saved copy marked CACHED). TFRs from tfr.faa.gov: the list is downloaded every run; each TFR's
-// area details are saved and re-downloaded whenever the list shows the TFR changed (max 6 h). TFRs with no mapped area (nationwide notices, unmapped
+// area details are saved and re-downloaded whenever the list shows the TFR changed (max 24 h; files of ended TFRs are deleted). TFRs with no mapped area (nationwide notices, unmapped
 // ones) can't be placed and are listed on every size; nationwide notices, and unmapped ones listed in a
 // state more than 600 nm away (e.g. Washington DC rules seen from Texas), are listed only and
 // don't block green; other unmapped ones do.
@@ -973,7 +973,9 @@ const titleCase = (s) => String(s || "").toLowerCase().replace(/\b\w+/g, (w) => 
 
 // TFR details are saved for TFR_DETAIL_HOURS (the list itself is always fresh); a saved file
 // is checked like a download and replaced if it doesn't look right.
-const TFR_DETAIL_HOURS = 6;       // and never older than the TFR's mod_date in the list
+// 24 h (review of #151, Dec 2026; was 6 h): the FAA list's mod_date already says when a TFR changed,
+// so an unchanged one isn't downloaded again four times a day; a day is the backstop
+const TFR_DETAIL_HOURS = 24;      // and never older than the TFR's mod_date in the list
 // The file must be the TFR asked for: "6/1013" = <noSeqNo>1013</noSeqNo>, year ending in 6 (real files)
 const tfrIdOk = (x, id) => {
   const m = String(id).match(/^(\d)\/(\d+)$/), seq = tag(x, "noSeqNo")[0], yr = tag(x, "dateIndexYear")[0];
@@ -1050,6 +1052,26 @@ const STATE_CENTERS = { AL:[32.8,-86.8],AK:[64,-150],AZ:[34.3,-111.7],AR:[34.9,-
   MT:[47,-109.6],NE:[41.5,-99.8],NV:[39.3,-116.6],NH:[43.7,-71.6],NJ:[40.2,-74.7],NM:[34.4,-106.1],NY:[42.9,-75.5],NC:[35.6,-79.4],ND:[47.5,-100.5],
   OH:[40.3,-82.8],OK:[35.6,-97.5],OR:[43.9,-120.6],PA:[40.9,-77.8],RI:[41.7,-71.5],SC:[33.9,-80.9],SD:[44.4,-100.2],TN:[35.9,-86.4],
   TX:[31.5,-99.3],UT:[39.3,-111.7],VT:[44.1,-72.7],VA:[37.5,-78.9],WA:[47.4,-120.5],WV:[38.6,-80.6],WI:[44.6,-89.9],WY:[43,-107.6],PR:[18.2,-66.5] };
+
+// Saved detail files of TFRs no longer in the FAA's list are deleted (review of #151, Dec 2026: nothing
+// removed them, so the folder grew with every TFR ever seen). Only called with a list downloaded just
+// now, never a saved one; at most TFR_PRUNE_MAX files a run, the rest next time. Returns how many.
+const TFR_PRUNE_MAX = 200;
+function pruneTfrFiles(fm, list) {
+  let n = 0;
+  try {
+    const dir = fm.joinPath(fm.documentsDirectory(), "notam-tfr");
+    if (!fm.fileExists(dir)) return 0;
+    const keep = new Set(list.map((t) => String(t.notam_id).replace("/", "_")));
+    for (const f of fm.listContents(dir)) {
+      const m = String(f).match(/^(\d_\d+)\.xml(\.json)?$/);
+      if (!m || keep.has(m[1])) continue;           // anything that isn't one of these files is left alone
+      if (n >= TFR_PRUNE_MAX) break;
+      try { fm.remove(fm.joinPath(dir, f)); n++; } catch (e) { /* next run */ }
+    }
+  } catch (e) { /* the saved files are optional */ }
+  return n;
+}
 
 function tfrCached(fm, id) {
   try {
@@ -1162,6 +1184,7 @@ async function fetchTfrs(now, ap) {
     }
   };
   await Promise.all(Array.from({ length: TFR_PARALLEL }, worker));
+  if (!L.cached) { const gone = pruneTfrFiles(fm, L.list); if (gone) console.log(`TFRs: ${gone} saved files of ended TFRs removed`); }
   const missing = failed + skipped;
   // Unmapped TFRs don't make the check partial (they can never be placed); they're shown on every size
   return { state: missing || badArea ? "incomplete" : "current", cached: L.cached, items, t: L.t,

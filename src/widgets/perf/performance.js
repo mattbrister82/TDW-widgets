@@ -249,6 +249,6 @@ function evaluate(m, elevFt, magVar, weight) {
   if (ends.some((e) => e.creditCapped)) flags.push(`wind/slope credit capped at ${Math.round(MAX_CREDIT * 100)}%`);
   // No end with valid numbers (every calculation invalid): said so, never "no runway data"
   const allInvalid = !best && ends.length > 0 && ends.some((e) => e.invalid);
-  return { pa, t, da: densityAltitude(m, elevFt), ends, best, margin, differs, anyUsable: usable.length > 0, grassFits, wetOnly, flags, outside, allInvalid };
+  return { pa, t, da: densityAltitude(m), ends, best, margin, differs, anyUsable: usable.length > 0, grassFits, wetOnly, flags, outside, allInvalid };
 }
 
