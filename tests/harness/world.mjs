@@ -178,8 +178,16 @@ export function makeWorld(nowMs, o = {}) {
         ? { status: 422, text: JSON.stringify({ detail: [{ type: "too_long", loc: ["query", "station"], msg: "List should have at most 6 items after validation" }] }) }
         : { status: 200, text: iem(url) }) : { status: 404, text: "" };   // the older service: no longer used
     if (u.host === "api.weather.gov") {
+      // opts.nwsPointsFail: [ids]: the grid lookup for that station answers HTTP 500
+      if (p.startsWith("/points/") && (o.nwsPointsFail || []).some((id) => { const s = find(id); return s && p === `/points/${s[1].toFixed(4)},${s[2].toFixed(4)}`; })) return { status: 500, text: "" };
       if (p.startsWith("/points/")) { const [la, lo] = p.split("/")[2].split(",").map(Number); return json({ properties: { forecastGridData: `https://api.weather.gov/gridpoints/AMA/${Math.round(la * 10)},${Math.round(-lo * 10)}` } }); }
-      if (p.startsWith("/gridpoints/")) return json(nwsGrid(Number(p.split("/").pop().split(",")[0]) / 10));
+      // opts.nwsLater: [ids]: that station's grid has sky cover only from +40 h (none at a short route's times)
+      const [gx, gy] = p.split("/").pop().split(",").map(Number);
+      if (p.startsWith("/gridpoints/") && (o.nwsLater || []).some((id) => { const s = find(id); return s && Math.round(s[1] * 10) === gx && Math.round(-s[2] * 10) === gy; })) {
+        const t = Math.floor(NOW / 3600) * 3600 + 40 * 3600;
+        return json({ properties: { skyCover: { values: [{ validTime: new Date(t * 1000).toISOString().replace(".000Z", "+00:00") + "/PT1H", value: 60 }] } } });
+      }
+      if (p.startsWith("/gridpoints/")) return json(nwsGrid(gx / 10));
       return null;
     }
     if (u.host === "notams.aim.faa.gov") {

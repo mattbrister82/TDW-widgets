@@ -332,15 +332,19 @@ try {
       const x = await loadMos(model, st.via || st.id).catch(() => null);   // a stand-in airport's own guidance
       if (!RUN_DONE) guide[i][k] = x;
     } });
-    if (posOk(st.lat, st.lon)) nwsQ.push(async () => { const x = await loadNws(st).catch(() => null); if (!RUN_DONE) guide[i].nws = x; });   // a late answer never changes a finished widget
+    if (posOk(st.lat, st.lon)) nwsQ.push({ name: `nws-${st.id}`, run: async () => { const x = await loadNws(st).catch(() => null); if (!RUN_DONE) guide[i].nws = x; } });   // a late answer never changes a finished widget
   });
-  const worker = (q) => async () => { while (q.length && remainingS() > 3) await q.shift()(); };
+  const nwsNames = nwsQ.map((q) => q.name);
+  const worker = (q) => async () => { while (q.length && remainingS() > 3) await q.shift().run(); };
   // LAMP before GFS MOS (LAMP is the nearer-term guidance); started all at once, the stations join
   // one request per model and the shared limit above keeps it to one Mesonet request at a time
   const mosAll = [...mosQ.filter((q) => q.model === "LAV"), ...mosQ.filter((q) => q.model === "GFS")].map((q) => q.run());
   await withTimeout(Promise.all([...mosAll, worker(nwsQ)(), worker(nwsQ)()]), Math.max(1, remainingS() - 2)).catch(() => null);
   // Out of time before an answer came: said as not loaded (an empty cell isn't "nothing forecast")
   mosQ.forEach((q) => { if (!SOURCES[q.name]) SOURCES[q.name] = "time"; });   // no answer before the widget's time ran out
+  // The same for NWS grids never started or not finished in time (review of #156: they had no status,
+  // and an empty cell then read "none", as if the grid had been asked and had nothing then)
+  nwsNames.forEach((n) => { if (!SOURCES[n]) SOURCES[n] = "time"; });
   timeStep("LAMP/MOS/NWS");
   const nwsData = guide.map((g) => g.nws);
   const pireps = await pirP;

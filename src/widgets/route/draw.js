@@ -380,16 +380,10 @@ function rowBudget(gapsShown, problems) {
   const p = !problems ? 0 : [...String(problems)].length > ROUTE_FOOT_CHARS ? 2 : 1;
   return ROUTE_ROWS - (gapsShown ? 2 : 0) - p;
 }
-// The lines that fit the rows: the highest priorities first (the order added breaks ties), each taking
-// its own rows (1 or 2). A line that doesn't fit is left out, and lower ones are still tried.
+// The lines that fit the rows: the highest priorities first (the order added breaks ties), one row
+// each (a line drawn with two counts as one: see buildRoute)
 function fitRows(items, rows) {
-  const out = new Set();
-  let used = 0;
-  for (const [x] of items.map((x, i) => [x, i]).sort((x, y) => y[0].pri - x[0].pri || x[1] - y[1])) {
-    const r = x.rows || 1;
-    if (used + r <= rows) { out.add(x); used += r; }
-  }
-  return out;
+  return new Set(items.map((x, i) => [x, i]).sort((x, y) => y[0].pri - x[0].pri || x[1] - y[1]).slice(0, Math.max(0, rows)).map(([x]) => x));
 }
 // Rows for each line shown, in screen order: 1, or 2 for a hazard line longer than a row
 // (ROUTE_ROW_CHARS) while free rows remain. free: rows of the budget not used (0 when a line is hidden).
@@ -432,7 +426,7 @@ function buildRoute(ctx) {
   // up to two lines and still count as one: ROUTE_ROWS leaves about a row of slack for that on a
   // phone, and counting them as two hid the altitude-rule warning on ordinary routes (tried in the
   // review of #155, not kept).
-  const add = (pri, draw, hz = false, len = 0) => items.push({ pri, draw, hz, len, rows: 1 });
+  const add = (pri, draw, hz = false, len = 0) => items.push({ pri, draw, hz, len });
   const add2 = (pri, text, color) => add(pri, () => rtxt(w, text, 10, "semi", color, 2));
   // Winds and temperatures at cruise
   // At cruise; a route too short to level off: around its peak
@@ -517,7 +511,7 @@ function buildRoute(ctx) {
   // line was shrunk to fit one row and still cut off, with three rows empty under it). Rows are
   // free only when every line is shown; each second row comes out of what is left of the budget.
   const vis = items.filter((x) => shown.has(x));
-  const rows = rowsFor2(vis, hidden.length ? 0 : budget(gapsShown) - vis.reduce((n, x) => n + x.rows, 0));
+  const rows = rowsFor2(vis, hidden.length ? 0 : budget(gapsShown) - vis.length);
   vis.forEach((x, i) => x.draw(x === lastHz && hidHz ? ` · +${hidHz} more` : "", rows[i]));
   if (hidOther) ctx.gaps = [...(ctx.gaps || []), `${hidOther} lower-priority line${hidOther > 1 ? "s" : ""} not shown`];
   // What wasn't checked comes straight under the lines it qualifies (review of #155; owner, 20 Dec

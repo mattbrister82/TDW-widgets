@@ -387,6 +387,9 @@ test("model hours: out-of-order times are sorted with their samples; duplicates 
 });
 
 // Review (13 Dec 2026): one model.json for every route, so alternating Route widgets evicted each other
+// The hourly times Open-Meteo gives for a request: the hour before now (past_hours=1), then forecast_hours from this hour
+const hoursOf = (u) => { const n = Number(u.match(/forecast_hours=(\d+)/)[1]), h0 = Math.floor(Date.now() / 3600000) * 3600;
+  return Array.from({ length: n + 1 }, (_, i) => h0 + (i - 1) * 3600); };
 test("model forecast: a copy per route, reused while fresh; old ones removed, at most 6 kept", async () => {
   const files = {}, mtime = {};
   const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
@@ -395,7 +398,7 @@ test("model forecast: a copy per route, reused while fresh; old ones removed, at
   let asked = 0;
   const M = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadModel"],
     { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => fm } },
-    { getJSON: async () => { asked++; return [{ hourly: { time: [1] } }]; } });
+    { getJSON: async (u) => { asked++; return [{ hourly: { time: hoursOf(u) } }]; } });
   const pts = [{ lat: 35, lon: -101 }];
   files["/d/route-cache/model.json"] = JSON.stringify({ key: "old", t: Date.now(), d: [] });   // the old single file
   await M.loadModel(pts, 6, "routeA"); await M.loadModel(pts, 6, "routeB");
@@ -817,7 +820,7 @@ test("Route text rows: a long provider warning takes two rows of the budget; the
   assert.equal(rowBudget(true, long), ROWS - 4, "with the Not checked line too");
   // A crowded route: winds, fuel, an AFM limit, four hazards (two at your altitude), a wind-only note
   const items = [{ pri: 90 }, { pri: 95 }, { pri: 100 }, { pri: 80, hz: true, len: 50 }, { pri: 80, hz: true, len: 88 }, { pri: 45, hz: true, len: 60 }, { pri: 45, hz: true, len: 40 }, { pri: 35 }]
-    .map((x) => ({ rows: 1, ...x }));
+    .map((x) => ({ ...x }));
   const shown = fitRows(items, rowBudget(true, long));
   assert.deepEqual(items.filter((x) => shown.has(x)).map((x) => x.pri), [90, 95, 100, 80], "the four highest, in screen order");
   // Everything drawn: the lines shown, Not checked (2) and the warning (2) are within the rows
@@ -825,10 +828,11 @@ test("Route text rows: a long provider warning takes two rows of the budget; the
   // And no second row is handed out when a line had to be hidden
   const vis = items.filter((x) => shown.has(x));
   assert.deepEqual([...rowsFor2(vis, 0)], [1, 1, 1, 1]);
-  // Ties keep the order added; a two-row line that doesn't fit is left out and a later one-row line still tried
-  const mix = [{ pri: 50, rows: 2 }, { pri: 50, rows: 1 }, { pri: 40, rows: 2 }, { pri: 30, rows: 1 }];
-  const got = fitRows(mix, 4);
-  assert.deepEqual(mix.map((x) => got.has(x)), [true, true, false, true]);
+  // Ties keep the order added; one row each
+  const mix = [{ pri: 50 }, { pri: 50 }, { pri: 40 }, { pri: 30 }];
+  const got = fitRows(mix, 3);
+  assert.deepEqual(mix.map((x) => got.has(x)), [true, true, true, false]);
+  assert.equal(fitRows(mix, -1).size, 0);
 });
 
 // Review of #155 (owner, 20 Dec 2026): an empty LAMP/MOS/NWS cell says why, when that's known
@@ -842,4 +846,44 @@ test("guidance cells: why one is empty", () => {
   assert.equal(guideCellWhy("lamp", { id: "KTDW", via: "KAMA" }, S), "late");   // a stand-in airport's guidance
   assert.equal(guideCellWhy("nws", { id: "KTDW", via: "KAMA" }, S), "none");    // the NWS grid is the station's own
   assert.equal(guideCellWhy("lamp", { id: "KXYZ", none: true }, S), "");        // no weather at all: the strip says so
+});
+
+// Review of #156: the model copy's key has the departure hour, not the forecast length, and its check
+// only wanted some times: a 5-hour copy was reused for an 8-hour request, with no new request. A copy
+// is now reused only when it reaches as far as the request; a longer copy still covers a shorter one;
+// and when the request fails, a copy too short is still used (its gaps are said where they fall).
+test("model forecast: a saved copy is reused only when it reaches far enough", async () => {
+  const files = {};
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
+    createDirectory: () => {}, readString: (p) => files[p], writeString: (p, t) => { files[p] = t; }, remove: (p) => { delete files[p]; },
+    listContents: (d) => Object.keys(files).filter((k) => k.startsWith(`${d}/`)).map((k) => k.slice(d.length + 1)) };
+  let asked = [], fail = false;
+  const SOURCES = {};
+  const M = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadModel", "SOURCES"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => fm } },
+    { getJSON: async (u) => { const n = Number(u.match(/forecast_hours=(\d+)/)[1]); asked.push(n); if (fail) throw new Error("timed out"); return [{ hourly: { time: hoursOf(u) } }]; } });
+  const pts = [{ lat: 35, lon: -101 }];
+  const last = (d) => Math.max(...d[0].hourly.time);
+  const h0 = Math.floor(Date.now() / 3600000) * 3600;
+  // Shorter, then longer, same key: the 5-hour copy doesn't reach 8 hours, so it is asked again
+  await M.loadModel(pts, 5, "same");
+  let d = await M.loadModel(pts, 8, "same");
+  assert.deepEqual(asked, [5, 8]);
+  assert.equal(last(d), h0 + 7 * 3600);
+  // Longer, then shorter: the 8-hour copy covers 5 hours, nothing asked
+  d = await M.loadModel(pts, 5, "same");
+  assert.deepEqual(asked, [5, 8]);
+  assert.equal(last(d), h0 + 7 * 3600);
+  // A copy saved in the previous clock hour (one hour shorter from now) is still reused
+  const k = Object.keys(files).find((x) => /\/model-/.test(x)), c = JSON.parse(files[k]);
+  c.d[0].hourly.time = c.d[0].hourly.time.map((t) => t - 3600); files[k] = JSON.stringify(c);
+  await M.loadModel(pts, 8, "same");
+  assert.deepEqual(asked, [5, 8]);
+  // Two hours short: asked again; and if that fails, the short copy is used (marked a saved copy)
+  c.d[0].hourly.time = c.d[0].hourly.time.map((t) => t - 3600); files[k] = JSON.stringify(c);
+  fail = true;
+  d = await M.loadModel(pts, 8, "same");
+  assert.deepEqual(asked, [5, 8, 8]);
+  assert.ok(d && last(d) === h0 + 5 * 3600, "the partial copy kept");
+  assert.equal(M.SOURCES[k.replace(/^.*\/|\.json$/g, "")], "cached");
 });

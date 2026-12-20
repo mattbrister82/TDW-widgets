@@ -21,13 +21,16 @@ function cachePath(name) {
 // (up to maxH hours old, marked cached), else null
 // freshH: a saved copy this new is used without downloading again (data that only changes every
 // few hours: guidance, airport positions), so refreshes don't spend the run's time on it
-async function withCache(name, key, maxH, load, ok, freshH = 0) {
+// freshOk (optional): a stricter check for reusing a recent copy without asking (the model forecast:
+// it must still reach as far as this run needs). A copy that passes ok but not freshOk is still the
+// fallback when the download fails, and its gaps are then said where they fall.
+async function withCache(name, key, maxH, load, ok, freshH = 0, freshOk = ok) {
   const fm = FileManager.local();
   const path = cachePath(name);
   if (freshH > 0) {
     const c0 = readJson(fm, path), a0 = c0 ? Date.now() - num(c0.t) : NaN;
     // A recent saved copy reused (guidance runs, airport positions): "reused", never "live"
-    if (c0 && c0.key === key && a0 >= 0 && a0 < freshH * 3600000 && ok(c0.d)) { if (!RUN_DONE) { SOURCES[name] = "reused"; SOURCE_AGE[name] = a0; } return c0.d; }
+    if (c0 && c0.key === key && a0 >= 0 && a0 < freshH * 3600000 && ok(c0.d) && freshOk(c0.d)) { if (!RUN_DONE) { SOURCES[name] = "reused"; SOURCE_AGE[name] = a0; } return c0.d; }
   }
   const started = Date.now();
   try {
@@ -236,10 +239,17 @@ async function loadModel(pts, hours, key) {
   // replaced each time another Route widget ran, so alternating widgets asked again every time);
   // kept bounded: copies past their ROUTE_CACHE_HOURS go, and at most MODEL_COPIES are kept.
   const name = `model-${keyHash(key)}`;
+  const ok = (a) => Array.isArray(a) && a.length === pts.length && a.every((x) => x && x.hourly && Array.isArray(x.hourly.time) && x.hourly.time.length > 0);
+  // Reused without asking only when it reaches as far as this run asks for (review of #156: the key
+  // has the departure hour, not the length, so a 5-hour copy had been reused for an 8-hour request).
+  // A longer copy covers a shorter request. One hour short is allowed: a copy saved in the previous
+  // clock hour ends an hour earlier, and the request already has 3 hours to spare.
+  const need = (Math.floor(Date.now() / 3600000) + hours - 2) * 3600;
+  const reaches = (a) => a.every((x) => Math.max(...x.hourly.time.map(num).filter((t) => t !== null)) >= need);
   const d = await withCache(name, key, ROUTE_CACHE_HOURS, async () => {
     const d = await getJSON(url);
     return Array.isArray(d) ? d : d && d.hourly ? [d] : null;
-  }, (a) => Array.isArray(a) && a.length === pts.length && a.every((x) => x && x.hourly && Array.isArray(x.hourly.time) && x.hourly.time.length > 0), 1);
+  }, ok, 1, reaches);
   pruneModelCopies(name);
   return d;
 }
@@ -653,7 +663,9 @@ async function loadNws1(st) {
     return d && d.properties && typeof d.properties.forecastGridData === "string" ? d.properties.forecastGridData : null;
   }, (u) => typeof u === "string" && /^https:\/\/api\.weather\.gov\/gridpoints\//.test(u), 24 * 365);
   delete SOURCES[`nwspt-${st.id}`];
-  if (!grid) return null;
+  // No grid location: the grid itself was never asked, so its cell says why (failed, or out of time)
+  // rather than "none" (review of #156)
+  if (!grid) { if (!RUN_DONE) SOURCES[`nws-${st.id}`] = /out of time|next refresh/.test(SOURCE_WHY[`nwspt-${st.id}`] || "") ? "time" : "failed"; return null; }
   return withCache(`nws-${st.id}`, grid, 2, async () => {
     const req = new Request(grid);
     req.headers = GUIDE_UA; req.timeoutInterval = NET_TIMEOUT();

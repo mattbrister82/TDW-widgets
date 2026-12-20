@@ -178,6 +178,8 @@ class Request {
     checkRules(this.url, this.headers);
     // C.slowHosts: { host: ms } answers from these hosts take this long (e.g. a slow Mesonet)
     const slow = C.slowHosts && Object.entries(C.slowHosts).find(([h]) => this.url.includes(`//${h}/`));
+    // C.stuckUrls: [text]: a request whose URL contains one of these never answers (the widget's time runs out)
+    if ((C.stuckUrls || []).some((u) => this.url.includes(u))) await new Promise(() => {});
     await new Promise((r) => setTimeout(r, slow ? slow[1] : C.delayMs || 5));
     const a = respond(this.url, this.body);
     if (!a) { unanswered.push(this.url); throw new Error("The Internet connection appears to be offline."); }
