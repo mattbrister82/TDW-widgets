@@ -25,6 +25,9 @@
 // weather, terrain or the cruising-altitude rules for each leg.
 // ADVISORY ONLY: not a briefing. Get a full weather briefing before flight.
 
+// Route never uses a backup station or the one-airport label (it has its own airports along the
+// route), and nothing left in it reads them (review of #155): the two declarations are taken out
+// here. The build stops if either text is no longer found exactly once.
 // Shared airport code for the weather widgets (TDW Runway, TAF, Large, Perf, Route): the lookup
 // (Parameter, airport data, NEAREST, built-in records, offline data) and then the site (runways,
 // elevation, backups). TDW NOTAM includes core/airport-lookup.js alone.
@@ -58,11 +61,6 @@ const PARAM_CODES = NEAREST ? [] : PARAM_TOKENS.filter((c) => !RESERVED_WORDS.in
 // These can change at run time when NEAREST is used (see resolveNearest).
 let CUSTOM = PARAM_CODES.length > 0 && PARAM_CODES[0] !== TDW.station;
 let STATION = CUSTOM ? PARAM_CODES[0] : TDW.station;
-// Backups are kept separately for the METAR and the TAF: the nearest airport with
-// a current METAR isn't always the nearest one with a TAF. A second code in
-// Parameter is used for both.
-// A second code is always used, Tradewind included ("TDW LBB" = LBB as backup).
-let BACKUP_STATION = PARAM_CODES[1] || (CUSTOM ? null : TDW.backup);   // METAR backup
 // Minutes since a weather report was issued, from its own time; NaN if it has none
 // or it can't be read. usableAge: a real time, at most 5 min in the future (clock
 // differences), and no older than maxMin. Used for live and saved reports alike.
@@ -283,7 +281,6 @@ function readJson(fm, path) {
   try { return fm.fileExists(path) ? JSON.parse(fm.readString(path)) : null; } catch (e) { return null; }
 }
 const shortId = (id) => (id ? String(id).replace(/^K(?=[A-Z]{3}$)/, "") : "");
-let LABEL = shortId(STATION);
 
 // ---------- Nearest airport (Parameter "NEAREST") ----------
 
@@ -1143,6 +1140,7 @@ const MAX_ROUTE_NM = 1200;       // longer routes aren't drawn
 const MAX_AHEAD_H = 36;          // a departure further ahead than this isn't forecast here
 const ROUTE_REFRESH_MINUTES = 30;
 const ROUTE_ROW_CHARS = 56;      // about what fits one row at full size on a phone (10 pt semibold): a longer hazard line may wrap when rows are free
+const ROUTE_FOOT_CHARS = 60;     // the same for the 9 pt lines above the advisory (source problems): longer takes two rows
 const ROUTE_ROWS = 8;            // text rows under the chart on a phone (the "Not checked" line takes 2)
 const ROUTE_CACHE_HOURS = 3;     // saved data used when a download fails (marked cached)
 // Model icing estimate: cloud cover at least this much, temperature in this range (°C). This is a
@@ -3154,6 +3152,25 @@ function hazardLines(ctx) {
   return out.sort((a, b) => b.rank - a.rank);
 }
 
+// The rows left for the lines under the chart: ROUTE_ROWS less the "Not checked" line (2 when shown)
+// and the source-problems line. That line is drawn with up to two lines, so a text longer than one
+// row (ROUTE_FOOT_CHARS at its 9 pt) is given two (review of #155: it was always given one, and a
+// long provider warning on a crowded route took a row the budget hadn't set aside).
+function rowBudget(gapsShown, problems) {
+  const p = !problems ? 0 : [...String(problems)].length > ROUTE_FOOT_CHARS ? 2 : 1;
+  return ROUTE_ROWS - (gapsShown ? 2 : 0) - p;
+}
+// The lines that fit the rows: the highest priorities first (the order added breaks ties), each taking
+// its own rows (1 or 2). A line that doesn't fit is left out, and lower ones are still tried.
+function fitRows(items, rows) {
+  const out = new Set();
+  let used = 0;
+  for (const [x] of items.map((x, i) => [x, i]).sort((x, y) => y[0].pri - x[0].pri || x[1] - y[1])) {
+    const r = x.rows || 1;
+    if (used + r <= rows) { out.add(x); used += r; }
+  }
+  return out;
+}
 // Rows for each line shown, in screen order: 1, or 2 for a hazard line longer than a row
 // (ROUTE_ROW_CHARS) while free rows remain. free: rows of the budget not used (0 when a line is hidden).
 function rowsFor2(shownItems, free) {
@@ -3191,7 +3208,12 @@ function buildRoute(ctx) {
   // screen, and what didn't fit is counted ("+N more", or "N lines not shown"), so a critical
   // warning (AFM limits, fuel, below-terrain, no ETE) is never pushed out by lower-priority lines.
   const items = [];   // { pri, hz?, draw(extra) }
-  const add = (pri, draw, hz = false, len = 0) => items.push({ pri, draw, hz, len });
+  // Each line counts as one row. Three (fuel, AFM limits, the cruising-altitude rule) are drawn with
+  // up to two lines and still count as one: ROUTE_ROWS leaves about a row of slack for that on a
+  // phone, and counting them as two hid the altitude-rule warning on ordinary routes (tried in the
+  // review of #155, not kept).
+  const add = (pri, draw, hz = false, len = 0) => items.push({ pri, draw, hz, len, rows: 1 });
+  const add2 = (pri, text, color) => add(pri, () => rtxt(w, text, 10, "semi", color, 2));
   // Winds and temperatures at cruise
   // At cruise; a route too short to level off: around its peak
   const hasCruise = ctx.fine.some((p) => p.phase === "cruise");
@@ -3217,17 +3239,17 @@ function buildRoute(ctx) {
   // AFM cruise table: gray cells or outside the table are said, never shown as sure numbers
   const afmNote = cf.gray ? " · AFM: may not be achievable (hot)" : cf.tempOut ? " · temp outside AFM table" : cf.altOut ? " · alt outside AFM table" : "";
   const pw = `${P.power}% (${fu ? fu.gph : CRUISE[P.power].gph} gph)`;
-  if (fu && fu.assumedFull) add(95, () => rtxt(w, `⛽ ~${Math.ceil(fu.total)} gal${fu.est ? "*" : ""} at ${pw}` +
+  if (fu && fu.assumedFull) add2(95, `⛽ ~${Math.ceil(fu.total)} gal${fu.est ? "*" : ""} at ${pw}` +
     (fu.short ? ` · MORE THAN ${USABLE_GAL} USABLE` : fu.underRes ? ` · under ${fu.resMin} min reserve even from full tanks` : "") + afmNote,
-    10, "semi", fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text, 2));
-  else if (fu) add(95, () => rtxt(w, `⛽ ~${Math.ceil(fu.total)} of ${fu.start} gal${fu.est ? "*" : ""} at ${pw} · lands ~${Math.max(0, Math.floor(fu.land))}` +
+    fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text);
+  else if (fu) add2(95, `⛽ ~${Math.ceil(fu.total)} of ${fu.start} gal${fu.est ? "*" : ""} at ${pw} · lands ~${Math.max(0, Math.floor(fu.land))}` +
     (fu.short ? " · NOT ENOUGH FUEL" : fu.underRes ? ` · under ${fu.resMin} min reserve` : "") + afmNote,
-    10, "semi", fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text, 2));
+    fu.short ? R.red : fu.underRes || afmNote ? R.warn : R.text);
   else add(95, () => rtxt(w, "⛽ Fuel: can't compute (wind ≥ airspeed in part)", 10, "semi", R.warn));
   // AFM limitations (Section 2)
-  if (ctx.limits && ctx.limits.length) add(100, () => rtxt(w, `⚠️ ${ctx.limits.join(" · ")}`, 10, "semi", R.red, 2));
+  if (ctx.limits && ctx.limits.length) add2(100, `⚠️ ${ctx.limits.join(" · ")}`, R.red);
   // Cruising altitude rule (VFR 91.159 / IFR 91.179): only when the altitude doesn't fit the direction, or can't be judged
-  if (ctx.vfr && ctx.vfr.text) add(60, () => rtxt(w, `⚠️ ${ctx.vfr.text}`, 10, "semi", R.warn, 2));
+  if (ctx.vfr && ctx.vfr.text) add2(60, `⚠️ ${ctx.vfr.text}`, R.warn);
   // Oxygen (14 CFR 91.211), by cabin pressure altitude (= pressure altitude here: unpressurized).
   // Crew must USE oxygen; above 15,000 each occupant must be PROVIDED with it. Minutes compared
   // unrounded; shown rounded up when over 30.
@@ -3265,18 +3287,17 @@ function buildRoute(ctx) {
   const srcNote = sourceNote(SOURCES, SOURCE_AGE, SOURCE_WHY);
   const problems = `${omNote}${iemNote}${srcNote}`.trim();
   // Fit: the highest priorities first (the order lines were added breaks ties), drawn in screen order
-  const budget = (gaps) => (gaps ? ROUTE_ROWS - 2 : ROUTE_ROWS) - (problems ? 1 : 0);
+  const budget = (gaps) => rowBudget(gaps, problems);
   let gapsShown = !!(ctx.gaps && ctx.gaps.length);
-  const pickRows = (n) => new Set(items.map((x, i) => [x, i]).sort((x, y) => y[0].pri - x[0].pri || x[1] - y[1]).slice(0, n).map(([x]) => x));
-  let shown = pickRows(budget(gapsShown));
-  if (shown.size < items.length && !gapsShown && items.some((x) => !shown.has(x) && !x.hz)) { gapsShown = true; shown = pickRows(budget(true)); }
+  let shown = fitRows(items, budget(gapsShown));
+  if (shown.size < items.length && !gapsShown && items.some((x) => !shown.has(x) && !x.hz)) { gapsShown = true; shown = fitRows(items, budget(true)); }
   const hidden = items.filter((x) => !shown.has(x)), hidHz = hidden.filter((x) => x.hz).length, hidOther = hidden.length - hidHz;
   const lastHz = [...items].reverse().find((x) => x.hz && shown.has(x));
   // A long hazard line may take a second row while rows are free (owner, 19 Dec 2026: a long PIREP
   // line was shrunk to fit one row and still cut off, with three rows empty under it). Rows are
   // free only when every line is shown; each second row comes out of what is left of the budget.
   const vis = items.filter((x) => shown.has(x));
-  const rows = rowsFor2(vis, hidden.length ? 0 : budget(gapsShown) - vis.length);
+  const rows = rowsFor2(vis, hidden.length ? 0 : budget(gapsShown) - vis.reduce((n, x) => n + x.rows, 0));
   vis.forEach((x, i) => x.draw(x === lastHz && hidHz ? ` · +${hidHz} more` : "", rows[i]));
   if (hidOther) ctx.gaps = [...(ctx.gaps || []), `${hidOther} lower-priority line${hidOther > 1 ? "s" : ""} not shown`];
   w.addSpacer();

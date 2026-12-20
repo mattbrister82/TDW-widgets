@@ -801,3 +801,32 @@ test("Route text rows: a long hazard line wraps only while rows are free", () =>
   assert.deepEqual([...rowsFor2(items, 0)], [1, 1, 1, 1]);      // full, or a line hidden: one row each
   assert.deepEqual([...rowsFor2(items, -2)], [1, 1, 1, 1]);
 });
+
+// Review of #155: the source-problems line is drawn with up to two lines but only one row was set
+// aside for it, so a crowded route (hazards, a "Not checked" line and a long provider warning) was
+// given more text than the rows hold. The budget now gives a long warning two rows.
+test("Route text rows: a long provider warning takes two rows of the budget; the rest still fits", () => {
+  const { rowBudget, fitRows, rowsFor2 } = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/draw.js"], ["rowBudget", "fitRows", "rowsFor2"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } });
+  const ROWS = 8;
+  const long = "⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after 8:15 PM. ⚠️ didn't load: model (timed out).";
+  const short = "⚠️ didn't load: PIREP.";
+  assert.equal(rowBudget(false, ""), ROWS);
+  assert.equal(rowBudget(false, short), ROWS - 1);
+  assert.equal(rowBudget(false, long), ROWS - 2, "a long warning: two rows (was one)");
+  assert.equal(rowBudget(true, long), ROWS - 4, "with the Not checked line too");
+  // A crowded route: winds, fuel, an AFM limit, four hazards (two at your altitude), a wind-only note
+  const items = [{ pri: 90 }, { pri: 95 }, { pri: 100 }, { pri: 80, hz: true, len: 50 }, { pri: 80, hz: true, len: 88 }, { pri: 45, hz: true, len: 60 }, { pri: 45, hz: true, len: 40 }, { pri: 35 }]
+    .map((x) => ({ rows: 1, ...x }));
+  const shown = fitRows(items, rowBudget(true, long));
+  assert.deepEqual(items.filter((x) => shown.has(x)).map((x) => x.pri), [90, 95, 100, 80], "the four highest, in screen order");
+  // Everything drawn: the lines shown, Not checked (2) and the warning (2) are within the rows
+  assert.ok(shown.size + 2 + 2 <= ROWS);
+  // And no second row is handed out when a line had to be hidden
+  const vis = items.filter((x) => shown.has(x));
+  assert.deepEqual([...rowsFor2(vis, 0)], [1, 1, 1, 1]);
+  // Ties keep the order added; a two-row line that doesn't fit is left out and a later one-row line still tried
+  const mix = [{ pri: 50, rows: 2 }, { pri: 50, rows: 1 }, { pri: 40, rows: 2 }, { pri: 30, rows: 1 }];
+  const got = fitRows(mix, 4);
+  assert.deepEqual(mix.map((x) => got.has(x)), [true, true, false, true]);
+});
