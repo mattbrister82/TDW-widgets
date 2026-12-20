@@ -120,7 +120,10 @@ function header(w, ctx, size) {
   const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} ` : "";
   // Large: the times' zone after it (owner, 15 Dec 2026: moved up from the footer's grey line)
   const zh = new DateFormatter(); zh.dateFormat = "zzz";
-  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)})${size === "large" ? ` · ${zh.string(new Date())}` : ""}`, 10, "", ctx.stale || src ? COL.orangeT : COL.metar);
+  // Large, another airport's weather: its distance with the age, as TDW Large shows it ("(29m, 6 nm)";
+  // owner, 19 Dec 2026: it had been a line of its own at the bottom, "WX from AMA, 6 nm")
+  const nm = size === "large" && src ? `, ${WX_NM !== null ? `${Math.round(WX_NM)} nm` : "dist?"}` : "";
+  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)}${nm})${size === "large" ? ` · ${zh.string(new Date())}` : ""}`, 10, "", ctx.stale || src ? COL.orangeT : COL.metar);
 }
 
 function chips(w, ctx) {
@@ -151,7 +154,7 @@ function chips(w, ctx) {
   const daApprox = SITE.elevApprox || ctx.m._source !== STATION || ctx.stale || num(ctx.m.dewp) === null;
   // Rounded to 10 ft for display, as TDW Runway and Large show it (an estimate, never to the foot)
   const da = Number.isFinite(ctx.ev.da) ? Math.round(ctx.ev.da / 10) * 10 : ctx.ev.da;
-  chip("DA", Number.isFinite(da) ? `${daApprox ? "~" : ""}${ft(da)}` : "—", Number.isFinite(da) && da >= 6000 ? COL.orangeT : COL.white);
+  chip("DA", Number.isFinite(da) ? `${daApprox ? "≈" : ""}${ft(da)}` : "—", Number.isFinite(da) && da >= 6000 ? COL.orangeT : COL.white);
 }
 
 // Why no runway qualifies (shown on every size): tailwind limit, crosswind, grass only, or distance
@@ -266,7 +269,7 @@ function bestCard(w, ctx, compact) {
     } else if (e.obsNote) {
       txt(card, `⚠️ ${e.obsNote}`, 10, "", COL.orangeT);
     } else {
-      txt(card, `Landing flaps ${LDG_FLAPS === 50 ? 100 : 50}%: ${pctText(e.ldgAlt.pct)}`, 10, "", COL.label);
+      txt(card, `Landing flaps ${LDG_FLAPS === 50 ? 100 : 50}%: ${pctText(e.ldgAlt.pct)}`, 10, "", COL.text);   // a result, not a legend: as bright as the distance lines (owner, 19 Dec 2026)
     }
     return;
   }
@@ -370,7 +373,6 @@ function footer(w, ctx) {
   notes.push(...ctx.ev.flags);
   const b = ctx.ev.best;
   if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
-  if (ctx.m._source !== STATION) notes.unshift(`WX from ${shortId(ctx.m._source)}, ${WX_NM !== null ? `${Math.round(WX_NM)} nm` : "dist?"}`);
   if (ctx.newer) notes.unshift(`newer ${shortId(ctx.newer._source || ctx.m._source)} METAR ${clock(ctx.newer)} incomplete: ${clock(ctx.m)} used`);
   if (WT_INTERP(ctx.weight)) {
     const r = b && b.toRef;

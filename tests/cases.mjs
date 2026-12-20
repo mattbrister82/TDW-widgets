@@ -167,6 +167,9 @@ export const CASES = [
     files: { "route-cache/openmeteo-limit.json": JSON.stringify({ until: Date.parse(NOW) + 40 * 60000, reason: "Hourly API request limit exceeded. Please try again in the next hour.", t: Date.parse(NOW) - 20 * 60000 }) } }),
   // A TFR with no map area: its count leads the TFR result (owner, 13 Dec 2026)
   c("TDW NOTAM", "large", "", { suffix: "tfr-unmapped", world: { tfrUnmappedOnly: true } }),
+  // Owner, 19 Dec 2026: with nationwide and far notices too, the bottom line no longer repeats the
+  // unmapped count (the TFR box above it gives it), so it fits one line
+  c("TDW NOTAM", "large", "", { suffix: "tfr-unmapped-mixed", world: { tfrUnmappedMixed: true } }),
   c("TDW NOTAM", "large", "", { suffix: "mil-wording", world: { notamMil: true } }),
   // No lighting or fuel NOTAMs: each empty category on one line, name and result (review, 14 Dec 2026)
   c("TDW NOTAM", "large", "", { suffix: "no-lgt-fuel", world: { notamDrop: ["12/003", "12/004"] } }),

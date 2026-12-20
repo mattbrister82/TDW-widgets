@@ -6,13 +6,13 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
     <spacer>
     "ETE 2:02"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 1004 calls, sha1 cd44c8228218>  {size 336x210.99}
+  <image drawing #1: 1008 calls, sha1 2824f758c622>  {size 336x210.99}
   <spacer 3>
   "10,500: HW 19 kt avg · OAT -16/-10°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "⛰️ Est. profile 2,900 ft BELOW sampled terrain near APA (±2 nm, no obstacles)"  {semiboldSystemFont 11; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 112 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "🛩️ 1 TURB PIREP, not near your alt · LGT-MOD FL190 near PUB · 15 min ago"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+  "🛩️ 1 TURB PIREP, not near your alt · LGT-MOD FL190"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "🧊 Model icing est. on your path · 134 nm (cloud -16 to 0°C; rough rule, not CIP/FIP) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Not checked: CWAs: only those in effect now · terrain ±2 nm: 100 samples unknown · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
@@ -20,15 +20,15 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
-drawing #1: 1004 calls, sha1 cd44c8228218
+drawing #1: 1008 calls, sha1 2824f758c622
   text "SFC"
   text "5k"
   text "10k"
   text "15k"
   text "FL200"
-  text "0°C"
   text "ICE"
   text "TURB HI"
+  text "0°C"
   text "10,500 ft"
   text "TDW"
   text "DUX"

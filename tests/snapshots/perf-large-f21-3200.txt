@@ -3,7 +3,7 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
   [stack]  {centerAlignContent()}
     "✈️ SR22T · F21"  {boldSystemFont 14; #FFFFFF; lines 1}
     <spacer>
-    "CDS METAR 7:43 PM (17m) · CST"  {systemFont 10; #FBBF77; lines 1}
+    "CDS METAR 7:43 PM (17m, 22 nm) · CST"  {systemFont 10; #FBBF77; lines 1}
   <spacer 8>
   [stack]
     [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
@@ -26,7 +26,7 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
     [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
       [stack]  {layoutVertically()}
         "DA"  {systemFont 10; #94A3B8; lines 1}
-        "~1,140′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+        "≈1,140′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
   <spacer 8>
   [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
@@ -112,9 +112,6 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
     [stack]
       <spacer 6>
       "⚠️ TO 3,200 lb est. · TO 3,600 lb @ 54%"  {systemFont 10; #FBBF77; lines 2}
-    [stack]
-      <spacer 6>
-      "⚠️ WX from CDS, 22 nm"  {systemFont 10; #FBBF77; lines 2}
     [stack]
       <spacer 6>
       "⚠️ 08: touch down beyond the paved runway (FAA)"  {systemFont 10; #FBBF77; lines 2}

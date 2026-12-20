@@ -704,33 +704,47 @@ test("hazards: geometry shared across profiles gives the same answers with fewer
 
 // Owner, 19 Dec 2026: OKC to ELP at 10,500 ft showed "PIREP LGT-MOD TURB FL380 near HBR · 3 reports":
 // the worst report anywhere took the line, 27,500 ft above the flight. A report near your altitude
-// now comes first, and the ones elsewhere are still counted and named, never dropped unsaid
-test("PIREP lines: a report near your altitude comes before a worse one far above", () => {
-  const { pirepLines } = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js", "widgets/route/draw.js"], ["pirepLines"],
+// now comes first, and the ones elsewhere are still counted and named, never dropped unsaid.
+// Same day, on the phone: the first wording (over 80 characters) was shrunk and still cut off; about
+// 58 fit a row at full size. Every line here is kept short (checked below at its longest).
+test("PIREP lines: a report near your altitude comes first; lines short enough for a phone row", () => {
+  const { pirepLines } = loadCore(["core/airport.js", "core/age-text.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js", "widgets/route/draw.js"], ["pirepLines"],
     { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } });
   const now = Date.UTC(2026, 11, 20, 4, 40), fine = [{ alt: 10500 }, { alt: 10500 }, { alt: 4000 }];
   const st = [{ id: "KHBR", s: 80 }, { id: "KCDS", s: 200 }];
-  const rep = (o) => ({ ice: 0, turb: 0, i: 0, s: 80, ms: now - 73 * 60000, ...o });
+  const rep = (o) => ({ ice: 0, turb: 0, i: 0, s: 80, ms: now - 114 * 60000, ...o });
   const hi = rep({ turb: 1.5, ft: 38000 }), lo = rep({ turb: 1, ft: 9000, s: 200, i: 1, ms: now - 40 * 60000 });
-  const one = (pl) => { const l = pirepLines(pl, fine, st, now); assert.equal(l.length, 1); return l[0]; };
-  // Tonight's case: nothing within 3,000 ft, so it says so, names the worst, and stays white
-  let l = one([hi, rep({ turb: 1, ft: 36000 }), rep({ turb: 1, ft: 34000 })]);
-  assert.equal(l.text, "🛩️ 3 TURB PIREPs, none near your alt · worst LGT-MOD FL380 near HBR · 1 h 13 min ago");
+  const lines = (pl) => pirepLines(pl, fine, st, now);
+  const one = (pl) => { const l = lines(pl); assert.equal(l.length, 1); return l[0]; };
+  // The owner's case: nothing within 3,000 ft, so it says so and names the worst; white
+  let l = one([hi, rep({ turb: 1, ft: 36000 })]);
+  assert.equal(l.text, "🛩️ 2 TURB PIREPs, none near your alt · worst LGT-MOD FL380");
   assert.equal(l.sev, "info");
-  assert.equal(one([hi]).text, "🛩️ 1 TURB PIREP, not near your alt · LGT-MOD FL380 near HBR · 1 h 13 min ago");
-  // A lighter report near the altitude takes the line; the worse one above is named, not hidden
-  l = one([hi, lo]);
-  assert.equal(l.text, "🛩️ PIREP LGT TURB 9,000 ft near CDS · 40 min ago · +1 other, worst LGT-MOD FL380");
-  // The others no worse: only counted
-  assert.equal(one([rep({ turb: 1, ft: 38000 }), rep({ turb: 1, ft: 30000 }), lo]).text, "🛩️ PIREP LGT TURB 9,000 ft near CDS · 40 min ago · +2 at other altitudes");
-  assert.equal(one([lo, rep({ turb: 1, ft: 12500 }), rep({ turb: 1, ft: 30000 })]).text, "🛩️ PIREP LGT TURB 9,000 ft near CDS · 40 min ago · +2 more");
+  assert.equal(one([hi]).text, "🛩️ 1 TURB PIREP, not near your alt · LGT-MOD FL380");
+  // A report near the altitude takes the line; the others are counted
+  assert.equal(one([rep({ turb: 1, ft: 38000 }), rep({ turb: 1, ft: 30000 }), lo]).text, "🛩️ PIREP LGT TURB 9,000 ft near CDS · 40m ago · +2 other alts");
+  assert.equal(one([rep({ turb: 1, ft: 30000 }), lo]).text, "🛩️ PIREP LGT TURB 9,000 ft near CDS · 40m ago · +1 other alt");
+  assert.equal(one([lo, rep({ turb: 1, ft: 12500 }), rep({ turb: 1, ft: 30000 })]).text, "🛩️ PIREP LGT TURB 9,000 ft near CDS · 40m ago · +2 more");
+  // A worse report far above is named on its own line, never hidden behind the near one
+  const two = lines([hi, lo]);
+  assert.deepEqual(Array.from(two, (x) => x.text), ["🛩️ PIREP LGT TURB 9,000 ft near CDS · 40m ago · +1 other alt", "🛩️ Also LGT-MOD TURB FL380 near HBR · 1h 54m ago"]);
+  assert.ok(two[0].rank > two[1].rank); assert.equal(two[1].sev, "info");
   // Near is measured from the planned altitude where the report was made (the climb here), and a
   // moderate report near it is amber and outranks the same report far away
   const climb = one([rep({ turb: 2, ft: 5000, i: 2 })]), away = one([rep({ turb: 2, ft: 5000, i: 0 })]);
   assert.equal(climb.sev, "warn"); assert.equal(away.sev, "info"); assert.ok(climb.rank > away.rank);
-  assert.equal(away.text, "🛩️ 1 TURB PIREP, not near your alt · MOD 5,000 ft near HBR · 1 h 13 min ago");
+  assert.equal(away.text, "🛩️ 1 TURB PIREP, not near your alt · MOD 5,000 ft");
   // Icing and turbulence each get their own line
-  assert.equal(pirepLines([hi, rep({ ice: 2, ft: 9000 })], fine, st, now).length, 2);
+  assert.equal(lines([hi, rep({ ice: 2, ft: 9000 })]).length, 2);
+  // Length: the wording the phone cut off was 84 characters. The longest of each kind here (longest
+  // severity, a 5-digit altitude, a 4-character station, the oldest age, two-digit counts)
+  const st4 = [{ id: "CYXZ", s: 80 }], old = now - 119 * 60000, many = (o) => Array.from({ length: 12 }, () => rep({ ...o, ms: old }));
+  const longest = [
+    ...pirepLines(many({ turb: 2.5, ft: 14500 }), fine, st4, now),
+    ...pirepLines([rep({ turb: 1.5, ft: 12500, ms: old }), ...many({ turb: 1.5, ft: 16500 })], fine, st4, now),
+    ...pirepLines([rep({ turb: 1.5, ft: 12500, ms: old }), rep({ turb: 2.5, ft: 14500, ms: old })], fine, st4, now),
+  ].map((x) => [...x.text].length);
+  assert.ok(Math.max(...longest) <= 72, `longest ${Math.max(...longest)}`);
 });
 
 // Review of #153: with one batch saved and one newly downloaded, a failed write of the assembled line
@@ -774,4 +788,16 @@ test("terrain: a failed save of the whole line keeps the saved batches; the next
   const d = await T.loadTerrain(pts, "k");
   assert.equal(urls.length, 2, "no request"); assert.ok(d.every((v, i) => v === ft(i)));
   assert.equal(wholeSaved(), true); assert.equal(parts(), 0, "batches removed once the whole line is saved");
+});
+
+// Owner, 19 Dec 2026: a long PIREP line was shrunk into one row and cut off while three rows under it
+// were empty. A long hazard line now takes a second row, but only out of rows that are free.
+test("Route text rows: a long hazard line wraps only while rows are free", () => {
+  const { rowsFor2 } = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/draw.js"], ["rowsFor2"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } });
+  const items = [{ hz: false, len: 90 }, { hz: true, len: 84 }, { hz: true, len: 40 }, { hz: true, len: 70 }];
+  assert.deepEqual([...rowsFor2(items, 3)], [1, 2, 1, 2]);      // room for both long hazard lines
+  assert.deepEqual([...rowsFor2(items, 1)], [1, 2, 1, 1]);      // room for one: the first on screen
+  assert.deepEqual([...rowsFor2(items, 0)], [1, 1, 1, 1]);      // full, or a line hidden: one row each
+  assert.deepEqual([...rowsFor2(items, -2)], [1, 1, 1, 1]);
 });

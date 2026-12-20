@@ -34,6 +34,19 @@ function timeText(it) {
   if (!Number.isFinite(it.end)) return "end time unknown";
   return `until ${it.endEst ? "~" : ""}${whenText(it.end)}`;
 }
+// A limited procedure's text without its filler (owner, 19 Dec 2026): "IAP TULSA INTL, TULSA, OK.
+// VOR/DME RWY 8, AMDT 4B... PROCEDURE NA." -> "VOR/DME RWY 8 (AMDT 4B): procedure NA". Only the exact
+// shapes below are changed: the airport, city and state after IAP or ODP (this airport's own
+// procedures: the widget's title names it), and "<procedure>, <amendment>... PROCEDURE NA." Anything
+// else is shown as the FAA wrote it.
+function procText(it) {
+  const t = String((it && it.text) || "");
+  if (!it || !/^PROCEDURE/.test(String(it.head || ""))) return t;
+  const m = t.match(/^(?:IAP|ODP) [A-Z0-9 .'\/-]+, [A-Z .'-]+, [A-Z]{2}\.\s+(\S.*)$/);
+  if (!m) return t;
+  const p = m[1].match(/^([^.]+?), ((?:AMDT|ORIG)[ -]?[A-Z0-9-]*)\.\.\. PROCEDURE NA\.$/);
+  return p ? `${p[1]} (${p[2]}): procedure NA` : m[1];
+}
 // Very short tag for the small widget's "+" line: "TWY K", "AWOS", "TFR 24 nm"
 function shortTag(it) {
   if (it.cat === "tfr") return `${it.head === "UAS TFR" ? "UAS TFR" : "TFR"} ${it.d === 0 ? "here" : it.d < 1 ? "<1 nm" : `${Math.round(it.d)} nm`}`;

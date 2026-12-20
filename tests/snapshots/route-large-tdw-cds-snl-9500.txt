@@ -6,7 +6,7 @@ case route-large-tdw-cds-snl-9500: TDW Route, large, Parameter "TDW CDS SNL 9500
     <spacer>
     "ETE 1:22"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 787 calls, sha1 ccbb76c72d7e>  {size 336x210.99}
+  <image drawing #1: 791 calls, sha1 ff8a3e8b7ada>  {size 336x210.99}
   <spacer 3>
   "9,500: TW 26 kt avg · OAT -8/-7°C · 0°C 5,300–6,000"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~25 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -20,13 +20,13 @@ case route-large-tdw-cds-snl-9500: TDW Route, large, Parameter "TDW CDS SNL 9500
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
-drawing #1: 787 calls, sha1 ccbb76c72d7e
+drawing #1: 791 calls, sha1 ff8a3e8b7ada
   text "SFC"
   text "5k"
   text "10k"
   text "15k"
-  text "0°C"
   text "ICE"
+  text "0°C"
   text "9,500 ft"
   text "TDW"
   text "CDS"

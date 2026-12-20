@@ -6,11 +6,11 @@ case route-large-tdw-snl-10500-openmeteo-backoff: TDW Route, large, Parameter "T
     <spacer>
     "ETE 1:25*"  {semiboldSystemFont 11; #FBBF77; lines 1}
   <spacer 2>
-  <image drawing #1: 271 calls, sha1 e53897edc435>  {size 336x210.99}
+  <image drawing #1: 273 calls, sha1 71d6e13f953b>  {size 336x210.99}
   <spacer 3>
   "Winds aloft unavailable: ETE without wind"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⛽ ~26 gal* at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
-  "🛩️ PIREP MOD ICE 8,000 ft near CSM · 40 min ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "🛩️ PIREP MOD ICE 8,000 ft near CSM · 40m ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
@@ -20,7 +20,7 @@ case route-large-tdw-snl-10500-openmeteo-backoff: TDW Route, large, Parameter "T
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
-drawing #1: 271 calls, sha1 e53897edc435
+drawing #1: 273 calls, sha1 71d6e13f953b
   text "SFC"
   text "5k"
   text "10k"

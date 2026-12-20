@@ -1032,6 +1032,8 @@ function visText(v, q = "") {
 
 
 // ---------- Widget ----------
+// A short age from whole minutes: "12m", "1h", "1h 5m" (owner, 19 Dec 2026: was "1h5")
+const ageShort = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`);
 
 
 // Timeline rows from the TAF, with the "Now" row taken from the METAR if there is one.
@@ -1140,6 +1142,7 @@ const TERRAIN_SIDE_MAX = 300;    // most side samples (both sides); fewer points
 const MAX_ROUTE_NM = 1200;       // longer routes aren't drawn
 const MAX_AHEAD_H = 36;          // a departure further ahead than this isn't forecast here
 const ROUTE_REFRESH_MINUTES = 30;
+const ROUTE_ROW_CHARS = 56;      // about what fits one row at full size on a phone (10 pt semibold): a longer hazard line may wrap when rows are free
 const ROUTE_ROWS = 8;            // text rows under the chart on a phone (the "Not checked" line takes 2)
 const ROUTE_CACHE_HOURS = 3;     // saved data used when a download fails (marked cached)
 // Model icing estimate: cloud cover at least this much, temperature in this range (°C). This is a
@@ -2835,7 +2838,11 @@ function dashedRect(dc, x, y, w, h, color, width = 2) {
   dc.setStrokeColor(new Color(color, 0.95)); dc.setLineWidth(width);
   dashedLine(dc, x, y, x + w, y); dashedLine(dc, x + w, y, x + w, y + h); dashedLine(dc, x + w, y + h, x, y + h); dashedLine(dc, x, y + h, x, y);
 }
-function label(dc, str, x, y, size, color, align = "left", w = 200) {
+// back: a dark backing behind a left-aligned label, so a wind barb or cloud under it doesn't run
+// through the text (owner, 19 Dec 2026). Its width is estimated from the text (a drawing can't
+// measure text): about 0.58 of the font size for each character.
+function label(dc, str, x, y, size, color, align = "left", w = 200, back = false) {
+  if (back && align === "left") { dc.setFillColor(new Color("#0B1220", 0.85)); dc.fillRect(new Rect(x - 3, y, Math.min(w, Math.round(str.length * size * 0.58) + 6), size + 5)); }
   dc.setFont(Font.semiboldSystemFont(size)); dc.setTextColor(color);
   if (align === "center") { dc.setTextAlignedCenter(); dc.drawTextInRect(str, new Rect(x - w / 2, y, w, size + 6)); }
   else if (align === "right") { dc.setTextAlignedRight(); dc.drawTextInRect(str, new Rect(x - w, y, w, size + 6)); }
@@ -2884,8 +2891,6 @@ function drawRoute(ctx) {
   if (fz.length > 1) {
     dc.setStrokeColor(R.frz); dc.setLineWidth(2);
     for (let i = 1; i < fz.length; i++) dashedLine(dc, X(fz[i - 1].s), Y(fz[i - 1].ft), X(fz[i].s), Y(fz[i].ft), 5, 4);
-    const lf = fz[Math.floor(fz.length / 2)];
-    label(dc, "0°C", X(lf.s) + 4, Y(lf.ft) - 18, 14, R.frz);
   }
   // Hazard areas with altitudes (G-AIRMET ice/turbulence, SIGMETs)
   const step = D / (fine.length - 1);
@@ -2950,7 +2955,9 @@ function drawRoute(ctx) {
   fine.forEach((p, i) => (i ? rp.addLine(new Point(X(p.s), Y(p.alt))) : rp.move(new Point(X(p.s), Y(p.alt)))));
   dc.addPath(rp); dc.setStrokeColor(new Color("#0B1220", 0.9)); dc.setLineWidth(5); dc.strokePath();   // dark edge: visible over clouds
   dc.addPath(rp); dc.setStrokeColor(R.route); dc.setLineWidth(3); dc.strokePath();
-  label(dc, `${Math.round(prof.top).toLocaleString("en-US")} ft${prof.capped ? " (peak)" : ""}`, X(D / 2) - 60, Y(prof.top) - 22, 15, R.white, "left", 160);
+  // The labels last, each on a dark backing (drawn after the barbs and the route, so nothing crosses them)
+  if (fz.length > 1) { const lf = fz[Math.floor(fz.length / 2)]; label(dc, "0°C", X(lf.s) + 4, Y(lf.ft) - 18, 14, R.frz, "left", 200, true); }
+  label(dc, `${Math.round(prof.top).toLocaleString("en-US")} ft${prof.capped ? " (peak)" : ""}`, X(D / 2) - 60, Y(prof.top) - 22, 15, R.white, "left", 160, true);
   // PIREPs: icing = blue dot, turbulence = yellow triangle; moderate or worse larger, white edge
   for (const r of ctx.pireps || []) {
     const x = X(r.s), y = Y(r.ft);
@@ -3034,7 +3041,11 @@ function rtxt(stack, str, size, weight, color, lines = 1) {
 // PIREP_NEAR_FT of the planned altitude where it was made) takes the line, the worst of those first
 // (owner, 19 Dec 2026: a LGT-MOD report at FL380 had taken the line on a 10,500 ft flight, because
 // the worst report anywhere came first). Reports at other altitudes are never dropped unsaid: they
-// are counted, a worse one is named, and with none near the line says so and names the worst.
+// are counted; with none near, the line says so and names the worst; a worse one elsewhere than the
+// near one gets a line of its own.
+// Short (owner, 19 Dec 2026, on the phone: about 58 characters fit a row at full size, and the first
+// wording, over 80, was shrunk and still cut off). With none near: the count and the worst only (no
+// place or age: the chart's marker shows where).
 const PIREP_NEAR_FT = 3000;
 const pirepAlt = (ft) => (ft >= 18000 ? ftText(ft) : `${ftText(ft)} ft`);
 function pirepLines(pl, fine, stations, nowMs) {
@@ -3047,19 +3058,21 @@ function pirepLines(pl, fine, stations, nowMs) {
     const K = k === "ice" ? "ICE" : "TURB";
     const worst = (list) => list.reduce((x, y) => (y[k] > x[k] || (y[k] === x[k] && off(y) < off(x)) ? y : x));
     const near = rs.filter((r) => off(r) <= PIREP_NEAR_FT), far = rs.filter((r) => off(r) > PIREP_NEAR_FT);
-    const r = worst(near.length ? near : far), st = nearSt(r.s);
-    const ago = r.ms ? Math.max(0, Math.round((nowMs - r.ms) / 60000)) : null;
-    const where = `${st ? ` near ${disp(st.id)}` : ""}${ago !== null ? ` · ${ago < 60 ? `${ago} min` : `${Math.floor(ago / 60)} h ${ago % 60} min`} ago` : ""}`;
-    const sev = SEV_TEXT[r[k]] || "";
-    let text;
-    if (near.length) {
-      const others = rs.length - 1, wf = far.length ? worst(far) : null;
-      const more = !others ? "" : wf && wf[k] > r[k] ? ` · +${others} other${others > 1 ? "s" : ""}, worst ${SEV_TEXT[wf[k]] || ""} ${pirepAlt(wf.ft)}`
-        : far.length === others ? ` · +${others} at other altitudes` : ` · +${others} more`;
-      text = `🛩️ PIREP ${sev} ${K} ${pirepAlt(r.ft)}${where}${more}`;
-    } else text = rs.length > 1 ? `🛩️ ${rs.length} ${K} PIREPs, none near your alt · worst ${sev} ${pirepAlt(r.ft)}${where}`
-      : `🛩️ 1 ${K} PIREP, not near your alt · ${sev} ${pirepAlt(r.ft)}${where}`;
-    out.push({ rank: 12 + r[k] * 5 + (near.length ? 10 : 0), sev: r[k] >= 2 && near.length ? "warn" : "info", text });
+    // "near CDS · 40m ago" (each only when known)
+    const where = (r) => { const st = nearSt(r.s), ago = r.ms ? Math.max(0, Math.round((nowMs - r.ms) / 60000)) : null;
+      return `${st ? ` near ${disp(st.id)}` : ""}${ago !== null ? ` · ${ageShort(ago)} ago` : ""}`; };
+    const sevOf1 = (r) => SEV_TEXT[r[k]] || "";
+    if (!near.length) {
+      const r = worst(far);
+      out.push({ rank: 12 + r[k] * 5, sev: "info", text: rs.length > 1 ? `🛩️ ${rs.length} ${K} PIREPs, none near your alt · worst ${sevOf1(r)} ${pirepAlt(r.ft)}`
+        : `🛩️ 1 ${K} PIREP, not near your alt · ${sevOf1(r)} ${pirepAlt(r.ft)}` });
+      continue;
+    }
+    const r = worst(near), others = rs.length - 1, wf = far.length ? worst(far) : null;
+    const more = !others ? "" : far.length === others ? ` · +${others} other alt${others > 1 ? "s" : ""}` : ` · +${others} more`;
+    out.push({ rank: 22 + r[k] * 5, sev: r[k] >= 2 ? "warn" : "info", text: `🛩️ PIREP ${sevOf1(r)} ${K} ${pirepAlt(r.ft)}${where(r)}${more}` });
+    // A worse report at another altitude: named on its own line, never hidden behind the near one
+    if (wf && wf[k] > r[k]) out.push({ rank: 12 + wf[k] * 5, sev: "info", text: `🛩️ Also ${sevOf1(wf)} ${K} ${pirepAlt(wf.ft)}${where(wf)}` });
   }
   return out;
 }
@@ -3141,6 +3154,13 @@ function hazardLines(ctx) {
   return out.sort((a, b) => b.rank - a.rank);
 }
 
+// Rows for each line shown, in screen order: 1, or 2 for a hazard line longer than a row
+// (ROUTE_ROW_CHARS) while free rows remain. free: rows of the budget not used (0 when a line is hidden).
+function rowsFor2(shownItems, free) {
+  let spare = Math.max(0, free);
+  return shownItems.map((x) => (x.hz && x.len > ROUTE_ROW_CHARS && spare > 0 ? (spare--, 2) : 1));
+}
+
 function buildRoute(ctx) {
   const w = new ListWidget();
   const g = new LinearGradient(); g.colors = [R.bg1, R.bg2]; g.locations = [0, 1];
@@ -3171,7 +3191,7 @@ function buildRoute(ctx) {
   // screen, and what didn't fit is counted ("+N more", or "N lines not shown"), so a critical
   // warning (AFM limits, fuel, below-terrain, no ETE) is never pushed out by lower-priority lines.
   const items = [];   // { pri, hz?, draw(extra) }
-  const add = (pri, draw, hz = false) => items.push({ pri, draw, hz });
+  const add = (pri, draw, hz = false, len = 0) => items.push({ pri, draw, hz, len });
   // Winds and temperatures at cruise
   // At cruise; a route too short to level off: around its peak
   const hasCruise = ctx.fine.some((p) => p.phase === "cruise");
@@ -3237,7 +3257,7 @@ function buildRoute(ctx) {
     : "None found: G-AIRMETs, SIGMETs, CWAs, PIREPs, model icing est. Not an all-clear.", 10, "", R.label));
   // Terrain and descent lines (rank 50+): a size larger, so they stand out from the rest (owner,
   // 13 Dec 2026, option B)
-  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? 80 : 45, (extra) => rtxt(w, `${l.text}${extra || ""}`, l.rank >= 50 ? 11 : 10, "semi", l.sev === "warn" ? R.warn : R.text), true));
+  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? 80 : 45, (extra, rows) => rtxt(w, `${l.text}${extra || ""}`, l.rank >= 50 ? 11 : 10, "semi", l.sev === "warn" ? R.warn : R.text, rows || 1), true, [...l.text].length));
   // Source problems (saved copies, missing sources, a provider's limit) get their own line above the
   // data credit (owner, 13 Dec 2026, option B), so the row budget leaves room for it
   const iemNote = IEM_LIMIT ? `⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after ${clockText(IEM_LIMIT.until)}. ` : "";
@@ -3252,7 +3272,12 @@ function buildRoute(ctx) {
   if (shown.size < items.length && !gapsShown && items.some((x) => !shown.has(x) && !x.hz)) { gapsShown = true; shown = pickRows(budget(true)); }
   const hidden = items.filter((x) => !shown.has(x)), hidHz = hidden.filter((x) => x.hz).length, hidOther = hidden.length - hidHz;
   const lastHz = [...items].reverse().find((x) => x.hz && shown.has(x));
-  for (const x of items) if (shown.has(x)) x.draw(x === lastHz && hidHz ? ` · +${hidHz} more` : "");
+  // A long hazard line may take a second row while rows are free (owner, 19 Dec 2026: a long PIREP
+  // line was shrunk to fit one row and still cut off, with three rows empty under it). Rows are
+  // free only when every line is shown; each second row comes out of what is left of the budget.
+  const vis = items.filter((x) => shown.has(x));
+  const rows = rowsFor2(vis, hidden.length ? 0 : budget(gapsShown) - vis.length);
+  vis.forEach((x, i) => x.draw(x === lastHz && hidHz ? ` · +${hidHz} more` : "", rows[i]));
   if (hidOther) ctx.gaps = [...(ctx.gaps || []), `${hidOther} lower-priority line${hidOther > 1 ? "s" : ""} not shown`];
   w.addSpacer();
   // Sources and the advisory

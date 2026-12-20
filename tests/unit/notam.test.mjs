@@ -230,3 +230,19 @@ test("complete NOTAM download: the saved copy is read only when a live record ne
   assert.equal(r.list[0]._cachedTiming, undefined);
   assert.equal(r.list[1]._cachedTiming.endDate, "12/14/2026 2300");
 });
+
+// Owner, 19 Dec 2026: the limited-procedure line carried the airport, city and state the widget's
+// title already names. Only exact shapes are changed; anything else is shown as the FAA wrote it.
+test("limited procedure text: the airport filler dropped, only for the exact shapes", () => {
+  const T = loadCore(["core/airport-lookup.js", `${W}/settings.js`, `${W}/notams.js`, `${W}/text.js`], ["procText"],
+    { FileManager, DateFormatter, args: { widgetParameter: "" }, config: {} });
+  const p = (text, head = "PROCEDURE LIMITED") => T.procText({ head, text });
+  assert.equal(p("IAP TULSA INTL, TULSA, OK. VOR/DME RWY 8, AMDT 4B... PROCEDURE NA."), "VOR/DME RWY 8 (AMDT 4B): procedure NA");
+  assert.equal(p("IAP RICK HUSBAND AMARILLO INTL, AMARILLO, TX. ILS OR LOC RWY 4, ORIG-A... PROCEDURE NA."), "ILS OR LOC RWY 4 (ORIG-A): procedure NA");
+  // Another ending: the filler goes, the rest stays as written
+  assert.equal(p("IAP TULSA INTL, TULSA, OK. RNAV (GPS) RWY 18L, AMDT 2... LNAV/VNAV DA 1010/HAT 356 ALL CATS."), "RNAV (GPS) RWY 18L, AMDT 2... LNAV/VNAV DA 1010/HAT 356 ALL CATS.");
+  assert.equal(p("ODP TULSA INTL, TULSA, OK. TAKEOFF MINIMUMS AND (OBSTACLE) DEPARTURE PROCEDURES AMDT 5... PROCEDURE NA."), "TAKEOFF MINIMUMS AND (OBSTACLE) DEPARTURE PROCEDURES AMDT 5... PROCEDURE NA.");
+  // Not these shapes, or not a procedure item: unchanged
+  for (const t of ["STAR TULSA INTL, TULSA, OK. TUL ONE ARRIVAL... PROCEDURE NA.", "IAP VOR/DME RWY 8 PROCEDURE NA.", "VOR/DME RWY 8, AMDT 4B... PROCEDURE NA."]) assert.equal(p(t), t);
+  assert.equal(p("IAP TULSA INTL, TULSA, OK. VOR/DME RWY 8, AMDT 4B... PROCEDURE NA.", "OBSTACLE"), "IAP TULSA INTL, TULSA, OK. VOR/DME RWY 8, AMDT 4B... PROCEDURE NA.");
+});

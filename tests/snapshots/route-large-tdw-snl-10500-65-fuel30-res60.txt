@@ -6,13 +6,13 @@ case route-large-tdw-snl-10500-65-fuel30-res60: TDW Route, large, Parameter "TDW
     <spacer>
     "ETE 1:17"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 963 calls, sha1 f6e3565a1ee8>  {size 336x210.99}
+  <image drawing #1: 967 calls, sha1 0985b2113466>  {size 336x210.99}
   <spacer 3>
   "10,500: TW 30 kt avg · OAT -10/-10°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~21 of 30 gal at 65% (14.6 gph) · lands ~9 · under 60 min reserve"  {semiboldSystemFont 10; #FBBF77; lines 2}
   "⚠️ VFR alt (91.159): eastbound (080° mag) → odd thousands + 500: 9,500 or 11,500"  {semiboldSystemFont 10; #FBBF77; lines 2}
   "⏱ Wind only: 17,500 ft 4 min faster · ICE AIRMET, model icing est. 45 nm, O2 required"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "🛩️ PIREP MOD ICE 8,000 ft near CSM · 40 min ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "🛩️ PIREP MOD ICE 8,000 ft near CSM · 40m ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 Model icing est. on your path · 175 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
@@ -21,14 +21,14 @@ case route-large-tdw-snl-10500-65-fuel30-res60: TDW Route, large, Parameter "TDW
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
-drawing #1: 963 calls, sha1 f6e3565a1ee8
+drawing #1: 967 calls, sha1 0985b2113466
   text "SFC"
   text "5k"
   text "10k"
   text "15k"
   text "FL200"
-  text "0°C"
   text "ICE"
+  text "0°C"
   text "10,500 ft"
   text "TDW"
   text "PPA"
