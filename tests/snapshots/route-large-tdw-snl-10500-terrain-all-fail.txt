@@ -10,7 +10,7 @@ case route-large-tdw-snl-10500-terrain-all-fail: TDW Route, large, Parameter "TD
   <spacer 3>
   "10,500: TW 30 kt avg · OAT -10/-10°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~23 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
-  "🛩️ PIREP MOD ICE 8,000 near CSM · 40 min ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "🛩️ PIREP MOD ICE 8,000 ft near CSM · 40 min ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near RQO (+2 more) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>

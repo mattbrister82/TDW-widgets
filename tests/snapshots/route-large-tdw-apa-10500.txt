@@ -12,7 +12,7 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "⛰️ Est. profile 2,900 ft BELOW sampled terrain near APA (±2 nm, no obstacles)"  {semiboldSystemFont 11; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 112 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "🛩️ PIREP LGT-MOD TURB FL190 near PUB · 15 min ago"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+  "🛩️ 1 TURB PIREP, not near your alt · LGT-MOD FL190 near PUB · 15 min ago"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "🧊 Model icing est. on your path · 134 nm (cloud -16 to 0°C; rough rule, not CIP/FIP) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "⚠️ Not checked: CWAs: only those in effect now · terrain ±2 nm: 100 samples unknown · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}

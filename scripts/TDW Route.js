@@ -3024,6 +3024,39 @@ function rtxt(stack, str, size, weight, color, lines = 1) {
   return t;
 }
 
+// PIREP lines, one for icing and one for turbulence. A report near your altitude (within
+// PIREP_NEAR_FT of the planned altitude where it was made) takes the line, the worst of those first
+// (owner, 19 Dec 2026: a LGT-MOD report at FL380 had taken the line on a 10,500 ft flight, because
+// the worst report anywhere came first). Reports at other altitudes are never dropped unsaid: they
+// are counted, a worse one is named, and with none near the line says so and names the worst.
+const PIREP_NEAR_FT = 3000;
+const pirepAlt = (ft) => (ft >= 18000 ? ftText(ft) : `${ftText(ft)} ft`);
+function pirepLines(pl, fine, stations, nowMs) {
+  const out = [];
+  const nearSt = (sv) => stations.reduce((x, y) => (!x || Math.abs(y.s - sv) < Math.abs(x.s - sv) ? y : x), null);
+  const off = (r) => Math.abs(r.ft - fine[r.i].alt);
+  for (const k of ["ice", "turb"]) {
+    const rs = pl.filter((r) => r[k] >= 1);
+    if (!rs.length) continue;
+    const K = k === "ice" ? "ICE" : "TURB";
+    const worst = (list) => list.reduce((x, y) => (y[k] > x[k] || (y[k] === x[k] && off(y) < off(x)) ? y : x));
+    const near = rs.filter((r) => off(r) <= PIREP_NEAR_FT), far = rs.filter((r) => off(r) > PIREP_NEAR_FT);
+    const r = worst(near.length ? near : far), st = nearSt(r.s);
+    const ago = r.ms ? Math.max(0, Math.round((nowMs - r.ms) / 60000)) : null;
+    const where = `${st ? ` near ${disp(st.id)}` : ""}${ago !== null ? ` · ${ago < 60 ? `${ago} min` : `${Math.floor(ago / 60)} h ${ago % 60} min`} ago` : ""}`;
+    const sev = SEV_TEXT[r[k]] || "";
+    let text;
+    if (near.length) {
+      const others = rs.length - 1, wf = far.length ? worst(far) : null;
+      const more = !others ? "" : wf && wf[k] > r[k] ? ` · +${others} other${others > 1 ? "s" : ""}, worst ${SEV_TEXT[wf[k]] || ""} ${pirepAlt(wf.ft)}`
+        : far.length === others ? ` · +${others} at other altitudes` : ` · +${others} more`;
+      text = `🛩️ PIREP ${sev} ${K} ${pirepAlt(r.ft)}${where}${more}`;
+    } else text = rs.length > 1 ? `🛩️ ${rs.length} ${K} PIREPs, none near your alt · worst ${sev} ${pirepAlt(r.ft)}${where}`
+      : `🛩️ 1 ${K} PIREP, not near your alt · ${sev} ${pirepAlt(r.ft)}${where}`;
+    out.push({ rank: 12 + r[k] * 5 + (near.length ? 10 : 0), sev: r[k] >= 2 && near.length ? "warn" : "info", text });
+  }
+  return out;
+}
 // Hazard lines, worst first: at your altitude, then near it, then elsewhere along the route
 function hazardLines(ctx) {
   const { hazards, fine, D } = ctx;
@@ -3076,19 +3109,8 @@ function hazardLines(ctx) {
   if (cv.model && cv.modelEst) gaps.push(`model data estimated at ${Math.max(1, Math.round((cv.modelEst / fine.length) * 100))}%`);
   if (cv.model && cv.iceUnknownNm && !cv.modelGap) gaps.push(`icing est. unknown ${cv.iceUnknownNm} nm`);
   ctx.gaps = gaps;                      // shown on the bottom line (never pushed out by hazards)
-  // PIREPs: the worst icing and the worst turbulence report, and how many more
-  const pl = ctx.pireps || [];
+  out.push(...pirepLines(ctx.pireps || [], fine, ctx.stations || [], Date.now()));
   const nearSt = (sv) => (ctx.stations || []).reduce((a, b) => (!a || Math.abs(b.s - sv) < Math.abs(a.s - sv) ? b : a), null);
-  for (const k of ["ice", "turb"]) {
-    const rs = pl.filter((r) => r[k] >= 1);
-    if (!rs.length) continue;
-    const r = rs.reduce((a, b) => (b[k] > a[k] || (b[k] === a[k] && Math.abs(b.ft - fine[b.i].alt) < Math.abs(a.ft - fine[a.i].alt)) ? b : a));
-    const atAlt = Math.abs(r.ft - fine[r.i].alt) <= 3000, st = nearSt(r.s);
-    const ago = r.ms ? Math.max(0, Math.round((Date.now() - r.ms) / 60000)) : null;
-    out.push({ rank: 12 + r[k] * 5 + (atAlt ? 10 : 0), sev: r[k] >= 2 && atAlt ? "warn" : "info",
-      text: `🛩️ PIREP ${SEV_TEXT[r[k]] || ""} ${k === "ice" ? "ICE" : "TURB"} ${ftText(r.ft)}${st ? ` near ${disp(st.id)}` : ""}` +
-        `${ago !== null ? ` · ${ago < 60 ? `${ago} min` : `${Math.floor(ago / 60)} h ${ago % 60} min`} ago` : ""}${rs.length > 1 ? ` · ${rs.length} reports` : ""}` });
-  }
   // LAMP thunderstorm chance (20% or more) at a station, at your passing time
   const ts = (ctx.stations || []).filter((st) => st.guide && st.guide.lamp && st.guide.lamp.lp >= 20);
   if (ts.length) {

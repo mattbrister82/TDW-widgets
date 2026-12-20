@@ -701,3 +701,34 @@ test("hazards: geometry shared across profiles gives the same answers with fewer
   const moved = profiles[0].map((p) => ({ ...p, lon: p.lon + 0.001 }));
   assert.equal(plain(C.hazardsAlong(moved, gair, sigs, cwas, geo)), plain(C.hazardsAlong(moved, gair, sigs, cwas)));
 });
+
+// Owner, 19 Dec 2026: OKC to ELP at 10,500 ft showed "PIREP LGT-MOD TURB FL380 near HBR · 3 reports":
+// the worst report anywhere took the line, 27,500 ft above the flight. A report near your altitude
+// now comes first, and the ones elsewhere are still counted and named, never dropped unsaid
+test("PIREP lines: a report near your altitude comes before a worse one far above", () => {
+  const { pirepLines } = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js", "widgets/route/draw.js"], ["pirepLines"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } });
+  const now = Date.UTC(2026, 11, 20, 4, 40), fine = [{ alt: 10500 }, { alt: 10500 }, { alt: 4000 }];
+  const st = [{ id: "KHBR", s: 80 }, { id: "KCDS", s: 200 }];
+  const rep = (o) => ({ ice: 0, turb: 0, i: 0, s: 80, ms: now - 73 * 60000, ...o });
+  const hi = rep({ turb: 1.5, ft: 38000 }), lo = rep({ turb: 1, ft: 9000, s: 200, i: 1, ms: now - 40 * 60000 });
+  const one = (pl) => { const l = pirepLines(pl, fine, st, now); assert.equal(l.length, 1); return l[0]; };
+  // Tonight's case: nothing within 3,000 ft, so it says so, names the worst, and stays white
+  let l = one([hi, rep({ turb: 1, ft: 36000 }), rep({ turb: 1, ft: 34000 })]);
+  assert.equal(l.text, "🛩️ 3 TURB PIREPs, none near your alt · worst LGT-MOD FL380 near HBR · 1 h 13 min ago");
+  assert.equal(l.sev, "info");
+  assert.equal(one([hi]).text, "🛩️ 1 TURB PIREP, not near your alt · LGT-MOD FL380 near HBR · 1 h 13 min ago");
+  // A lighter report near the altitude takes the line; the worse one above is named, not hidden
+  l = one([hi, lo]);
+  assert.equal(l.text, "🛩️ PIREP LGT TURB 9,000 ft near CDS · 40 min ago · +1 other, worst LGT-MOD FL380");
+  // The others no worse: only counted
+  assert.equal(one([rep({ turb: 1, ft: 38000 }), rep({ turb: 1, ft: 30000 }), lo]).text, "🛩️ PIREP LGT TURB 9,000 ft near CDS · 40 min ago · +2 at other altitudes");
+  assert.equal(one([lo, rep({ turb: 1, ft: 12500 }), rep({ turb: 1, ft: 30000 })]).text, "🛩️ PIREP LGT TURB 9,000 ft near CDS · 40 min ago · +2 more");
+  // Near is measured from the planned altitude where the report was made (the climb here), and a
+  // moderate report near it is amber and outranks the same report far away
+  const climb = one([rep({ turb: 2, ft: 5000, i: 2 })]), away = one([rep({ turb: 2, ft: 5000, i: 0 })]);
+  assert.equal(climb.sev, "warn"); assert.equal(away.sev, "info"); assert.ok(climb.rank > away.rank);
+  assert.equal(away.text, "🛩️ 1 TURB PIREP, not near your alt · MOD 5,000 ft near HBR · 1 h 13 min ago");
+  // Icing and turbulence each get their own line
+  assert.equal(pirepLines([hi, rep({ ice: 2, ft: 9000 })], fine, st, now).length, 2);
+});
