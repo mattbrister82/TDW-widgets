@@ -221,8 +221,12 @@ export function makeWorld(nowMs, o = {}) {
     }
     if (u.host === "tfr.faa.gov") {
       // opts.tfrUnmappedOnly: one TFR, listed in Texas, with no map area (it can't be placed)
-      if (o.tfrUnmappedOnly && p.includes("getTfrList")) return json([{ notam_id: "6/1207", type: "SECURITY", state: "TX", description: "x", mod_date: "12/04/2026 01:00:00" }]);
-      if (o.tfrUnmappedOnly) return { status: 200, text: "<XNOTAM-Update><noSeqNo>1207</noSeqNo><dateIndexYear>2026</dateIndexYear><Group><Add><Not><TFRAreaGroup><aseTFRArea><valDistVerLower>0</valDistVerLower><uomDistVerLower>FT</uomDistVerLower><valDistVerUpper>1000</valDistVerUpper><uomDistVerUpper>FT</uomDistVerUpper></aseTFRArea><dateEffective>2026-12-03T23:00:00</dateEffective><dateExpire>2026-12-06T02:00:00</dateExpire></TFRAreaGroup></Not></Add></Group></XNOTAM-Update>" };
+      // opts.tfrUnmappedMixed: that one, a nationwide notice (state USA) and one listed in a far state (AZ)
+      const un = (id, state) => ({ notam_id: id, type: "SECURITY", state, description: "x", mod_date: "12/04/2026 01:00:00" });
+      if (o.tfrUnmappedMixed && p.includes("getTfrList")) return json([un("6/1207", "TX"), un("6/1208", "USA"), un("6/1205", "AZ")]);
+      if (o.tfrUnmappedOnly && p.includes("getTfrList")) return json([un("6/1207", "TX")]);
+      const seq = (p.match(/detail_\d+_(\d+)/) || [, "1207"])[1];
+      if (o.tfrUnmappedOnly || o.tfrUnmappedMixed) return { status: 200, text: "<XNOTAM-Update><noSeqNo>" + seq + "</noSeqNo><dateIndexYear>2026</dateIndexYear><Group><Add><Not><TFRAreaGroup><aseTFRArea><valDistVerLower>0</valDistVerLower><uomDistVerLower>FT</uomDistVerLower><valDistVerUpper>1000</valDistVerUpper><uomDistVerUpper>FT</uomDistVerUpper></aseTFRArea><dateEffective>2026-12-03T23:00:00</dateEffective><dateExpire>2026-12-06T02:00:00</dateExpire></TFRAreaGroup></Not></Add></Group></XNOTAM-Update>" };
       if (p.includes("getTfrList")) return json(NOTAM.tfr_list);
       const id = (p.match(/detail_(\d+)_(\d+)/) || []).slice(1).join("/");
       return NOTAM.tfr_detail[id] ? { status: 200, text: NOTAM.tfr_detail[id] } : { status: 404, text: "" };

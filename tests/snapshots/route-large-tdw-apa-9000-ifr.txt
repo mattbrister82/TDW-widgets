@@ -6,7 +6,7 @@ case route-large-tdw-apa-9000-ifr: TDW Route, large, Parameter "TDW APA 9000 IFR
     <spacer>
     "ETE 2:02"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 882 calls, sha1 36f3de36c5c6>  {size 336x210.99}
+  <image drawing #1: 886 calls, sha1 c23004cd2701>  {size 336x210.99}
   <spacer 3>
   "9,000: HW 18 kt avg · OAT -15/-7°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -20,14 +20,14 @@ case route-large-tdw-apa-9000-ifr: TDW Route, large, Parameter "TDW APA 9000 IFR
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
-drawing #1: 882 calls, sha1 36f3de36c5c6
+drawing #1: 886 calls, sha1 c23004cd2701
   text "SFC"
   text "5k"
   text "10k"
   text "15k"
-  text "0°C"
   text "ICE"
   text "TURB HI"
+  text "0°C"
   text "9,000 ft"
   text "TDW"
   text "DUX"

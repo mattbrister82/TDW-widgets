@@ -1238,6 +1238,19 @@ function timeText(it) {
   if (!Number.isFinite(it.end)) return "end time unknown";
   return `until ${it.endEst ? "~" : ""}${whenText(it.end)}`;
 }
+// A limited procedure's text without its filler (owner, 19 Dec 2026): "IAP TULSA INTL, TULSA, OK.
+// VOR/DME RWY 8, AMDT 4B... PROCEDURE NA." -> "VOR/DME RWY 8 (AMDT 4B): procedure NA". Only the exact
+// shapes below are changed: the airport, city and state after IAP or ODP (this airport's own
+// procedures: the widget's title names it), and "<procedure>, <amendment>... PROCEDURE NA." Anything
+// else is shown as the FAA wrote it.
+function procText(it) {
+  const t = String((it && it.text) || "");
+  if (!it || !/^PROCEDURE/.test(String(it.head || ""))) return t;
+  const m = t.match(/^(?:IAP|ODP) [A-Z0-9 .'\/-]+, [A-Z .'-]+, [A-Z]{2}\.\s+(\S.*)$/);
+  if (!m) return t;
+  const p = m[1].match(/^([^.]+?), ((?:AMDT|ORIG)[ -]?[A-Z0-9-]*)\.\.\. PROCEDURE NA\.$/);
+  return p ? `${p[1]} (${p[2]}): procedure NA` : m[1];
+}
 // Very short tag for the small widget's "+" line: "TWY K", "AWOS", "TFR 24 nm"
 function shortTag(it) {
   if (it.cat === "tfr") return `${it.head === "UAS TFR" ? "UAS TFR" : "TFR"} ${it.d === 0 ? "here" : it.d < 1 ? "<1 nm" : `${Math.round(it.d)} nm`}`;
@@ -1471,8 +1484,10 @@ function footer(w, ctx, size = 10, compact = false) {
     // TFR details are reused only while the FAA list shows them unchanged)
     if (ok) {
       const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-      const bits = [tf.unmapped ? `${pl(tf.unmapped, "TFR")} unmapped` : "", tf.national ? `${tf.unmapped ? "" : "TFRs: "}${tf.national} nationwide` : "",
-        tf.far ? `${tf.far} far` : ""].filter(Boolean);
+      // The unmapped count isn't repeated here (owner, 19 Dec 2026: the TFR box just above says "3
+      // unmapped", and with it the line wrapped for two words); the ⚠️ and amber still mark it
+      const rest = [tf.national ? `${tf.national} nationwide` : "", tf.far ? `${tf.far} far` : ""].filter(Boolean);
+      const bits = rest.length ? [`TFRs: ${rest.join(", ")}`] : tf.unmapped ? [`${pl(tf.unmapped, "TFR")} unmapped`] : [];
       const when = ctx.notam.t && tf.t && clock(ctx.notam.t) !== clock(tf.t)
         ? `NOTAMs ${clock(ctx.notam.t)}, TFRs ${clock(tf.t)} ${z}` : `${clock(tf.t || ctx.notam.t)} ${z}`;
       txt(w, `${tf.unmapped ? "⚠️ " : ""}${bits.length ? "Current" : "NOTAMs & TFRs current"} ${when}${bits.length ? ` · ${bits.join(", ")}` : ""}`,
@@ -1646,7 +1661,7 @@ function buildLarge(w, ctx) {
   const other = ctx.items.filter((i) => i.cat === "other");
   const sig = other.filter((o) => o.sev !== "info");
   w.addSpacer();
-  if (sig.length) txt(w, `${sig[0].id ? `${sig[0].id} ` : ""}${sig[0].head ? sig[0].head.toLowerCase().replace(/^./, (c) => c.toUpperCase()) + ": " : ""}${sig[0].text}${sig.length > 1 ? ` (+${sig.length - 1} more)` : ""}`, 10, "semi", COL.orange, 2);
+  if (sig.length) txt(w, `${sig[0].id ? `${sig[0].id} ` : ""}${sig[0].head ? sig[0].head.toLowerCase().replace(/^./, (c) => c.toUpperCase()) + ": " : ""}${procText(sig[0])}${sig.length > 1 ? ` (+${sig.length - 1} more)` : ""}`, 10, "semi", COL.orange, 2);
   const ref = other.length - sig.length;
   if (ref > 0) txt(w, `+${ref} other NOTAM${ref > 1 ? "s" : ""} (reference)`, 10, "", COL.label);
   else if (!sig.length && srcOk(ctx.notam)) txt(w, "No other NOTAMs found", 10, "", COL.label);

@@ -3,7 +3,7 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
   [stack]  {centerAlignContent()}
     "✈️ SR22T · H81"  {boldSystemFont 14; #FFFFFF; lines 1}
     <spacer>
-    "AMA METAR 7:43 PM (17m) · CST"  {systemFont 10; #FBBF77; lines 1}
+    "AMA METAR 7:43 PM (17m, 9 nm) · CST"  {systemFont 10; #FBBF77; lines 1}
   <spacer 8>
   [stack]
     [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
@@ -26,7 +26,7 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
     [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
       [stack]  {layoutVertically()}
         "DA"  {systemFont 10; #94A3B8; lines 1}
-        "~2,980′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+        "≈2,980′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
   <spacer 8>
   [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
@@ -85,7 +85,7 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
     <spacer 4>
     "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left"  {systemFont 9; #94A3B8; lines 1}
     <spacer 2>
-    "Landing flaps 50%: 69%"  {systemFont 10; #94A3B8; lines 1}
+    "Landing flaps 50%: 69%"  {systemFont 10; #E2E8F0; lines 1}
   <spacer 7>
   [stack]
     "Other ends (+1 more)"  {systemFont 10; #94A3B8; lines 1}
@@ -109,9 +109,6 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
     "143%"  {semiboldSystemFont 11; #F87171; lines 1}
   <spacer>
   [stack]  {layoutVertically()}
-    [stack]
-      <spacer 6>
-      "⚠️ WX from AMA, 9 nm"  {systemFont 10; #FBBF77; lines 2}
     [stack]
       <spacer 6>
       "⚠️ weight not entered: 3,600 lb assumed"  {systemFont 10; #FBBF77; lines 2}
