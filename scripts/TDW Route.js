@@ -2858,6 +2858,14 @@ function emptyGuideWhy(k, stations) {
     : states.includes("failed") || !states.length ? "not loaded"
     : "none for these stations at your passing times";       // answered, but nothing at those times
 }
+// Why one guidance cell (lamp, mos, nws) is empty, in a word: "late" (no answer before the widget's
+// time ran out), "failed" (the request failed), "none" (answered: nothing for this station at your
+// passing time). "" for a station with no weather at all (the TAF strip says "no wx").
+function guideCellWhy(k, st, sources) {
+  if (!st || st.none) return "";
+  const s = sources[k === "nws" ? `nws-${st.id}` : `${k}-${st.via || st.id}`];
+  return s === "time" ? "late" : s === "failed" ? "failed" : "none";
+}
 function drawRoute(ctx) {
   const { D, prof, fine, mpts, model, terrain, hazards, topFt, stations, frz } = ctx;
   const dc = new DrawContext();
@@ -3002,19 +3010,23 @@ function drawRoute(ctx) {
   ROWS.forEach(([name, k], r) => {
     const y = STRIP_Y + STRIP_H + 12 + r * 15;
     label(dc, name, 2, y - 2, 12, R.faint, "left", 42);
+    const rowWhy = k !== "metar" && emptyGuideWhy(k, stations);       // the whole row empty: said once, below
     for (let i = 0; i < stations.length; i++) {
       const st = stations[i], g = st.guide && st.guide[k];
       const x0 = i === 0 ? SX0 : (X(stations[i - 1].s) + X(st.s)) / 2;
+      const blank = !g && !rowWhy && k !== "metar" ? guideCellWhy(k, st, SOURCES) : "";
       const x1 = i === stations.length - 1 ? SX1 : (X(st.s) + X(stations[i + 1].s)) / 2;
       const col = !g ? new Color(CATCOL.UNK, 0.45) : g.sky ? new Color("#94A3B8", 0.15 + (g.pct / 100) * 0.5) : new Color(CATCOL[g.cat] || CATCOL.UNK, g.cat === "UNK" ? 0.45 : 1);
       dc.setFillColor(col); dc.fillRect(new Rect(x0 + 1, y, x1 - x0 - 2, 11));
       if (g && g.sky && x1 - x0 > 40) label(dc, g.sky, (x0 + x1) / 2, y - 2, 11, R.white, "center", x1 - x0);
+      // An empty cell says why when that's known (review of #155; owner, 20 Dec 2026), as the TAF
+      // strip says "no TAF": never read as a quiet forecast
+      if (blank && x1 - x0 > 40) label(dc, blank, (x0 + x1) / 2, y - 2, 11, blank === "none" ? R.label : R.warn, "center", x1 - x0);
       if (k === "lamp" && g && g.lp >= 20 && x1 - x0 > 16) label(dc, x1 - x0 > 50 ? `⚡${g.lp}%` : "⚡", (x0 + x1) / 2, y - 2, 11, R.white, "center", x1 - x0);
     }
     // A guidance row with nothing in it says why, in the row itself (review, 14 Dec 2026): an empty row
     // is never read as a quiet forecast
-    const why = k !== "metar" && emptyGuideWhy(k, stations);
-    if (why) label(dc, why, (SX0 + SX1) / 2, y - 2, 11, R.warn, "center", SX1 - SX0);
+    if (rowWhy) label(dc, rowWhy, (SX0 + SX1) / 2, y - 2, 11, R.warn, "center", SX1 - SX0);
   });
   // Times: departure, arrival
   label(dc, ctx.depText, SX0, STRIP_Y + STRIP_H + 73, 15, R.label, "left", 260);
@@ -3300,9 +3312,12 @@ function buildRoute(ctx) {
   const rows = rowsFor2(vis, hidden.length ? 0 : budget(gapsShown) - vis.reduce((n, x) => n + x.rows, 0));
   vis.forEach((x, i) => x.draw(x === lastHz && hidHz ? ` · +${hidHz} more` : "", rows[i]));
   if (hidOther) ctx.gaps = [...(ctx.gaps || []), `${hidOther} lower-priority line${hidOther > 1 ? "s" : ""} not shown`];
-  w.addSpacer();
-  // Sources and the advisory
+  // What wasn't checked comes straight under the lines it qualifies (review of #155; owner, 20 Dec
+  // 2026: it had sat at the bottom, a blank band away from "Nothing found in the sources that
+  // loaded"). Its two rows are still set aside in the budget, so hazards never push it out; the
+  // source problems and the advisory stay at the bottom.
   if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
+  w.addSpacer();
   // The performance assumptions, always said: AFM cruise table weight (the descent estimate isn't
   // named here any more: owner, 17 Dec 2026), and the
   // pressure altitude when no altimeter setting was found. Open-Meteo and Mesonet limits, and sources

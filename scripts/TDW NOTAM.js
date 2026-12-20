@@ -1238,6 +1238,20 @@ function timeText(it) {
   if (!Number.isFinite(it.end)) return "end time unknown";
   return `until ${it.endEst ? "~" : ""}${whenText(it.end)}`;
 }
+// An airspace notice's plain fields, when its text has exactly this shape (review of #155; owner, 20
+// Dec 2026): "<what> WI AN AREA DEFINED AS <r>NM RADIUS OF <point> (<d>NM <dir> <ref>) <lower>-<upper>
+// [schedule]". { what, where, alt, sched } or null: anything else is shown in the FAA's own words.
+// Works on the text as the widget shows it (WI -> within, DLY -> daily, FT -> ft).
+function airspaceFields(text) {
+  const m = String(text || "").match(/^([A-Z][A-Z /-]{1,40}?) (?:WI|within) AN? AREA DEFINED AS (\d*\.?\d+) ?NM RADIUS OF \S+ \((\d*\.?\d+) ?NM ([NSEW]{1,3}) ([A-Z0-9]{3,4})\) (SFC|\d{1,5} ?(?:FT|ft)(?: (?:AGL|MSL))?)-(\d{1,5} ?(?:FT|ft)(?: (?:AGL|MSL))?|FL\d{3}|UNL)(?: (\S.*))?$/);
+  if (!m) return null;
+  const alt = (a) => a.replace(/(\d) ?(?:FT|ft)/, "$1 ft").replace(/\d{4,5}(?= ft)/, (n) => Number(n).toLocaleString("en-US"));
+  const n = (v) => String(Number(v));
+  const rest = (m[8] || "").trim();
+  // "daily 1300-2100": NOTAM times are UTC, said so; any other schedule text as written
+  const sched = /^(?:daily|DLY) \d{4}-\d{4}$/.test(rest) ? `daily ${rest.slice(-9).replace("-", "–")}Z` : rest;
+  return { what: m[1].trim(), where: `${n(m[3])} NM ${m[4]} of ${m[5]} · ${n(m[2])} NM radius`, alt: `${alt(m[6])}–${alt(m[7])}`, sched };
+}
 // A limited procedure's text without its filler (owner, 19 Dec 2026): "IAP TULSA INTL, TULSA, OK.
 // VOR/DME RWY 8, AMDT 4B... PROCEDURE NA." -> "VOR/DME RWY 8 (AMDT 4B): procedure NA". Only the exact
 // shapes below are changed: the airport, city and state after IAP or ODP (this airport's own
@@ -1660,8 +1674,34 @@ function buildLarge(w, ctx) {
   // Other NOTAMs: significant ones (procedures, airspace, parachute jumps ...) are listed by name
   const other = ctx.items.filter((i) => i.cat === "other");
   const sig = other.filter((o) => o.sev !== "info");
+  // The most important of them in a box of its own under the TFR result (review of #155; owner, 20
+  // Dec 2026: it had been two small lines that ran into raw coordinates and cut off the schedule).
+  // An airspace notice of the usual shape leads with what, where, altitude and schedule; anything
+  // else keeps its own words, with when it ends and its number. Three text lines when few boxes
+  // above have details, two when the widget is full.
+  if (sig.length) {
+    const it = sig[0], more = sig.length > 1 ? `+${sig.length - 1} more` : "";
+    const busy = ["rwy", "twy", "lgt", "fuel", "nav"].filter((c) => ctx.items.some((i) => i.cat === c)).length >= 3;
+    const outer = w.addStack();
+    outer.setPadding(5, 9, 5, 9);
+    outer.cornerRadius = 9;
+    outer.backgroundColor = it.sev === "red" ? COL.redBg : COL.orangeBg;
+    const box = outer.addStack();
+    box.layoutVertically();
+    outer.addSpacer();
+    const top = box.addStack();
+    const f = it.head === "AIRSPACE" && !it.badDates && !it.unverified && !it.cached ? airspaceFields(it.text) : null;
+    const head = it.head ? it.head.toLowerCase().replace(/^./, (c) => c.toUpperCase()) : "Other";
+    txt(top, f ? `${f.what} · ${f.where}` : head, 11, "bold", sevColor(it.sev));
+    top.addSpacer();
+    if (more) txt(top, more, 10, "", COL.label);
+    // When it ends (or starts), without "scheduled: verify active times" where the schedule itself is shown
+    const when = timeText(f && f.sched ? { ...it, daily: false } : it);
+    const tail = `${when}${it.id ? ` (${it.id})` : ""}`;
+    txt(box, f ? `${[f.alt, f.sched, tail].filter(Boolean).join(" · ")}` : `${it.cached ? "Cached: " : ""}${procText(it)} · ${tail}`, 10, "semi", sevColor(it.sev), f ? 2 : busy ? 2 : 3);
+    w.addSpacer(4);
+  }
   w.addSpacer();
-  if (sig.length) txt(w, `${sig[0].id ? `${sig[0].id} ` : ""}${sig[0].head ? sig[0].head.toLowerCase().replace(/^./, (c) => c.toUpperCase()) + ": " : ""}${procText(sig[0])}${sig.length > 1 ? ` (+${sig.length - 1} more)` : ""}`, 10, "semi", COL.orange, 2);
   const ref = other.length - sig.length;
   if (ref > 0) txt(w, `+${ref} other NOTAM${ref > 1 ? "s" : ""} (reference)`, 10, "", COL.label);
   else if (!sig.length && srcOk(ctx.notam)) txt(w, "No other NOTAMs found", 10, "", COL.label);

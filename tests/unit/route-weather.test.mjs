@@ -830,3 +830,16 @@ test("Route text rows: a long provider warning takes two rows of the budget; the
   const got = fitRows(mix, 4);
   assert.deepEqual(mix.map((x) => got.has(x)), [true, true, false, true]);
 });
+
+// Review of #155 (owner, 20 Dec 2026): an empty LAMP/MOS/NWS cell says why, when that's known
+test("guidance cells: why one is empty", () => {
+  const { guideCellWhy } = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/draw.js"], ["guideCellWhy"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } });
+  const S = { "lamp-KCSM": "live", "mos-KCSM": "time", "nws-KCSM": "failed", "lamp-KAMA": "time" };
+  assert.equal(guideCellWhy("lamp", { id: "KCSM" }, S), "none");        // answered: nothing for this station
+  assert.equal(guideCellWhy("mos", { id: "KCSM" }, S), "late");         // no answer in time
+  assert.equal(guideCellWhy("nws", { id: "KCSM" }, S), "failed");
+  assert.equal(guideCellWhy("lamp", { id: "KTDW", via: "KAMA" }, S), "late");   // a stand-in airport's guidance
+  assert.equal(guideCellWhy("nws", { id: "KTDW", via: "KAMA" }, S), "none");    // the NWS grid is the station's own
+  assert.equal(guideCellWhy("lamp", { id: "KXYZ", none: true }, S), "");        // no weather at all: the strip says so
+});

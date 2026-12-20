@@ -12,8 +12,8 @@ case route-large-tdw-snl-10500-openmeteo-429: TDW Route, large, Parameter "TDW S
   "⛽ ~26 gal* at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "🛩️ PIREP MOD ICE 8,000 ft near CSM · 40m ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  <spacer>
   "⚠️ Not checked: no model data (clouds, icing est., winds) · terrain: 97 of 97 points unknown · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  <spacer>
   "⚠️ Open-Meteo limit reached (daily): asked again after Fri 6:00 PM. ⚠️ didn't load: model (HTTP 429), terrain."  {semiboldSystemFont 9; #FBBF77; lines 2}
   [stack]
     <spacer>

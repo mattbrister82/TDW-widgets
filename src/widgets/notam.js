@@ -265,8 +265,34 @@ function buildLarge(w, ctx) {
   // Other NOTAMs: significant ones (procedures, airspace, parachute jumps ...) are listed by name
   const other = ctx.items.filter((i) => i.cat === "other");
   const sig = other.filter((o) => o.sev !== "info");
+  // The most important of them in a box of its own under the TFR result (review of #155; owner, 20
+  // Dec 2026: it had been two small lines that ran into raw coordinates and cut off the schedule).
+  // An airspace notice of the usual shape leads with what, where, altitude and schedule; anything
+  // else keeps its own words, with when it ends and its number. Three text lines when few boxes
+  // above have details, two when the widget is full.
+  if (sig.length) {
+    const it = sig[0], more = sig.length > 1 ? `+${sig.length - 1} more` : "";
+    const busy = ["rwy", "twy", "lgt", "fuel", "nav"].filter((c) => ctx.items.some((i) => i.cat === c)).length >= 3;
+    const outer = w.addStack();
+    outer.setPadding(5, 9, 5, 9);
+    outer.cornerRadius = 9;
+    outer.backgroundColor = it.sev === "red" ? COL.redBg : COL.orangeBg;
+    const box = outer.addStack();
+    box.layoutVertically();
+    outer.addSpacer();
+    const top = box.addStack();
+    const f = it.head === "AIRSPACE" && !it.badDates && !it.unverified && !it.cached ? airspaceFields(it.text) : null;
+    const head = it.head ? it.head.toLowerCase().replace(/^./, (c) => c.toUpperCase()) : "Other";
+    txt(top, f ? `${f.what} · ${f.where}` : head, 11, "bold", sevColor(it.sev));
+    top.addSpacer();
+    if (more) txt(top, more, 10, "", COL.label);
+    // When it ends (or starts), without "scheduled: verify active times" where the schedule itself is shown
+    const when = timeText(f && f.sched ? { ...it, daily: false } : it);
+    const tail = `${when}${it.id ? ` (${it.id})` : ""}`;
+    txt(box, f ? `${[f.alt, f.sched, tail].filter(Boolean).join(" · ")}` : `${it.cached ? "Cached: " : ""}${procText(it)} · ${tail}`, 10, "semi", sevColor(it.sev), f ? 2 : busy ? 2 : 3);
+    w.addSpacer(4);
+  }
   w.addSpacer();
-  if (sig.length) txt(w, `${sig[0].id ? `${sig[0].id} ` : ""}${sig[0].head ? sig[0].head.toLowerCase().replace(/^./, (c) => c.toUpperCase()) + ": " : ""}${procText(sig[0])}${sig.length > 1 ? ` (+${sig.length - 1} more)` : ""}`, 10, "semi", COL.orange, 2);
   const ref = other.length - sig.length;
   if (ref > 0) txt(w, `+${ref} other NOTAM${ref > 1 ? "s" : ""} (reference)`, 10, "", COL.label);
   else if (!sig.length && srcOk(ctx.notam)) txt(w, "No other NOTAMs found", 10, "", COL.label);

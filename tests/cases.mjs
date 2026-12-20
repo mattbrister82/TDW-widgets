@@ -166,6 +166,15 @@ export const CASES = [
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "openmeteo-backoff",
     files: { "route-cache/openmeteo-limit.json": JSON.stringify({ until: Date.parse(NOW) + 40 * 60000, reason: "Hourly API request limit exceeded. Please try again in the next hour.", t: Date.parse(NOW) - 20 * 60000 }) } }),
   // A TFR with no map area: its count leads the TFR result (owner, 13 Dec 2026)
+  // Review of #155 (owner, 20 Dec 2026): the most important other NOTAM in a box of its own. An
+  // airspace notice of the usual shape leads with what, where, altitude and schedule; one that isn't
+  // keeps its own words
+  c("TDW NOTAM", "large", "", { suffix: "airspace-uas", world: { notamAdd: ["AIRSPACE UAS WI AN AREA DEFINED AS 1NM RADIUS OF 351000N1014800W (3.2NM SE TDW) SFC-400FT AGL DLY 1300-2100 2612011300-2612242100"] } }),
+  c("TDW NOTAM", "large", "", { suffix: "airspace-other", world: { notamAdd: ["AIRSPACE AEROBATIC ACFT WI AN AREA DEFINED AS TDW090005 TO TDW120008 SFC-5000FT 2612011300-2612242100"] } }),
+  // The same review: an empty LAMP/MOS cell says why ("none": no guidance for that station)
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "no-guidance-at-one", world: { noGuidance: ["KCSM"] } }),
+  // ... and Large's quiet line names the alerts it speaks for, beside IFR rows
+  c("TDW Large", "large", "KAMA", { suffix: "quiet-ifr-later", world: { tafQuiet: true, wind: { dir: 200, spd: 8, gst: 0 } } }),
   c("TDW NOTAM", "large", "", { suffix: "tfr-unmapped", world: { tfrUnmappedOnly: true } }),
   // Owner, 19 Dec 2026: with nationwide and far notices too, the bottom line no longer repeats the
   // unmapped count (the TFR box above it gives it), so it fits one line

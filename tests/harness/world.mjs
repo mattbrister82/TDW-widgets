@@ -61,7 +61,11 @@ export function makeWorld(nowMs, o = {}) {
         { timeFrom: t(8), timeTo: t(12), fcstChange: "PROB", probability: 30, visib: 2, wxString: "TSRA", clouds: [{ cover: "BKN", base: 1000, type: "CB" }] },
         { timeFrom: t(12), timeTo: t(18), fcstChange: "FM", wdir: 340, wspd: 18, wgst: 30, visib: "6+", clouds: [{ cover: "BKN", base: 4000 }], wshearHgt: 20, wshearDir: 360, wshearSpd: 45 },
         { timeFrom: t(18), timeTo: vt, timeBec: t(20), fcstChange: "BECMG", wdir: 330, wspd: 10 },
-      ] };
+      // opts.tafQuiet: nothing to alert on (no TEMPO, PROB, gusts or wind shear), with an IFR period from +6 h
+      ].filter(() => !o.tafQuiet).concat(o.tafQuiet ? [
+        { timeFrom: t(0), timeTo: t(8), fcstChange: null, wdir: 200, wspd: 8, visib: "6+", clouds: base },
+        { timeFrom: t(8), timeTo: vt, fcstChange: "FM", wdir: 180, wspd: 6, visib: 2, wxString: "BR", clouds: [{ cover: "OVC", base: 600 }] }] : []),
+      ...(o.tafQuiet ? { rawTAF: `TAF ${id} 000000Z 0000/0006 20008KT P6SM SCT080 FM000800 18006KT 2SM BR OVC006` } : {}) };
   };
   const inBox = (b, la, lo) => la >= b[0] && la <= b[2] && lo >= b[1] && lo <= b[3];
   // opts.ridge: { lat, lon, nm, ft }: ground raised to ft within nm of that point (descent cases)
@@ -99,7 +103,7 @@ export function makeWorld(nowMs, o = {}) {
     const q = new URL(u).searchParams, model = q.get("model"), data = [];
     for (const id of q.getAll("station")) {
       const st = find(id);
-      if (!st) continue;
+      if (!st || (o.noGuidance || []).includes(st[0])) continue;      // opts.noGuidance: [ids]: no LAMP or MOS for these
       const [c, v] = codeCat(st[1]), step = model === "LAV" ? 1 : 3, run = Math.floor((NOW - 2 * 3600) / 3600 / step) * step * 3600;
       const loc = (t) => new Date(t * 1000).toISOString().replace("T", " ").slice(0, 16), iso = (t) => new Date(t * 1000).toISOString().replace(".000Z", "Z");
       for (let k = 1; k <= (model === "LAV" ? 25 : 21); k++) data.push({ index: data.length, model, runtime: loc(run), ftime: loc(run + k * step * 3600), station: st[0], tmp: 40,
@@ -186,6 +190,10 @@ export function makeWorld(nowMs, o = {}) {
       if (o.notamMil && v) return json({ ...v, notamList: v.notamList.map((n) =>
         n.notamNumber === "12/001" ? { ...n, traditionalMessageFrom4thWord: "TRADEWIND MUNI: RWY 05/23 CLSD 2612031400-2612051800" }
         : n.notamNumber === "12/002" ? { ...n, traditionalMessageFrom4thWord: "TRADEWIND MUNI: MIL TAXIWAY BETWEEN TWY C AND RWY 17/35 CLSD" } : n) });
+      // opts.notamAdd: [text, ...]: more NOTAMs for the airport, each an AIRSPACE notice with that text
+      if (o.notamAdd && v) { const l = [...v.notamList, ...o.notamAdd.map((t, i) => ({ icaoId: id, facilityDesignator: id.replace(/^K/, ""), notamNumber: `12/9${i}`, keyword: "AIRSPACE",
+        traditionalMessageFrom4thWord: t, startDate: "12/01/2026 1300", endDate: "12/24/2026 2100", status: "Active", cancelledOrExpired: false }))];
+        return json({ ...v, notamList: l, totalNotamCount: l.length, endRecordCount: l.length }); }
       // opts.notamDrop: these NOTAM numbers left out (e.g. no lighting or fuel NOTAMs)
       if (o.notamDrop && v) { const l = v.notamList.filter((n) => !o.notamDrop.includes(n.notamNumber)); return json({ ...v, notamList: l, totalNotamCount: l.length, endRecordCount: l.length }); }
       return v ? json(v) : json({ notamList: [], totalNotamCount: 0 });
