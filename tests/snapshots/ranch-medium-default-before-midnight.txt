@@ -1,0 +1,72 @@
+case ranch-medium-default-before-midnight: TDW Ranch, medium, Parameter "", at 2026-12-04T05:10:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://www.weatherlink.com/; refresh +10 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "🌡 MADE-UP RANCH"  {boldSystemFont 12; #FFFFFF; lines 1}
+    <spacer>
+    "Testville, TX"  {systemFont 10; #94A3B8; lines 1}
+  <spacer 6>
+  [stack]
+    [stack]  {layoutVertically()}
+      "36°F"  {heavySystemFont 36; #FFFFFF; lines 1}
+      "Feels 31°"  {semiboldSystemFont 11; #E2E8F0; lines 1}
+      "Hum 60% · Dew 24°"  {systemFont 10; #94A3B8; lines 1}
+    [stack]  {layoutVertically()}
+      [stack]
+        [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+          [stack]
+            "Wind"  {systemFont 9; #94A3B8; lines 1}
+            <spacer>
+          [stack]
+            "N 3 mph · Gust 9"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+            <spacer>
+          [stack]
+            "10-min avg 3 mph"  {systemFont 9; #94A3B8; lines 1}
+            <spacer>
+        [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+          [stack]
+            "Today hi / lo"  {systemFont 9; #94A3B8; lines 1}
+            <spacer>
+          [stack]
+            "36° / 36°"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+            <spacer>
+          [stack]
+            "since 11:03 PM"  {systemFont 9; #94A3B8; lines 1}
+            <spacer>
+      [stack]
+        [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+          [stack]
+            "Rain 24 h"  {systemFont 9; #94A3B8; lines 1}
+            <spacer>
+          [stack]
+            "0.20 in"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+            <spacer>
+          [stack]
+            "Today 0.12 in"  {systemFont 9; #94A3B8; lines 1}
+            <spacer>
+        [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+          [stack]
+            "Rain rate"  {systemFont 9; #94A3B8; lines 1}
+            <spacer>
+          [stack]
+            "0.00"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+            <spacer>
+          [stack]
+            "in/h"  {systemFont 9; #94A3B8; lines 1}
+            <spacer>
+        [stack]  {bg #FFFFFF@0.07; layoutVertically() setPadding(5,8,5,8)}
+          [stack]
+            "Pressure"  {systemFont 9; #94A3B8; lines 1}
+            <spacer>
+          [stack]
+            "30.12 ↓"  {semiboldSystemFont 13; #E2E8F0; lines 1}
+            <spacer>
+          [stack]
+            "falling"  {systemFont 9; #94A3B8; lines 1}
+            <spacer>
+  <spacer>
+  [stack]
+    "⚠️ Obs 11:03 PM CST (37m)"  {systemFont 9; #FBBF77; lines 1}
+    <spacer>
+    "Private station · not a METAR"  {systemFont 8; #94A3B8; lines 1}
+requests:
+  GET https://api.weatherlink.com/v2/current/101?api-key=test-key

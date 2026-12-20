@@ -4,6 +4,7 @@
 //   family   small | medium | large
 //   param    the widget's Parameter text
 //   now      the clock at the start of the run (UTC); 30 s past the minute so minutes don't flip
+//   tz       the device's time zone (default America/Chicago): local-time code and displayed times both use it
 //   world    options for the weather: { gust, wind: {dir, spd, gst}, allVfr, offline, temp (°C at every
 //            station), newerIncomplete (each station also has a newer report with no temperature),
 //            metarStatus: every METAR request answered with this HTTP status (204, 429, 500) }
@@ -208,6 +209,10 @@ export const CASES = [
   c("TDW Ranch", "small", "", { suffix: "offline-saved", keychain: RANCH_KEY, files: RANCH_PICK, runs: 2, gapMin: 30, worldSecondRun: { offline: true } }),
   // Review of #149 (Dec 2026): the medium wording ("· Gust", "Today … in") on a saved reading
   c("TDW Ranch", "medium", "", { suffix: "offline-saved", keychain: RANCH_KEY, files: RANCH_PICK, runs: 2, gapMin: 30, worldSecondRun: { offline: true } }),
+  // Review of #151 (Dec 2026): the clock's zone is Central for local-time code too. Two runs either
+  // side of local midnight (11:50 PM and 12:20 AM Central): today's high/low starts over
+  c("TDW Ranch", "medium", "", { suffix: "past-midnight", keychain: RANCH_KEY, files: RANCH_PICK, now: "2026-12-04T05:50:30Z", runs: 2, gapMin: 30 }),
+  c("TDW Ranch", "medium", "", { suffix: "before-midnight", keychain: RANCH_KEY, files: RANCH_PICK, now: "2026-12-04T05:10:30Z", runs: 2, gapMin: 30 }),
   c("TDW Ranch", "small", "", { suffix: "offline-nothing-saved", keychain: RANCH_KEY, files: RANCH_PICK, world: { offline: true } }),
   c("TDW Ranch", "medium", "", { suffix: "key-refused", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { status: 401 } } }),
   c("TDW Ranch", "medium", "", { suffix: "rate-limited", keychain: RANCH_KEY, files: RANCH_PICK, world: { wl: { status: 429 } } }),

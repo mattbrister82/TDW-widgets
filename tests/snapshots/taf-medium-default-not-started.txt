@@ -16,9 +16,9 @@ case taf-medium-default-not-started: TDW TAF, medium, Parameter "", at 2026-12-0
       <spacer 1>
       "🧭 200T@14G24kt"  {semiboldSystemFont 10; #FFD9A8; lines 1}
       <spacer>
-      "⛈️ PROB30 TS 6 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+      "⛈️ PROB30 TS Fri 6 AM"  {semiboldSystemFont 10; #FFD9A8; lines 1}
       <spacer 1>
-      "⚠️ PROB30 IFR 6 AM · +1 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+      "⚠️ PROB30 IFR Fri 6 AM · +1 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
       <spacer 1>
       "TAF starts 10 PM"  {semiboldSystemFont 9; #FFD9A8; lines 1}
       "⚠️ AMA METAR
@@ -41,7 +41,7 @@ case taf-medium-default-not-started: TDW TAF, medium, Parameter "", at 2026-12-0
           "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
       <spacer 3>
       [stack]  {bg #000000@0.14; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}
-        "🟢 10 AM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+        "🟢 Fri 10 AM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
         <spacer>
         "340@18G30"  {semiboldSystemFont 10; #FFD9A8; lines 1}
         [stack]  {size 40x0}

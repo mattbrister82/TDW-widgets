@@ -40,7 +40,7 @@ const runOne = (c) => new Promise((resolve) => {
   const script = path.join(dir, `${c.widget}.js`);
   if (!fs.existsSync(script)) return resolve({ fail: `script not found: ${script}`, detail: "" });
   const p = spawn(process.execPath, [path.join(HERE, "harness", "run-one.mjs"), script, c.name],
-    { env: { ...process.env, TZ: "UTC" } });
+    { env: { ...process.env, TZ: c.tz || "America/Chicago" } });   // run-one.mjs sets the same zone itself
   let out = "", err = "", timedOut = false;
   p.stdout.on("data", (d) => (out += d));
   p.stderr.on("data", (d) => (err += d));
