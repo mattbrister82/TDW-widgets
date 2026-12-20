@@ -12,7 +12,7 @@ case route-large-tdw-snl-10500-mesonet-429-then-5min: TDW Route, large, Paramete
   "⛽ ~23 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "⚠️ VFR alt (91.159): eastbound (080° mag) → odd thousands + 500: 9,500 or 11,500"  {semiboldSystemFont 10; #FBBF77; lines 2}
   "⏱ Wind only: no altitude 7,500–17,500 saves 3 min or more"  {systemFont 10; #94A3B8; lines 1}
-  "🛩️ PIREP MOD ICE 8,000 near CSM · 45 min ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "🛩️ PIREP MOD ICE 8,000 ft near CSM · 45 min ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 Model icing est. on your path · 175 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
