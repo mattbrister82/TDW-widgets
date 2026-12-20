@@ -465,3 +465,77 @@ test("a backup swap cut short: the next update puts the older backup back first,
   assert.equal(fs.existsSync(old), false); assert.equal(JSON.parse(fs.readFileSync(path.join(prev, "info.json"), "utf8")).version, r2.v);
   fs.rmSync(root, { recursive: true });
 });
+
+// Review of #155: with the older backup set aside ("previous-old") and the replacement ("previous")
+// still arriving from iCloud, recovery was put off, but the swap went on and deleted the older
+// backup: with the next move failing, no verified backup was left. Pending sync now stops the swap.
+test("backup swap while the replacement is still arriving from iCloud: stopped, the older backup kept; recovered later", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102), r3 = release(103);
+  const W = path.join(root, "TDW Update"), prev = path.join(W, "previous"), old = path.join(W, "previous-old");
+  await run(root, { releases: [r1] });
+  await run(root, { releases: [r1, r2] });                             // "previous": #101, verified
+  // A swap cut short: #101 set aside, a replacement in "previous" whose list hasn't arrived yet
+  fs.renameSync(prev, old);
+  fs.cpSync(old, prev, { recursive: true });
+  const snap = (d) => Object.fromEntries(fs.readdirSync(d).sort().map((n) => [n, fs.readFileSync(path.join(d, n), "utf8")]));
+  const oldBefore = snap(old), prevBefore = snap(prev);
+  const cloudOnly = new Set([path.join(prev, "info.json")]);
+  // An update while it's pending, and the move would fail too: nothing is swapped, nothing deleted
+  let a = await run(root, { releases: [r1, r2, r3] }, { cloudOnly, failMove: (x, y) => y === prev });
+  assert.equal(a[0].title, "Update failed");
+  assert.match(a[0].message, /Couldn't save the current scripts before updating \(the saved previous version is still arriving from iCloud: try again in a minute\)/);
+  assert.match(a[0].message, /Your scripts weren't changed/);
+  assert.ok(installedAt(root, r2));
+  assert.deepEqual(snap(old), oldBefore, "the older backup untouched");
+  assert.deepEqual(snap(prev), prevBefore, "the replacement untouched");
+  assert.equal(fs.existsSync(path.join(W, "previous-new")), false);
+  // The same without a failing move: still stopped (pending is the reason, not the move)
+  a = await run(root, { releases: [r1, r2, r3] }, { cloudOnly });
+  assert.equal(a[0].title, "Update failed"); assert.deepEqual(snap(old), oldBefore);
+  // Later the replacement has arrived, and it is damaged: the older backup is put back and undo works
+  fs.writeFileSync(path.join(prev, "info.json"), "{ not json");
+  a = await run(root, { releases: [r1, r2] }, { tap: 1 });
+  assert.deepEqual(a[0].actions, ["OK", "Undo last update"]);
+  assert.equal(a[1].title, "Last update undone"); assert.match(a[1].message, /Back to 2026-12-18 #101/);
+  assert.equal(fs.existsSync(old), false);
+  assert.deepEqual(snap(prev), oldBefore);
+  fs.rmSync(root, { recursive: true });
+});
+
+test("backup swap pending, then the replacement arrives whole: it is kept and the next update goes through", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102), r3 = release(103);
+  const W = path.join(root, "TDW Update"), prev = path.join(W, "previous"), old = path.join(W, "previous-old");
+  await run(root, { releases: [r1] });
+  await run(root, { releases: [r1, r2] });
+  fs.renameSync(prev, old);
+  fs.cpSync(old, prev, { recursive: true });
+  let a = await run(root, { releases: [r1, r2, r3] }, { cloudOnly: new Set([path.join(prev, "info.json")]) });
+  assert.equal(a[0].title, "Update failed"); assert.equal(fs.existsSync(old), true);
+  a = await run(root, { releases: [r1, r2, r3] });                    // arrived, whole
+  assert.equal(a[0].title, "TDW widgets updated"); assert.ok(installedAt(root, r3));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(prev, "info.json"), "utf8")).version, r2.v);
+  assert.equal(fs.existsSync(old), false);
+  fs.rmSync(root, { recursive: true });
+});
+
+// The same review: looking at the backup (the "Undo last update" offer) changed the backup folders
+// after the update lock had been released. Looking is now read-only; only update and undo, under the
+// lock, put a set-aside backup back.
+test("the backup is only ever changed under the lock: a run that can't take the lock leaves a cut-short swap alone", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102);
+  const W = path.join(root, "TDW Update"), prev = path.join(W, "previous"), old = path.join(W, "previous-old");
+  await run(root, { releases: [r1] });
+  await run(root, { releases: [r1, r2] });
+  fs.renameSync(prev, old);                                            // cut short: only "previous-old"
+  fs.writeFileSync(lockFile(root), JSON.stringify({ started: new Date().toISOString(), beat: new Date().toISOString(), id: "other-device" }));
+  let a = await run(root, { releases: [r1, r2] });
+  assert.equal(a[0].title, "Update failed"); assert.match(a[0].message, /Another update or undo is running/);
+  assert.deepEqual(a[0].actions, ["OK"]);                              // no undo offered from a backup not put back
+  assert.equal(fs.existsSync(prev), false); assert.equal(fs.existsSync(old), true);
+  // With the lock free again, the run puts it back and offers undo
+  fs.rmSync(lockFile(root));
+  a = await run(root, { releases: [r1, r2] });
+  assert.deepEqual(a[0].actions, ["OK", "Undo last update"]);
+  assert.equal(fs.existsSync(prev), true); assert.equal(fs.existsSync(old), false);
+  fs.rmSync(root, { recursive: true });
+});

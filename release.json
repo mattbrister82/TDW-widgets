@@ -35,8 +35,8 @@
     },
     "TDW Route": {
       "path": "scripts/TDW Route.js",
-      "bytes": 257300,
-      "sha256": "11e145694864ef51158d500fb2ba881665b5068be21ade2a63c4e46801f6a2c1"
+      "bytes": 258516,
+      "sha256": "9b291ab4d3e6d594fcbe465994b635925291edabd103db21d5930dc4a90fdd59"
     },
     "TDW NOTAM": {
       "path": "scripts/TDW NOTAM.js",
@@ -55,8 +55,8 @@
     },
     "Update TDW Widgets": {
       "path": "scripts/Update TDW Widgets.js",
-      "bytes": 33794,
-      "sha256": "0f87fe752a7675e601f8dff3b72875060bb39fb7224f9f7c92e4341a093cf4ca"
+      "bytes": 34906,
+      "sha256": "f5c4a428a1d016040da7907f77e69aabb1527f28d10f5bd1169f00615228f1ad"
     }
   }
 }

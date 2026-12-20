@@ -73,6 +73,7 @@ const MAX_ROUTE_NM = 1200;       // longer routes aren't drawn
 const MAX_AHEAD_H = 36;          // a departure further ahead than this isn't forecast here
 const ROUTE_REFRESH_MINUTES = 30;
 const ROUTE_ROW_CHARS = 56;      // about what fits one row at full size on a phone (10 pt semibold): a longer hazard line may wrap when rows are free
+const ROUTE_FOOT_CHARS = 60;     // the same for the 9 pt lines above the advisory (source problems): longer takes two rows
 const ROUTE_ROWS = 8;            // text rows under the chart on a phone (the "Not checked" line takes 2)
 const ROUTE_CACHE_HOURS = 3;     // saved data used when a download fails (marked cached)
 // Model icing estimate: cloud cover at least this much, temperature in this range (°C). This is a

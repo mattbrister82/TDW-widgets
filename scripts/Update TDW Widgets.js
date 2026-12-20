@@ -219,15 +219,22 @@ function backupWhole(F, dir) {
 // A backup swap that was cut short (review of #153: the older backup was deleted before the new one
 // was in place, so a failed move left no undo at all). The older backup waits in "previous-old" during
 // the swap; found there on a later run, it is put back unless "previous" is whole (then the swap had
-// finished and only the cleanup was missed). Not decided while iCloud is still bringing files.
+// finished and only the cleanup was missed).
+// Returns what it found: "none" (nothing set aside), "kept" ("previous" is whole: the leftover was
+// dropped), "restored" (the older backup put back), or "pending": "previous" can't be judged yet
+// because iCloud is still bringing its files. Pending decides nothing and changes nothing (review of
+// #155: the swap had gone on regardless and deleted the older backup, the only verified one).
+// It changes the backup folders, so it is only ever called under the updater's lock (update and
+// undo); reading the backup (readBackup, the "Undo last update" offer) never calls it.
 function recoverBackup(F) {
   const prev = F.p(F.work, "previous"), old = F.p(F.work, "previous-old");
-  if (!F.fm.fileExists(old)) return;
+  if (!F.fm.fileExists(old)) return "none";
   const whole = backupWhole(F, prev);
-  if (whole === null) return;
-  if (whole) { try { F.fm.remove(old); } catch (e) { /* next run */ } return; }
+  if (whole === null) return "pending";
+  if (whole) { try { F.fm.remove(old); } catch (e) { /* next run */ } return "kept"; }
   if (F.fm.fileExists(prev)) F.fm.remove(prev);
   F.fm.move(old, prev);
+  return "restored";
 }
 // Copies the installed set to "previous" (complete, checked). The older copy is set aside, not
 // deleted, until the new one is in place and reads back whole; if that fails it is put back (or, if
@@ -236,7 +243,8 @@ function recoverBackup(F) {
 // update adds isn't in it).
 function saveBackup(F, inst, version) {
   const tmp = F.p(F.work, "previous-new"), prev = F.p(F.work, "previous"), old = F.p(F.work, "previous-old");
-  recoverBackup(F);
+  // An earlier swap still undecided (iCloud): no new swap, and the backup set aside stays where it is
+  if (recoverBackup(F) === "pending") throw new Error("the saved previous version is still arriving from iCloud: try again in a minute");
   if (F.fm.fileExists(tmp)) F.fm.remove(tmp);
   F.ensure(tmp);
   const info = { version, saved: new Date().toISOString(), files: {} };
@@ -246,7 +254,7 @@ function saveBackup(F, inst, version) {
     info.files[n] = sha256Hex(s.body);
   }
   F.writeJ(F.p(tmp, "info.json"), info);
-  if (F.fm.fileExists(old)) F.fm.remove(old);          // a leftover whose swap had finished
+  if (F.fm.fileExists(old)) F.fm.remove(old);          // only a leftover beside a whole "previous" can still be here
   const had = F.fm.fileExists(prev);
   if (had) F.fm.move(prev, old);
   try {
@@ -264,7 +272,6 @@ function saveBackup(F, inst, version) {
 // The backup, checked: { version, files: { name: text } } or null (missing, damaged, or not yet on
 // this device)
 async function readBackup(F) {
-  try { recoverBackup(F); } catch (e) { /* read as it stands */ }
   const prev = F.p(F.work, "previous"), inf = F.p(prev, "info.json");
   if (!(await F.ready(inf))) return null;
   const info = F.readJ(inf);
@@ -409,6 +416,9 @@ async function recover(F, lock) {
 
 async function update(F, lock) {
   const notes = [];
+  // A backup swap cut short on an earlier run is put right first, under the lock ("pending": iCloud
+  // is still bringing it; left alone, and saveBackup below then refuses to start another swap)
+  try { recoverBackup(F); } catch (e) { /* the backup is read as it stands */ }
   const r0 = await recover(F, lock);
   if (r0) notes.push(r0.note);
   if (r0 && r0.stop) return { stopped: true, notes };
@@ -491,6 +501,7 @@ async function update(F, lock) {
 async function undo(F, lock) {
   const sf = F.p(F.work, "state.json"), st = await readState(F);
   if (!st || st.phase !== "done" || !st.canUndo) throw nothing("Nothing to undo (another update or undo may have run meanwhile)");
+  try { recoverBackup(F); } catch (e) { /* the backup is read as it stands */ }
   const b = await readBackup(F);
   if (!b) throw nothing("No complete previous version saved");
   const keep = Object.keys(b.files).filter((n) => n !== SELF);
