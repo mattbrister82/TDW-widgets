@@ -42,7 +42,7 @@ async function run(root, gh, opts = {}) {
     _rm: null,
     createDirectory: (p) => fs.mkdirSync(p, { recursive: true }),
     remove: (p) => { if (opts.failRemove && opts.failRemove(p)) throw new Error("can't remove"); fs.rmSync(p, { recursive: true, force: true }); },
-    move: (a, b) => fs.renameSync(a, b), listContents: (p) => fs.readdirSync(p), modificationDate: (p) => fs.statSync(p).mtime,
+    move: (a, b) => { if (opts.failMove && opts.failMove(a, b)) throw new Error("can't move"); fs.renameSync(a, b); }, listContents: (p) => fs.readdirSync(p), modificationDate: (p) => fs.statSync(p).mtime,
     isFileStoredIniCloud: (p) => !!(opts.cloudOnly && opts.cloudOnly.has(p)), isFileDownloaded: (p) => !(opts.cloudOnly && opts.cloudOnly.has(p)),
     downloadFileFromiCloud: async (p) => { if (opts.cloudOnly && opts.cloudOnly.has(p)) throw new Error("offline"); },
   };
@@ -405,5 +405,63 @@ test("a failed write that cut off a script's header: rollback restores the saved
   } });
   assert.equal(a[0].title, "Update failed", a[0].message); assert.match(a[0].message, /Your scripts weren't changed/);
   for (const k of NAMES) assert.equal(read(root, k), META("deep-green") + r1.files[`scripts/${k}.js`], k);
+  fs.rmSync(root, { recursive: true });
+});
+
+// Review of #153: the older backup was deleted before the new one was moved into place, so a move
+// that failed left no undo backup at all. It is now set aside during the swap and put back.
+test("a backup swap that fails keeps the older backup: nothing changed, and undo still works", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102), r3 = release(103);
+  const W = path.join(root, "TDW Update"), prev = path.join(W, "previous");
+  await run(root, { releases: [r1] });
+  await run(root, { releases: [r1, r2] });                             // backup: #101
+  const before = Object.fromEntries(fs.readdirSync(prev).map((n) => [n, fs.readFileSync(path.join(prev, n), "utf8")]));
+  // The new backup can't be moved into place
+  let a = await run(root, { releases: [r1, r2, r3] }, { failMove: (x, y) => path.basename(x) === "previous-new" && y === prev });
+  assert.equal(a[0].title, "Update failed"); assert.match(a[0].message, /Couldn't save the current scripts before updating \(can't move\)/);
+  assert.match(a[0].message, /Your scripts weren't changed/);
+  assert.ok(installedAt(root, r2));
+  assert.deepEqual(Object.fromEntries(fs.readdirSync(prev).map((n) => [n, fs.readFileSync(path.join(prev, n), "utf8")])), before);
+  assert.equal(fs.existsSync(path.join(W, "previous-old")), false);
+  a = await run(root, { releases: [r1, r2] }, { tap: 1 });             // the older backup is still a working undo
+  assert.equal(a[1].title, "Last update undone"); assert.match(a[1].message, /Back to 2026-12-18 #101/);
+  for (const n of NAMES.filter((x) => x !== "Update TDW Widgets")) assert.equal(read(root, n), r1.files[`scripts/${n}.js`]);
+  fs.rmSync(root, { recursive: true });
+});
+
+test("a backup swap cut short with the older backup still set aside: the next run puts it back", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102), r3 = release(103);
+  const W = path.join(root, "TDW Update"), prev = path.join(W, "previous"), old = path.join(W, "previous-old");
+  await run(root, { releases: [r1] });
+  await run(root, { releases: [r1, r2] });
+  // Neither the new backup nor the older one can be moved to "previous" (as if the app closed mid-swap)
+  let a = await run(root, { releases: [r1, r2, r3] }, { failMove: (x, y) => y === prev });
+  assert.equal(a[0].title, "Update failed"); assert.ok(installedAt(root, r2));
+  assert.equal(fs.existsSync(prev), false); assert.equal(JSON.parse(fs.readFileSync(path.join(old, "info.json"), "utf8")).version, r1.v);
+  // Next run: undo is offered again and goes back to #101
+  a = await run(root, { releases: [r1, r2] }, { tap: 1 });
+  assert.deepEqual(a[0].actions, ["OK", "Undo last update"]);
+  assert.equal(a[1].title, "Last update undone"); assert.match(a[1].message, /Back to 2026-12-18 #101/);
+  assert.equal(fs.existsSync(old), false);
+  fs.rmSync(root, { recursive: true });
+});
+
+test("a backup swap cut short: the next update puts the older backup back first, then replaces it", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102), r3 = release(103);
+  const W = path.join(root, "TDW Update"), prev = path.join(W, "previous"), old = path.join(W, "previous-old");
+  await run(root, { releases: [r1] });
+  await run(root, { releases: [r1, r2] });
+  await run(root, { releases: [r1, r2, r3] }, { failMove: (x, y) => y === prev });
+  assert.equal(fs.existsSync(prev), false);
+  const a = await run(root, { releases: [r1, r2, r3] });
+  assert.equal(a[0].title, "TDW widgets updated"); assert.ok(installedAt(root, r3));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(prev, "info.json"), "utf8")).version, r2.v);
+  assert.equal(fs.existsSync(old), false); assert.equal(fs.existsSync(path.join(W, "previous-new")), false);
+  // A leftover "previous-old" beside a whole "previous" (only the cleanup was missed) is dropped, never restored
+  fs.cpSync(prev, old, { recursive: true });
+  fs.writeFileSync(path.join(old, "info.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(old, "info.json"), "utf8")), version: "stale" }));
+  const b = await run(root, { releases: [r1, r2, r3] });
+  assert.deepEqual(b[0].actions, ["OK", "Undo last update"]);
+  assert.equal(fs.existsSync(old), false); assert.equal(JSON.parse(fs.readFileSync(path.join(prev, "info.json"), "utf8")).version, r2.v);
   fs.rmSync(root, { recursive: true });
 });

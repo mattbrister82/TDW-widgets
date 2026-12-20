@@ -499,7 +499,7 @@ const PARAM_ISSUE = (() => {
   const ft = PARAM_TOKENS.filter((t) => /FT$/.test(t));
   if (ft.some((t) => !/^\d{2,5}FT$/.test(t))) return `elevation not understood: ${ft.find((t) => !/^\d{2,5}FT$/.test(t))}`;
   if (new Set(ft.map((t) => parseInt(t, 10))).size > 1) return "two different elevations";
-  if (ELEV_OVERRIDE_FT !== null && ELEV_OVERRIDE_FT > 15000) return "elevation over 15,000 ft";
+  if (elevOverrideFt() !== null && elevOverrideFt() > 15000) return "elevation over 15,000 ft";
   const codes = PARAM_TOKENS.filter((c) => !RESERVED_WORDS.includes(c) && !/FT$/.test(c) && /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(c));
   if (NEAREST && codes.length) return "NEAREST and an airport code";
   if (codes.length > 2) return "more than two airport codes";

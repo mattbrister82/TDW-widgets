@@ -165,8 +165,11 @@ function indexAdd(seen, shard) {
 }
 const indexOf = (seen) => [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
 // An index's entries, checked: [code, lat, lon] each, enough of them for the airports the data holds
-const indexOk = (a, want) => Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
-  a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
+// (a block, so the build can leave it out of a script that never searches the index)
+const indexOk = (a, want) => {
+  return Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
+    a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
+};
 
 // ---------- Reader (every widget) ----------
 
@@ -495,9 +498,6 @@ const KNOWN_AIRPORTS = {
   ] },
 };
 
-let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
-  runways: TDW.runways, exact: true };
-
 // A runway record is usable: two end names numbered 01-36 (L/R/C), or a compass-named pair from
 // the FAA data (N/S, NE/SW ...), headings 0-360 that are reciprocal (180° apart, ±10°), and not a
 // water lane. A compass-named runway with no heading in the FAA data (noHdg) is a usable record
@@ -741,18 +741,28 @@ async function fetchNotams(ap) {
   // nothing about whether each record's dates can be read (review of #149, Dec 2026: a complete
   // answer with a garbled end date had overwritten the saved end date). A live record with usable
   // dates always replaces the cached timing.
-  const keepTiming = (list, c) => (c ? list.map((n) => {
-    if (!wellFormed(n) || datesUsable(n)) return n;
-    const old = c.list.find((o) => notamId(o) === notamId(n));
-    const ct = !old ? null : datesUsable(old) ? { startDate: old.startDate, endDate: old.endDate, t: c.t }
-      : timingEligible(old._cachedTiming, Date.now()) ? old._cachedTiming : null;
-    return ct ? { ...n, _cachedTiming: { startDate: ct.startDate, endDate: ct.endDate, t: num(ct.t) } } : n;
-  }) : list);
+  // getSaved: gives the saved copy; only called when some live record needs its timing (review of
+  // #153: a complete refresh read and checked the saved file even when every date was readable), and
+  // its NOTAMs are then indexed once by identity (the first of an identity, as before).
+  const keepTiming = (list, getSaved) => {
+    if (!list.some((n) => wellFormed(n) && !datesUsable(n))) return list;
+    const c = getSaved();
+    if (!c) return list;
+    const byId = new Map();
+    for (const o of c.list) { const k = notamId(o); if (!byId.has(k)) byId.set(k, o); }
+    return list.map((n) => {
+      if (!wellFormed(n) || datesUsable(n)) return n;
+      const old = byId.get(notamId(n));
+      const ct = !old ? null : datesUsable(old) ? { startDate: old.startDate, endDate: old.endDate, t: c.t }
+        : timingEligible(old._cachedTiming, Date.now()) ? old._cachedTiming : null;
+      return ct ? { ...n, _cachedTiming: { startDate: ct.startDate, endDate: ct.endDate, t: num(ct.t) } } : n;
+    });
+  };
   try {
     const r = await searchNotams(ID);
     const t = Date.now();
     if (r.complete) {
-      const list = keepTiming(r.list, saved());   // the saved copy is read before it is replaced
+      const list = keepTiming(r.list, saved);     // the saved copy, if needed, is read before it is replaced
       writeJson(fm, cache, { v: CACHE_SCHEMA, station: ID, t, list, total: list.length, complete: true });
       return { state: "current", list, t };
     }
@@ -762,7 +772,7 @@ async function fetchNotams(ap) {
     // Only well-formed live records count as "already have": a malformed one can't hide a saved restriction
     const have = new Set(r.list.filter(wellFormed).map(notamId));
     const extra = c ? c.list.filter((n) => !have.has(notamId(n))).map((n) => ({ ...n, _cached: c.t })) : [];
-    const live = keepTiming(r.list, c);
+    const live = keepTiming(r.list, () => c);
     return { state: "incomplete", list: [...live, ...extra], t, got: r.list.length, total: r.total, why: r.why,
       cachedT: extra.length ? c.t : null, cachedN: extra.length };
   } catch (e) {

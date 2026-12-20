@@ -165,8 +165,11 @@ function indexAdd(seen, shard) {
 }
 const indexOf = (seen) => [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
 // An index's entries, checked: [code, lat, lon] each, enough of them for the airports the data holds
-const indexOk = (a, want) => Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
-  a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
+// (a block, so the build can leave it out of a script that never searches the index)
+const indexOk = (a, want) => {
+  return Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
+    a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
+};
 
 // ---------- Reader (every widget) ----------
 
@@ -501,9 +504,6 @@ const KNOWN_AIRPORTS = {
   ] },
 };
 
-let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
-  runways: TDW.runways, exact: true };
-
 // A runway record is usable: two end names numbered 01-36 (L/R/C), or a compass-named pair from
 // the FAA data (N/S, NE/SW ...), headings 0-360 that are reciprocal (180° apart, ±10°), and not a
 // water lane. A compass-named runway with no heading in the FAA data (noHdg) is a usable record
@@ -661,10 +661,17 @@ function rangeWorst(range, speed, hdg) {
   }
   return { xw, tw, hw };
 }
-const ELEV_OVERRIDE_FT = (() => {
+// The current airport (TDW until another is looked up). Here, not in core/airport-lookup.js, so
+// TDW NOTAM, which never uses it, doesn't carry it.
+let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
+  runways: TDW.runways, exact: true };
+
+// A field elevation typed in the Parameter ("2102FT"), or null. A function, so the build can leave
+// it out of the scripts that don't use an entered elevation (Route, TAF).
+const elevOverrideFt = () => {
   const t = PARAM_TOKENS.find((x) => /^\d{2,5}FT$/.test(x));
   return t ? parseInt(t, 10) : null;
-})();
+};
 
 // For "NEAREST": find where you are and pick the nearest airport (Airport Directory data; else the
 // nearest with a current METAR: the search only returns airports reporting now). Its METAR backup is the
@@ -1053,12 +1060,12 @@ function useMetarElevation(m) {
   // Offline record with no usable field elevation (and no ground lookup): the primary
   // station's sensor elevation, marked approximate
   const sensor0 = m && m._source === STATION && num(m.elev) !== null ? num(m.elev) * 3.28084 : null;
-  if (CUSTOM && SITE.exact && (SITE.elevFt === null || SITE.elevFt === undefined) && sensor0 !== null && ELEV_OVERRIDE_FT === null) {
+  if (CUSTOM && SITE.exact && (SITE.elevFt === null || SITE.elevFt === undefined) && sensor0 !== null && elevOverrideFt() === null) {
     SITE.elevFt = Math.round(sensor0);
     SITE.elevApprox = true;
   }
   if (!CUSTOM || SITE.exact) {
-    if (ELEV_OVERRIDE_FT !== null) { SITE.elevFt = ELEV_OVERRIDE_FT; SITE.elevApprox = false; SITE.elevGround = false; SITE.elevSet = true; }
+    if (elevOverrideFt() !== null) { SITE.elevFt = elevOverrideFt(); SITE.elevApprox = false; SITE.elevGround = false; SITE.elevSet = true; }
     return;
   }
   const sensorFt = m && m._source === STATION && num(m.elev) !== null ? num(m.elev) * 3.28084 : null;
@@ -1068,8 +1075,8 @@ function useMetarElevation(m) {
     SITE.elevFt = Math.round(sensorFt);
     SITE.elevApprox = true;               // the weather sensor's elevation, not the field's
   }
-  if (ELEV_OVERRIDE_FT !== null) {
-    SITE.elevFt = ELEV_OVERRIDE_FT;
+  if (elevOverrideFt() !== null) {
+    SITE.elevFt = elevOverrideFt();
     SITE.elevApprox = false;
     SITE.elevSet = true;
   }
@@ -2287,7 +2294,7 @@ const PARAM_ISSUE = (() => {
   if (WEIGHT_BAD) return `weight "${WEIGHT_BAD}" isn't valid. Enter one weight in pounds, e.g. "3200".`;
   const ft = PARAM_TOKENS.filter((t) => /^\d{2,5}FT$/.test(t));
   if (new Set(ft.map((t) => parseInt(t, 10))).size > 1) return "two different field elevations.";
-  if (ELEV_OVERRIDE_FT !== null && ELEV_OVERRIDE_FT > 15000) return "field elevation over 15,000 ft.";
+  if (elevOverrideFt() !== null && elevOverrideFt() > 15000) return "field elevation over 15,000 ft.";
   const codes = PARAM_TOKENS.filter((c) => !RESERVED_WORDS.includes(c) && c !== "NIGHT" && !/FT$/.test(c) && !/^\d+(LB|LBS)?$/.test(c) && /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(c));
   if (NEAREST && codes.length) return "NEAREST and an airport code.";
   if (codes.length > 2) return "more than two airport codes.";

@@ -80,6 +80,10 @@ export const CASES = [
   // Calm wind: the runways listed, none suggested (owner, 14 Dec 2026)
   c("TDW Runway", "small", "", { suffix: "calm", world: { wind: { dir: 0, spd: 0, gst: 0 } } }),
   c("TDW Runway", "medium", "KAPA", { suffix: "calm", world: { wind: { dir: 0, spd: 0, gst: 0 } } }),
+  // Review of #153: this airport's own report is newer but has no wind direction, so the backup's
+  // complete report is used: the caution line says why (the airport's report, its time, what's missing)
+  c("TDW Runway", "small", "KLBB KAMA", { suffix: "own-no-dir", world: { noDir: ["KLBB"] } }),
+  c("TDW Runway", "medium", "KLBB KAMA", { suffix: "own-no-dir", world: { noDir: ["KLBB"] } }),
   c("TDW Large", "large", "", { suffix: "offline", world: { offline: true } }),
   c("TDW Large", "large", "", { suffix: "crosswind-gust", world: { wind: { dir: 270, spd: 20, gst: 35 } } }),
   c("TDW Large", "large", "NEAREST", { location: [35.2, -101.7] }),

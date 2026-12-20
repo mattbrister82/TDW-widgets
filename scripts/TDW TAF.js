@@ -162,8 +162,11 @@ function indexAdd(seen, shard) {
 }
 const indexOf = (seen) => [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
 // An index's entries, checked: [code, lat, lon] each, enough of them for the airports the data holds
-const indexOk = (a, want) => Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
-  a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
+// (a block, so the build can leave it out of a script that never searches the index)
+const indexOk = (a, want) => {
+  return Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
+    a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
+};
 
 // ---------- Reader (every widget) ----------
 
@@ -498,9 +501,6 @@ const KNOWN_AIRPORTS = {
   ] },
 };
 
-let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
-  runways: TDW.runways, exact: true };
-
 // A runway record is usable: two end names numbered 01-36 (L/R/C), or a compass-named pair from
 // the FAA data (N/S, NE/SW ...), headings 0-360 that are reciprocal (180° apart, ±10°), and not a
 // water lane. A compass-named runway with no heading in the FAA data (noHdg) is a usable record
@@ -622,10 +622,11 @@ function writeJson(fm, path, obj) {
 // Builds on core/airport-lookup.js (included before it by core/airport.js). TDW NOTAM, which only
 // needs the airport lookup, includes core/airport-lookup.js alone.
 
-const ELEV_OVERRIDE_FT = (() => {
-  const t = PARAM_TOKENS.find((x) => /^\d{2,5}FT$/.test(x));
-  return t ? parseInt(t, 10) : null;
-})();
+// The current airport (TDW until another is looked up). Here, not in core/airport-lookup.js, so
+// TDW NOTAM, which never uses it, doesn't carry it.
+let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
+  runways: TDW.runways, exact: true };
+
 
 // For "NEAREST": find where you are and pick the nearest airport (Airport Directory data; else the
 // nearest with a current METAR: the search only returns airports reporting now). Its METAR backup is the
