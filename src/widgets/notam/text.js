@@ -34,6 +34,20 @@ function timeText(it) {
   if (!Number.isFinite(it.end)) return "end time unknown";
   return `until ${it.endEst ? "~" : ""}${whenText(it.end)}`;
 }
+// An airspace notice's plain fields, when its text has exactly this shape (review of #155; owner, 20
+// Dec 2026): "<what> WI AN AREA DEFINED AS <r>NM RADIUS OF <point> (<d>NM <dir> <ref>) <lower>-<upper>
+// [schedule]". { what, where, alt, sched } or null: anything else is shown in the FAA's own words.
+// Works on the text as the widget shows it (WI -> within, DLY -> daily, FT -> ft).
+function airspaceFields(text) {
+  const m = String(text || "").match(/^([A-Z][A-Z /-]{1,40}?) (?:WI|within) AN? AREA DEFINED AS (\d*\.?\d+) ?NM RADIUS OF \S+ \((\d*\.?\d+) ?NM ([NSEW]{1,3}) ([A-Z0-9]{3,4})\) (SFC|\d{1,5} ?(?:FT|ft)(?: (?:AGL|MSL))?)-(\d{1,5} ?(?:FT|ft)(?: (?:AGL|MSL))?|FL\d{3}|UNL)(?: (\S.*))?$/);
+  if (!m) return null;
+  const alt = (a) => a.replace(/(\d) ?(?:FT|ft)/, "$1 ft").replace(/\d{4,5}(?= ft)/, (n) => Number(n).toLocaleString("en-US"));
+  const n = (v) => String(Number(v));
+  const rest = (m[8] || "").trim();
+  // "daily 1300-2100": NOTAM times are UTC, said so; any other schedule text as written
+  const sched = /^(?:daily|DLY) \d{4}-\d{4}$/.test(rest) ? `daily ${rest.slice(-9).replace("-", "–")}Z` : rest;
+  return { what: m[1].trim(), where: `${n(m[3])} NM ${m[4]} of ${m[5]} · ${n(m[2])} NM radius`, alt: `${alt(m[6])}–${alt(m[7])}`, sched };
+}
 // A limited procedure's text without its filler (owner, 19 Dec 2026): "IAP TULSA INTL, TULSA, OK.
 // VOR/DME RWY 8, AMDT 4B... PROCEDURE NA." -> "VOR/DME RWY 8 (AMDT 4B): procedure NA". Only the exact
 // shapes below are changed: the airport, city and state after IAP or ODP (this airport's own

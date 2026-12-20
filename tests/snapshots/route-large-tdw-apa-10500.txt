@@ -14,8 +14,8 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
   "🧊 ICE AIRMET FZL–FL180 · 112 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🛩️ 1 TURB PIREP, not near your alt · LGT-MOD FL190"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "🧊 Model icing est. on your path · 134 nm (cloud -16 to 0°C; rough rule, not CIP/FIP) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  <spacer>
   "⚠️ Not checked: CWAs: only those in effect now · terrain ±2 nm: 100 samples unknown · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  <spacer>
   [stack]
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}

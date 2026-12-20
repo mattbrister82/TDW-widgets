@@ -2951,7 +2951,11 @@ function buildLarge(taf, tafStale, wx) {
   const wl = w.addStack();
   wl.layoutVertically();
   if (!addWarningLines(wl, list, 3)) {
-    const t = cover.length ? `No hazards flagged · ${cover.join(" · ")}` : `No hazards flagged in available forecast · next ${TEMPO_LOOKAHEAD_HRS} h`;
+    // Names what this line speaks for (review of #155; owner, 20 Dec 2026): it had read "No hazards
+    // flagged" beside IFR rows. The flight categories are in the rows above; this line is about the
+    // alerts only: significant weather (storms, freezing precipitation, hail, snow), low-level wind
+    // shear, gusts, and a TEMPO/PROB drop in category.
+    const t = cover.length ? `No alerts flagged · ${cover.join(" · ")}` : `No storm, ice/snow, wind-shear, gust or TEMPO alerts · next ${TEMPO_LOOKAHEAD_HRS} h`;
     const nt = txt(wl, t, 10, "", cover.length ? C.warn : C.label);
     nt.minimumScaleFactor = 0.6;
   }

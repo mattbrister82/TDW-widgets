@@ -25,8 +25,8 @@
     },
     "TDW Large": {
       "path": "scripts/TDW Large.js",
-      "bytes": 182466,
-      "sha256": "df6202078b654d282216bf4f69f9724091b1a68bd594b92052e684fb1b57a8b5"
+      "bytes": 182836,
+      "sha256": "cece4730cd9fac1ac770cbb5cccb40ae93f694e5e865c9fc36acd1760da34588"
     },
     "TDW Perf": {
       "path": "scripts/TDW Perf.js",
@@ -35,13 +35,13 @@
     },
     "TDW Route": {
       "path": "scripts/TDW Route.js",
-      "bytes": 258516,
-      "sha256": "9b291ab4d3e6d594fcbe465994b635925291edabd103db21d5930dc4a90fdd59"
+      "bytes": 259785,
+      "sha256": "ec5d506eb39e4f97d7134a6c44eaa143cf2d63d6af5f50dcdea847ccf6d99b56"
     },
     "TDW NOTAM": {
       "path": "scripts/TDW NOTAM.js",
-      "bytes": 115705,
-      "sha256": "212348701ac7828b4332a226ff7162c11e65efdada46cfafe612689c118a6203"
+      "bytes": 118497,
+      "sha256": "3c9a935000a277631024c677e996fc209d6d30080701a7fb677cd580f4d5da91"
     },
     "TDW Ranch": {
       "path": "scripts/TDW Ranch.js",

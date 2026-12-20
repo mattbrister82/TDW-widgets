@@ -246,3 +246,23 @@ test("limited procedure text: the airport filler dropped, only for the exact sha
   for (const t of ["STAR TULSA INTL, TULSA, OK. TUL ONE ARRIVAL... PROCEDURE NA.", "IAP VOR/DME RWY 8 PROCEDURE NA.", "VOR/DME RWY 8, AMDT 4B... PROCEDURE NA."]) assert.equal(p(t), t);
   assert.equal(p("IAP TULSA INTL, TULSA, OK. VOR/DME RWY 8, AMDT 4B... PROCEDURE NA.", "OBSTACLE"), "IAP TULSA INTL, TULSA, OK. VOR/DME RWY 8, AMDT 4B... PROCEDURE NA.");
 });
+
+// Review of #155 (owner, 20 Dec 2026): an airspace notice's fields are pulled out only when the text
+// has exactly the usual shape; anything else gives null and is shown in the FAA's own words.
+test("airspace notice fields: only the exact shape; otherwise null", () => {
+  const T = loadCore(["core/airport-lookup.js", `${W}/settings.js`, `${W}/notams.js`, `${W}/text.js`], ["airspaceFields"],
+    { FileManager, DateFormatter, args: { widgetParameter: "" }, config: {} });
+  const f = (t) => { const r = T.airspaceFields(t); return r ? { ...r } : null; };
+  // As the widget shows it (WI -> within, DLY -> daily, FT -> ft) and as the FAA writes it
+  const want = { what: "UAS", where: "3.2 NM SE of ALB · 1 NM radius", alt: "SFC–400 ft AGL", sched: "daily 1300–2100Z" };
+  assert.deepEqual(f("UAS within AN AREA DEFINED AS 1NM RADIUS OF 424353N0734811W (3.2NM SE ALB) SFC-400ft AGL daily 1300-2100"), want);
+  assert.deepEqual(f("UAS WI AN AREA DEFINED AS 1NM RADIUS OF 424353N0734811W (3.2NM SE ALB) SFC-400FT AGL DLY 1300-2100"), want);
+  // A half-mile radius, MSL altitudes with commas, no schedule
+  assert.deepEqual(f("UAS within AN AREA DEFINED AS .5NM RADIUS OF ALB245004 (4NM SW ALB) 500ft AGL-12500ft MSL"),
+    { what: "UAS", where: "4 NM SW of ALB · 0.5 NM radius", alt: "500 ft AGL–12,500 ft MSL", sched: "" });
+  // Another schedule: kept as written, no "Z" added
+  assert.equal(f("PJE within AN AREA DEFINED AS 5NM RADIUS OF ALB (2NM N ALB) SFC-FL180 SR-SS").sched, "SR-SS");
+  // Not this shape: no fields (a corridor, no distance from the airport, an altitude that can't be read)
+  for (const t of ["AEROBATIC aircraft within AN AREA DEFINED AS TDW090005 to TDW120008 SFC-5000ft",
+    "UAS within AN AREA DEFINED AS 1NM RADIUS OF 424353N0734811W SFC-400ft AGL", "UAS within AN AREA DEFINED AS 1NM RADIUS OF X (3NM SE ALB) BLW 400ft", "", null]) assert.equal(f(t), null);
+});
