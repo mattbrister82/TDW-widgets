@@ -7,7 +7,7 @@
 // Sources: NOTAMs from the FAA NOTAM Search site (notams.aim.faa.gov; no official app interface,
 // so if the FAA changes it this widget says NOTAMs are unavailable, or shows the last complete
 // saved copy marked CACHED). TFRs from tfr.faa.gov: the list is downloaded every run; each TFR's
-// area details are saved and re-downloaded whenever the list shows the TFR changed (max 6 h). TFRs with no mapped area (nationwide notices, unmapped
+// area details are saved and re-downloaded whenever the list shows the TFR changed (max 24 h; files of ended TFRs are deleted). TFRs with no mapped area (nationwide notices, unmapped
 // ones) can't be placed and are listed on every size; nationwide notices, and unmapped ones listed in a
 // state more than 600 nm away (e.g. Washington DC rules seen from Texas), are listed only and
 // don't block green; other unmapped ones do.

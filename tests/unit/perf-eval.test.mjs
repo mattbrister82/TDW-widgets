@@ -183,3 +183,16 @@ test("online runway feed: a null record is skipped, the valid runway kept, parti
   assert.equal(P.runwayEnds().length, 2);
   assert.equal(ok.rwyPartial, false);
 });
+
+// Review of #151 (Dec 2026): Perf had its own density-altitude code without the shared checks. It now
+// uses the shared one (TDW Runway and Large): a dewpoint above the temperature gives no density altitude
+// (it had shown a wrong, higher one); a normal report gives the same value the other widgets show.
+test("density altitude: the shared checks apply (impossible dewpoint: none shown)", () => {
+  const P = load("");
+  P.applyRecord(record({ len: 5000, lda: [5000, 5000] }));
+  assert.equal(P.evaluate({ ...METAR, temp: 10, dewp: 40 }, 0, 0, 3600).da, null);
+  assert.equal(P.evaluate({ ...METAR, temp: 10, dewp: "x" }, 0, 0, 3600).da, null);
+  const da = P.evaluate(METAR, 0, 0, 3600).da;
+  assert.ok(Number.isFinite(da) && da % 10 === 0 && da > 500 && da < 1200, `sea level, 20 °C: ${da}`);
+  assert.ok(Number.isFinite(P.evaluate({ ...METAR, dewp: null }, 0, 0, 3600).da));   // no dewpoint: still shown (marked ~)
+});
