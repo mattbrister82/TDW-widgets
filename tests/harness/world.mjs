@@ -138,7 +138,9 @@ export function makeWorld(nowMs, o = {}) {
       const listOr204 = (a) => (a.length ? json(a) : { status: 204, text: "" });
       if (p.endsWith("/metar") && o.metarStatus) return { status: o.metarStatus, text: o.metarStatus === 204 ? "" : "{\"error\":\"x\"}" };
       // opts.newerIncomplete: each station also has a newer report (5 min old) with no temperature
-      if (p.endsWith("/metar")) return listOr204(pick(metar).flatMap((m) => (o.newerIncomplete
+      // opts.noDir: [ids]: that station's report is 5 min old with a stronger wind and no direction
+      const noDir = (m) => ((o.noDir || []).includes(m.icaoId) ? { ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), wdir: null, wspd: 22, wgst: 34 } : m);
+      if (p.endsWith("/metar")) return listOr204(pick(metar).map(noDir).flatMap((m) => (o.newerIncomplete
         ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));
       if (p.endsWith("/taf")) return listOr204(pick(taf, [...NO_TAF, ...(o.noTaf || [])]));
       if (p.endsWith("/airport")) return json(ids.map(find).filter(Boolean).map(airport));

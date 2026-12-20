@@ -151,9 +151,6 @@ const latLonOk = (la, lo) => la !== null && lo !== null && Math.abs(la) <= 90 &&
 const elevOk = (e) => e !== null && e >= -1500 && e <= 15000;
 
 // ---------- Airport position index (NEAREST) ----------
-// An index's entries, checked: [code, lat, lon] each, enough of them for the airports the data holds
-const indexOk = (a, want) => Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
-  a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
 
 // ---------- Reader (every widget) ----------
 
@@ -381,9 +378,6 @@ const KNOWN_AIRPORTS = {
   ] },
 };
 
-let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
-  runways: TDW.runways, exact: true };
-
 // A runway record is usable: two end names numbered 01-36 (L/R/C), or a compass-named pair from
 // the FAA data (N/S, NE/SW ...), headings 0-360 that are reciprocal (180° apart, ±10°), and not a
 // water lane. A compass-named runway with no heading in the FAA data (noHdg) is a usable record
@@ -499,10 +493,11 @@ function writeJson(fm, path, obj) {
 // Builds on core/airport-lookup.js (included before it by core/airport.js). TDW NOTAM, which only
 // needs the airport lookup, includes core/airport-lookup.js alone.
 
-const ELEV_OVERRIDE_FT = (() => {
-  const t = PARAM_TOKENS.find((x) => /^\d{2,5}FT$/.test(x));
-  return t ? parseInt(t, 10) : null;
-})();
+// The current airport (TDW until another is looked up). Here, not in core/airport-lookup.js, so
+// TDW NOTAM, which never uses it, doesn't carry it.
+let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
+  runways: TDW.runways, exact: true };
+
 
 
 
@@ -1874,6 +1869,7 @@ async function loadTerrain(pts, key, base = "terrain") {
   // when every batch is in; until then it stays incomplete, and is said so.
   const partsPath = cachePath(`${name}-parts`);
   const elev = (v) => { const m = num(v); return m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084); };
+  const whole = (a) => Array.isArray(a) && a.length === pts.length && a.every((v) => v !== null && Number.isFinite(v));
   const d = await withCache(name, key, 24 * 365, async () => {
     const fm = FileManager.local();
     const chunks = [];
@@ -1891,7 +1887,10 @@ async function loadTerrain(pts, key, base = "terrain") {
     res.forEach((e, ci) => { if (!have[ci] && e && e.length === chunks[ci].length && e.every((v) => elev(v) !== null)) fresh[qs[ci]] = e.map(elev); });
     const keep = {};
     qs.forEach((q, ci) => { if (have[ci]) keep[q] = have[ci]; else if (fresh[q]) keep[q] = fresh[q]; });
-    if (Object.keys(fresh).length && Object.keys(keep).length < chunks.length && !RUN_DONE) writeJson(fm, partsPath, { key, parts: keep });
+    // Saved whenever a batch came in, also when that completes the line (review of #153): the whole
+    // line is saved after this returns, and if that save fails these batches are what the next refresh
+    // has. Removed below, once the whole line is confirmed saved.
+    if (Object.keys(fresh).length && !RUN_DONE) writeJson(fm, partsPath, { key, parts: keep });
     const out = [];
     res.forEach((e, ci) => chunks[ci].forEach((_, k) => out.push(have[ci] ? have[ci][k] : e ? elev(e[k]) : null)));
     if (have.some(Boolean)) res.forEach((e, ci) => { if (have[ci]) res[ci] = have[ci]; });   // counted as answered below
@@ -1902,10 +1901,17 @@ async function loadTerrain(pts, key, base = "terrain") {
       partial = out;
       throw new Error(`${failed ? `${failed} of ${res.length} requests failed${held === failed ? " (held: per-minute budget)" : ""}` : ""}${failed && short ? "; " : ""}${short ? `${short} incomplete` : ""}`);
     }
-    // Complete: the saved batches are no longer needed (the whole line is saved by withCache)
-    if (have.some(Boolean) && !RUN_DONE) { try { if (fm.fileExists(partsPath)) fm.remove(partsPath); } catch (e) { /* stays */ } }
     return out;
-  }, (a) => Array.isArray(a) && a.length === pts.length && a.every((v) => v !== null && Number.isFinite(v)), 24 * 365);
+  }, whole, 24 * 365);
+  // The saved batches go only once the whole line is confirmed saved (review of #153: they were
+  // removed before the whole line was written, so a failed write left neither; the elevations are
+  // still used for this run either way)
+  if (d && !RUN_DONE) {
+    try {
+      const fm = FileManager.local();
+      if (fm.fileExists(partsPath)) { const c = readJson(fm, cachePath(name)); if (c && c.key === key && whole(c.d)) fm.remove(partsPath); }
+    } catch (e) { /* stays: used again next refresh */ }
+  }
   if (base !== "terrain" && !RUN_DONE) delete SOURCES[name];   // side samples: unknown ones are counted, not listed
   if (d) return d;
   // Nothing saved for this route: the points that did come in (the unknown ones are counted and said)

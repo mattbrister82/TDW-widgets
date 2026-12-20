@@ -127,9 +127,6 @@ function indexAdd(seen, shard) {
   }
 }
 const indexOf = (seen) => [...seen.values()].map((v) => [bestCode(v.keys), v.la, v.lo]);
-// An index's entries, checked: [code, lat, lon] each, enough of them for the airports the data holds
-const indexOk = (a, want) => Array.isArray(a) && a.length > 0 && (!want || a.length >= want * 0.95) &&
-  a.every((e) => Array.isArray(e) && typeof e[0] === "string" && Math.abs(num(e[1]) ?? 999) <= 90 && Math.abs(num(e[2]) ?? 999) <= 180);
 
 // ---------- Reader (every widget) ----------
 

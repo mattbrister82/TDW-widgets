@@ -263,9 +263,6 @@ const KNOWN_AIRPORTS = {
   ] },
 };
 
-let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
-  runways: TDW.runways, exact: true };
-
 // A runway record is usable: two end names numbered 01-36 (L/R/C), or a compass-named pair from
 // the FAA data (N/S, NE/SW ...), headings 0-360 that are reciprocal (180° apart, ±10°), and not a
 // water lane. A compass-named runway with no heading in the FAA data (noHdg) is a usable record

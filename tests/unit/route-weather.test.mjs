@@ -732,3 +732,46 @@ test("PIREP lines: a report near your altitude comes before a worse one far abov
   // Icing and turbulence each get their own line
   assert.equal(pirepLines([hi, rep({ ice: 2, ft: 9000 })], fine, st, now).length, 2);
 });
+
+// Review of #153: with one batch saved and one newly downloaded, a failed write of the assembled line
+// returned all 101 elevations for that run, but the saved batches had already been removed and no
+// complete line was saved: the next refresh started over. Now the batches go only after the whole
+// line is confirmed saved.
+test("terrain: a failed save of the whole line keeps the saved batches; the next refresh asks for nothing", async () => {
+  const files = {}, urls = [];
+  let failWhole = false, hold = () => false;
+  const isWhole = (p) => /terrain-[a-z0-9]+\.json$/.test(p);
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache",
+    createDirectory: () => {}, readString: (p) => files[p], remove: (p) => { delete files[p]; },
+    writeString: (p, t) => { if (failWhole && isWhole(p)) throw new Error("disk error"); files[p] = t; } };
+  const T = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadTerrain"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => fm } },
+    { getJSON: async (u) => {
+      const lat = new URL(u).searchParams.get("latitude").split(",");
+      if (hold(lat)) throw new Error("held: Open-Meteo per-minute budget");
+      urls.push(u); return { elevation: lat.map((a) => 1000 + Number(a)) };
+    } });
+  const pts = Array.from({ length: 101 }, (_, i) => ({ lat: 30 + i / 1000, lon: -100 }));
+  const ft = (i) => Math.round((1000 + Number((30 + i / 1000).toFixed(4))) * 3.28084);
+  const parts = () => { const k = Object.keys(files).find((x) => /-parts\.json$/.test(x)); return k ? Object.keys(JSON.parse(files[k]).parts).length : 0; };
+  const wholeSaved = () => Object.keys(files).some(isWhole);
+  // Refresh 1: the first batch (100 points) answered, the second (1 point) held: one batch saved
+  hold = (lat) => lat.length === 1;
+  await T.loadTerrain(pts, "k");
+  assert.equal(urls.length, 1); assert.equal(parts(), 1); assert.equal(wholeSaved(), false);
+  // Refresh 2: the missing batch comes in, but the whole line can't be written
+  hold = () => false; failWhole = true;
+  const b = await T.loadTerrain(pts, "k");
+  assert.equal(urls.length, 2, "only the missing batch asked for");
+  assert.ok(b.length === 101 && b.every((v, i) => v === ft(i)), "all 101 elevations used for this run");
+  assert.equal(wholeSaved(), false);
+  assert.equal(parts(), 2, "both batches still saved");
+  // Refresh 3, the write still failing: nothing asked for (both batches saved), elevations complete
+  const c = await T.loadTerrain(pts, "k");
+  assert.equal(urls.length, 2, "no request"); assert.ok(c.every((v, i) => v === ft(i))); assert.equal(parts(), 2);
+  // Refresh 4, the write working again: still nothing asked for; saved whole, and only then the batches go
+  failWhole = false;
+  const d = await T.loadTerrain(pts, "k");
+  assert.equal(urls.length, 2, "no request"); assert.ok(d.every((v, i) => v === ft(i)));
+  assert.equal(wholeSaved(), true); assert.equal(parts(), 0, "batches removed once the whole line is saved");
+});

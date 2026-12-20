@@ -202,3 +202,31 @@ test("NOTAM ages: hours and minutes, never rounded to the nearest hour", () => {
   const ago = (min) => ageText(NOW - min * 60000);
   assert.deepEqual([5, 59, 60, 149, 151, 720].map(ago), ["5 min old", "59 min old", "1 h old", "2 h 29 min old", "2 h 31 min old", "12 h old"]);
 });
+
+// Review of #153: a complete refresh read and validated the saved NOTAM file every time, though it is
+// only needed when a live record's dates can't be read. Now it is read only then.
+test("complete NOTAM download: the saved copy is read only when a live record needs its timing", async () => {
+  const T0 = Date.parse("2026-12-12T18:00:00Z"), files = {};
+  let reads = 0, answer = null;
+  const Clock = class extends Date { constructor(...a) { if (a.length) super(...a); else super(T0); } static now() { return T0; } };
+  const fm = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files,
+    readString: (p) => { reads++; return files[p]; }, writeString: (p, v) => { files[p] = v; } };
+  const rec = (num, end, tx = 1) => ({ icaoId: "KTDW", facilityDesignator: "TDW", notamNumber: num, transactionID: tx, status: "Active",
+    startDate: "12/12/2026 1200", endDate: end, traditionalMessageFrom4thWord: "RWY 17/35 CLSD" });
+  const N = loadCore(["core/airport-lookup.js", `${W}/settings.js`, `${W}/notams.js`, `${W}/text.js`, `${W}/status.js`], ["fetchNotams"],
+    { FileManager: { local: () => fm, iCloud: () => { throw new Error("off"); } }, DateFormatter, Date: Clock, args: { widgetParameter: "" }, config: {} },
+    { searchNotams: async () => answer });
+  files["/d/notam-KTDW.json"] = JSON.stringify({ v: 2, station: "KTDW", t: T0 - 3600000, complete: true, total: 2,
+    list: [rec("12/001", "12/13/2026 2300"), rec("12/002", "12/14/2026 2300")] });
+  // Every date readable: nothing read, the new list saved
+  answer = { list: [rec("12/001", "12/13/2026 2300", 2), rec("12/002", "12/14/2026 2300", 2)], complete: true, total: 2, why: "" };
+  let r = await N.fetchNotams({ id: "KTDW" });
+  assert.equal(r.state, "current"); assert.equal(reads, 0, "saved copy not read");
+  assert.equal(JSON.parse(files["/d/notam-KTDW.json"]).list[0].transactionID, 2);
+  // One unreadable end date: read once, and that NOTAM's own timing kept (not its neighbour's)
+  answer = { list: [rec("12/001", "12/13/2026 2300", 3), rec("12/002", "garbled", 3)], complete: true, total: 2, why: "" };
+  r = await N.fetchNotams({ id: "KTDW" });
+  assert.equal(reads, 1, "read once");
+  assert.equal(r.list[0]._cachedTiming, undefined);
+  assert.equal(r.list[1]._cachedTiming.endDate, "12/14/2026 2300");
+});

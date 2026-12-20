@@ -200,11 +200,43 @@ async function installed(F, names) {
   return out;
 }
 
-// Copies the installed set to "previous" (complete, checked), replacing the older copy only once the
-// new one is whole. info: its version and each script's SHA-256 (body, without the icon lines); the
-// scripts it lists are the whole previous installation (one the update adds isn't in it).
+// Is the backup folder whole? true: info.json lists scripts and each is there with its SHA-256;
+// false: missing or damaged; null: can't be told yet (a file still on its way from iCloud).
+function backupWhole(F, dir) {
+  const away = (f) => F.icloud && F.fm.fileExists(f) && F.fm.isFileStoredIniCloud && F.fm.isFileStoredIniCloud(f) && !F.fm.isFileDownloaded(f);
+  const inf = F.p(dir, "info.json");
+  if (away(inf)) return null;
+  const info = F.readJ(inf);
+  if (!info || !info.files || typeof info.files !== "object" || !Object.keys(info.files).length) return false;
+  for (const [n, h] of Object.entries(info.files)) {
+    const f = F.p(dir, `${n}.js`);
+    if (!NAME_OK.test(n) || !F.fm.fileExists(f)) return false;
+    if (away(f)) return null;
+    try { if (sha256Hex(bodyOf(F.fm.readString(f))) !== h) return false; } catch (e) { return false; }
+  }
+  return true;
+}
+// A backup swap that was cut short (review of #153: the older backup was deleted before the new one
+// was in place, so a failed move left no undo at all). The older backup waits in "previous-old" during
+// the swap; found there on a later run, it is put back unless "previous" is whole (then the swap had
+// finished and only the cleanup was missed). Not decided while iCloud is still bringing files.
+function recoverBackup(F) {
+  const prev = F.p(F.work, "previous"), old = F.p(F.work, "previous-old");
+  if (!F.fm.fileExists(old)) return;
+  const whole = backupWhole(F, prev);
+  if (whole === null) return;
+  if (whole) { try { F.fm.remove(old); } catch (e) { /* next run */ } return; }
+  if (F.fm.fileExists(prev)) F.fm.remove(prev);
+  F.fm.move(old, prev);
+}
+// Copies the installed set to "previous" (complete, checked). The older copy is set aside, not
+// deleted, until the new one is in place and reads back whole; if that fails it is put back (or, if
+// even that fails, by recoverBackup on the next run). info: its version and each script's SHA-256
+// (body, without the icon lines); the scripts it lists are the whole previous installation (one the
+// update adds isn't in it).
 function saveBackup(F, inst, version) {
-  const tmp = F.p(F.work, "previous-new"), prev = F.p(F.work, "previous");
+  const tmp = F.p(F.work, "previous-new"), prev = F.p(F.work, "previous"), old = F.p(F.work, "previous-old");
+  recoverBackup(F);
   if (F.fm.fileExists(tmp)) F.fm.remove(tmp);
   F.ensure(tmp);
   const info = { version, saved: new Date().toISOString(), files: {} };
@@ -214,13 +246,25 @@ function saveBackup(F, inst, version) {
     info.files[n] = sha256Hex(s.body);
   }
   F.writeJ(F.p(tmp, "info.json"), info);
-  if (F.fm.fileExists(prev)) F.fm.remove(prev);
-  F.fm.move(tmp, prev);
+  if (F.fm.fileExists(old)) F.fm.remove(old);          // a leftover whose swap had finished
+  const had = F.fm.fileExists(prev);
+  if (had) F.fm.move(prev, old);
+  try {
+    F.fm.move(tmp, prev);
+    // Read back where it now is: the list, and every script as saved
+    if (JSON.stringify(F.readJ(F.p(prev, "info.json"))) !== JSON.stringify(info)) throw new Error("the new backup's list didn't read back");
+    for (const [n, sc] of Object.entries(inst)) if (F.fm.readString(F.p(prev, `${n}.js`)) !== sc.text) throw new Error(`the new backup of ${n} didn't read back`);
+  } catch (e) {
+    try { if (F.fm.fileExists(prev)) F.fm.remove(prev); if (had) F.fm.move(old, prev); } catch (e2) { /* recoverBackup, next run */ }
+    throw e;
+  }
+  if (had) { try { F.fm.remove(old); } catch (e) { /* next run */ } }
   return Object.keys(info.files);
 }
 // The backup, checked: { version, files: { name: text } } or null (missing, damaged, or not yet on
 // this device)
 async function readBackup(F) {
+  try { recoverBackup(F); } catch (e) { /* read as it stands */ }
   const prev = F.p(F.work, "previous"), inf = F.p(prev, "info.json");
   if (!(await F.ready(inf))) return null;
   const info = F.readJ(inf);

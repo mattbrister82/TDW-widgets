@@ -57,7 +57,7 @@ const PARAM_ISSUE = (() => {
   const ft = PARAM_TOKENS.filter((t) => /FT$/.test(t));
   if (ft.some((t) => !/^\d{2,5}FT$/.test(t))) return `elevation not understood: ${ft.find((t) => !/^\d{2,5}FT$/.test(t))}`;
   if (new Set(ft.map((t) => parseInt(t, 10))).size > 1) return "two different elevations";
-  if (ELEV_OVERRIDE_FT !== null && ELEV_OVERRIDE_FT > 15000) return "elevation over 15,000 ft";
+  if (elevOverrideFt() !== null && elevOverrideFt() > 15000) return "elevation over 15,000 ft";
   const codes = PARAM_TOKENS.filter((c) => !RESERVED_WORDS.includes(c) && !/FT$/.test(c) && /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(c));
   if (NEAREST && codes.length) return "NEAREST and an airport code";
   if (codes.length > 2) return "more than two airport codes";
@@ -154,7 +154,11 @@ async function fetchMetar() {
   if (full) {
     const rc = rangeChecked(full);
     if (!(rc && (rc.bad || rc.odd)) && !RUN_DONE) writeJson(fm, cache, full);   // reduced-quality range: shown, not saved
-    return { metar: full, stale: false };
+    // The backup's complete report used because this airport's own has incomplete wind (review of
+    // #153: that reason was only said beside a saved report): its time and what's missing go with
+    // "WX from ...". The wind shown and compared is the backup's alone, never mixed with it.
+    const ownInc = full !== own && own && windQuality(own) < 3 ? own : null;
+    return { metar: full, stale: false, ownInc };
   }
   const partial = [own, bk].find((m) => windQuality(m) === 2) || [own, bk].find((m) => windQuality(m) === 1);
   // Saved report: only from this airport or its current backup, complete wind, recent
@@ -204,7 +208,7 @@ function widgetSize() {
 
 //@include {"file": "core/runway-display.js"}
 
-function buildWidget(metar, stale, newer = null) {
+function buildWidget(metar, stale, newer = null, ownInc = null) {
   const w = new ListWidget();
   const g = new LinearGradient();
   g.colors = [C.bgTop, C.bgBottom];
@@ -242,7 +246,7 @@ function buildWidget(metar, stale, newer = null) {
   const ranked = rankRunways(metar);
   const list = ranked.list;
   const usingBk = !!(metar._source && metar._source !== STATION);
-  const reasons = cautionReasons(metar, stale, ranked, newer);
+  const reasons = cautionReasons(metar, stale, ranked, newer, ownInc);
   BEST_CAUTION = reasons.length > 0;
   if (ranked.mode === "nowind" || ranked.mode === "norwy" || ranked.mode === "badwind") {
     const t = w.addText(ranked.msg);
@@ -309,7 +313,7 @@ function smallFooter(w, metar, stale, reasons, ranked, usingBk) {
   daT.textColor = da === null ? C.label : da >= DA_ALERT_FT || usingBk ? C.warn : C.text;
   daT.lineLimit = 1;
   daT.minimumScaleFactor = 0.7;
-  const rest = [...reasons.filter((t) => !/^WX from /.test(t) && t !== "report >1 h" && t !== "cached wx").map((t) => t.replace(/^cached wx; /, "")),
+  const rest = [...reasons.filter((t) => !/^WX from [^;]*$/.test(t) && t !== "report >1 h" && t !== "cached wx").map((t) => t.replace(/^(cached wx|WX from [^;]*); /, "")),
     ...tags.map((t) => `DA ${t}`), ...(ranked.unpavedBetter ? [`${rwyLabel(ranked.unpavedBetter)} aligns better`] : [])];
   row.addSpacer(4);
   if (rest.length) {
@@ -381,8 +385,8 @@ function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
   mt.lineLimit = usingBk ? 2 : 1;
   mt.minimumScaleFactor = 0.75;
   // Other caution notes (the weather-source, cached and age notes are in the METAR line above)
-  const rest = reasons.filter((t) => !/^WX from /.test(t) && t !== "report >1 h" && t !== "cached wx")
-    .map((t) => t.replace(/^cached wx; /, ""));
+  const rest = reasons.filter((t) => !/^WX from [^;]*$/.test(t) && t !== "report >1 h" && t !== "cached wx")
+    .map((t) => t.replace(/^(cached wx|WX from [^;]*); /, ""));
   if (ranked.unpavedBetter) rest.push(`${rwyLabel(ranked.unpavedBetter)} aligns better`);
   if (rest.length) {
     L.addSpacer(1);
@@ -404,7 +408,7 @@ function mediumFooter(w, metar, stale, newer, reasons, ranked, usingBk) {
 
 // Why the best runway is amber, in a few words each (shown on the bottom line, both sizes).
 // Backup weather is an estimate of conditions here: its distance from this airport is shown.
-function cautionReasons(metar, stale, ranked, newer = null) {
+function cautionReasons(metar, stale, ranked, newer = null, ownInc = null) {
   // Collected with a priority (lower = shown first): where the weather comes from and how old
   // it is, then whether runways could be compared at all, then tailwind, then data quality
   const out = [];
@@ -413,7 +417,8 @@ function cautionReasons(metar, stale, ranked, newer = null) {
     const ml = num(metar.lat), mo = num(metar.lon), sl = num(SITE.lat), so = num(SITE.lon);
     const pos = (a, b) => a !== null && b !== null && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
     const nm = pos(ml, mo) && pos(sl, so) ? Math.round(distNm({ lat: sl, lon: so }, { lat: ml, lon: mo })) : null;
-    r.push(`WX from ${shortId(metar._source)}${nm !== null ? ` (${nm} nm)` : " (dist?)"}`, 0);
+    // With why, when this airport did report but its wind can't be used: "; LBB 8:55 PM: dir missing"
+    r.push(`WX from ${shortId(metar._source)}${nm !== null ? ` (${nm} nm)` : " (dist?)"}${ownInc ? `; ${newerText(ownInc, metar, shortId(STATION))}` : ""}`, 0);
   }
   // Cached weather; a newer live report with incomplete wind is named with it, never hidden
   if (stale) r.push(newer ? `cached wx; ${newerText(newer, metar)}` : "cached wx", 0);
@@ -507,11 +512,11 @@ try {
   await withTimeout(loadSite(), Math.max(1, remainingS() - 8)).catch((e) => { console.log(`Airport: ${e}`); SITE_LOCKED = true; SITE_TIMED_OUT = true; });
   SITE_LOCKED = true;                  // backup (if needed) is looked up in fetchMetar
   timeStep("airport");
-  const { metar, stale, newer } = await fetchMetar();
+  const { metar, stale, newer, ownInc } = await fetchMetar();
   RUN_DONE = true;                     // weather final: a backup request still running saves nothing
   timeStep("METAR");
   useMetarElevation(metar);
-  widget = buildWidget(metar, stale, newer);
+  widget = buildWidget(metar, stale, newer, ownInc);
   timeStep("draw");
 } catch (e) {
   console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app

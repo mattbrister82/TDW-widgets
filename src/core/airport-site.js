@@ -3,10 +3,17 @@
 // needs the airport lookup, includes core/airport-lookup.js alone.
 
 //@include {"file": "core/wind-range.js"}
-const ELEV_OVERRIDE_FT = (() => {
+// The current airport (TDW until another is looked up). Here, not in core/airport-lookup.js, so
+// TDW NOTAM, which never uses it, doesn't carry it.
+let SITE = { lat: TDW.lat, lon: TDW.lon, elevFt: TDW.elevFt, magVarEast: TDW.magVarEast,
+  runways: TDW.runways, exact: true };
+
+// A field elevation typed in the Parameter ("2102FT"), or null. A function, so the build can leave
+// it out of the scripts that don't use an entered elevation (Route, TAF).
+const elevOverrideFt = () => {
   const t = PARAM_TOKENS.find((x) => /^\d{2,5}FT$/.test(x));
   return t ? parseInt(t, 10) : null;
-})();
+};
 
 // For "NEAREST": find where you are and pick the nearest airport (Airport Directory data; else the
 // nearest with a current METAR: the search only returns airports reporting now). Its METAR backup is the
@@ -400,12 +407,12 @@ function useMetarElevation(m) {
   // Offline record with no usable field elevation (and no ground lookup): the primary
   // station's sensor elevation, marked approximate
   const sensor0 = m && m._source === STATION && num(m.elev) !== null ? num(m.elev) * 3.28084 : null;
-  if (CUSTOM && SITE.exact && (SITE.elevFt === null || SITE.elevFt === undefined) && sensor0 !== null && ELEV_OVERRIDE_FT === null) {
+  if (CUSTOM && SITE.exact && (SITE.elevFt === null || SITE.elevFt === undefined) && sensor0 !== null && elevOverrideFt() === null) {
     SITE.elevFt = Math.round(sensor0);
     SITE.elevApprox = true;
   }
   if (!CUSTOM || SITE.exact) {
-    if (ELEV_OVERRIDE_FT !== null) { SITE.elevFt = ELEV_OVERRIDE_FT; SITE.elevApprox = false; SITE.elevGround = false; SITE.elevSet = true; }
+    if (elevOverrideFt() !== null) { SITE.elevFt = elevOverrideFt(); SITE.elevApprox = false; SITE.elevGround = false; SITE.elevSet = true; }
     return;
   }
   const sensorFt = m && m._source === STATION && num(m.elev) !== null ? num(m.elev) * 3.28084 : null;
@@ -415,8 +422,8 @@ function useMetarElevation(m) {
     SITE.elevFt = Math.round(sensorFt);
     SITE.elevApprox = true;               // the weather sensor's elevation, not the field's
   }
-  if (ELEV_OVERRIDE_FT !== null) {
-    SITE.elevFt = ELEV_OVERRIDE_FT;
+  if (elevOverrideFt() !== null) {
+    SITE.elevFt = elevOverrideFt();
     SITE.elevApprox = false;
     SITE.elevSet = true;
   }
