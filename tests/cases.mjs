@@ -173,6 +173,9 @@ export const CASES = [
   c("TDW NOTAM", "large", "", { suffix: "airspace-other", world: { notamAdd: ["AIRSPACE AEROBATIC ACFT WI AN AREA DEFINED AS TDW090005 TO TDW120008 SFC-5000FT 2612011300-2612242100"] } }),
   // The same review: an empty LAMP/MOS cell says why ("none": no guidance for that station)
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "no-guidance-at-one", world: { noGuidance: ["KCSM"] } }),
+  // Review of #156: one NWS row with grids (BKN), a station whose lookup never answers ("late": it had
+  // read "none"), one whose grid has nothing at its passing time ("none") and one whose lookup fails ("failed")
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "nws-mixed", world: { nwsLater: ["KCSM"], nwsPointsFail: ["KRQO"] }, stuckUrls: ["/points/35.5400,-98.6700"] }),
   // ... and Large's quiet line names the alerts it speaks for, beside IFR rows
   c("TDW Large", "large", "KAMA", { suffix: "quiet-ifr-later", world: { tafQuiet: true, wind: { dir: 200, spd: 8, gst: 0 } } }),
   c("TDW NOTAM", "large", "", { suffix: "tfr-unmapped", world: { tfrUnmappedOnly: true } }),
