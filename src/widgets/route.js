@@ -290,6 +290,9 @@ try {
   // Advisory geometry for the route's points, worked out once and shared with every candidate altitude
   const hzGeo = hazardGeo(fine);
   const hazards = hazardsAlong(fine, gair, sigs, cwas, hzGeo);
+  // Which advisory altitudes couldn't be read, as the feed gave them, in Scriptable's log (seen when
+  // Route is run in the app), so a format the widget doesn't know yet can be found and added
+  if (hazards.altBadWhat && hazards.altBadWhat.length) console.log(`Advisory altitudes unreadable (shown from SFC): ${hazards.altBadWhat.join(" | ")}`);
   // How far ahead the hazard products reach: G-AIRMET snapshots (every 3 h, about 12 h ahead; none
   // anywhere = assume 12 h), SIGMETs (only those in effect now are published: about 4 h)
   // (no G-AIRMETs anywhere for any hazard: nothing in effect, taken as covering their usual 12 h)

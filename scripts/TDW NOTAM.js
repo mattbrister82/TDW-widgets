@@ -1248,8 +1248,12 @@ function airspaceFields(text) {
   const alt = (a) => a.replace(/(\d) ?(?:FT|ft)/, "$1 ft").replace(/\d{4,5}(?= ft)/, (n) => Number(n).toLocaleString("en-US"));
   const n = (v) => String(Number(v));
   const rest = (m[8] || "").trim();
-  // "daily 1300-2100": NOTAM times are UTC, said so; any other schedule text as written
-  const sched = /^(?:daily|DLY) \d{4}-\d{4}$/.test(rest) ? `daily ${rest.slice(-9).replace("-", "–")}Z` : rest;
+  // "daily 1300-2100", "MON-FRI 1200-2359", "SAT SUN 1400-2000": NOTAM times are UTC, said so ("Z");
+  // the days in plain case. Any other schedule text as written.
+  const D = "MON|TUE|WED|THU|FRI|SAT|SUN";
+  const sm = rest.match(new RegExp(`^(daily|DLY|(?:${D})(?:[- ,](?:${D}))*) (\\d{4})-(\\d{4})$`));
+  const day = (x) => x.charAt(0) + x.slice(1).toLowerCase();
+  const sched = !sm ? rest : `${/^(daily|DLY)$/.test(sm[1]) ? "daily" : sm[1].replace(new RegExp(D, "g"), day).replace(/-/g, "–").replace(/[ ,]+/g, ", ")} ${sm[2]}–${sm[3]}Z`;
   return { what: m[1].trim(), where: `${n(m[3])} NM ${m[4]} of ${m[5]} · ${n(m[2])} NM radius`, alt: `${alt(m[6])}–${alt(m[7])}`, sched };
 }
 // A limited procedure's text without its filler (owner, 19 Dec 2026): "IAP TULSA INTL, TULSA, OK.

@@ -1379,17 +1379,29 @@ const ANSWERED = {};
 const WX_FAIL = {};
 let WX_HTTP = null;   // status of a failed request (HTTP error), for the message
 const RECENT = {};    // RECENT[id]: a recent report came back (usable or not)
+// Why this airport's own report wasn't used (owner, 20 Dec 2026: Perf showed OFF's weather for OMA
+// with no reason; Runway has said why since #154): "no answer", or the newest report's time and what
+// it lacks, e.g. "6:52 PM: altimeter missing". null when it was used, and when the airport has no
+// recent report at all: many fields (TDW among them) have no weather of their own, and the header
+// already names the airport whose weather is used.
+let OWN_WHY = null;
 // This station's newest report with usable time, temperature, altimeter and wind, or null.
 async function loadMetar(id) {
   if (!id || !NET_OK()) return null;
   const r = await awcStations("metar", id, id === STATION ? BACKUP_STATION : null);
-  if (r.fail) { WX_FAIL[id] = r.fail; if (r.fail === "http") WX_HTTP = r.status; return null; }
+  if (r.fail) { WX_FAIL[id] = r.fail; if (r.fail === "http") WX_HTTP = r.status; if (id === STATION) OWN_WHY = "no answer"; return null; }
   ANSWERED[id] = true;   // HTTP 204 (no recent METAR) is an answer with nothing in it
   const recent = r.list.filter((m) => m && typeof m === "object" && String(m.icaoId || "").toUpperCase() === id &&
     usableAge(m, OBS_MAX_AGE_MINUTES));
   if (recent.length) RECENT[id] = true;
   const mine = recent.filter((m) => perfInputsOk(m)).sort((a, b) => reportAgeMin(a) - reportAgeMin(b));
-  if (!mine.length) return null;
+  if (!mine.length) {
+    if (id === STATION) {
+      const n = [...recent].sort((a, b) => reportAgeMin(a) - reportAgeMin(b))[0];
+      OWN_WHY = n ? `${clock(n)}: ${missingText(n)}` : null;
+    }
+    return null;
+  }
   mine[0]._source = id;
   // A newer report from this station that can't be used (missing temperature, altimeter or wind):
   // the older one is used, labeled, and never green
@@ -1399,6 +1411,15 @@ async function loadMetar(id) {
   return mine[0];
 }
 
+// What a report lacks for the performance numbers, in a few words: "altimeter missing",
+// "temp, wind missing", "wind invalid" ...
+function missingText(m) {
+  const t = num(m.temp), a = num(m.altim), miss = [], bad = [];
+  if (t === null) miss.push("temp"); else if (t < -60 || t > 60) bad.push("temp");
+  if (a === null) miss.push("altimeter"); else if (a < 914 || a > 1084) bad.push("altimeter");
+  if (!perfWindOk(m)) (num(m.wspd) === null ? miss : bad).push("wind");
+  return [miss.length ? `${miss.join(", ")} missing` : "", bad.length ? `${bad.join(", ")} invalid` : ""].filter(Boolean).join("; ") || "unusable";
+}
 // Temperature, altimeter and wind all present and sensible (missing wind is never "calm").
 // Wind checked: whole knots; gust (when given) above the wind; no gust with a calm wind; a
 // non-calm wind's direction 10-360 (000 only with calm) or VRB. Missing or invalid: not usable.
@@ -1424,7 +1445,7 @@ async function fetchMetar() {
   const m = (await loadMetar(STATION)) || (await loadMetar(BACKUP_STATION));
   if (m) {
     if (!RUN_DONE) writeJson(fm, cache, m);          // a late answer never overwrites a newer save
-    return { m, stale: false, newer: m._newer || null };
+    return { m, stale: false, newer: m._newer || null, ownWhy: m._source !== STATION ? OWN_WHY : null };
   }
   return cachedMetar();
 }
@@ -2027,7 +2048,7 @@ function keyNotes(ctx) {
   const de = ctx.ev.ends.filter((e) => e.distErr);
   if (de.length) n.push(`rwy ${de.map((e) => e.id).join(",")} decl. dist error`);       // rejected, never repaired
   if (b && b.declSrc === "fix") n.push("FAA data conflict");                            // shorter distance used
-  if (ctx.m._source !== STATION) n.push(`WX from ${shortId(ctx.m._source)}`);
+  if (ctx.m._source !== STATION) n.push(`WX from ${shortId(ctx.m._source)}${ctx.ownWhy ? ` (${shortId(STATION)} ${ctx.ownWhy.replace(/^\d{1,2}:\d{2}\s?[AP]M: /, "")})` : ""}`);
   if (ctx.stale) n.push("cached wx");
   if (ctx.newer) n.push("newer METAR incomplete");
   if (WT_INTERP(ctx.weight)) n.push(`TO ${ctx.weight.toLocaleString("en-US")} lb est.`);
@@ -2098,6 +2119,8 @@ function footer(w, ctx) {
   const b = ctx.ev.best;
   if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
   if (ctx.newer) notes.unshift(`newer ${shortId(ctx.newer._source || ctx.m._source)} METAR ${clock(ctx.newer)} incomplete: ${clock(ctx.m)} used`);
+  // Another airport's weather (named in the header): why this airport's own wasn't used
+  if (ctx.ownWhy && ctx.m._source !== STATION) notes.unshift(`${shortId(STATION)} ${/^no /.test(ctx.ownWhy) ? `METAR: ${ctx.ownWhy}` : `METAR ${ctx.ownWhy}`}`);
   if (WT_INTERP(ctx.weight)) {
     const r = b && b.toRef;
     // Owner, 15 Dec 2026: short ("TO 3,200 lb est. · TO 3,600 lb @ 56%"); interpolated, not AFM
@@ -2369,7 +2392,7 @@ try {
     // no headwind, tailwind or crosswind can be trusted (calm wind is the exception)
     block = "RUNWAY WIND UNKNOWN"; blockWhy = `Magnetic variation unknown for ${LABEL}: its runway headings can't be compared with the wind`;
   } else if (ev.outside) { block = "OUTSIDE AFM TABLES"; blockWhy = `Press alt ${ft(ev.pa)} · ${Math.round(ev.t)}°C · tables cover SL–10,000 ft press alt, up to 50°C (table range, not a limitation) · no numbers`; }
-  widget = build({ m: met.m, stale: met.stale, newer: met.newer || null, ev, weight: raw, weightNote, elevFt, block, blockWhy, defaultWeight: !WEIGHT_PARAM });
+  widget = build({ m: met.m, stale: met.stale, newer: met.newer || null, ownWhy: met.ownWhy || null, ev, weight: raw, weightNote, elevFt, block, blockWhy, defaultWeight: !WEIGHT_PARAM });
 } catch (e) {
   console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
   widget = errorWidget(e.message || "No data");

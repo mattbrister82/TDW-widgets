@@ -303,7 +303,7 @@ function keyNotes(ctx) {
   const de = ctx.ev.ends.filter((e) => e.distErr);
   if (de.length) n.push(`rwy ${de.map((e) => e.id).join(",")} decl. dist error`);       // rejected, never repaired
   if (b && b.declSrc === "fix") n.push("FAA data conflict");                            // shorter distance used
-  if (ctx.m._source !== STATION) n.push(`WX from ${shortId(ctx.m._source)}`);
+  if (ctx.m._source !== STATION) n.push(`WX from ${shortId(ctx.m._source)}${ctx.ownWhy ? ` (${shortId(STATION)} ${ctx.ownWhy.replace(/^\d{1,2}:\d{2}\s?[AP]M: /, "")})` : ""}`);
   if (ctx.stale) n.push("cached wx");
   if (ctx.newer) n.push("newer METAR incomplete");
   if (WT_INTERP(ctx.weight)) n.push(`TO ${ctx.weight.toLocaleString("en-US")} lb est.`);
@@ -374,6 +374,8 @@ function footer(w, ctx) {
   const b = ctx.ev.best;
   if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
   if (ctx.newer) notes.unshift(`newer ${shortId(ctx.newer._source || ctx.m._source)} METAR ${clock(ctx.newer)} incomplete: ${clock(ctx.m)} used`);
+  // Another airport's weather (named in the header): why this airport's own wasn't used
+  if (ctx.ownWhy && ctx.m._source !== STATION) notes.unshift(`${shortId(STATION)} ${/^no /.test(ctx.ownWhy) ? `METAR: ${ctx.ownWhy}` : `METAR ${ctx.ownWhy}`}`);
   if (WT_INTERP(ctx.weight)) {
     const r = b && b.toRef;
     // Owner, 15 Dec 2026: short ("TO 3,200 lb est. · TO 3,600 lb @ 56%"); interpolated, not AFM
@@ -627,7 +629,7 @@ try {
     // no headwind, tailwind or crosswind can be trusted (calm wind is the exception)
     block = "RUNWAY WIND UNKNOWN"; blockWhy = `Magnetic variation unknown for ${LABEL}: its runway headings can't be compared with the wind`;
   } else if (ev.outside) { block = "OUTSIDE AFM TABLES"; blockWhy = `Press alt ${ft(ev.pa)} · ${Math.round(ev.t)}°C · tables cover SL–10,000 ft press alt, up to 50°C (table range, not a limitation) · no numbers`; }
-  widget = build({ m: met.m, stale: met.stale, newer: met.newer || null, ev, weight: raw, weightNote, elevFt, block, blockWhy, defaultWeight: !WEIGHT_PARAM });
+  widget = build({ m: met.m, stale: met.stale, newer: met.newer || null, ownWhy: met.ownWhy || null, ev, weight: raw, weightNote, elevFt, block, blockWhy, defaultWeight: !WEIGHT_PARAM });
 } catch (e) {
   console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app
   widget = errorWidget(e.message || "No data");

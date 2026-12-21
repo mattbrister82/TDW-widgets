@@ -2707,7 +2707,13 @@ function hazardsAlong(fine, gair, sigs, cwas, geo) {
   const out = [], unread = { gair: 0, sig: 0, cwa: 0 };
   if (!geoFits(geo, fine)) geo = null;               // other points: nothing shared
   const geoRec = (rec) => geoRecOf(geo, rec);
+  // Advisories on the route whose altitudes can't be read (drawn from the surface up). Counted only
+  // when the advisory reaches the route at the times you'd pass (owner, 20 Dec 2026: every SIGMET and
+  // CWA in the country, and every G-AIRMET near the route, had been counted, so the line could be
+  // about one hundreds of miles away). altBadWhat: what each said, for the log.
   let altBad = 0;
+  const altBadWhat = [];
+  const said = (src, rec, fields) => `${src} ${String(rec.hazard || "").toUpperCase()} ${fields.map((k) => `${k}=${JSON.stringify(rec[k] ?? null)}`).join(" ")}`;
   const hz = { ICE: "ICE", "TURB-HI": "TURB", "TURB-LO": "TURB", IFR: "IFR", MT_OBSC: "MTN OBSC" };
   // Snapshot times answered, for each hazard ({ ICE: [...], ... }); a point is covered only when every
   // hazard has a snapshot near its time (no times anywhere: no G-AIRMETs at all, nothing to cover)
@@ -2729,7 +2735,8 @@ function hazardsAlong(fine, gair, sigs, cwas, geo) {
     if (!Number.isFinite(vt) || !area) { unread.gair++; continue; }
     let base = GAIR_HUNDREDS(g.base), top = GAIR_HUNDREDS(g.top);
     const fzl = GAIR_HUNDREDS(g.fzlbase);
-    if (base === undefined || top === undefined || top === "FZL") { altBad++; base = 0; top = null; }
+    const bad = base === undefined || top === undefined || top === "FZL";
+    if (bad) { base = 0; top = null; }
     // Drawn at the snapshot nearest each point's time among the times its hazard's areas are listed for
     // (gair.shown: includes a hazard that isn't covered because one of its records was unreadable)
     const shownT = gair && gair.shown && Array.isArray(gair.shown[g.hazard]) ? gair.shown[g.hazard] : null;
@@ -2737,6 +2744,7 @@ function hazardsAlong(fine, gair, sigs, cwas, geo) {
       return t !== null && Math.abs(t - vt) < 5 * 60000; };
     const idx = areaIdx(fine, area, at, gg.in ? gg : null);
     if (!idx.length) continue;
+    if (bad) { altBad++; altBadWhat.push(said("G-AIRMET", g, ["base", "top"])); }
     const k = `${g.hazard}|${base}|${top}`;
     const b = bands[k] = bands[k] || { kind: g.hazard, label: hz[g.hazard], base, top, fzlFt: null, idx: new Set(), src: "G-AIRMET" };
     idx.forEach((i) => b.idx.add(i));
@@ -2749,18 +2757,19 @@ function hazardsAlong(fine, gair, sigs, cwas, geo) {
     const vf = tms(src === "SIGMET" ? rec.validTimeFrom : rec.validTimeFrom ?? rec.validFrom);
     const vt = tms(src === "SIGMET" ? rec.validTimeTo : rec.validTimeTo ?? rec.validTo);
     if (!area || !Number.isFinite(vf) || !Number.isFinite(vt) || vt <= vf) return false;
-    let base, top;
+    let base, top, bad = false;
     if (src === "SIGMET") {
       const lows = [FEET(rec.altitudeLow1), FEET(rec.altitudeLow2)], highs = [FEET(rec.altitudeHi1), FEET(rec.altitudeHi2)];
-      if ([...lows, ...highs].includes(undefined)) { altBad++; base = 0; top = null; }
+      if ([...lows, ...highs].includes(undefined)) { bad = true; base = 0; top = null; }
       else { const l = lows.filter((v) => v !== null), h = highs.filter((v) => v !== null); base = l.length ? Math.min(...l) : 0; top = h.length ? Math.max(...h) : null; }
     } else {
       base = FEET(rec.base ?? rec.altitudeLow1); top = FEET(rec.top ?? rec.altitudeHi1);
-      if (base === undefined || top === undefined) { altBad++; base = 0; top = null; }
+      if (base === undefined || top === undefined) { bad = true; base = 0; top = null; }
       base = base ?? 0;
     }
     const idx = areaIdx(fine, area, (ms) => ms >= vf - 1800000 && ms <= vt, gg.in ? gg : null);
     if (!idx.length) return true;
+    if (bad) { altBad++; altBadWhat.push(said(src, rec, src === "SIGMET" ? ["altitudeLow1", "altitudeLow2", "altitudeHi1", "altitudeHi2"] : ["base", "top", "altitudeLow1", "altitudeHi1"])); }
     const kind = String(rec.hazard || "").toUpperCase();
     if (src === "SIGMET") out.push({ kind: `SIG-${kind}`, label: `${kind === "CONVECTIVE" || kind === "CONV" ? "CONVECTIVE" : kind} SIGMET`, base, top, idx, src, sev: rec.severity });
     else out.push({ kind: `CWA-${kind}`, label: `CWA${kind ? ` ${kind}` : ""}`, base, top, idx, src });
@@ -2768,7 +2777,7 @@ function hazardsAlong(fine, gair, sigs, cwas, geo) {
   };
   for (const r of sigs || []) if (r && !advisory(r, "SIGMET")) unread.sig++;
   for (const r of cwas || []) if (r && !advisory(r, "CWA")) unread.cwa++;
-  out.unread = unread; out.altBad = altBad;
+  out.unread = unread; out.altBad = altBad; out.altBadWhat = altBadWhat;
   return out;
 }
 // The lower edge of an advisory at a point: the freezing level for "FZL" bases (the lower of the
@@ -3623,6 +3632,9 @@ try {
   // Advisory geometry for the route's points, worked out once and shared with every candidate altitude
   const hzGeo = hazardGeo(fine);
   const hazards = hazardsAlong(fine, gair, sigs, cwas, hzGeo);
+  // Which advisory altitudes couldn't be read, as the feed gave them, in Scriptable's log (seen when
+  // Route is run in the app), so a format the widget doesn't know yet can be found and added
+  if (hazards.altBadWhat && hazards.altBadWhat.length) console.log(`Advisory altitudes unreadable (shown from SFC): ${hazards.altBadWhat.join(" | ")}`);
   // How far ahead the hazard products reach: G-AIRMET snapshots (every 3 h, about 12 h ahead; none
   // anywhere = assume 12 h), SIGMETs (only those in effect now are published: about 4 h)
   // (no G-AIRMETs anywhere for any hazard: nothing in effect, taken as covering their usual 12 h)
