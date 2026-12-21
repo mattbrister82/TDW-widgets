@@ -256,7 +256,7 @@ function rtxt(stack, str, size, weight, color, lines = 1) {
 }
 
 // PIREP lines, one for icing and one for turbulence. A report near your altitude (within
-// PIREP_NEAR_FT of the planned altitude where it was made) takes the line, the worst of those first
+// PIREP_NEAR_FT of the planned altitude where it was made, or of the cruise altitude) takes the line, the worst of those first
 // (owner, 19 Dec 2026: a LGT-MOD report at FL380 had taken the line on a 10,500 ft flight, because
 // the worst report anywhere came first). Reports at other altitudes are never dropped unsaid: they
 // are counted; with none near, the line says so and names the worst; a worse one elsewhere than the
@@ -269,7 +269,11 @@ const pirepAlt = (ft) => (ft >= 18000 ? ftText(ft) : `${ftText(ft)} ft`);
 function pirepLines(pl, fine, stations, nowMs) {
   const out = [];
   const nearSt = (sv) => stations.reduce((x, y) => (!x || Math.abs(y.s - sv) < Math.abs(x.s - sv) ? y : x), null);
-  const off = (r) => Math.abs(r.ft - fine[r.i].alt);
+  // Near: within PIREP_NEAR_FT of your altitude where the report was made, or of your cruise altitude
+  // (owner, 21 Dec 2026: moderate icing reported 1,000 ft above a 12,500 ft cruise read "not near
+  // your alt", because at that spot the descent was down to about 6,000 ft)
+  const cruise = Math.max(...fine.map((p) => p.alt).filter(Number.isFinite));
+  const off = (r) => Math.min(Math.abs(r.ft - fine[r.i].alt), Number.isFinite(cruise) ? Math.abs(r.ft - cruise) : Infinity);
   for (const k of ["ice", "turb"]) {
     const rs = pl.filter((r) => r[k] >= 1);
     if (!rs.length) continue;

@@ -47,7 +47,7 @@ export function makeWorld(nowMs, o = {}) {
   //   opts.tafBad: one more group that can't be read (it ends before it starts)
   //   opts.noTaf: [ids]: stations with no TAF at all (besides NO_TAF)
   const taf = ([id, la, lo]) => {
-    const later = (o.tafLater || []).includes(id);
+    const later = o.tafLater === "all" || (o.tafLater || []).includes(id);   // "all": every station's
     const vf = Math.floor(NOW / 3600) * 3600 + (later ? 2 * 3600 : -2 * 3600), vt = vf + 30 * 3600, c = catOf(la, o);
     const base = c === "IFR" ? [{ cover: "OVC", base: 800 }] : c === "MVFR" ? [{ cover: "BKN", base: 2500 }] : [{ cover: "SCT", base: 8000 }];
     const t = (h) => vf + h * 3600;

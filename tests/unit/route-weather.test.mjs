@@ -909,3 +909,22 @@ test("unreadable advisory altitudes: counted only for advisories on the route; w
   out = R.hazardsAlong(line(), { list: [], snaps: [] }, [sig({ coords: on, validTimeTo: now - 3600, validTimeFrom: now - 7200 })], []);
   assert.equal(out.altBad, 0);
 });
+
+// Owner, 21 Dec 2026 (MLI to MSP at 12,500 ft): "1 ICE PIREP, not near your alt · MOD 13,500 ft",
+// because where it was reported the descent was down to about 6,000 ft. Near now also counts the
+// cruise altitude: moderate icing 1,000 ft above cruise is amber.
+test("PIREP lines: near your cruise altitude counts as near, even over the climb or descent", () => {
+  const { pirepLines } = loadCore(["core/airport.js", "core/age-text.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js", "widgets/route/draw.js"], ["pirepLines"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } });
+  const now = Date.UTC(2026, 11, 21, 6, 0), fine = [{ alt: 3000 }, { alt: 12500 }, { alt: 12500 }, { alt: 6000 }];
+  const st = [{ id: "KSYN", s: 220 }];
+  const one = (r) => { const l = pirepLines([{ ice: 0, turb: 0, s: 220, ms: now - 65 * 60000, ...r }], fine, st, now); assert.equal(l.length, 1); return l[0]; };
+  // Over the descent (6,000 ft there), 1,000 ft above the 12,500 cruise: near, amber
+  let l = one({ ice: 2, ft: 13500, i: 3 });
+  assert.equal(l.text, "🛩️ PIREP MOD ICE 13,500 ft near SYN · 1h 5m ago"); assert.equal(l.sev, "warn");
+  // Near the altitude where it was made still counts (5,000 ft over the 6,000 ft descent)
+  assert.equal(one({ ice: 2, ft: 5000, i: 3 }).sev, "warn");
+  // Far from both: not near
+  l = one({ ice: 2, ft: 24000, i: 3 });
+  assert.equal(l.text, "🛩️ 1 ICE PIREP, not near your alt · MOD FL240"); assert.equal(l.sev, "info");
+});
