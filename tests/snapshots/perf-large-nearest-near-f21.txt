@@ -17,10 +17,6 @@ case perf-large-nearest-near-f21: TDW Perf, large, Parameter "NEAREST", at 2026-
       <spacer>
     [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
-        "Press alt"  {systemFont 10; #94A3B8; lines 1}
-        "1,932′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
-      [stack]  {layoutVertically()}
         "Temp"  {systemFont 10; #94A3B8; lines 1}
         "4°C"  {semiboldSystemFont 12; #FFFFFF; lines 1}
     [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
@@ -121,7 +117,7 @@ case perf-large-nearest-near-f21: TDW Perf, large, Parameter "NEAREST", at 2026-
       "⚠️ 08: touch down beyond the paved runway (FAA)"  {systemFont 10; #FBBF77; lines 2}
     [stack]
       <spacer>
-      "A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+      "PA 1,932′ · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
       <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=33.740,-101.807,35.740,-99.252&format=json

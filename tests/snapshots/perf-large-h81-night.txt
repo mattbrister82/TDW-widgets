@@ -17,10 +17,6 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
       <spacer>
     [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
-        "Press alt"  {systemFont 10; #94A3B8; lines 1}
-        "3,417′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
-      [stack]  {layoutVertically()}
         "Temp"  {systemFont 10; #94A3B8; lines 1}
         "4°C"  {semiboldSystemFont 12; #FFFFFF; lines 1}
     [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
@@ -121,7 +117,7 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
       "⚠️ NIGHT limits applied"  {systemFont 10; #FBBF77; lines 2}
     [stack]
       <spacer>
-      "A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+      "PA 3,417′ · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
       <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=34.081,-103.039,36.081,-100.473&format=json

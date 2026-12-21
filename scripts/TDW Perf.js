@@ -2058,7 +2058,7 @@ function header(w, ctx, size) {
 const CAT_BG = { VFR: "#22A447", MVFR: "#2F6FEB", IFR: "#E0352B", LIFR: "#C2339A", UNK: "#475569" };
 function chips(w, ctx) {
   const row = w.addStack();
-  row.spacing = 5; // six chips: flight category, weight, press alt, temp, wind, DA
+  row.spacing = 5; // five chips: flight category, weight, temp, wind, DA (pressure altitude is in the footer)
   const chip = (label, value, color, grow = false, bg = null, labelColor = null) => {
     // Boxes fit their text; the Weight box (grow) takes the row's spare width, so the
     // row fills edge to edge and "Weight (assumed)" is never cut off
@@ -2082,7 +2082,6 @@ function chips(w, ctx) {
   chip(`${fx.sky} ${fx.vis.replace(" SM", "SM")}`, fx.cat === "UNK" ? "N/A" : fx.cat, COL.white, false, new Color(CAT_BG[fx.cat]), new Color("#FFFFFF", 0.85));
   const wt = ctx.weight;
   chip(ctx.defaultWeight ? "Weight (asm)" : "Weight", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white, true);
-  chip("Press alt", ft(ctx.ev.pa));
   chip("Temp", `${Math.round(ctx.ev.t)}°C`);
   const spd = Number(ctx.m.wspd) || 0;
   const wdir = ctx.m.wdir === "VRB" || isNaN(Number(ctx.m.wdir)) ? "VRB" : String(Number(ctx.m.wdir)).padStart(3, "0");
@@ -2363,7 +2362,11 @@ function footer(w, ctx) {
   // Both takeoff distances have their own bar above, so the default basis isn't named; ROLL (takeoff
   // judged on the ground roll only) changes the colors and ranking, so it stays said (owner, 15 Dec 2026)
   const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
-  const as = txt(ar, `${rwyNote() ? `${cap(rwyNote())} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · Advisory only`, 9, "", COL.label);   // ×1.25 is on every bar's line (owner, 16 Dec 2026)
+  // Pressure altitude: what the AFM tables are entered with (with the temperature), for checking the
+  // numbers against the book; here, not in a box (owner, 21 Dec 2026: the box row had no room for
+  // the flight category's ceiling and visibility)
+  const pa = Number.isFinite(ctx.ev.pa) ? `PA ${ft(ctx.ev.pa)} · ` : "";
+  const as = txt(ar, `${pa}${rwyNote() ? `${cap(rwyNote())} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · Advisory only`, 9, "", COL.label);   // ×1.25 is on every bar's line (owner, 16 Dec 2026)
   as.lineLimit = 2;
   as.centerAlignText();
   ar.addSpacer();
