@@ -3,6 +3,9 @@ case perf-small-kapa-newer-incomplete: TDW Perf, small, Parameter "KAPA", at 202
   [stack]  {centerAlignContent()}
     "✈️ SR22T · APA"  {boldSystemFont 12; #FFFFFF; lines 1}
     <spacer>
+    [stack]  {bg #E0352B; setPadding(1,5,1,5)}
+      "IFR"  {heavySystemFont 9; #FFFFFF; lines 1}
+    <spacer 0>
   <spacer 4>
   "Rwy 17L"  {heavySystemFont 20; #FFFFFF; lines 1}
   "HW 12 · XW 6R G9"  {systemFont 10; #94A3B8; lines 1}

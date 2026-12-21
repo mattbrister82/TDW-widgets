@@ -3,6 +3,9 @@ case perf-small-kapa-3700: TDW Perf, small, Parameter "KAPA 3700", at 2026-12-04
   [stack]  {centerAlignContent()}
     "✈️ SR22T · APA"  {boldSystemFont 12; #FFFFFF; lines 1}
     <spacer>
+    [stack]  {bg #E0352B; setPadding(1,5,1,5)}
+      "IFR"  {heavySystemFont 9; #FFFFFF; lines 1}
+    <spacer 0>
   <spacer 8>
   "OVER MAX TAKEOFF WEIGHT"  {heavySystemFont 13; #F87171; lines 1}
   <spacer 4>

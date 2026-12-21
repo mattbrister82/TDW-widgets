@@ -3,6 +3,9 @@ case perf-medium-kapa-decl-obs-short: TDW Perf, medium, Parameter "KAPA", at 202
   [stack]  {centerAlignContent()}
     "✈️ SR22T · APA · Rwy 17 · 3,600 lb (assumed)"  {boldSystemFont 14; #FFFFFF; lines 1}
     <spacer>
+    [stack]  {bg #E0352B; setPadding(1,5,1,5)}
+      "IFR"  {heavySystemFont 10; #FFFFFF; lines 1}
+    <spacer 5>
     "METAR 7:43 PM (17m)"  {systemFont 10; #FFFFFF@0.82; lines 1}
   <spacer 8>
   [stack]  {bg #EF4444@0.14; layoutVertically() setPadding(8,10,8,10)}

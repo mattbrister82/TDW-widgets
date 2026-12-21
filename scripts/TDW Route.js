@@ -596,6 +596,9 @@ function obsOf(m) {
   return useful ? o : null;
 }
 
+// Sky and flight category of a METAR: the category rule for an observation (obsCategory), clear-sky
+// codes, the cloud cover codes and whether the sky is known. Used with core/weather.js (ceilingOf,
+// category, parseVis). Included inside core/weather-data.js (TAF, Large, Route) and by TDW Perf.
 // Flight category of an observation. With a visibility, from ceiling and visibility
 // (no cloud layers = no ceiling). Without one, the worse of the category the report
 // itself gives and what the ceiling alone allows, so a missing value never looks better.

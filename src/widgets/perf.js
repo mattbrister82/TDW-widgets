@@ -113,8 +113,18 @@ function header(w, ctx, size) {
   const wt = size === "medium" ? ` · ${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " (assumed)" : ""}` : "";
   // Medium (layout C): the best runway in the header, so the card has room for the two bars
   const rw = size === "medium" && ctx.ev && ctx.ev.best && !ctx.block ? ` · Rwy ${rwyTagged(ctx.ev.best)}` : "";
-  txt(h, `✈️ SR22T · ${LABEL}${rw}${wt}`, size === "small" ? 12 : 14, "bold", ctx.weight > 3600 && wt ? COL.redT : COL.white);
+  const title = txt(h, `✈️ SR22T · ${LABEL}${rw}${wt}`, size === "small" ? 12 : 14, "bold", ctx.weight > 3600 && wt ? COL.redT : COL.white);
+  title.minimumScaleFactor = 0.8;
   h.addSpacer();
+  // Small and medium: the report's flight category as a pill (owner, 21 Dec 2026); large has its box
+  if (size !== "large" && ctx.m) {
+    const fx = perfWx(ctx.m), p = h.addStack();
+    p.setPadding(1, 5, 1, 5);
+    p.cornerRadius = 5;
+    p.backgroundColor = new Color(CAT_BG[fx.cat]);
+    txt(p, fx.cat === "UNK" ? "N/A" : fx.cat, size === "small" ? 9 : 10, "heavy", COL.white);
+    h.addSpacer(size === "small" ? 0 : 5);
+  }
   // "AMA METAR 10:12 PM" (airport named when it's not this one), "⚠️ Cached AMA METAR …" offline
   // Another airport's weather (owner, 15 Dec 2026: one wording everywhere, no "est."): "AMA METAR …"
   const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} ` : "";
@@ -126,24 +136,34 @@ function header(w, ctx, size) {
   if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)}${nm})${size === "large" ? ` · ${zh.string(new Date())}` : ""}`, 10, "", ctx.stale || src ? COL.orangeT : COL.metar);
 }
 
+// Flight-category colours, as TDW Large and TAF draw them
+const CAT_BG = { VFR: "#22A447", MVFR: "#2F6FEB", IFR: "#E0352B", LIFR: "#C2339A", UNK: "#475569" };
 function chips(w, ctx) {
   const row = w.addStack();
-  row.spacing = 5; // five chips: weight, press alt, temp, wind, DA
-  const chip = (label, value, color, grow = false) => {
+  row.spacing = 5; // six chips: flight category, weight, press alt, temp, wind, DA
+  const chip = (label, value, color, grow = false, bg = null, labelColor = null) => {
     // Boxes fit their text; the Weight box (grow) takes the row's spare width, so the
     // row fills edge to edge and "Weight (assumed)" is never cut off
+    // Six boxes: on a phone the row can be wider than the widget with a long wind (200@14G24), so
+    // every box's text may shrink to 75% before anything is cut off
     const c = row.addStack();
-    c.setPadding(5, 7, 5, 7);
+    c.setPadding(5, 6, 5, 6);
     c.cornerRadius = 9;
-    c.backgroundColor = COL.card;
+    c.backgroundColor = bg || COL.card;
     const inner = c.addStack();
     inner.layoutVertically();
-    txt(inner, label, 10, "", COL.label);
-    txt(inner, value, 12, "semi", color || COL.white);
+    const l = txt(inner, label, 10, "", labelColor || COL.label);
+    l.minimumScaleFactor = 0.75;
+    const v = txt(inner, value, 12, bg ? "heavy" : "semi", color || COL.white);
+    v.minimumScaleFactor = 0.75;
     if (grow) c.addSpacer();
   };
+  // The report's flight category first, in its colour (owner, 21 Dec 2026, option A): the ceiling and
+  // visibility above it. N/A (grey) when the report lacks one of them; never green then.
+  const fx = perfWx(ctx.m);
+  chip(`${fx.sky} ${fx.vis.replace(" SM", "SM")}`, fx.cat === "UNK" ? "N/A" : fx.cat, COL.white, false, new Color(CAT_BG[fx.cat]), new Color("#FFFFFF", 0.85));
   const wt = ctx.weight;
-  chip(ctx.defaultWeight ? "Weight (assumed)" : "Weight", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white, true);
+  chip(ctx.defaultWeight ? "Weight (asm)" : "Weight", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white, true);
   chip("Press alt", ft(ctx.ev.pa));
   chip("Temp", `${Math.round(ctx.ev.t)}°C`);
   const spd = Number(ctx.m.wspd) || 0;

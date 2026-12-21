@@ -145,7 +145,9 @@ export function makeWorld(nowMs, o = {}) {
       // opts.noDir: [ids]: that station's report is 5 min old with a stronger wind and no direction
       const noDir0 = (m) => ((o.noDir || []).includes(m.icaoId) ? { ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), wdir: null, wspd: 22, wgst: 34 } : m);
       // opts.noAltim: [ids]: that station's only report has no altimeter setting
-      const noDir = (m) => noDir0((o.noAltim || []).includes(m.icaoId) ? { ...m, altim: null } : m);
+      // opts.lifr: [ids]: that station's report is overcast at 200 ft with 3 SM (as EDC, 21 Dec 2026)
+      const lifr = (m) => ((o.lifr || []).includes(m.icaoId) ? { ...m, clouds: [{ cover: "OVC", base: 200 }], visib: 3, fltCat: "LIFR" } : m);
+      const noDir = (m) => lifr(noDir0((o.noAltim || []).includes(m.icaoId) ? { ...m, altim: null } : m));
       if (p.endsWith("/metar")) return listOr204(pick(metar).map(noDir).flatMap((m) => (o.newerIncomplete
         ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));
       if (p.endsWith("/taf")) return listOr204(pick(taf, [...NO_TAF, ...(o.noTaf || [])]));

@@ -3,6 +3,9 @@ case perf-medium-kapa-3200: TDW Perf, medium, Parameter "KAPA 3200", at 2026-12-
   [stack]  {centerAlignContent()}
     "✈️ SR22T · APA · Rwy 17L · 3,200 lb"  {boldSystemFont 14; #FFFFFF; lines 1}
     <spacer>
+    [stack]  {bg #E0352B; setPadding(1,5,1,5)}
+      "IFR"  {heavySystemFont 10; #FFFFFF; lines 1}
+    <spacer 5>
     "METAR 7:43 PM (17m)"  {systemFont 10; #FFFFFF@0.82; lines 1}
   <spacer 8>
   [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}

@@ -7,7 +7,7 @@ import { loadCore, DateFormatter, Color } from "./load-core.mjs";
 
 const W = "widgets/perf";   // Perf's section files (widgets/perf.js includes them)
 const load = (param) => loadCore(["core/airport.js", ...["settings", "afm-tables", "runway", "weather", "performance"].map((f) => `${W}/${f}.js`)],
-  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds"],
+  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds", "perfWx"],
   { DateFormatter, Color, args: { widgetParameter: param }, config: { runsInWidget: false } });
 
 // Calm, 20 °C, altimeter 1013.25 hPa at a sea-level field: pressure altitude ~0, AFM SL/20 °C row
@@ -195,4 +195,22 @@ test("density altitude: the shared checks apply (impossible dewpoint: none shown
   const da = P.evaluate(METAR, 0, 0, 3600).da;
   assert.ok(Number.isFinite(da) && da % 10 === 0 && da > 500 && da < 1200, `sea level, 20 °C: ${da}`);
   assert.ok(Number.isFinite(P.evaluate({ ...METAR, dewp: null }, 0, 0, 3600).da));   // no dewpoint: still shown (marked ~)
+});
+
+// Owner, 21 Dec 2026 (EDC LIFR, OVC002 3 SM, while Perf showed only calm and 15 °C): Perf shows the
+// report's flight category with its ceiling and visibility, by the same rules as Large and TAF
+test("perfWx: category, ceiling and visibility of the report; missing data never VFR", () => {
+  const { perfWx } = load("");
+  const m = (o) => ({ temp: 15, altim: 1016, wspd: 0, wdir: 0, ...o });
+  const w = (o) => ({ ...perfWx(m(o)) });
+  assert.deepEqual(w({ clouds: [{ cover: "OVC", base: 200 }], visib: 3 }), { cat: "LIFR", sky: "OVC002", vis: "3 SM" });
+  assert.deepEqual(w({ clouds: [{ cover: "FEW", base: 3000 }, { cover: "BKN", base: 900 }], visib: "6+" }), { cat: "IFR", sky: "BKN009", vis: "6+ SM" });
+  assert.deepEqual(w({ clouds: [{ cover: "SCT", base: 2500 }], visib: "1 1/2" }), { cat: "IFR", sky: "SCT025", vis: "1 1/2 SM" });
+  assert.deepEqual(w({ clouds: [], cover: "CLR", visib: "10+" }), { cat: "VFR", sky: "CLR", vis: "6+ SM" });
+  assert.deepEqual(w({ clouds: [], vertVis: 100, visib: "M1/4" }), { cat: "LIFR", sky: "VV001", vis: "<1/4 SM" });
+  // Ceiling or visibility missing: N/A, never VFR (a reported "VFR" isn't enough)
+  assert.deepEqual(w({ clouds: [{ cover: "FEW", base: 6000 }], visib: null, fltCat: "VFR" }), { cat: "UNK", sky: "FEW060", vis: "vis ?" });
+  assert.deepEqual(w({ visib: 10, fltCat: "VFR" }), { cat: "UNK", sky: "sky ?", vis: "6+ SM" });
+  // A known restriction still shows with the other half missing
+  assert.equal(w({ clouds: [{ cover: "OVC", base: 400 }], visib: null }).cat, "LIFR");
 });

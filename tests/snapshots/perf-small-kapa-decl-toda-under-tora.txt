@@ -3,6 +3,9 @@ case perf-small-kapa-decl-toda-under-tora: TDW Perf, small, Parameter "KAPA", at
   [stack]  {centerAlignContent()}
     "✈️ SR22T · APA"  {boldSystemFont 12; #FFFFFF; lines 1}
     <spacer>
+    [stack]  {bg #E0352B; setPadding(1,5,1,5)}
+      "IFR"  {heavySystemFont 9; #FFFFFF; lines 1}
+    <spacer 0>
   <spacer 4>
   "Rwy 35"  {heavySystemFont 20; #FFFFFF; lines 1}
   "TW 23 · XW 6L G9"  {systemFont 10; #94A3B8; lines 1}
