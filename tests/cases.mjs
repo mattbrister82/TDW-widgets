@@ -70,6 +70,11 @@ export const CASES = [
   c("TDW TAF", "medium", "", { suffix: "gap", world: { tafGap: true } }),
   c("TDW TAF", "small", "", { suffix: "bad-group", world: { tafBad: true } }),
   c("TDW TAF", "medium", "", { suffix: "not-started", world: { tafLater: ["KAMA"] } }),
+  // Owner, 21 Dec 2026 (iPad): a saved TAF held until the new one starts. The header no longer says
+  // "saved" (it was cut off); the footer's TAF line still starts "Saved"
+  c("TDW TAF", "medium", "", { suffix: "held", runs: 2, gapMin: 30, worldSecondRun: { tafLater: ["KAMA"] } }),
+  // ... and Large says when the forecast starts, not "partial forecast coverage"
+  c("TDW Large", "large", "KAMA", { suffix: "not-started-quiet", world: { tafLater: "all", tafQuiet: true, wind: { dir: 200, spd: 8, gst: 0 } } }),
   c("TDW TAF", "medium", "", { suffix: "ama-no-taf", world: { noTaf: ["KAMA"] } }),
   // Fresh reports shared between widgets (core/net.js): a second run 1 min later uses the copy the
   // first saved (no METAR or TAF request); 6 min later the copy is too old and it downloads again

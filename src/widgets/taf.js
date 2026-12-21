@@ -181,7 +181,9 @@ function buildMedium(w, ctx) {
   addLine(head, `${headerIcon(catKey)} ${LABEL} TAF`, Font.boldSystemFont(10), WHITE);   // bright white (owner, 17 Dec 2026: every widget's title bright white, every METAR time line the same 82% white)
   head.addSpacer(4);
   const src = tafSourceText(taf);
-  const tag = [src ? `WX ${shortId(taf._source)}` : "", stale ? "cached" : taf && taf._held ? "saved" : "", !taf ? "no TAF" : ""].filter(Boolean).join(" · ");
+  // No "saved" here (owner, 21 Dec 2026: on the iPad the header was cut off at "WX MCO · sav…"); the
+  // footer's TAF line already starts "Saved MCO TAF 9:01 PM"
+  const tag = [src ? `WX ${shortId(taf._source)}` : "", stale ? "cached" : "", !taf ? "no TAF" : ""].filter(Boolean).join(" · ");
   if (tag) addLine(head, tag, Font.semiboldSystemFont(9), stale || !taf || src ? WARN : SOFT);
   left.addSpacer(2);
   const big = left.addStack();

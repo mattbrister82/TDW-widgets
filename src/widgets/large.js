@@ -207,8 +207,10 @@ function coverageNotes(taf, tafStale, obs, wx, cur, now) {
   let gap = false;
   for (let t = Math.max(now, num(taf.validTimeFrom) ?? now); t < end && !gap; t += 1800) if (!fc(t)) gap = true;
   if (!gap) for (const t of [...changeTimes(taf, now, Math.min(end, nf)), ...(taf._next && nf < end ? changeTimes(taf._next, nf, end) : [])]) if (!fc(t)) gap = true;
-  if (num(taf.validTimeFrom) > now) gap = true;   // nothing forecast before it starts
   if (gap) out.push("partial forecast coverage");
+  // Nothing forecast before the TAF starts: said with the time (owner, 21 Dec 2026: "partial forecast
+  // coverage" alone didn't say that AUS's TAF for EDC only started at midnight)
+  if (num(taf.validTimeFrom) > now) out.push(`no forecast until ${dayTimeText(num(taf.validTimeFrom))}`);
   if (taf._badGroups || (taf._next && taf._next._badGroups)) out.push("TAF groups unreadable");
   if (cur && cur.becUncertain) out.push("BECMG end unclear");
   if (tafStale) out.push("saved TAF");
