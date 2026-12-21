@@ -266,3 +266,17 @@ test("airspace notice fields: only the exact shape; otherwise null", () => {
   for (const t of ["AEROBATIC aircraft within AN AREA DEFINED AS TDW090005 to TDW120008 SFC-5000ft",
     "UAS within AN AREA DEFINED AS 1NM RADIUS OF 424353N0734811W SFC-400ft AGL", "UAS within AN AREA DEFINED AS 1NM RADIUS OF X (3NM SE ALB) BLW 400ft", "", null]) assert.equal(f(t), null);
 });
+
+// Owner, 20 Dec 2026 (ALB): "MON-FRI 1200-2359" had no "Z" while a daily schedule had one. NOTAM
+// times are UTC: day ranges and lists now read the same way.
+test("airspace notice schedule: days in plain case, UTC times marked Z", () => {
+  const T = loadCore(["core/airport-lookup.js", `${W}/settings.js`, `${W}/notams.js`, `${W}/text.js`], ["airspaceFields"],
+    { FileManager, DateFormatter, args: { widgetParameter: "" }, config: {} });
+  const s = (sch) => T.airspaceFields(`UAS within AN AREA DEFINED AS 4NM RADIUS OF X (2.3NM SSW SCH) SFC-400ft AGL ${sch}`).sched;
+  assert.equal(s("MON-FRI 1200-2359"), "Mon–Fri 1200–2359Z");
+  assert.equal(s("SAT SUN 1400-2000"), "Sat, Sun 1400–2000Z");
+  assert.equal(s("SAT,SUN 1400-2000"), "Sat, Sun 1400–2000Z");
+  assert.equal(s("TUE 0600-0900"), "Tue 0600–0900Z");
+  assert.equal(s("daily 1300-2100"), "daily 1300–2100Z");
+  for (const t of ["MON-FRI SR-SS", "MON-FRI 1200-2359 EXC HOL", "WKDAYS 1200-2359"]) assert.equal(s(t), t);
+});

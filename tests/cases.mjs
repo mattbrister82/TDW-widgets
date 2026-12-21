@@ -90,6 +90,10 @@ export const CASES = [
   c("TDW Perf", "small", ""), c("TDW Perf", "medium", "3400"), c("TDW Perf", "large", "H81 NIGHT"), c("TDW Perf", "large", "F21 3200"),
   c("TDW Perf", "large", "", { suffix: "offline", world: { offline: true } }),
   c("TDW Perf", "large", "", { suffix: "metar-204", world: { metarStatus: 204 } }),
+  // Owner, 20 Dec 2026 (OMA showed OFF's weather with no reason): this airport's report lacks an
+  // altimeter setting, so the backup's is used, and the widget says why
+  c("TDW Perf", "large", "KLBB KAMA", { suffix: "own-no-altim", world: { noAltim: ["KLBB"] } }),
+  c("TDW Perf", "medium", "KLBB KAMA", { suffix: "own-no-altim", world: { noAltim: ["KLBB"] } }),
   c("TDW Perf", "large", "", { suffix: "metar-429", world: { metarStatus: 429 } }),
   c("TDW Perf", "large", "", { suffix: "metar-500", world: { metarStatus: 500 } }),
   // AFM accuracy update: own weather at a checked airport (the only green case), landing flaps 50%,

@@ -887,3 +887,25 @@ test("model forecast: a saved copy is reused only when it reaches far enough", a
   assert.ok(d && last(d) === h0 + 5 * 3600, "the partial copy kept");
   assert.equal(M.SOURCES[k.replace(/^.*\/|\.json$/g, "")], "cached");
 });
+
+// Owner, 20 Dec 2026 (OKC to ELP showed "1 advisory altitude unreadable"): an unreadable altitude was
+// counted for every SIGMET and CWA in the country and every G-AIRMET near the route, on the route or
+// not. Now only an advisory that reaches the route counts, and what it said is kept for the log.
+test("unreadable advisory altitudes: counted only for advisories on the route; what they said kept", () => {
+  const now = T0 / 1000;
+  const sig = (o) => ({ hazard: "TURB", validTimeFrom: now - 600, validTimeTo: now + 14400, altitudeLow1: "FL180", altitudeHi1: 37000, ...o });
+  const cwa = (o) => ({ hazard: "TS", validTimeFrom: now - 600, validTimeTo: now + 7200, base: 240, top: 450, ...o });
+  const gair = (o) => ({ hazard: "TURB-HI", validTime: new Date(T0).toISOString(), forecast: 0, base: "FL250", top: "390", ...o });
+  const far = box(44, -80, 46, -78), on = box(34, -98, 36, -96);
+  // Far away: nothing counted
+  let out = R.hazardsAlong(line(), { list: [gair({ coords: far })], snaps: { "TURB-HI": [T0] } }, [sig({ coords: far })], [cwa({ coords: far })]);
+  assert.equal(out.altBad, 0); assert.deepEqual([...out.altBadWhat], []);
+  // On the route: each counted once, with its fields as given
+  out = R.hazardsAlong(line(), { list: [gair({ coords: on })], snaps: { "TURB-HI": [T0] } }, [sig({ coords: on })], [cwa({ coords: on })]);
+  assert.equal(out.altBad, 3);
+  assert.deepEqual([...out.altBadWhat].sort(), ['CWA TS base=240 top=450 altitudeLow1=null altitudeHi1=null',
+    'G-AIRMET TURB-HI base="FL250" top="390"', 'SIGMET TURB altitudeLow1="FL180" altitudeLow2=null altitudeHi1=37000 altitudeHi2=null']);
+  // On the route but not at the times you'd pass (a SIGMET that ended before): not counted
+  out = R.hazardsAlong(line(), { list: [], snaps: [] }, [sig({ coords: on, validTimeTo: now - 3600, validTimeFrom: now - 7200 })], []);
+  assert.equal(out.altBad, 0);
+});

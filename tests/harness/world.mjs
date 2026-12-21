@@ -143,7 +143,9 @@ export function makeWorld(nowMs, o = {}) {
       if (p.endsWith("/metar") && o.metarStatus) return { status: o.metarStatus, text: o.metarStatus === 204 ? "" : "{\"error\":\"x\"}" };
       // opts.newerIncomplete: each station also has a newer report (5 min old) with no temperature
       // opts.noDir: [ids]: that station's report is 5 min old with a stronger wind and no direction
-      const noDir = (m) => ((o.noDir || []).includes(m.icaoId) ? { ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), wdir: null, wspd: 22, wgst: 34 } : m);
+      const noDir0 = (m) => ((o.noDir || []).includes(m.icaoId) ? { ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), wdir: null, wspd: 22, wgst: 34 } : m);
+      // opts.noAltim: [ids]: that station's only report has no altimeter setting
+      const noDir = (m) => noDir0((o.noAltim || []).includes(m.icaoId) ? { ...m, altim: null } : m);
       if (p.endsWith("/metar")) return listOr204(pick(metar).map(noDir).flatMap((m) => (o.newerIncomplete
         ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));
       if (p.endsWith("/taf")) return listOr204(pick(taf, [...NO_TAF, ...(o.noTaf || [])]));
