@@ -98,6 +98,9 @@ export const CASES = [
   // Owner, 20 Dec 2026 (OMA showed OFF's weather with no reason): this airport's report lacks an
   // altimeter setting, so the backup's is used, and the widget says why
   c("TDW Perf", "large", "KLBB KAMA", { suffix: "own-no-altim", world: { noAltim: ["KLBB"] } }),
+  // Owner, 21 Dec 2026: Perf shows the report's flight category (EDC was LIFR, OVC002 3 SM)
+  c("TDW Perf", "large", "KLBB", { suffix: "lifr", world: { lifr: ["KLBB"] } }),
+  c("TDW Perf", "small", "KLBB", { suffix: "lifr", world: { lifr: ["KLBB"] } }),
   c("TDW Perf", "medium", "KLBB KAMA", { suffix: "own-no-altim", world: { noAltim: ["KLBB"] } }),
   c("TDW Perf", "large", "", { suffix: "metar-429", world: { metarStatus: 429 } }),
   c("TDW Perf", "large", "", { suffix: "metar-500", world: { metarStatus: 500 } }),

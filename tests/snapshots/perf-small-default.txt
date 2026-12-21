@@ -3,6 +3,9 @@ case perf-small-default: TDW Perf, small, Parameter "", at 2026-12-04T02:00:30Z
   [stack]  {centerAlignContent()}
     "✈️ SR22T · TDW"  {boldSystemFont 12; #FFFFFF; lines 1}
     <spacer>
+    [stack]  {bg #22A447; setPadding(1,5,1,5)}
+      "VFR"  {heavySystemFont 9; #FFFFFF; lines 1}
+    <spacer 0>
   <spacer 4>
   "Rwy 17 RP"  {heavySystemFont 20; #FFFFFF; lines 1}
   "HW 13 · XW 5R G9"  {systemFont 10; #94A3B8; lines 1}

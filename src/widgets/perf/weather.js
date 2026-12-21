@@ -89,6 +89,30 @@ function cachedMetar() {
 }
 
 //@include {"file": "core/age-text.js"}
+
+// ---------- Flight category of the report used ----------
+// Perf's numbers need only temperature, altimeter and wind, but the same report's ceiling and
+// visibility matter to the pilot (owner, 21 Dec 2026: EDC showed calm and 15 °C while it was LIFR).
+// The same rules as TDW Large and TAF: a missing ceiling or visibility never reads as VFR (N/A).
+//@include {"file": "core/weather.js"}
+//@include {"file": "core/sky.js"}
+// { cat: "VFR" | "MVFR" | "IFR" | "LIFR" | "UNK", sky: "OVC002" / "SKC" / "sky ?", vis: "3 SM" / "6+ SM" / "vis ?" }
+function perfWx(m) {
+  const o = { clouds: cloudsOf(m), visib: m.visib, vertVis: m.vertVis, skyClear: metarClear(m) };
+  o.sky = skyKnown(o); o.ceil = ceilingOf(o); o.vis = parseVis(o.visib);
+  const cat = obsCategory(o, m.fltCat) || "UNK";
+  // The ceiling layer (or vertical visibility), else the lowest layer, else clear or unknown
+  const L = layers(o).filter((c) => c && num(c.base) !== null).sort((a, b) => num(a.base) - num(b.base));
+  const lay = (c) => `${String(c.cover).toUpperCase()}${String(Math.round(num(c.base) / 100)).padStart(3, "0")}`;
+  const ceilL = L.find((c) => ["BKN", "OVC", "OVX"].includes(String(c.cover).toUpperCase()));
+  const vv = num(o.vertVis);
+  const sky = vv !== null && (o.ceil === vv) ? `VV${String(Math.round(vv / 100)).padStart(3, "0")}`
+    : ceilL ? lay(ceilL) : !o.sky ? "sky ?" : L.length ? lay(L[0]) : o.skyClear ? (String(m.cover || "").toUpperCase().match(CLEAR_SKY) || ["SKC"])[0] : "sky ?";
+  const v = o.vis, q = visQual(o.visib);
+  const frac = (x) => { const w = Math.floor(x), f = Math.round((x - w) * 4) / 4, t = { 0.25: "1/4", 0.5: "1/2", 0.75: "3/4" }[f]; return t ? (w ? `${w} ${t}` : t) : String(Math.round(x * 10) / 10); };
+  const vis = v === null ? "vis ?" : v > 6 || (q === ">" && v >= 6) ? "6+ SM" : `${q === "<" ? "<" : ""}${frac(q ? Math.round(v * 10000) / 10000 : v)} SM`;
+  return { cat, sky, vis };
+}
 // Report age at this refresh, e.g. "12m", "1h 5m" (iOS decides when the widget refreshes)
 function ageText(m) {
   const a = Math.max(0, Math.round(reportAgeMin(m)));

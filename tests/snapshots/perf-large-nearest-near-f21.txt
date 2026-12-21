@@ -6,24 +6,28 @@ case perf-large-nearest-near-f21: TDW Perf, large, Parameter "NEAREST", at 2026-
     "CDS METAR 7:43 PM (17m, 22 nm) · CST"  {systemFont 10; #FBBF77; lines 1}
   <spacer 8>
   [stack]
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+    [stack]  {bg #22A447; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
-        "Weight (assumed)"  {systemFont 10; #94A3B8; lines 1}
+        "FEW060 6+SM"  {systemFont 10; #FFFFFF@0.85; lines 1}
+        "VFR"  {heavySystemFont 12; #FFFFFF; lines 1}
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
+      [stack]  {layoutVertically()}
+        "Weight (asm)"  {systemFont 10; #94A3B8; lines 1}
         "3,600 lb"  {semiboldSystemFont 12; #FFFFFF; lines 1}
       <spacer>
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
         "Press alt"  {systemFont 10; #94A3B8; lines 1}
         "1,932′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
         "Temp"  {systemFont 10; #94A3B8; lines 1}
         "4°C"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
         "Wind"  {systemFont 10; #94A3B8; lines 1}
         "200@14G24"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,7,5,7)}
+    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
         "DA"  {systemFont 10; #94A3B8; lines 1}
         "≈1,140′"  {semiboldSystemFont 12; #FFFFFF; lines 1}

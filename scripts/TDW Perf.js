@@ -1462,6 +1462,179 @@ function cachedMetar() {
 
 // A short age from whole minutes: "12m", "1h", "1h 5m" (owner, 19 Dec 2026: was "1h5")
 const ageShort = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`);
+
+// ---------- Flight category of the report used ----------
+// Perf's numbers need only temperature, altimeter and wind, but the same report's ceiling and
+// visibility matter to the pilot (owner, 21 Dec 2026: EDC showed calm and 15 °C while it was LIFR).
+// The same rules as TDW Large and TAF: a missing ceiling or visibility never reads as VFR (N/A).
+// Visibility in statute miles from the feed: a number, or text like "P6SM", "6+",
+// "1 1/2SM", "1/2", or "M1/4SM" (less than 1/4). Anything unreadable, conflicting ("M6+"),
+// not finite, negative, over 100 SM or with an impossible fraction ("3/2", "1 5/4") is null
+// (unknown), never a guess.
+// More / less than: the value sits VIS_EPS above / below the stated one, so it lands on the right
+// side of a category boundary and nothing else changes (shown with ">" / "<", see visText):
+//   "P6SM" = over 6: VFR. "P3" = over 3: at least MVFR (could be better; never shown better).
+//   "M1/4", "M1" = under 1: LIFR (certain). "M3" = under 3: at least IFR. "M5" = under 5: at least MVFR.
+//   "M6" and up: anything from VFR down, so unknown.
+const VIS_EPS = 1e-6;
+function parseVis(v) {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
+  if (typeof v !== "string") return null;
+  let s = v.toUpperCase().replace(/\s+/g, " ").trim().replace(/\s*SM$/, "").trim();
+  const plus = s.startsWith("P") || s.endsWith("+");
+  const minus = s.startsWith("M");
+  if (plus && minus) return null;   // "M6+": conflicting
+  s = s.replace(/^[PM]\s*/, "").replace(/\+$/, "").trim();
+  if (!/^\d+( \d+\/\d+)?$|^\d+\/\d+$|^\d*\.\d+$/.test(s)) return null;
+  let val = 0;
+  for (const part of s.split(" ")) {
+    if (part.includes("/")) {
+      const [a, b] = part.split("/").map(Number);
+      if (!(a > 0 && b > 0 && a < b)) return null;   // a proper fraction only (1/2, 3/4, 5/16)
+      val += a / b;
+    } else val += Number(part);
+  }
+  if (!Number.isFinite(val) || val > 100) return null;
+  if (minus) return val > 0 && val <= 5 ? val - VIS_EPS : null;
+  return plus ? val + VIS_EPS : val;
+}
+
+// ">" (more than: P6SM, 6+) or "<" (less than: M1/4) from the visibility as reported, else ""
+const visQual = (v) => { const s = String(v ?? "").trim().toUpperCase(); return /^P|\+$/.test(s) ? ">" : /^M/.test(s) ? "<" : ""; };
+
+// Lowest BKN/OVC/OVX layer (or vertical visibility), in feet AGL. null = no ceiling.
+function ceilingOf(p) {
+  let ceil = null;
+  for (const c of layers(p)) {
+    const h = c ? num(c.base) : null;              // blank or malformed height: not a known ceiling
+    if (c && ["BKN", "OVC", "OVX", "VV"].includes(c.cover) && h !== null && h >= 0) {
+      if (ceil === null || h < ceil) ceil = h;
+    }
+  }
+  const vv = num(p.vertVis);
+  if (vv !== null && vv >= 0 && (ceil === null || vv < ceil)) ceil = vv;
+  return ceil;
+}
+
+// Flight category from the ceiling (null = none) and visibility (null = unknown); sky =
+// whether the sky is known at all (see skyKnown). With both known, the worse of the two.
+// With only one known, a restriction it shows stands, but VFR is never claimed: "UNK"
+// (shows as N/A). Unknown conditions are never shown as VFR.
+function category(ceil, vis, sky = true) {
+  let byCeil = ceil === null ? (sky ? "VFR" : null) : ceil < 500 ? "LIFR" : ceil < 1000 ? "IFR" : ceil <= 3000 ? "MVFR" : "VFR";
+  if (!sky && byCeil === "VFR") byCeil = null; // sky partly unknown: a high ceiling can't rule out a lower one
+  const byVis = vis === null ? null : vis < 1 ? "LIFR" : vis < 3 ? "IFR" : vis <= 5 ? "MVFR" : "VFR";
+  if (byCeil && byVis) return RANK[byCeil] >= RANK[byVis] ? byCeil : byVis;
+  const one = byCeil || byVis;
+  return one && one !== "VFR" ? one : "UNK";
+}
+
+const RANK = { UNK: -1, VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 }; // UNK never counts as worse
+
+// A forecast group's wind, checked: speed and gust whole knots of 0 or more, gust above the
+// speed, no gust with a calm wind, direction 0-360 or VRB. Anything else: wind unknown (null),
+// never calm. Clouds: an array, or (anything else) a layer of unknown cover, so the sky is unknown.
+function groupWind(p) {
+  const s = num(p.wspd), g = p.wgst === null || p.wgst === undefined || p.wgst === "" ? null : num(p.wgst), d = num(p.wdir);
+  const whole = (v) => Number.isInteger(v);
+  const bad = (p.wspd !== null && p.wspd !== undefined && (s === null || !whole(s) || s < 0 || s > 150)) ||
+    (g !== null && (!whole(g) || g < 0 || g > 200 || (s !== null && g > 0 && g <= s))) ||
+    (p.wgst !== null && p.wgst !== undefined && p.wgst !== "" && g === null) ||
+    (s === 0 && g > 0) ||
+    (p.wdir !== null && p.wdir !== undefined && p.wdir !== "" && String(p.wdir).toUpperCase() !== "VRB" && (d === null || !whole(d) || d < 0 || d > 360));
+  if (bad) return { wdir: null, wspd: null, wgst: null, windBad: true };
+  const vrb = String(p.wdir ?? "").trim().toUpperCase() === "VRB";
+  return { wdir: vrb ? "VRB" : p.wdir === "" ? null : p.wdir, wspd: s, wgst: g, windBad: false };
+}
+const cloudsOf = (p) => Array.isArray(p.clouds) ? p.clouds : p.clouds === null || p.clouds === undefined ? [] : [{ cover: "?", base: null }];
+const fresh = (p) => ({
+  clouds: cloudsOf(p), visib: p.visib, vertVis: p.vertVis,
+  ...groupWind(p), wx: p.wxString,
+});
+
+
+
+
+
+
+
+
+const speed = (p) => num(p && p.wspd) ?? 0;
+
+
+
+
+
+
+
+
+
+
+
+
+// Sky and flight category of a METAR: the category rule for an observation (obsCategory), clear-sky
+// codes, the cloud cover codes and whether the sky is known. Used with core/weather.js (ceilingOf,
+// category, parseVis). Included inside core/weather-data.js (TAF, Large, Route) and by TDW Perf.
+// Flight category of an observation. With a visibility, from ceiling and visibility
+// (no cloud layers = no ceiling). Without one, the worse of the category the report
+// itself gives and what the ceiling alone allows, so a missing value never looks better.
+// Missing sky or visibility: the worse of the report's own category and what the known
+// part shows, but only as a restriction (MVFR or worse). VFR needs both ceiling and visibility
+// known: a report's own "VFR" with either missing is unconfirmed (null, shown as N/A).
+// null = nothing usable.
+function obsCategory(o, fltCat) {
+  const own = category(o.ceil, o.vis, o.sky);
+  if (o.vis !== null && o.sky) return own;
+  const f = String(fltCat || "").toUpperCase();
+  const given = ["MVFR", "IFR", "LIFR"].includes(f) ? f : null;   // a reported restriction stands
+  const cat = given && RANK[given] > RANK[own] ? given : own;
+  return cat === "UNK" || cat === "VFR" ? null : cat;
+}
+
+// METAR reported a clear sky. The feed gives no cloud layers then, with the clear code
+// in "cover" (CLR, SKC ...); the raw report is checked too.
+const CLEAR_SKY = /\b(SKC|CLR|NSC|NCD|CAVOK)\b/;
+const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCase()) || CLEAR_SKY.test(String((m && m.rawOb) || ""));
+
+// The sky is known: cloud layers (an SKC/CLR entry counts), vertical visibility, or a
+// reported clear sky. An empty layer list alone means "not stated", never "clear".
+// Cloud cover codes the widget recognizes; anything else makes the sky unknown
+const COVERS = ["SKC", "CLR", "NSC", "NCD", "CAVOK", "FEW", "SCT", "BKN", "OVC", "OVX", "VV"];
+// Cloud layers as a list (anything else: none; skyKnown treats it as unknown)
+const layers = (p) => (p && Array.isArray(p.clouds) ? p.clouds : []);
+function skyKnown(p) {
+  if (!p) return false;
+  if (p.clouds !== null && p.clouds !== undefined && !Array.isArray(p.clouds)) return false;   // malformed: unknown
+  // An unrecognized cover code, or a layer height that isn't a number of 0 ft or more: unknown
+  if (layers(p).some((c) => !c || !COVERS.includes(String(c.cover || "").toUpperCase()) ||
+      (c.base !== null && c.base !== undefined && (num(c.base) === null || num(c.base) < 0)))) return false;
+  if (p.vertVis !== null && p.vertVis !== undefined && (num(p.vertVis) === null || num(p.vertVis) < 0)) return false;
+  // A ceiling layer with no height (e.g. OVC/// from an automated station): the
+  // ceiling could be anywhere, so the sky isn't fully known (a lower known layer
+  // still counts as a restriction).
+  if (layers(p).some((c) => c && ["BKN", "OVC", "OVX", "VV"].includes(c.cover) && num(c.base) === null)) return false;
+  if (layers(p).some((c) => c && c.cover)) return true;
+  if (num(p.vertVis) !== null) return true;
+  return p.skyClear === true;
+}
+// { cat: "VFR" | "MVFR" | "IFR" | "LIFR" | "UNK", sky: "OVC002" / "SKC" / "sky ?", vis: "3 SM" / "6+ SM" / "vis ?" }
+function perfWx(m) {
+  const o = { clouds: cloudsOf(m), visib: m.visib, vertVis: m.vertVis, skyClear: metarClear(m) };
+  o.sky = skyKnown(o); o.ceil = ceilingOf(o); o.vis = parseVis(o.visib);
+  const cat = obsCategory(o, m.fltCat) || "UNK";
+  // The ceiling layer (or vertical visibility), else the lowest layer, else clear or unknown
+  const L = layers(o).filter((c) => c && num(c.base) !== null).sort((a, b) => num(a.base) - num(b.base));
+  const lay = (c) => `${String(c.cover).toUpperCase()}${String(Math.round(num(c.base) / 100)).padStart(3, "0")}`;
+  const ceilL = L.find((c) => ["BKN", "OVC", "OVX"].includes(String(c.cover).toUpperCase()));
+  const vv = num(o.vertVis);
+  const sky = vv !== null && (o.ceil === vv) ? `VV${String(Math.round(vv / 100)).padStart(3, "0")}`
+    : ceilL ? lay(ceilL) : !o.sky ? "sky ?" : L.length ? lay(L[0]) : o.skyClear ? (String(m.cover || "").toUpperCase().match(CLEAR_SKY) || ["SKC"])[0] : "sky ?";
+  const v = o.vis, q = visQual(o.visib);
+  const frac = (x) => { const w = Math.floor(x), f = Math.round((x - w) * 4) / 4, t = { 0.25: "1/4", 0.5: "1/2", 0.75: "3/4" }[f]; return t ? (w ? `${w} ${t}` : t) : String(Math.round(x * 10) / 10); };
+  const vis = v === null ? "vis ?" : v > 6 || (q === ">" && v >= 6) ? "6+ SM" : `${q === "<" ? "<" : ""}${frac(q ? Math.round(v * 10000) / 10000 : v)} SM`;
+  return { cat, sky, vis };
+}
 // Report age at this refresh, e.g. "12m", "1h 5m" (iOS decides when the widget refreshes)
 function ageText(m) {
   const a = Math.max(0, Math.round(reportAgeMin(m)));
@@ -1858,8 +2031,18 @@ function header(w, ctx, size) {
   const wt = size === "medium" ? ` · ${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " (assumed)" : ""}` : "";
   // Medium (layout C): the best runway in the header, so the card has room for the two bars
   const rw = size === "medium" && ctx.ev && ctx.ev.best && !ctx.block ? ` · Rwy ${rwyTagged(ctx.ev.best)}` : "";
-  txt(h, `✈️ SR22T · ${LABEL}${rw}${wt}`, size === "small" ? 12 : 14, "bold", ctx.weight > 3600 && wt ? COL.redT : COL.white);
+  const title = txt(h, `✈️ SR22T · ${LABEL}${rw}${wt}`, size === "small" ? 12 : 14, "bold", ctx.weight > 3600 && wt ? COL.redT : COL.white);
+  title.minimumScaleFactor = 0.8;
   h.addSpacer();
+  // Small and medium: the report's flight category as a pill (owner, 21 Dec 2026); large has its box
+  if (size !== "large" && ctx.m) {
+    const fx = perfWx(ctx.m), p = h.addStack();
+    p.setPadding(1, 5, 1, 5);
+    p.cornerRadius = 5;
+    p.backgroundColor = new Color(CAT_BG[fx.cat]);
+    txt(p, fx.cat === "UNK" ? "N/A" : fx.cat, size === "small" ? 9 : 10, "heavy", COL.white);
+    h.addSpacer(size === "small" ? 0 : 5);
+  }
   // "AMA METAR 10:12 PM" (airport named when it's not this one), "⚠️ Cached AMA METAR …" offline
   // Another airport's weather (owner, 15 Dec 2026: one wording everywhere, no "est."): "AMA METAR …"
   const src = ctx.m._source !== STATION ? `${shortId(ctx.m._source)} ` : "";
@@ -1871,24 +2054,34 @@ function header(w, ctx, size) {
   if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)}${nm})${size === "large" ? ` · ${zh.string(new Date())}` : ""}`, 10, "", ctx.stale || src ? COL.orangeT : COL.metar);
 }
 
+// Flight-category colours, as TDW Large and TAF draw them
+const CAT_BG = { VFR: "#22A447", MVFR: "#2F6FEB", IFR: "#E0352B", LIFR: "#C2339A", UNK: "#475569" };
 function chips(w, ctx) {
   const row = w.addStack();
-  row.spacing = 5; // five chips: weight, press alt, temp, wind, DA
-  const chip = (label, value, color, grow = false) => {
+  row.spacing = 5; // six chips: flight category, weight, press alt, temp, wind, DA
+  const chip = (label, value, color, grow = false, bg = null, labelColor = null) => {
     // Boxes fit their text; the Weight box (grow) takes the row's spare width, so the
     // row fills edge to edge and "Weight (assumed)" is never cut off
+    // Six boxes: on a phone the row can be wider than the widget with a long wind (200@14G24), so
+    // every box's text may shrink to 75% before anything is cut off
     const c = row.addStack();
-    c.setPadding(5, 7, 5, 7);
+    c.setPadding(5, 6, 5, 6);
     c.cornerRadius = 9;
-    c.backgroundColor = COL.card;
+    c.backgroundColor = bg || COL.card;
     const inner = c.addStack();
     inner.layoutVertically();
-    txt(inner, label, 10, "", COL.label);
-    txt(inner, value, 12, "semi", color || COL.white);
+    const l = txt(inner, label, 10, "", labelColor || COL.label);
+    l.minimumScaleFactor = 0.75;
+    const v = txt(inner, value, 12, bg ? "heavy" : "semi", color || COL.white);
+    v.minimumScaleFactor = 0.75;
     if (grow) c.addSpacer();
   };
+  // The report's flight category first, in its colour (owner, 21 Dec 2026, option A): the ceiling and
+  // visibility above it. N/A (grey) when the report lacks one of them; never green then.
+  const fx = perfWx(ctx.m);
+  chip(`${fx.sky} ${fx.vis.replace(" SM", "SM")}`, fx.cat === "UNK" ? "N/A" : fx.cat, COL.white, false, new Color(CAT_BG[fx.cat]), new Color("#FFFFFF", 0.85));
   const wt = ctx.weight;
-  chip(ctx.defaultWeight ? "Weight (assumed)" : "Weight", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white, true);
+  chip(ctx.defaultWeight ? "Weight (asm)" : "Weight", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white, true);
   chip("Press alt", ft(ctx.ev.pa));
   chip("Temp", `${Math.round(ctx.ev.t)}°C`);
   const spd = Number(ctx.m.wspd) || 0;
