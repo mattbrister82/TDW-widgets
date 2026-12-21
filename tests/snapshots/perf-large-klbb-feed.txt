@@ -17,10 +17,6 @@ case perf-large-klbb-feed: TDW Perf, large, Parameter "KLBB", at 2026-12-04T02:0
       <spacer>
     [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
-        "Press alt"  {systemFont 10; #94A3B8; lines 1}
-        "3,113′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
-      [stack]  {layoutVertically()}
         "Temp"  {systemFont 10; #94A3B8; lines 1}
         "4°C"  {semiboldSystemFont 12; #FFFFFF; lines 1}
     [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
@@ -118,7 +114,7 @@ case perf-large-klbb-feed: TDW Perf, large, Parameter "KLBB", at 2026-12-04T02:0
       "⚠️ weight not entered: 3,600 lb assumed"  {systemFont 10; #FBBF77; lines 2}
     [stack]
       <spacer>
-      "Rwy data approx (no slope or displaced thresholds) · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+      "PA 3,113′ · Rwy data approx (no slope or displaced thresholds) · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
       <spacer>
 requests:
   GET https://aviationweather.gov/api/data/airport?ids=KLBB&format=json
