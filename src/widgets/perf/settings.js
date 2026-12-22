@@ -23,6 +23,7 @@ const NIGHT = PARAM_TOKENS.includes("NIGHT");
 // used for the runway comparison, margins, ranking and colors; the other is shown for reference.
 const LDG_FLAPS = PARAM_TOKENS.includes("FLAP50") ? 50 : 100;
 const OBS_MAX_AGE_MINUTES = 90; // older METARs count as "not reporting"
+const METAR_OLD_MINUTES = 60;   // the METAR time shows ⚠️ amber past this, as in TDW Runway and TAF
 const MAX_CACHE_HOURS = 3;      // offline: don't use a saved METAR older than this
 const REFRESH_MINUTES = 15;
 const PREVIEW_SIZE = "large";   // size shown when run inside the Scriptable app

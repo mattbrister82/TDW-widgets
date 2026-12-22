@@ -6,27 +6,31 @@ case perf-large-kapa-margin-pick: TDW Perf, large, Parameter "KAPA", at 2026-12-
     "METAR 7:43 PM (17m) · CST"  {systemFont 10; #FFFFFF@0.82; lines 1}
   <spacer 8>
   [stack]
-    [stack]  {bg #E0352B; setPadding(5,6,5,6)}
+    [stack]  {bg #E0352B; size 72x0; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
         "OVC006 2SM"  {systemFont 10; #FFFFFF@0.85; lines 1}
         "IFR"  {heavySystemFont 12; #FFFFFF; lines 1}
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
+      <spacer>
+    [stack]  {bg #FFFFFF@0.08; size 61x0; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
         "Weight (asm)"  {systemFont 10; #94A3B8; lines 1}
         "3,600 lb"  {semiboldSystemFont 12; #FFFFFF; lines 1}
       <spacer>
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
+    [stack]  {bg #FFFFFF@0.08; size 61x0; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
         "Temp"  {systemFont 10; #94A3B8; lines 1}
         "4°C"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
+      <spacer>
+    [stack]  {bg #FFFFFF@0.08; size 61x0; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
         "Wind"  {systemFont 10; #94A3B8; lines 1}
         "200@10"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
+      <spacer>
+    [stack]  {bg #FFFFFF@0.08; size 61x0; setPadding(5,6,5,6)}
       [stack]  {layoutVertically()}
         "DA"  {systemFont 10; #94A3B8; lines 1}
         "5,840′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
+      <spacer>
   <spacer 8>
   [stack]  {bg #34C759@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
@@ -103,9 +107,6 @@ case perf-large-kapa-margin-pick: TDW Perf, large, Parameter "KAPA", at 2026-12-
     "59%"  {semiboldSystemFont 11; #B9F5C9; lines 1}
   <spacer>
   [stack]  {layoutVertically()}
-    [stack]
-      <spacer 6>
-      "⚠️ weight not entered: 3,600 lb assumed"  {systemFont 10; #FBBF77; lines 2}
     [stack]
       <spacer>
       "PA 5,720′ · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
