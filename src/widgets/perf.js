@@ -319,9 +319,21 @@ function bestCard(w, ctx, compact) {
 // (owner, 21 Dec 2026: "⚠️ WX from AMA · TO 3,200 lb est." was cut off, with AMA and the weight both
 // in the grey line too). Another airport's weather is named there in amber, so only the reason this
 // airport's own report wasn't used stays here; "cached wx" and "wt assumed" are said there too.
+// First, when the best runway is tight (a calculation at or above CAUTION_PCT): what's left on the
+// tighter of takeoff and landing, and a runway with clearly more margin (owner, 21 Dec 2026, option B:
+// 23 showed landing 100% with no sign that 10 ft were left, or that 17 was at 69%), e.g.
+// "LDG 10′ left · 17: 69%". The large widget shows both in full.
+function tightNotes(ctx) {
+  const e = ctx.ev && ctx.ev.best;
+  if (!e || !ctx.ev.anyUsable || !(e.worst >= CAUTION_PCT)) return [];
+  const ldg = e.ldg.pct >= e.to.pct;
+  const left = ldg ? leftText(e.lda, e.ldg.need) : leftText(e.to.limit === "obs" ? e.toda : e.tora, e.to.need);
+  const a = ctx.ev.margin;
+  return [left ? `${ldg ? "LDG" : "TO"} ${left}` : "", a ? `${a.id}: ${pctText(a.worst)}` : ""].filter(Boolean);
+}
 function smallNotes(ctx) {
   const why = ctx.ownWhy && ctx.m._source !== STATION ? `${shortId(STATION)} ${ctx.ownWhy.replace(/^\d{1,2}:\d{2}\s?[AP]M: /, "")}` : null;
-  return keyNotes(ctx).flatMap((t) => (/^WX from /.test(t) ? (why ? [why] : []) : t === "cached wx" || t === "wt assumed" ? [] : [t]));
+  return [...tightNotes(ctx), ...keyNotes(ctx)].flatMap((t) => (/^WX from /.test(t) ? (why ? [why] : []) : t === "cached wx" || t === "wt assumed" ? [] : [t]));
 }
 function keyNotes(ctx) {
   const b = ctx.ev.best, n = [];

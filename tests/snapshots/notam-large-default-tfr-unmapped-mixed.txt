@@ -58,7 +58,7 @@ case notam-large-default-tfr-unmapped-mixed: TDW NOTAM, large, Parameter "", at 
   <spacer 4>
   <spacer>
   "+1 other NOTAM (reference)"  {systemFont 10; #94A3B8; lines 1}
-  "⚠️ Current 8:00 PM CST · TFRs: 1 nationwide"  {systemFont 10; #FBBF77; lines 2}
+  "⚠️ NOTAMs as of 8:00 PM CST · TFRs: 1 nationwide"  {systemFont 10; #FBBF77; lines 2}
   [stack]
     <spacer>
     "Advisory only · Airport area, not a route · Full briefing required"  {systemFont 9; #94A3B8; lines 1}

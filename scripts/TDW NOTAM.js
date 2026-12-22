@@ -1506,9 +1506,11 @@ function footer(w, ctx, size = 10, compact = false) {
       // unmapped", and with it the line wrapped for two words); the ⚠️ and amber still mark it
       const rest = [tf.national ? `${tf.national} nationwide` : "", tf.far ? `${tf.far} far` : ""].filter(Boolean);
       const bits = rest.length ? [`TFRs: ${rest.join(", ")}`] : tf.unmapped ? [`${pl(tf.unmapped, "TFR")} unmapped`] : [];
+      // "as of": the time the NOTAMs and TFRs were fetched (owner, 21 Dec 2026, option A: "Current" left
+      // the reader to work out that it meant how fresh the data is)
       const when = ctx.notam.t && tf.t && clock(ctx.notam.t) !== clock(tf.t)
-        ? `NOTAMs ${clock(ctx.notam.t)}, TFRs ${clock(tf.t)} ${z}` : `${clock(tf.t || ctx.notam.t)} ${z}`;
-      txt(w, `${tf.unmapped ? "⚠️ " : ""}${bits.length ? "Current" : "NOTAMs & TFRs current"} ${when}${bits.length ? ` · ${bits.join(", ")}` : ""}`,
+        ? `NOTAMs as of ${clock(ctx.notam.t)}, TFRs ${clock(tf.t)} ${z}` : `${bits.length ? "NOTAMs" : "NOTAMs & TFRs"} as of ${clock(tf.t || ctx.notam.t)} ${z}`;
+      txt(w, `${tf.unmapped ? "⚠️ " : ""}${when}${bits.length ? ` · ${bits.join(", ")}` : ""}`,
         10, "", tf.unmapped ? COL.orange : COL.label, 2);
     } else {
       // Cached, partial or unavailable: each source says which, as before, and the TFR notes on their own line
