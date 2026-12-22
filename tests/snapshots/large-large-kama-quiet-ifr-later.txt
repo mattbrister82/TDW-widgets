@@ -1,5 +1,5 @@
 case large-large-kama-quiet-ifr-later: TDW Large, large, Parameter "KAMA", at 2026-12-04T02:00:30Z
-[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/taf/?ids=KAMA; refresh +10 min; setPadding(16,16,16,16)}
+[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/taf/?ids=KAMA; refresh +10 min; setPadding(16,16,14,16)}
   [stack]  {centerAlignContent()}
     [stack]  {bg #22A447; layoutVertically() centerAlignContent() setPadding(4,4,4,4)}
       [stack]
@@ -125,7 +125,7 @@ case large-large-kama-quiet-ifr-later: TDW Large, large, Parameter "KAMA", at 20
   <spacer>
   [stack]  {layoutVertically()}
     "No storm, ice/snow, wind-shear, gust or TEMPO alerts · next 12 h"  {systemFont 10; #94A3B8; lines 1}
-  <spacer 2>
+  <spacer 4>
   [stack]  {centerAlignContent()}
     <spacer>
     "METAR 7:43 PM (17m)"  {systemFont 9; #FFFFFF@0.82; lines 1}

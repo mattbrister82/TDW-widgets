@@ -115,6 +115,7 @@ case perf-large-h81-night: TDW Perf, large, Parameter "H81 NIGHT", at 2026-12-04
     [stack]
       <spacer 6>
       "⚠️ NIGHT limits applied"  {systemFont 10; #FBBF77; lines 2}
+    <spacer 4>
     [stack]
       <spacer>
       "PA 3,417′ · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}

@@ -1,5 +1,5 @@
 case route-large-tdw-snl-10500-mesonet-429-then-5min: TDW Route, large, Parameter "TDW SNL 10500", at 2026-12-04T02:00:30Z
-[widget]  {bg gradient(#111827,#0B1220); url https://aviationweather.gov/gfa/; refresh +30 min; setPadding(12,12,10,12)}
+[widget]  {bg gradient(#111827,#0B1220); url https://aviationweather.gov/gfa/; refresh +30 min; setPadding(12,12,14,12)}
   [stack]  {centerAlignContent()}
     "✈️ TDW → SNL"  {boldSystemFont 14; #FFFFFF; lines 1}
     "  10,500 ft · 240 nm "  {systemFont 11; #94A3B8; lines 1}
@@ -15,6 +15,7 @@ case route-large-tdw-snl-10500-mesonet-429-then-5min: TDW Route, large, Paramete
   "⚠️ Not checked: 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer>
   "⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after 8:15 PM. ⚠️ didn't load: LAMP, GFS MOS."  {semiboldSystemFont 9; #FBBF77; lines 2}
+  <spacer 4>
   [stack]
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}

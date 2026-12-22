@@ -1,5 +1,5 @@
 case route-large-tdw-cds-snl-9500: TDW Route, large, Parameter "TDW CDS SNL 9500", at 2026-12-04T02:00:30Z
-[widget]  {bg gradient(#111827,#0B1220); url https://aviationweather.gov/gfa/; refresh +30 min; setPadding(12,12,10,12)}
+[widget]  {bg gradient(#111827,#0B1220); url https://aviationweather.gov/gfa/; refresh +30 min; setPadding(12,12,14,12)}
   [stack]  {centerAlignContent()}
     "✈️ TDW → CDS → SNL"  {boldSystemFont 14; #FFFFFF; lines 1}
     "  9,500 ft · 262 nm "  {systemFont 11; #94A3B8; lines 1}
@@ -16,6 +16,7 @@ case route-large-tdw-cds-snl-9500: TDW Route, large, Parameter "TDW CDS SNL 9500
   "🧊 Model icing est. on your path · 200 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚠️ Not checked: terrain ±2 nm: 100 samples unknown"  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer>
+  <spacer 4>
   [stack]
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}

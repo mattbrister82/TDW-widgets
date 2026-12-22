@@ -3234,7 +3234,7 @@ function buildRoute(ctx) {
   const w = new ListWidget();
   const g = new LinearGradient(); g.colors = [R.bg1, R.bg2]; g.locations = [0, 1];
   w.backgroundGradient = g;
-  w.setPadding(12, 12, 10, 12);
+  w.setPadding(12, 12, 14, 12);   // bottom 14: the bottom line as far from the edge as in Perf, NOTAM, Large
   w.refreshAfterDate = new Date(Date.now() + ROUTE_REFRESH_MINUTES * 60000);
   w.url = `https://aviationweather.gov/gfa/`;
   const P = ROUTE_PARAM;
@@ -3361,6 +3361,7 @@ function buildRoute(ctx) {
   if (problems) rtxt(w, problems, 9, "semi", R.warn, 2);
   // "Not a briefing" first, so it's never the part cut off. Centered, 9 pt grey, like the other large
   // widgets' bottom lines (owner, 16 Dec 2026)
+  w.addSpacer(4);   // the same distance from the bottom edge in the four large widgets (14 pt) and 4 pt clear of the line above (owner, 21 Dec 2026)
   const adv = w.addStack();
   adv.addSpacer();
   const at = rtxt(adv, `Not a briefing · ${zone()} · SR22T AFM est. (ice-free, cruise 3,400 lb${ctx.paSrc ? "" : ", PA≈alt"})`, 9, "", R.label, 2);

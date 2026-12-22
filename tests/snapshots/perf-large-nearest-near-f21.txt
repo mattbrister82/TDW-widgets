@@ -115,6 +115,7 @@ case perf-large-nearest-near-f21: TDW Perf, large, Parameter "NEAREST", at 2026-
     [stack]
       <spacer 6>
       "⚠️ 08: touch down beyond the paved runway (FAA)"  {systemFont 10; #FBBF77; lines 2}
+    <spacer 4>
     [stack]
       <spacer>
       "PA 1,932′ · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}

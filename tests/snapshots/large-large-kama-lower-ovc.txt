@@ -1,5 +1,5 @@
 case large-large-kama-lower-ovc: TDW Large, large, Parameter "KAMA", at 2026-12-04T02:00:30Z
-[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/taf/?ids=KAMA; refresh +10 min; setPadding(16,16,16,16)}
+[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/taf/?ids=KAMA; refresh +10 min; setPadding(16,16,14,16)}
   [stack]  {centerAlignContent()}
     [stack]  {bg #C2339A; layoutVertically() centerAlignContent() setPadding(4,4,4,4)}
       [stack]
@@ -133,7 +133,7 @@ case large-large-kama-lower-ovc: TDW Large, large, Parameter "KAMA", at 2026-12-
     "🌀 LLWS Fri 6 AM"  {semiboldSystemFont 10; #FBBF77; lines 1}
     <spacer 1>
     "⚠️ PROB30 IFR Fri 2 AM · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  <spacer 2>
+  <spacer 4>
   [stack]  {centerAlignContent()}
     <spacer>
     "METAR 7:43 PM (17m)"  {systemFont 9; #FFFFFF@0.82; lines 1}

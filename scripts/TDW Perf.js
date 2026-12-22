@@ -2389,6 +2389,8 @@ function footer(w, ctx) {
   // alerts' ⚠️ (owner, 15 Dec 2026); the time zone is in the header
   // Centered, 9 pt grey, each point starting with a capital, like the other large widgets' bottom
   // lines (owner, 16 Dec 2026)
+  // Bottom line: the same distance from the bottom edge in the four large widgets (14 pt) and 4 pt clear of the line above (owner, 21 Dec 2026)
+  f.addSpacer(4);
   const ar = f.addStack();
   ar.addSpacer();
   // Both takeoff distances have their own bar above, so the default basis isn't named; ROLL (takeoff

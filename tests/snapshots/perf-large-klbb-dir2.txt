@@ -115,6 +115,7 @@ case perf-large-klbb-dir2: TDW Perf, large, Parameter "KLBB", at 2026-12-04T02:0
     [stack]
       <spacer 6>
       "⚠️ rwy 17R,35L: LDA = length (no displaced threshold in the airport data)"  {systemFont 10; #FBBF77; lines 2}
+    <spacer 4>
     [stack]
       <spacer>
       "PA 3,114′ · Rwy data Airport Directory · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}

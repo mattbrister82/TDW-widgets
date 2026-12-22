@@ -115,6 +115,7 @@ case perf-large-klbb-kama-own-no-altim: TDW Perf, large, Parameter "KLBB KAMA", 
     [stack]
       <spacer 6>
       "⚠️ LBB METAR 7:43 PM: altimeter missing"  {systemFont 10; #FBBF77; lines 2}
+    <spacer 4>
     [stack]
       <spacer>
       "PA 3,113′ · Rwy data approx (no slope or displaced thresholds) · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}

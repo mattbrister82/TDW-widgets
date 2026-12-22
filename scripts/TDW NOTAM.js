@@ -1521,6 +1521,8 @@ function footer(w, ctx, size = 10, compact = false) {
     if (ctx.note) txt(w, `📍 ${ctx.note}`, 10, "", COL.orange, 2);
     // Centered, 9 pt grey, each point starting with a capital, like the other large widgets' bottom
     // lines (owner, 16 Dec 2026); the medium and small widgets keep theirs
+    // Bottom line: the same distance from the bottom edge in the four large widgets (14 pt) and 4 pt clear of the line above (owner, 21 Dec 2026)
+    w.addSpacer(4);
     const adv = w.addStack();
     adv.addSpacer();
     txt(adv, "Advisory only · Airport area, not a route · Full briefing required", 9, "", COL.label, 1);
