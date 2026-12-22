@@ -86,7 +86,10 @@ function groupWind(p) {
   const vrb = String(p.wdir ?? "").trim().toUpperCase() === "VRB";
   return { wdir: vrb ? "VRB" : p.wdir === "" ? null : p.wdir, wspd: s, wgst: g, windBad: false };
 }
-const cloudsOf = (p) => Array.isArray(p.clouds) ? p.clouds : p.clouds === null || p.clouds === undefined ? [] : [{ cover: "?", base: null }];
+// A layer's cover code in capitals, as every check compares it (review of #160: "ovc" passed the sky
+// check, which capitalised it, but not the ceiling check, which didn't, so a 300 ft overcast read VFR)
+const upCover = (c) => (c && typeof c === "object" ? { ...c, cover: String(c.cover ?? "").trim().toUpperCase() } : c);
+const cloudsOf = (p) => Array.isArray(p.clouds) ? p.clouds.map(upCover) : p.clouds === null || p.clouds === undefined ? [] : [{ cover: "?", base: null }];
 const fresh = (p) => ({
   clouds: cloudsOf(p), visib: p.visib, vertVis: p.vertVis,
   ...groupWind(p), wx: p.wxString,

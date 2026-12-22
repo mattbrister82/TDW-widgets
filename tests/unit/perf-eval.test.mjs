@@ -214,3 +214,11 @@ test("perfWx: category, ceiling and visibility of the report; missing data never
   // A known restriction still shows with the other half missing
   assert.equal(w({ clouds: [{ cover: "OVC", base: 400 }], visib: null }).cat, "LIFR");
 });
+
+// Review of #160: the same rule in Perf's category box (shared code)
+test("perfWx: lowercase cover codes read the same as capitals", () => {
+  const { perfWx } = load("");
+  const m = (o) => ({ temp: 15, altim: 1016, wspd: 0, wdir: 0, visib: 10, ...o });
+  assert.deepEqual({ ...perfWx(m({ clouds: [{ cover: "ovc", base: 300 }] })) }, { cat: "LIFR", sky: "OVC003", vis: "6+ SM" });
+  assert.equal(perfWx(m({ clouds: [{ cover: "ovc", base: null }] })).cat, "UNK");
+});

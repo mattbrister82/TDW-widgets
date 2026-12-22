@@ -146,7 +146,9 @@ export function makeWorld(nowMs, o = {}) {
       const noDir0 = (m) => ((o.noDir || []).includes(m.icaoId) ? { ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), wdir: null, wspd: 22, wgst: 34 } : m);
       // opts.noAltim: [ids]: that station's only report has no altimeter setting
       // opts.lifr: [ids]: that station's report is overcast at 200 ft with 3 SM (as EDC, 21 Dec 2026)
-      const lifr = (m) => ((o.lifr || []).includes(m.icaoId) ? { ...m, clouds: [{ cover: "OVC", base: 200 }], visib: 3, fltCat: "LIFR" } : m);
+      const lifr0 = (m) => ((o.lifr || []).includes(m.icaoId) ? { ...m, clouds: [{ cover: "OVC", base: 200 }], visib: 3, fltCat: "LIFR" } : m);
+      // opts.lowerOvc: [ids]: that station reports "ovc" 300 ft in lowercase, 10 SM, no reported category
+      const lifr = (m) => lifr0((o.lowerOvc || []).includes(m.icaoId) ? { ...m, clouds: [{ cover: "ovc", base: 300 }], visib: 10, fltCat: null } : m);
       const noDir = (m) => lifr(noDir0((o.noAltim || []).includes(m.icaoId) ? { ...m, altim: null } : m));
       if (p.endsWith("/metar")) return listOr204(pick(metar).map(noDir).flatMap((m) => (o.newerIncomplete
         ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));

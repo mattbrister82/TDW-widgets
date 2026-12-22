@@ -25,9 +25,9 @@
 // weather, terrain or the cruising-altitude rules for each leg.
 // ADVISORY ONLY: not a briefing. Get a full weather briefing before flight.
 
-// Route never uses a backup station or the one-airport label (it has its own airports along the
-// route), and nothing left in it reads them (review of #155): the two declarations are taken out
-// here. The build stops if either text is no longer found exactly once.
+// Route never uses a backup station, the one-airport label or the one-airport station code (it has
+// its own airports along the route), and nothing left in it reads them (reviews of #155 and #160):
+// those declarations are taken out here. The build stops if any text is no longer found exactly once.
 // Shared airport code for the weather widgets (TDW Runway, TAF, Large, Perf, Route): the lookup
 // (Parameter, airport data, NEAREST, built-in records, offline data) and then the site (runways,
 // elevation, backups). TDW NOTAM includes core/airport-lookup.js alone.
@@ -58,9 +58,6 @@ const NEAREST = PARAM_TOKENS.some((t) => ["NEAREST", "NEAR", "HERE"].includes(t)
 const RESERVED_WORDS = ["NEAREST", "NEAR", "HERE", "OBS", "WET", "NOAC", "ROLL", "FLAP50"]; // never airport codes (OBS, WET, NOAC, ROLL, FLAP50: TDW Perf options; NIGHT is 5 letters)
 const PARAM_CODES = NEAREST ? [] : PARAM_TOKENS.filter((c) => !RESERVED_WORDS.includes(c) && !/^\d+FT$/.test(c) && /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(c))
   .map((c) => (/^[A-Z]{3}$/.test(c) ? "K" + c : c));
-// These can change at run time when NEAREST is used (see resolveNearest).
-let CUSTOM = PARAM_CODES.length > 0 && PARAM_CODES[0] !== TDW.station;
-let STATION = CUSTOM ? PARAM_CODES[0] : TDW.station;
 // Minutes since a weather report was issued, from its own time; NaN if it has none
 // or it can't be read. usableAge: a real time, at most 5 min in the future (clock
 // differences), and no older than maxMin. Used for live and saved reports alike.
@@ -624,8 +621,9 @@ const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCas
 // reported clear sky. An empty layer list alone means "not stated", never "clear".
 // Cloud cover codes the widget recognizes; anything else makes the sky unknown
 const COVERS = ["SKC", "CLR", "NSC", "NCD", "CAVOK", "FEW", "SCT", "BKN", "OVC", "OVX", "VV"];
-// Cloud layers as a list (anything else: none; skyKnown treats it as unknown)
-const layers = (p) => (p && Array.isArray(p.clouds) ? p.clouds : []);
+// Cloud layers as a list, cover codes in capitals (upCover, core/weather.js); anything else: none
+// (skyKnown treats it as unknown)
+const layers = (p) => (p && Array.isArray(p.clouds) ? p.clouds.map(upCover) : []);
 function skyKnown(p) {
   if (!p) return false;
   if (p.clouds !== null && p.clouds !== undefined && !Array.isArray(p.clouds)) return false;   // malformed: unknown
@@ -729,7 +727,10 @@ function groupWind(p) {
   const vrb = String(p.wdir ?? "").trim().toUpperCase() === "VRB";
   return { wdir: vrb ? "VRB" : p.wdir === "" ? null : p.wdir, wspd: s, wgst: g, windBad: false };
 }
-const cloudsOf = (p) => Array.isArray(p.clouds) ? p.clouds : p.clouds === null || p.clouds === undefined ? [] : [{ cover: "?", base: null }];
+// A layer's cover code in capitals, as every check compares it (review of #160: "ovc" passed the sky
+// check, which capitalised it, but not the ceiling check, which didn't, so a 300 ft overcast read VFR)
+const upCover = (c) => (c && typeof c === "object" ? { ...c, cover: String(c.cover ?? "").trim().toUpperCase() } : c);
+const cloudsOf = (p) => Array.isArray(p.clouds) ? p.clouds.map(upCover) : p.clouds === null || p.clouds === undefined ? [] : [{ cover: "?", base: null }];
 const fresh = (p) => ({
   clouds: cloudsOf(p), visib: p.visib, vertVis: p.vertVis,
   ...groupWind(p), wx: p.wxString,
@@ -3212,6 +3213,23 @@ function rowsFor2(shownItems, free) {
   return shownItems.map((x) => (x.hz && x.len > ROUTE_ROW_CHARS && spare > 0 ? (spare--, 2) : 1));
 }
 
+// The oxygen line (14 CFR 91.211(a), by cabin pressure altitude), or null. The rule's three parts:
+// (1) above 12,500 up to and including 14,000: the crew uses oxygen for the part of the flight at
+//     those altitudes of more than 30 minutes; (2) above 14,000: the crew uses it the entire time;
+// (3) above 15,000: each occupant is provided with it. Each part that applies is said (review of
+// #160: time above 14,000 had hidden part 1, and part 1's 30 minutes had counted the time above 14,000
+// too). ox: o2Exposure(); clock(ms): a time as text.
+function o2Line(ox, clock) {
+  if (!ox || !(ox.a125.min > 0)) return null;
+  const band = Math.max(0, ox.a125.min - ox.a14.min);              // 12,500 to 14,000 only
+  const parts = [];
+  if (ox.a14.min > 0) parts.push(`>14,000 ${clock(ox.a14.first)}, ${Math.ceil(ox.a14.min)} min: crew O2 throughout`);
+  if (band > 30) parts.push(`${ox.a14.min > 0 ? "12,500–14,000" : `>12,500 ${clock(ox.a125.first)},`} ${Math.ceil(band)} min: crew O2 after 30 min`);
+  if (ox.a15.min > 0) parts.push(">15,000: O2 for each occupant");
+  if (parts.length) return { pri: 84, warn: true, text: `🫁 Cabin ${parts.join(" · ")} (91.211)` };
+  return { pri: 30, warn: false, text: `🫁 Cabin >12,500 ${Math.floor(band)} min (crew O2 after 30 min, 91.211)` };
+}
+
 function buildRoute(ctx) {
   const w = new ListWidget();
   const g = new LinearGradient(); g.colors = [R.bg1, R.bg2]; g.locations = [0, 1];
@@ -3287,13 +3305,8 @@ function buildRoute(ctx) {
   // Oxygen (14 CFR 91.211), by cabin pressure altitude (= pressure altitude here: unpressurized).
   // Crew must USE oxygen; above 15,000 each occupant must be PROVIDED with it. Minutes compared
   // unrounded; shown rounded up when over 30.
-  const ox = ctx.o2;
-  if (ox && ox.a125.min > 0) {
-    const t = (ms) => clockText(ms);
-    if (ox.a14.min > 0) add(84, () => rtxt(w, `🫁 Cabin >14,000 ${t(ox.a14.first)}, ${Math.ceil(ox.a14.min)} min: crew O2 throughout${ox.a15.min > 0 ? "; >15,000 O2 for each occupant" : ""} (91.211)`, 10, "semi", R.warn));
-    else if (ox.a125.min > 30) add(84, () => rtxt(w, `🫁 Cabin >12,500 ${t(ox.a125.first)}, ${Math.ceil(ox.a125.min)} min: crew O2 after 30 min (91.211)`, 10, "semi", R.warn));
-    else add(30, () => rtxt(w, `🫁 Cabin >12,500 ${Math.floor(ox.a125.min)} min (crew O2 after 30 min, 91.211)`, 10, "semi", R.text));
-  }
+  const ol = o2Line(ctx.o2, clockText);
+  if (ol) add(ol.pri, () => rtxt(w, ol.text, 10, "semi", ol.warn ? R.warn : R.text, 2));
   // Best altitude from the model's winds
   // Wind-only time comparison (not a recommendation); what the faster altitude passes through
   const b = ctx.best;
