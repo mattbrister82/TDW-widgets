@@ -1108,6 +1108,7 @@ const NIGHT = PARAM_TOKENS.includes("NIGHT");
 // used for the runway comparison, margins, ranking and colors; the other is shown for reference.
 const LDG_FLAPS = PARAM_TOKENS.includes("FLAP50") ? 50 : 100;
 const OBS_MAX_AGE_MINUTES = 90; // older METARs count as "not reporting"
+const METAR_OLD_MINUTES = 60;   // the METAR time shows ⚠️ amber past this, as in TDW Runway and TAF
 const MAX_CACHE_HOURS = 3;      // offline: don't use a saved METAR older than this
 const REFRESH_MINUTES = 15;
 const PREVIEW_SIZE = "large";   // size shown when run inside the Scriptable app
@@ -2055,7 +2056,9 @@ function header(w, ctx, size) {
   // Large, another airport's weather: its distance with the age, as TDW Large shows it ("(29m, 6 nm)";
   // owner, 19 Dec 2026: it had been a line of its own at the bottom, "WX from AMA, 6 nm")
   const nm = size === "large" && src ? `, ${WX_NM !== null ? `${Math.round(WX_NM)} nm` : "dist?"}` : "";
-  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)}${nm})${size === "large" ? ` · ${zh.string(new Date())}` : ""}`, 10, "", ctx.stale || src ? COL.orangeT : COL.metar);
+  // Over an hour old: ⚠️ and amber, as TDW Runway and TAF show it (owner, 21 Dec 2026)
+  const old = reportAgeMin(ctx.m) > METAR_OLD_MINUTES;
+  if (size !== "small") txt(h, `${ctx.stale ? "⚠️ Cached " : old ? "⚠️ " : ""}${src}METAR ${clock(ctx.m)} (${ageText(ctx.m)}${nm})${size === "large" ? ` · ${zh.string(new Date())}` : ""}`, 10, "", ctx.stale || src || old ? COL.orangeT : COL.metar);
 }
 
 // Flight-category colours, as TDW Large and TAF draw them
@@ -2063,12 +2066,23 @@ const CAT_BG = { VFR: "#22A447", MVFR: "#2F6FEB", IFR: "#E0352B", LIFR: "#C2339A
 function chips(w, ctx) {
   const row = w.addStack();
   row.spacing = 5; // five chips: flight category, weight, temp, wind, DA (pressure altitude is in the footer)
+  // Five equal boxes across the row (owner, 21 Dec 2026, option A: the Weight box had taken all the
+  // spare width). The flight category box is wider only when its ceiling and visibility need it
+  // ("OVC002 1/2SM"), and the other four share what's left. Row width: the best card's, as its bars.
+  const fx = perfWx(ctx.m);
+  const catLabel = `${fx.sky} ${fx.vis.replace(" SM", "SM")}`;
+  const sw = (typeof Device !== "undefined" && Device.screenSize) ? Device.screenSize().width : 430;
+  const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
+  const rowW = Math.max(240, Math.min(336, (pad ? 400 : sw) - 64)), gaps = 4 * 5;
+  const even = (rowW - gaps) / 5;
+  const catW = Math.min(Math.max(even, catLabel.length * 6 + 12), (rowW - gaps) * 0.4);   // ~6 pt a character at 10 pt
+  const otherW = (rowW - gaps - catW) / 4;
+  let n = 0;
   const chip = (label, value, color, grow = false, bg = null, labelColor = null) => {
-    // Boxes fit their text; the Weight box (grow) takes the row's spare width, so the
-    // row fills edge to edge and "Weight (assumed)" is never cut off
-    // Six boxes: on a phone the row can be wider than the widget with a long wind (200@14G24), so
-    // every box's text may shrink to 75% before anything is cut off
+    // Each box's text may shrink before anything is cut off: 75%, the wind's value 60% (a long wind,
+    // 200@14G24 120V240, in a box a fifth of the row)
     const c = row.addStack();
+    c.size = new Size(n++ === 0 ? catW : otherW, 0);
     c.setPadding(5, 6, 5, 6);
     c.cornerRadius = 9;
     c.backgroundColor = bg || COL.card;
@@ -2077,15 +2091,14 @@ function chips(w, ctx) {
     const l = txt(inner, label, 10, "", labelColor || COL.label);
     l.minimumScaleFactor = 0.75;
     const v = txt(inner, value, 12, bg ? "heavy" : "semi", color || COL.white);
-    v.minimumScaleFactor = 0.75;
-    if (grow) c.addSpacer();
+    v.minimumScaleFactor = label === "Wind" ? 0.6 : 0.75;
+    c.addSpacer();
   };
   // The report's flight category first, in its colour (owner, 21 Dec 2026, option A): the ceiling and
   // visibility above it. N/A (grey) when the report lacks one of them; never green then.
-  const fx = perfWx(ctx.m);
-  chip(`${fx.sky} ${fx.vis.replace(" SM", "SM")}`, fx.cat === "UNK" ? "N/A" : fx.cat, COL.white, false, new Color(CAT_BG[fx.cat]), new Color("#FFFFFF", 0.85));
+  chip(catLabel, fx.cat === "UNK" ? "N/A" : fx.cat, COL.white, false, new Color(CAT_BG[fx.cat]), new Color("#FFFFFF", 0.85));
   const wt = ctx.weight;
-  chip(ctx.defaultWeight ? "Weight (asm)" : "Weight", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white, true);
+  chip(ctx.defaultWeight ? "Weight (asm)" : "Weight", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white);
   chip("Temp", `${Math.round(ctx.ev.t)}°C`);
   const spd = Number(ctx.m.wspd) || 0;
   const wdir = ctx.m.wdir === "VRB" || isNaN(Number(ctx.m.wdir)) ? "VRB" : String(Number(ctx.m.wdir)).padStart(3, "0");
@@ -2255,7 +2268,7 @@ function tightNotes(ctx) {
 }
 function smallNotes(ctx) {
   const why = ctx.ownWhy && ctx.m._source !== STATION ? `${shortId(STATION)} ${ctx.ownWhy.replace(/^\d{1,2}:\d{2}\s?[AP]M: /, "")}` : null;
-  return [...tightNotes(ctx), ...keyNotes(ctx)].flatMap((t) => (/^WX from /.test(t) ? (why ? [why] : []) : t === "cached wx" || t === "wt assumed" ? [] : [t]));
+  return [...tightNotes(ctx), ...keyNotes(ctx)].flatMap((t) => (/^WX from /.test(t) ? (why ? [why] : []) : t === "cached wx" || t === "wt assumed" || t === "rwy data approx" ? [] : [t]));
 }
 function keyNotes(ctx) {
   const b = ctx.ev.best, n = [];
@@ -2333,7 +2346,7 @@ function footer(w, ctx) {
   if (ctx.weightNote) notes.push(ctx.weightNote);
   notes.push(...ctx.ev.flags);
   const b = ctx.ev.best;
-  if (ctx.defaultWeight) notes.push(`weight not entered: ${ctx.weight.toLocaleString("en-US")} lb assumed`);
+  // An assumed weight is said once, in the Weight box ("Weight (asm)"; owner, 21 Dec 2026)
   if (ctx.newer) notes.unshift(`newer ${shortId(ctx.newer._source || ctx.m._source)} METAR ${clock(ctx.newer)} incomplete: ${clock(ctx.m)} used`);
   // Another airport's weather (named in the header): why this airport's own wasn't used
   if (ctx.ownWhy && ctx.m._source !== STATION) notes.unshift(`${shortId(STATION)} ${/^no /.test(ctx.ownWhy) ? `METAR: ${ctx.ownWhy}` : `METAR ${ctx.ownWhy}`}`);

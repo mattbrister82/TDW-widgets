@@ -20,7 +20,7 @@ case perf-small-klbb-kama-3200-own-no-altim: TDW Perf, small, Parameter "KLBB KA
     <spacer>
     "27%"  {boldSystemFont 14; #FBBF77; lines 1}
   <spacer 3>
-  "⚠️ LBB altimeter missing · TO 3,200 lb est. · +2 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⚠️ LBB altimeter missing · TO 3,200 lb est. · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "AMA 7:43 PM (17m) · A⁠/⁠C on · TO 50′ · × 1.25 · ice-free"  {systemFont 9; #FBBF77; lines 2}
 requests:

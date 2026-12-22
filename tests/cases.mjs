@@ -101,6 +101,8 @@ export const CASES = [
   // Owner, 21 Dec 2026: Perf shows the report's flight category (EDC was LIFR, OVC002 3 SM)
   c("TDW Perf", "large", "KLBB", { suffix: "lifr", world: { lifr: ["KLBB"] } }),
   c("TDW Perf", "small", "KLBB", { suffix: "lifr", world: { lifr: ["KLBB"] } }),
+  // A METAR over an hour old: the header's time is ⚠️ amber, as TDW Runway and TAF show it (owner, 21 Dec 2026)
+  c("TDW Perf", "large", "KAPA", { suffix: "metar-old", world: { metarOld: ["KAPA"] } }),
   // Owner, 21 Dec 2026: the small caution line repeated the grey line ("WX from AMA", the weight) and was
   // cut off; now each is said once. TDW at 3,200 lb on AMA's weather, as on the owner's iPad
   c("TDW Perf", "small", "3200", { suffix: "said-once" }),
