@@ -1547,7 +1547,10 @@ function groupWind(p) {
   const vrb = String(p.wdir ?? "").trim().toUpperCase() === "VRB";
   return { wdir: vrb ? "VRB" : p.wdir === "" ? null : p.wdir, wspd: s, wgst: g, windBad: false };
 }
-const cloudsOf = (p) => Array.isArray(p.clouds) ? p.clouds : p.clouds === null || p.clouds === undefined ? [] : [{ cover: "?", base: null }];
+// A layer's cover code in capitals, as every check compares it (review of #160: "ovc" passed the sky
+// check, which capitalised it, but not the ceiling check, which didn't, so a 300 ft overcast read VFR)
+const upCover = (c) => (c && typeof c === "object" ? { ...c, cover: String(c.cover ?? "").trim().toUpperCase() } : c);
+const cloudsOf = (p) => Array.isArray(p.clouds) ? p.clouds.map(upCover) : p.clouds === null || p.clouds === undefined ? [] : [{ cover: "?", base: null }];
 const fresh = (p) => ({
   clouds: cloudsOf(p), visib: p.visib, vertVis: p.vertVis,
   ...groupWind(p), wx: p.wxString,
@@ -1601,8 +1604,9 @@ const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCas
 // reported clear sky. An empty layer list alone means "not stated", never "clear".
 // Cloud cover codes the widget recognizes; anything else makes the sky unknown
 const COVERS = ["SKC", "CLR", "NSC", "NCD", "CAVOK", "FEW", "SCT", "BKN", "OVC", "OVX", "VV"];
-// Cloud layers as a list (anything else: none; skyKnown treats it as unknown)
-const layers = (p) => (p && Array.isArray(p.clouds) ? p.clouds : []);
+// Cloud layers as a list, cover codes in capitals (upCover, core/weather.js); anything else: none
+// (skyKnown treats it as unknown)
+const layers = (p) => (p && Array.isArray(p.clouds) ? p.clouds.map(upCover) : []);
 function skyKnown(p) {
   if (!p) return false;
   if (p.clouds !== null && p.clouds !== undefined && !Array.isArray(p.clouds)) return false;   // malformed: unknown
@@ -2237,9 +2241,21 @@ function bestCard(w, ctx, compact) {
 // (owner, 21 Dec 2026: "⚠️ WX from AMA · TO 3,200 lb est." was cut off, with AMA and the weight both
 // in the grey line too). Another airport's weather is named there in amber, so only the reason this
 // airport's own report wasn't used stays here; "cached wx" and "wt assumed" are said there too.
+// First, when the best runway is tight (a calculation at or above CAUTION_PCT): what's left on the
+// tighter of takeoff and landing, and a runway with clearly more margin (owner, 21 Dec 2026, option B:
+// 23 showed landing 100% with no sign that 10 ft were left, or that 17 was at 69%), e.g.
+// "LDG 10′ left · 17: 69%". The large widget shows both in full.
+function tightNotes(ctx) {
+  const e = ctx.ev && ctx.ev.best;
+  if (!e || !ctx.ev.anyUsable || !(e.worst >= CAUTION_PCT)) return [];
+  const ldg = e.ldg.pct >= e.to.pct;
+  const left = ldg ? leftText(e.lda, e.ldg.need) : leftText(e.to.limit === "obs" ? e.toda : e.tora, e.to.need);
+  const a = ctx.ev.margin;
+  return [left ? `${ldg ? "LDG" : "TO"} ${left}` : "", a ? `${a.id}: ${pctText(a.worst)}` : ""].filter(Boolean);
+}
 function smallNotes(ctx) {
   const why = ctx.ownWhy && ctx.m._source !== STATION ? `${shortId(STATION)} ${ctx.ownWhy.replace(/^\d{1,2}:\d{2}\s?[AP]M: /, "")}` : null;
-  return keyNotes(ctx).flatMap((t) => (/^WX from /.test(t) ? (why ? [why] : []) : t === "cached wx" || t === "wt assumed" ? [] : [t]));
+  return [...tightNotes(ctx), ...keyNotes(ctx)].flatMap((t) => (/^WX from /.test(t) ? (why ? [why] : []) : t === "cached wx" || t === "wt assumed" ? [] : [t]));
 }
 function keyNotes(ctx) {
   const b = ctx.ev.best, n = [];
@@ -2415,7 +2431,7 @@ function build(ctx) {
   }
 
   if (size === "small") {
-    const e = ctx.ev.best;
+    const e = ctx.ev.best, sn = smallNotes(ctx);   // worked out once
     header(w, ctx, size);
     w.addSpacer(4);
     txt(w, `Rwy ${rwyTagged(e)}`, 20, "heavy", COL.white);
@@ -2437,15 +2453,15 @@ function build(ctx) {
     } else if (obsWarn(e.to)) {
       w.addSpacer(3);
       txt(w, `⚠️ 50′ obstacle ${pctText(e.to.obsPct)}`, 10, "semi", COL.redT);
-    } else if (smallNotes(ctx).length) {
+    } else if (sn.length) {
       w.addSpacer(3);
-      const kn = smallNotes(ctx);
+      const kn = sn;
       txt(w, `⚠️ ${kn.slice(0, 2).join(" · ")}${kn.length > 2 ? ` · +${kn.length - 2} more` : ""}`, 10, "semi", COL.orangeT);
     }
     w.addSpacer();
     const wx = `${ctx.m._source !== STATION ? shortId(ctx.m._source) + " " : ""}${clock(ctx.m)} (${ageText(ctx.m)}) · `;
     // The weight is left out of the grey line when the caution line above already gives it
-    const shownNotes = ctx.ev.anyUsable && !obsWarn(e.to) ? smallNotes(ctx).slice(0, 2) : [];
+    const shownNotes = ctx.ev.anyUsable && !obsWarn(e.to) ? sn.slice(0, 2) : [];
     const wtSaid = shownNotes.some((t) => /\d lb est\.$/.test(t));
     // Weather source and age, then the assumptions: weight (assumed or entered), A/C, takeoff
     // basis, margin. Two lines allowed so the end is never cut off

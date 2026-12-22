@@ -26,8 +26,9 @@ const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCas
 // reported clear sky. An empty layer list alone means "not stated", never "clear".
 // Cloud cover codes the widget recognizes; anything else makes the sky unknown
 const COVERS = ["SKC", "CLR", "NSC", "NCD", "CAVOK", "FEW", "SCT", "BKN", "OVC", "OVX", "VV"];
-// Cloud layers as a list (anything else: none; skyKnown treats it as unknown)
-const layers = (p) => (p && Array.isArray(p.clouds) ? p.clouds : []);
+// Cloud layers as a list, cover codes in capitals (upCover, core/weather.js); anything else: none
+// (skyKnown treats it as unknown)
+const layers = (p) => (p && Array.isArray(p.clouds) ? p.clouds.map(upCover) : []);
 function skyKnown(p) {
   if (!p) return false;
   if (p.clouds !== null && p.clouds !== undefined && !Array.isArray(p.clouds)) return false;   // malformed: unknown

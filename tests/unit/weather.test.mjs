@@ -140,3 +140,24 @@ test("timeline: a row at each category change", () => {
   const t = taf([g({ timeTo: NOW + 3 * H }), g({ fcstChange: "FM", timeFrom: NOW + 3 * H, clouds: [L("OVC", 800)], visib: 2 })]);
   assert.deepEqual(plain(C.timeline(t, NOW, C.prevailingAt(t, NOW), 2)).map((r) => [r.t - NOW, r.cat]), [[0, "VFR"], [3 * H, "IFR"]]);
 });
+
+// Review of #160: "ovc" passed the sky check (which capitalised it) but not the ceiling check (which
+// didn't), so a 300 ft overcast with 10 SM read VFR, and an overcast of unknown height read VFR too.
+// Cover codes are now capitalised where the layers are read, for every check.
+test("cloud cover codes in any case: the same category as in capitals", () => {
+  const m = (clouds, o = {}) => ({ icaoId: "KAMA", obsTime: NOW - 600, wdir: 180, wspd: 8, visib: 10, clouds, ...o });
+  const cat = (clouds, o) => C.obsOf(m(clouds, o)).cat;
+  for (const cov of ["OVC", "ovc", "Ovc", " ovc "]) assert.equal(cat([L(cov, 300)]), "LIFR", cov);
+  assert.equal(cat([L("bkn", 800)]), "IFR");
+  assert.equal(cat([L("few", 2000), L("Bkn", 2500)]), "MVFR");
+  assert.equal(cat([L("vv", 100)]), "LIFR");
+  // Overcast with no height: the ceiling could be anywhere, never VFR (N/A)
+  for (const cov of ["OVC", "ovc"]) assert.equal(cat([L(cov, null)]), "UNK", cov);
+  assert.equal(C.skyKnown({ clouds: [L("ovc", null)] }), false);
+  // The layer text shown is capitalised too
+  assert.equal(C.obsOf(m([L("ovc", 300)])).ceil, 300);
+  // A cover code nobody knows still makes the sky unknown
+  assert.equal(cat([L("xyz", 300)]), "UNK");
+  // TAF groups: a lowercase overcast in the forecast counts as a ceiling
+  assert.equal(C.prevailingAt(taf([g({ clouds: [L("ovc", 400)] })]), NOW + 600).cat, "LIFR");
+});
