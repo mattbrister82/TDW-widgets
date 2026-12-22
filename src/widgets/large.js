@@ -265,7 +265,7 @@ function buildLarge(taf, tafStale, wx) {
   g.startPoint = new Point(0, 0);
   g.endPoint = new Point(1, 1);
   w.backgroundGradient = g;
-  w.setPadding(16, 16, 16, 16);
+  w.setPadding(16, 16, 14, 16);   // bottom 14: the bottom line as far from the edge as in Perf, NOTAM, Route
   w.url = `https://aviationweather.gov/data/taf/?ids=${(taf && taf._source) || STATION}`;
   w.refreshAfterDate = new Date(Date.now() + LARGE_REFRESH_MINUTES * 60 * 1000);
 
@@ -455,7 +455,7 @@ function buildLarge(taf, tafStale, wx) {
     const nt = txt(wl, t, 10, "", cover.length ? C.warn : C.label);
     nt.minimumScaleFactor = 0.6;
   }
-  w.addSpacer(2);
+  w.addSpacer(4);   // the same distance from the bottom edge in the four large widgets (14 pt) and 4 pt clear of the line above (owner, 21 Dec 2026)
   // Bottom line: the report's time first, then the advisory (owner, 16 Dec 2026: "in front of wind");
   // the time is left out when the runway-winds line already gives it
   // Centered, 9 pt grey, like the other large widgets' bottom lines (owner, 16 Dec 2026)

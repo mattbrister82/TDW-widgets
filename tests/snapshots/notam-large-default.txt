@@ -57,6 +57,7 @@ case notam-large-default: TDW NOTAM, large, Parameter "", at 2026-12-04T02:00:30
   <spacer>
   "+1 other NOTAM (reference)"  {systemFont 10; #94A3B8; lines 1}
   "⚠️ NOTAMs CURRENT 8:00 PM · TFRs PARTIAL (2 unread) 8:00 PM · CST"  {systemFont 10; #FBBF77; lines 2}
+  <spacer 4>
   [stack]
     <spacer>
     "Advisory only · Airport area, not a route · Full briefing required"  {systemFont 9; #94A3B8; lines 1}

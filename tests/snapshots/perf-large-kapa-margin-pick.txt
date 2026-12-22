@@ -106,6 +106,7 @@ case perf-large-kapa-margin-pick: TDW Perf, large, Parameter "KAPA", at 2026-12-
     "59%"  {semiboldSystemFont 11; #B9F5C9; lines 1}
   <spacer>
   [stack]  {layoutVertically()}
+    <spacer 4>
     [stack]
       <spacer>
       "PA 5,720′ · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}

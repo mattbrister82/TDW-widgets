@@ -120,6 +120,7 @@ case perf-large-klbb-dir3-north: TDW Perf, large, Parameter "KLBB", at 2026-12-0
     [stack]
       <spacer 6>
       "⚠️ rwy heading approx (from runway number, ±5° assumed)"  {systemFont 10; #FBBF77; lines 2}
+    <spacer 4>
     [stack]
       <spacer>
       "PA 3,114′ · Rwy data FAA 2026-11-26 · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}

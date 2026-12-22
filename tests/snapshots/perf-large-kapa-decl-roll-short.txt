@@ -104,6 +104,7 @@ case perf-large-kapa-decl-roll-short: TDW Perf, large, Parameter "KAPA", at 2026
     "85%"  {semiboldSystemFont 11; #FBBF77; lines 1}
   <spacer>
   [stack]  {layoutVertically()}
+    <spacer 4>
     [stack]
       <spacer>
       "PA 5,720′ · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
