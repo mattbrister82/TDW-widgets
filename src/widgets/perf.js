@@ -315,6 +315,14 @@ function bestCard(w, ctx, compact) {
 }
 
 // Short warnings for the small and medium widgets, most important first
+// The small widget's caution line: the key notes, less what its grey line under it already says
+// (owner, 21 Dec 2026: "⚠️ WX from AMA · TO 3,200 lb est." was cut off, with AMA and the weight both
+// in the grey line too). Another airport's weather is named there in amber, so only the reason this
+// airport's own report wasn't used stays here; "cached wx" and "wt assumed" are said there too.
+function smallNotes(ctx) {
+  const why = ctx.ownWhy && ctx.m._source !== STATION ? `${shortId(STATION)} ${ctx.ownWhy.replace(/^\d{1,2}:\d{2}\s?[AP]M: /, "")}` : null;
+  return keyNotes(ctx).flatMap((t) => (/^WX from /.test(t) ? (why ? [why] : []) : t === "cached wx" || t === "wt assumed" ? [] : [t]));
+}
 function keyNotes(ctx) {
   const b = ctx.ev.best, n = [];
   if (b && b.obsTight && !obsWarn(b.to)) n.push(`50′ TO ${pctText(b.to.obsPct)}`);   // ROLL: the 50 ft distance is tight
@@ -511,16 +519,20 @@ function build(ctx) {
     } else if (obsWarn(e.to)) {
       w.addSpacer(3);
       txt(w, `⚠️ 50′ obstacle ${pctText(e.to.obsPct)}`, 10, "semi", COL.redT);
-    } else if (keyNotes(ctx).length) {
+    } else if (smallNotes(ctx).length) {
       w.addSpacer(3);
-      const kn = keyNotes(ctx);
+      const kn = smallNotes(ctx);
       txt(w, `⚠️ ${kn.slice(0, 2).join(" · ")}${kn.length > 2 ? ` · +${kn.length - 2} more` : ""}`, 10, "semi", COL.orangeT);
     }
     w.addSpacer();
     const wx = `${ctx.m._source !== STATION ? shortId(ctx.m._source) + " " : ""}${clock(ctx.m)} (${ageText(ctx.m)}) · `;
+    // The weight is left out of the grey line when the caution line above already gives it
+    const shownNotes = ctx.ev.anyUsable && !obsWarn(e.to) ? smallNotes(ctx).slice(0, 2) : [];
+    const wtSaid = shownNotes.some((t) => /\d lb est\.$/.test(t));
     // Weather source and age, then the assumptions: weight (assumed or entered), A/C, takeoff
     // basis, margin. Two lines allowed so the end is never cut off
-    const bl = txt(w, `${ctx.stale ? "⚠️ cached · " : ""}${wx}${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " asm" : ""} · A/C ${AC_ON ? "on" : "off"} · ${ROLL_ONLY ? "ROLL" : "TO 50′"} · × ${SAFETY_FACTOR} · ice-free`, 9, "",
+    // "A⁠/⁠C" with word joiners, so the line never breaks inside it (it had wrapped as "A/" and "C on")
+    const bl = txt(w, `${ctx.stale ? "⚠️ cached · " : ""}${wx}${wtSaid ? "" : `${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " asm" : ""} · `}A\u2060/\u2060C ${AC_ON ? "on" : "off"} · ${ROLL_ONLY ? "ROLL" : "TO 50′"} · × ${SAFETY_FACTOR} · ice-free`, 9, "",
       ctx.weight > 3600 || ctx.stale || ctx.m._source !== STATION ? COL.orangeT : COL.label);
     bl.lineLimit = 2;
     return w;
