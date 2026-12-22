@@ -101,6 +101,10 @@ export const CASES = [
   // Owner, 21 Dec 2026: Perf shows the report's flight category (EDC was LIFR, OVC002 3 SM)
   c("TDW Perf", "large", "KLBB", { suffix: "lifr", world: { lifr: ["KLBB"] } }),
   c("TDW Perf", "small", "KLBB", { suffix: "lifr", world: { lifr: ["KLBB"] } }),
+  // Owner, 21 Dec 2026: the small caution line repeated the grey line ("WX from AMA", the weight) and was
+  // cut off; now each is said once. TDW at 3,200 lb on AMA's weather, as on the owner's iPad
+  c("TDW Perf", "small", "3200", { suffix: "said-once" }),
+  c("TDW Perf", "small", "KLBB KAMA 3200", { suffix: "own-no-altim", world: { noAltim: ["KLBB"] } }),
   c("TDW Perf", "medium", "KLBB KAMA", { suffix: "own-no-altim", world: { noAltim: ["KLBB"] } }),
   c("TDW Perf", "large", "", { suffix: "metar-429", world: { metarStatus: 429 } }),
   c("TDW Perf", "large", "", { suffix: "metar-500", world: { metarStatus: 500 } }),
