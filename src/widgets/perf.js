@@ -143,23 +143,18 @@ const CAT_BG = { VFR: "#22A447", MVFR: "#2F6FEB", IFR: "#E0352B", LIFR: "#C2339A
 function chips(w, ctx) {
   const row = w.addStack();
   row.spacing = 5; // five chips: flight category, weight, temp, wind, DA (pressure altitude is in the footer)
-  // Five equal boxes across the row (owner, 21 Dec 2026, option A: the Weight box had taken all the
-  // spare width). The flight category box is wider only when its ceiling and visibility need it
-  // ("OVC002 1/2SM"), and the other four share what's left. Row width: the best card's, as its bars.
+  // Equal boxes across the row (owner, 21 Dec 2026, option A: the Weight box had taken all the spare
+  // width). The flight category box fits its text ("CLR 6+SM", "OVC002 1/2SM"); the other four each
+  // hold a flexible space, so iOS shares the rest of the row equally among them and the row always
+  // reaches both edges. (#162 set fixed widths from the screen size: on the iPad the row stopped
+  // short of the edge and "Weight (asm)" was cut off; the widget's real width isn't known to the script.)
   const fx = perfWx(ctx.m);
   const catLabel = `${fx.sky} ${fx.vis.replace(" SM", "SM")}`;
-  const sw = (typeof Device !== "undefined" && Device.screenSize) ? Device.screenSize().width : 430;
-  const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
-  const rowW = Math.max(240, Math.min(336, (pad ? 400 : sw) - 64)), gaps = 4 * 5;
-  const even = (rowW - gaps) / 5;
-  const catW = Math.min(Math.max(even, catLabel.length * 6 + 12), (rowW - gaps) * 0.4);   // ~6 pt a character at 10 pt
-  const otherW = (rowW - gaps - catW) / 4;
   let n = 0;
   const chip = (label, value, color, grow = false, bg = null, labelColor = null) => {
     // Each box's text may shrink before anything is cut off: 75%, the wind's value 60% (a long wind,
     // 200@14G24 120V240, in a box a fifth of the row)
     const c = row.addStack();
-    c.size = new Size(n++ === 0 ? catW : otherW, 0);
     c.setPadding(5, 6, 5, 6);
     c.cornerRadius = 9;
     c.backgroundColor = bg || COL.card;
@@ -169,7 +164,7 @@ function chips(w, ctx) {
     l.minimumScaleFactor = 0.75;
     const v = txt(inner, value, 12, bg ? "heavy" : "semi", color || COL.white);
     v.minimumScaleFactor = label === "Wind" ? 0.6 : 0.75;
-    c.addSpacer();
+    if (n++ > 0) c.addSpacer();   // every box but the flight category's takes an equal share of the rest
   };
   // The report's flight category first, in its colour (owner, 21 Dec 2026, option A): the ceiling and
   // visibility above it. N/A (grey) when the report lacks one of them; never green then.
