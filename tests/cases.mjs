@@ -104,6 +104,10 @@ export const CASES = [
   // Owner, 21 Dec 2026: the small caution line repeated the grey line ("WX from AMA", the weight) and was
   // cut off; now each is said once. TDW at 3,200 lb on AMA's weather, as on the owner's iPad
   c("TDW Perf", "small", "3200", { suffix: "said-once" }),
+  // Review of #160: a lowercase "ovc" 300 ft with 10 SM read VFR; LIFR in every widget that uses the rules
+  c("TDW Large", "large", "KAMA", { suffix: "lower-ovc", world: { lowerOvc: ["KAMA"] } }),
+  c("TDW TAF", "small", "KAMA", { suffix: "lower-ovc", world: { lowerOvc: ["KAMA"] } }),
+  c("TDW Perf", "small", "KAMA", { suffix: "lower-ovc", world: { lowerOvc: ["KAMA"] } }),
   c("TDW Perf", "small", "KLBB KAMA 3200", { suffix: "own-no-altim", world: { noAltim: ["KLBB"] } }),
   c("TDW Perf", "medium", "KLBB KAMA", { suffix: "own-no-altim", world: { noAltim: ["KLBB"] } }),
   c("TDW Perf", "large", "", { suffix: "metar-429", world: { metarStatus: 429 } }),
@@ -178,6 +182,9 @@ export const CASES = [
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "mesonet-slow", slowHosts: { "mesonet.agron.iastate.edu": 40000 } }),
   // The Mesonet's limit (HTTP 429): said in the footer, no retry, and a refresh 5 min later doesn't ask it
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "mesonet-429", world: { mesonet429: true } }),
+  // Review of #160: a crowded layout (oxygen above 14,000 and over 30 min between 12,500 and 14,000,
+  // terrain, advisories and a provider warning together): which lines are kept and what is counted
+  c("TDW Route", "large", "TDW APA 15500 IFR", { suffix: "crowded-o2", world: { mesonet429: true } }),
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "mesonet-429-then-5min", world: { mesonet429: true }, runs: 2, gapMin: 5 }),
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "openmeteo-backoff",
     files: { "route-cache/openmeteo-limit.json": JSON.stringify({ until: Date.parse(NOW) + 40 * 60000, reason: "Hourly API request limit exceeded. Please try again in the next hour.", t: Date.parse(NOW) - 20 * 60000 }) } }),

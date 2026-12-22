@@ -928,3 +928,34 @@ test("PIREP lines: near your cruise altitude counts as near, even over the climb
   l = one({ ice: 2, ft: 24000, i: 3 });
   assert.equal(l.text, "🛩️ 1 ICE PIREP, not near your alt · MOD FL240"); assert.equal(l.sev, "info");
 });
+
+// Review of #160 (14 CFR 91.211(a)): every part of the oxygen rule that applies is said. Time above
+// 14,000 had hidden the 12,500–14,000 part, and that part's 30 minutes had counted time above 14,000.
+test("oxygen line: each part of 91.211 that applies, from the profile's own times", () => {
+  const { o2Line, o2Exposure } = loadCore(["core/airport.js", "core/age-text.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js", "widgets/route/profile.js", "widgets/route/draw.js"],
+    ["o2Line", "o2Exposure"], { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } });
+  const t0 = Date.UTC(2026, 11, 22, 4, 0), clock = (ms) => `+${Math.round((ms - t0) / 60000)}`;
+  // Minutes from departure and cabin pressure altitude: a straight-line profile through these points
+  const prof = (pts) => o2Exposure(pts.map(([m, pa]) => ({ ms: t0 + m * 60000, pa })));
+  const line = (pts) => o2Line(prof(pts), clock);
+  // 45 min between 12,500 and 14,000, and a short time above 14,000: both parts said
+  let l = line([[0, 5000], [10, 13000], [30, 13500], [32, 14400], [38, 14400], [40, 13500], [62, 13500], [70, 5000]]);
+  assert.equal(l.warn, true);
+  assert.match(l.text, /^🫁 Cabin >14,000 \+31, 8 min: crew O2 throughout · 12,500–14,000 \d+ min: crew O2 after 30 min \(91\.211\)$/);
+  assert.ok(Number(l.text.match(/12,500–14,000 (\d+) min/)[1]) > 30);
+  // The same short time above 14,000 with under 30 min in the band: only the 14,000 part (was the same)
+  l = line([[0, 5000], [10, 13000], [12, 14400], [18, 14400], [20, 13000], [30, 5000]]);
+  assert.equal(l.text, "🫁 Cabin >14,000 +11, 8 min: crew O2 throughout (91.211)");
+  // 25 min in the band plus 20 min above 14,000: 45 min above 12,500, but the band is under 30 (it
+  // had counted 45 against the 30)
+  l = line([[0, 12600], [12.5, 12600], [13, 14200], [33, 14200], [33.5, 12600], [46, 12600], [47, 5000]]);
+  assert.doesNotMatch(l.text, /after 30 min/);
+  // Band only, over 30 min: as before
+  assert.equal(line([[0, 5000], [10, 13000], [50, 13000], [60, 5000]]).text, "🫁 Cabin >12,500 +9, 42 min: crew O2 after 30 min (91.211)");
+  // Above 15,000: the occupants' part too
+  assert.match(line([[0, 5000], [10, 15500], [20, 15500], [30, 5000]]).text, /crew O2 throughout · >15,000: O2 for each occupant \(91\.211\)$/);
+  // Band only, under 30 min: a plain note, lower priority
+  l = line([[0, 5000], [10, 13000], [20, 13000], [30, 5000]]);
+  assert.equal(l.warn, false); assert.equal(l.pri, 30);
+  assert.equal(line([[0, 5000], [30, 12000], [60, 5000]]), null);
+});

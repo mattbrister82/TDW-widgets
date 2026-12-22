@@ -396,6 +396,23 @@ function rowsFor2(shownItems, free) {
   return shownItems.map((x) => (x.hz && x.len > ROUTE_ROW_CHARS && spare > 0 ? (spare--, 2) : 1));
 }
 
+// The oxygen line (14 CFR 91.211(a), by cabin pressure altitude), or null. The rule's three parts:
+// (1) above 12,500 up to and including 14,000: the crew uses oxygen for the part of the flight at
+//     those altitudes of more than 30 minutes; (2) above 14,000: the crew uses it the entire time;
+// (3) above 15,000: each occupant is provided with it. Each part that applies is said (review of
+// #160: time above 14,000 had hidden part 1, and part 1's 30 minutes had counted the time above 14,000
+// too). ox: o2Exposure(); clock(ms): a time as text.
+function o2Line(ox, clock) {
+  if (!ox || !(ox.a125.min > 0)) return null;
+  const band = Math.max(0, ox.a125.min - ox.a14.min);              // 12,500 to 14,000 only
+  const parts = [];
+  if (ox.a14.min > 0) parts.push(`>14,000 ${clock(ox.a14.first)}, ${Math.ceil(ox.a14.min)} min: crew O2 throughout`);
+  if (band > 30) parts.push(`${ox.a14.min > 0 ? "12,500–14,000" : `>12,500 ${clock(ox.a125.first)},`} ${Math.ceil(band)} min: crew O2 after 30 min`);
+  if (ox.a15.min > 0) parts.push(">15,000: O2 for each occupant");
+  if (parts.length) return { pri: 84, warn: true, text: `🫁 Cabin ${parts.join(" · ")} (91.211)` };
+  return { pri: 30, warn: false, text: `🫁 Cabin >12,500 ${Math.floor(band)} min (crew O2 after 30 min, 91.211)` };
+}
+
 function buildRoute(ctx) {
   const w = new ListWidget();
   const g = new LinearGradient(); g.colors = [R.bg1, R.bg2]; g.locations = [0, 1];
@@ -471,13 +488,8 @@ function buildRoute(ctx) {
   // Oxygen (14 CFR 91.211), by cabin pressure altitude (= pressure altitude here: unpressurized).
   // Crew must USE oxygen; above 15,000 each occupant must be PROVIDED with it. Minutes compared
   // unrounded; shown rounded up when over 30.
-  const ox = ctx.o2;
-  if (ox && ox.a125.min > 0) {
-    const t = (ms) => clockText(ms);
-    if (ox.a14.min > 0) add(84, () => rtxt(w, `🫁 Cabin >14,000 ${t(ox.a14.first)}, ${Math.ceil(ox.a14.min)} min: crew O2 throughout${ox.a15.min > 0 ? "; >15,000 O2 for each occupant" : ""} (91.211)`, 10, "semi", R.warn));
-    else if (ox.a125.min > 30) add(84, () => rtxt(w, `🫁 Cabin >12,500 ${t(ox.a125.first)}, ${Math.ceil(ox.a125.min)} min: crew O2 after 30 min (91.211)`, 10, "semi", R.warn));
-    else add(30, () => rtxt(w, `🫁 Cabin >12,500 ${Math.floor(ox.a125.min)} min (crew O2 after 30 min, 91.211)`, 10, "semi", R.text));
-  }
+  const ol = o2Line(ctx.o2, clockText);
+  if (ol) add(ol.pri, () => rtxt(w, ol.text, 10, "semi", ol.warn ? R.warn : R.text, 2));
   // Best altitude from the model's winds
   // Wind-only time comparison (not a recommendation); what the faster altitude passes through
   const b = ctx.best;

@@ -24,10 +24,10 @@
 // weather, terrain or the cruising-altitude rules for each leg.
 // ADVISORY ONLY: not a briefing. Get a full weather briefing before flight.
 
-// Route never uses a backup station or the one-airport label (it has its own airports along the
-// route), and nothing left in it reads them (review of #155): the two declarations are taken out
-// here. The build stops if either text is no longer found exactly once.
-//@include {"file": "core/airport.js", "replace": [["// Backups are kept separately for the METAR and the TAF: the nearest airport with\n// a current METAR isn't always the nearest one with a TAF. A second code in\n// Parameter is used for both.\n// A second code is always used, Tradewind included (\"TDW LBB\" = LBB as backup).\nlet BACKUP_STATION = PARAM_CODES[1] || (CUSTOM ? null : TDW.backup);   // METAR backup\n", ""], ["let LABEL = shortId(STATION);\n", ""]]}
+// Route never uses a backup station, the one-airport label or the one-airport station code (it has
+// its own airports along the route), and nothing left in it reads them (reviews of #155 and #160):
+// those declarations are taken out here. The build stops if any text is no longer found exactly once.
+//@include {"file": "core/airport.js", "replace": [["// These can change at run time when NEAREST is used (see resolveNearest).\nlet CUSTOM = PARAM_CODES.length > 0 && PARAM_CODES[0] !== TDW.station;\nlet STATION = CUSTOM ? PARAM_CODES[0] : TDW.station;\n", ""], ["// Backups are kept separately for the METAR and the TAF: the nearest airport with\n// a current METAR isn't always the nearest one with a TAF. A second code in\n// Parameter is used for both.\n// A second code is always used, Tradewind included (\"TDW LBB\" = LBB as backup).\nlet BACKUP_STATION = PARAM_CODES[1] || (CUSTOM ? null : TDW.backup);   // METAR backup\n", ""], ["let LABEL = shortId(STATION);\n", ""]]}
 
 // ---------- Colors ----------
 //@include {"file": "core/taf-colors.js"}
