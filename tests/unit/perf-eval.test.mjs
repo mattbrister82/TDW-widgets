@@ -258,3 +258,22 @@ test("barWidth: the best card fits inside the widget's margins on every iPhone s
   assert.equal(P.barWidth(1024, true, false), 316);
   assert.equal(P.barWidth(1024, true, true), 250);
 });
+
+// Owner, 23 Dec 2026 (AMA: Perf took 04 for margin, TDW Large 31 for 3 kt more headwind, plenty of room on
+// both): the end most into the wind, unless it is tight
+test("the runway most into the wind is picked unless it is tight; then the one with more margin", () => {
+  const P = load("");
+  const end = (id, hw, xw, worst, o = {}) => ({ id, paved: true, w: { tw: 0, hw }, sus: { hw, xw }, fits: true, xwOk: true, twOk: true, wetRef: false,
+    noData: false, invalid: false, obsTight: false, worst, ...o });
+  const pick = (ends, comp = (e) => e.sus) => { const a = P.rankEnds(ends, false, comp).best.id; assert.equal(P.rankEnds([...ends].reverse(), false, comp).best.id, a, "any order"); return a; };
+  assert.equal(pick([end("31", 9, 2, 40), end("04", 6, 6, 24)]), "31");
+  assert.equal(pick([end("31", 9, 2, 69.9), end("04", 6, 6, 24)]), "31");
+  assert.equal(pick([end("31", 9, 2, 70), end("04", 6, 6, 24)]), "04", "tight: more margin");
+  assert.equal(pick([end("31", 9, 2, 60, { obsTight: true }), end("04", 6, 6, 24)]), "04", "ROLL: the 50 ft takeoff tight");
+  assert.equal(pick([end("31", 9, 2, 40, { fits: false }), end("04", 6, 6, 24)]), "04", "not usable: never picked");
+  assert.equal(pick([end("17L", 9, 2, 60), end("17R", 9, 2, 40)]), "17R", "equal wind: more margin");
+  assert.equal(pick([end("31", 9, 2, 40), end("04", 9, 6, 24)]), "31", "equal headwind: less crosswind");
+  // The sustained wind favors 31, but gusts or a variable direction leave it well behind: not picked
+  assert.equal(pick([end("31", 1, 2, 40, { sus: { hw: 9, xw: 2 } }), end("04", 6, 6, 24)]), "04");
+  assert.equal(pick([end("31", 0, 0, 40), end("04", 0, 0, 24)], null), "04", "calm or variable wind: more margin");
+});

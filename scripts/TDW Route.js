@@ -1144,7 +1144,7 @@ const MAX_ROUTE_NM = 1200;       // longer routes aren't drawn
 const MAX_AHEAD_H = 36;          // a departure further ahead than this isn't forecast here
 const ROUTE_REFRESH_MINUTES = 30;
 const ROUTE_ROW_CHARS = 56;      // about what fits one row at full size on a phone (10 pt semibold): a longer hazard line may wrap when rows are free
-const ROUTE_FOOT_CHARS = 60;     // the same for the 9 pt lines above the advisory (source problems): longer takes two rows
+const ROUTE_FOOT_CHARS = 66;     // the same for the 9 pt lines above the advisory (source problems): longer takes two rows (60 until 23 Dec 2026: a 61-character line fit one on the iPhone)
 const ROUTE_ROWS = 8;            // text rows under the chart on a phone (the "Not checked" line takes 2)
 const ROUTE_CACHE_HOURS = 3;     // saved data used when a download fails (marked cached)
 // Model icing estimate: cloud cover at least this much, temperature in this range (°C). This is a
@@ -3397,12 +3397,19 @@ function sourceNote(sources, ages = {}, why = {}) {
   const onlyC = cached.filter((n) => !both.includes(n));
   // Each source that didn't load, with why when known: "model (timed out)"
   const whyOf = (n) => [...new Set(src.filter(([k, v]) => v === "failed" && (NAMES[k.replace(/-.*$/, "")] || k) === n).map(([k]) => why[k]).filter(Boolean))].join(", ");
-  const onlyF = failed.filter((n) => !both.includes(n)).map((n) => (whyOf(n) ? `${n} (${whyOf(n)})` : n));
+  // "part of the strip" beside METAR and TAF, the sources it is about (it had come after the last source
+  // listed: "METAR (timed out), PIREP (part of the strip)"); said once when both failed the same way
+  const failedOnly = failed.filter((n) => !both.includes(n)), strip = failedOnly.filter((n) => n === "TAF" || n === "METAR");
+  const oneStrip = strip.length > 1 && strip.every((n) => whyOf(n) === whyOf(strip[0]));
+  const onlyF = failedOnly.filter((n) => !(oneStrip && n === strip[1])).map((n) => {
+    const notes = [whyOf(n), strip.includes(n) ? "part of the strip" : ""].filter(Boolean).join(", ");
+    return `${oneStrip && n === strip[0] ? strip.join(", ") : n}${notes ? ` (${notes})` : ""}`;
+  });
   const oldest = Math.max(0, ...src.filter(([, v]) => v === "cached").map(([k]) => Number(ages[k]) || 0));
   const ageTxt = oldest >= 3600000 ? ` (up to ${Math.round(oldest / 3600000)} h old)` : oldest >= 60000 ? ` (up to ${Math.round(oldest / 60000)} min old)` : "";
   return src.length ? `⚠️ ${[onlyC.length ? `saved copy${ageTxt}: ${onlyC.join(", ")}` : "",
     both.length ? `${both.join(", ")}: part saved copy, part didn't load` : "",
-    onlyF.length ? `didn't load: ${onlyF.join(", ")}` : "", time.length ? `out of time: ${time.join(", ")}` : ""].filter(Boolean).join(" · ")}${time.length || failed.some((n) => n === "TAF" || n === "METAR") ? " (part of the strip)" : ""}. ` : "";
+    onlyF.length ? `didn't load: ${onlyF.join(", ")}` : "", time.length ? `out of time: ${time.join(", ")} (part of the strip)` : ""].filter(Boolean).join(" · ")}. ` : "";
 }
 
 // ---------- Run ----------
@@ -3619,13 +3626,20 @@ try {
   // highest sample (as true altitude: colder than standard counted, from the model temperature
   // there) until past it, then descends up to DESCENT_MAX_FPM; not within END_ZONE_NM of the
   // destination (the approach), and none where the terrain is unknown
-  const stationFt0 = Math.min(e0, e1);
+  // The altimeter station's elevation the cold correction measures from. Within END_ZONE_NM of an
+  // airport: that airport's (its setting is right on the ground there; measured from the lower of the
+  // two, a cold TDW -> TUL climb read "100 ft BELOW sampled terrain" on the runway; owner's iPhone,
+  // 23 Dec 2026). Between them, or within it of both: the lower of the two (the larger correction).
+  const stationAt = (sv) => {
+    const nearA = sv < END_ZONE_NM, nearB = D - sv < END_ZONE_NM;
+    return nearA && !nearB ? e0 : nearB && !nearA ? e1 : Math.min(e0, e1);
+  };
   floor = fine.map((p, i) => {
     const gm = corridorMax(i);
     if (gm === null || D - p.s < END_ZONE_NM) return null;
     const want = gm + DESCENT_CLEAR_FT, e = env(p.s, P.depMs, want), oat = e ? e.oat : null;
     let ind = want;
-    for (let k = 0; k < 3; k++) ind += want - coldTrueAltFt(ind, stationFt0, oat, ind + paOff);
+    for (let k = 0; k < 3; k++) ind += want - coldTrueAltFt(ind, stationAt(p.s), oat, ind + paOff);
     return { s: p.s, ft: Math.ceil(ind) };
   }).filter(Boolean);
   prof = fly(topInd(), env);
@@ -3750,7 +3764,6 @@ try {
   // or destination (never a waypoint), terrain no more than 300 ft above that field is left out
   // (the field itself and its surroundings, where the climb starts and the descent ends); a profile
   // more than 100 ft below the terrain (the elevation model's noise) is never left out.
-  const stationFt = Math.min(e0, e1);
   const endExempt = (sv, ground, c) => {
     const f = sv < 3 ? e0 : D - sv < 3 ? e1 : null;
     return f !== null && ground <= f + 300 && c >= -100;
@@ -3761,7 +3774,7 @@ try {
   const terrClose = (q, alt, oat, pa, phase) => {
     const gnd = D - q.s < END_ZONE_NM || q.s < END_ZONE_NM ? q.ground : q.groundMax;
     if (gnd === null || gnd === undefined) return null;
-    const c = coldTrueAltFt(alt, stationFt, oat, pa) - gnd;
+    const c = coldTrueAltFt(alt, stationAt(q.s), oat, pa) - gnd;
     return c < (phase === "cruise" ? 1000 : 500) && !endExempt(q.s, gnd, c) ? c : null;
   };
   // Oxygen (14 CFR 91.211) by CABIN pressure altitude: unpressurized, so the outside pressure

@@ -10,7 +10,7 @@ case route-large-tdw-apa-10500: TDW Route, large, Parameter "TDW APA 10500", at 
   <spacer 3>
   "10,500: HW 19 kt avg · OAT -16/-10°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
-  "⛰️ Est. profile 2,900 ft BELOW sampled terrain near APA (±2 nm, no obstacles)"  {semiboldSystemFont 11; #FBBF77; lines 1}
+  "⛰️ Est. profile 2,700 ft BELOW sampled terrain near APA (±2 nm, no obstacles)"  {semiboldSystemFont 11; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 112 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🛩️ 1 TURB PIREP, not near your alt · LGT-MOD FL190"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "🧊 Model icing est. 134 nm on path (not CIP/FIP) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}

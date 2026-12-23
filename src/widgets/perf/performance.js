@@ -154,17 +154,29 @@ function landing(pa, t, end, w, table) {
 // reference. With none usable, the fallback shown (red, "no runway") is the best-aligned end that
 // has valid numbers: an end with no AFM data or an invalid calculation is never ranked or shown as best.
 // Ranked by the selected landing flap setting (ldg), through fits and worst.
-function rankEnds(ends, outside) {
+// comp(e): the sustained wind on an end, { hw, xw }; null when calm or variable (no end is into the wind)
+function rankEnds(ends, outside, comp = null) {
   const anyPaved = ends.some((e) => e.paved);
   const withData = ends.filter((e) => !e.noData);  // dirt/gravel: never picked, never shown with numbers
   const pickable = AVOID_UNPAVED && anyPaved ? ends.filter((e) => e.paved) : withData;
   const usable = outside ? [] : pickable.filter((e) => e.fits && e.xwOk && e.twOk && !e.wetRef);
   const pool = usable.length ? usable : pickable.filter((e) => !e.noData && !e.invalid && Number.isFinite(e.worst));
   const score = (e) => (e.w.tw > 0 ? -e.w.tw * 3 : e.w.hw);
-  // Among the ends within 3 kt of the best wind score, the one with the most margin
-  // (a fixed rule, the same whatever order the runways come in)
   const top = pool.length ? Math.max(...pool.map(score)) : 0;
-  const best = pool.filter((e) => score(e) >= top - 3).sort((a, b) => a.worst - b.worst || score(b) - score(a))[0] || null;
+  const near = pool.filter((e) => score(e) >= top - 3);
+  // Of the ends within 3 kt of the best wind score: the one most into the wind (as TDW Runway and TDW
+  // Large pick it; as good within half a knot: the one with more margin), unless it is tight. Then,
+  // or with no wind to choose by, the one with the most margin (owner, 23 Dec 2026: it had always
+  // been margin, so Perf took 04 at AMA with 31 more into the wind and plenty of room on both).
+  // A fixed rule, the same whatever order the runways come in.
+  const byMargin = (a, b) => a.worst - b.worst || score(b) - score(a);
+  let best = [...near].sort(byMargin)[0] || null;
+  if (comp && usable.length) {
+    const c = near.map((e) => ({ e, ...comp(e) })), hw = Math.max(...c.map((x) => x.hw));
+    const lead = c.filter((x) => hw - x.hw < 0.5), xw = Math.min(...lead.map((x) => x.xw));
+    const into = lead.filter((x) => x.xw - xw < 0.5).map((x) => x.e).sort(byMargin)[0];
+    if (into && into.worst < CAUTION_PCT && !into.obsTight) best = into;
+  }
   return { anyPaved, pickable, usable, best, score };
 }
 
@@ -199,10 +211,16 @@ function evaluate(m, elevFt, magVar, weight) {
       creditCapped: !!(to.capped || ldg.capped) };
   });
   // Best for wind: usable ends (fit + within crosswind limit), most headwind,
-  // least tailwind; ties within 3 kt go to more margin.
+  // least tailwind; when that one is tight, another within 3 kt with more margin (rankEnds).
   // Grass/dirt/gravel ends are never picked while a paved runway exists (AVOID_UNPAVED);
   // they still appear under "Other ends" with their numbers.
-  const { anyPaved, pickable, usable, best } = rankEnds(ends, outside);
+  // The sustained wind on each end, unrounded, as TDW Runway ranks them; null when calm or variable
+  const spd = Number(m.wspd) || 0, dirNum = Number(m.wdir);
+  const comp = spd > 0 && m.wdir !== "VRB" && !isNaN(dirNum) ? (e) => {
+    const a = (((((dirNum - magVar - e.hdg) % 360) + 540) % 360) - 180) * Math.PI / 180;
+    return { hw: spd * Math.cos(a), xw: Math.abs(spd * Math.sin(a)) };
+  } : null;
+  const { anyPaved, pickable, usable, best } = rankEnds(ends, outside, comp);
   // More margin: a usable end clearly better than the best one, when that one is tight
   let margin = null;
   if (best && best.worst >= CAUTION_PCT) {
@@ -212,12 +230,7 @@ function evaluate(m, elevFt, magVar, weight) {
   // What TDW Runway picks (most sustained headwind, then least crosswind, by
   // whole knots), and if it's a different runway, why this widget didn't.
   let differs = null;
-  const spd = Number(m.wspd) || 0, dirNum = Number(m.wdir);
-  if (best && spd > 0 && m.wdir !== "VRB" && !isNaN(dirNum)) {
-    const comp = (e) => {
-      const a = (((((dirNum - magVar - e.hdg) % 360) + 540) % 360) - 180) * Math.PI / 180;
-      return { hw: spd * Math.cos(a), xw: Math.abs(spd * Math.sin(a)) };    // unrounded, as TDW Runway ranks
-    };
+  if (best && comp) {
     const pick = pickable.filter((e) => !e.invalid && !e.noData).map((e) => ({ e, c: comp(e) }))
       .sort((a, b) => b.c.hw - a.c.hw || a.c.xw - b.c.xw)[0];
     const w = pick ? pick.e : best;

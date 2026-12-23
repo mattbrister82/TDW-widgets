@@ -259,11 +259,13 @@ function bestCard(w, ctx, compact) {
   const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
   const width = barWidth(sw, pad, compact);
   const cap = capOf(e) || !ctx.ev.anyUsable; // a non-qualifying runway's numbers are never green
-  const line = (icon, name, r, len, detail, left = "") => {
+  // alt: the other landing flap setting's result, beside this one's
+  const line = (icon, name, r, len, detail, left = "", alt = null) => {
     const l = card.addStack();
     l.centerAlignContent();
     txt(l, `${icon} ${name}`, 11, "semi", COL.white);
     l.addSpacer();
+    if (alt) txt(l, `${alt.name} ${pctText(alt.pct)}   `, 11, "", alt.pct <= 100 ? COL.label : COL.redT);   // grey; red when it doesn't fit or isn't known
     txt(l, pctText(r.pct), 12, "bold", pctColor(r.pct, cap));
     card.addSpacer(2);
     {
@@ -285,15 +287,14 @@ function bestCard(w, ctx, compact) {
       `Roll ${ft(to.roll)} ${sf} = ${ft(to.rollNeed)}`, leftText(e.tora, to.rollNeed));
     line("🛫", "Takeoff · over 50′", { roll: to.roll, total: to.total, need: to.obsNeed, pct: to.obsPct, basis: "obs" }, e.tora,
       `Over 50′ ${ft(to.total)} ${sf} = ${ft(to.obsNeed)}`, leftText(e.tora, to.obsNeed));
-    line("🛬", `Landing · over 50′ · flaps ${LDG_FLAPS}%`, e.ldg, e.lda, `Roll ${ft(e.ldg.roll)} · 50′ ${ft(e.ldg.total)} ${sf} = ${ft(e.ldg.need)}`, leftText(e.lda, e.ldg.need));
-    txt(card, "Bar: solid = ground roll · mid = to 50′ · faint = ×" + SAFETY_FACTOR + " margin · empty = runway left", 9, "", COL.label);
-    card.addSpacer(2);
+    // The other flap setting's result on the landing line, and no bar legend (owner, 23 Dec 2026: with two
+    // alerts the widget was too tall for the iPhone, and iOS shrank this card's text)
+    line("🛬", `Landing · 50′ · flaps ${LDG_FLAPS}%`, e.ldg, e.lda, `Roll ${ft(e.ldg.roll)} · 50′ ${ft(e.ldg.total)} ${sf} = ${ft(e.ldg.need)}`, leftText(e.lda, e.ldg.need),
+      { name: `F${LDG_FLAPS === 50 ? 100 : 50}`, pct: e.ldgAlt.pct });
     if (rollFitsObsNot) {
       txt(card, "Ground roll fits, but the factored 50′ takeoff distance exceeds the runway.", 10, "semi", COL.redT);
     } else if (e.obsNote) {
       txt(card, `⚠️ ${e.obsNote}`, 10, "", COL.orangeT);
-    } else {
-      txt(card, `Landing flaps ${LDG_FLAPS === 50 ? 100 : 50}%: ${pctText(e.ldgAlt.pct)}`, 10, "", COL.text);   // a result, not a legend: as bright as the distance lines (owner, 19 Dec 2026)
     }
     return;
   }

@@ -11,7 +11,7 @@ case route-large-tdw-apa-15500-ifr-crowded-o2: TDW Route, large, Parameter "TDW 
   "15,500: HW 24 kt avg · OAT -25/-21°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "🫁 Cabin >14,000 8:12 PM, 99 min: crew O2 throughout · >15,000: O2 for each occupant (91.211)"  {semiboldSystemFont 10; #FBBF77; lines 2}
-  "⛰️ Est. profile 2,900 ft BELOW sampled terrain near APA (±2 nm, no obstacles) · +4 more"  {semiboldSystemFont 11; #FBBF77; lines 1}
+  "⛰️ Est. profile 2,700 ft BELOW sampled terrain near APA (±2 nm, no obstacles) · +4 more"  {semiboldSystemFont 11; #FBBF77; lines 1}
   "⚠️ Not checked: CWAs: only those in effect now · terrain ±2 nm: 100 samples unknown · 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer>
   "⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after 8:15 PM. ⚠️ didn't load: LAMP (HTTP 429), GFS MOS."  {semiboldSystemFont 9; #FBBF77; lines 2}

@@ -71,8 +71,9 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
       "2,962′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 4>
     [stack]  {centerAlignContent()}
-      "🛬 Landing · over 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      "🛬 Landing · 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
+      "F50 75%   "  {systemFont 11; #94A3B8; lines 1}
       "69%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 316x10}
@@ -86,8 +87,6 @@ case perf-large-f21-3200: TDW Perf, large, Parameter "F21 3200", at 2026-12-04T0
       <spacer>
       "1,481′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 4>
-    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left"  {systemFont 9; #94A3B8; lines 1}
-    <spacer 2>
     "⚠️ 25 ft trees off departure end"  {systemFont 10; #FBBF77; lines 1}
   <spacer 7>
   [stack]

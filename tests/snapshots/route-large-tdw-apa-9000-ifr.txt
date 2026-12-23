@@ -11,7 +11,7 @@ case route-large-tdw-apa-9000-ifr: TDW Route, large, Parameter "TDW APA 9000 IFR
   "9,000: HW 18 kt avg · OAT -15/-7°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "⚠️ IFR alt (91.179, uncontrolled airspace): westbound (323° mag) → even thousands: 8,000 or 10,000"  {semiboldSystemFont 10; #FBBF77; lines 2}
-  "⛰️ Est. profile 2,900 ft BELOW sampled terrain near APA (±2 nm, no obstacles)"  {semiboldSystemFont 11; #FBBF77; lines 1}
+  "⛰️ Est. profile 2,700 ft BELOW sampled terrain near APA (±2 nm, no obstacles)"  {semiboldSystemFont 11; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 112 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 Model icing est. 129 nm on path (not CIP/FIP) · +2 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚠️ Not checked: CWAs: only those in effect now · terrain ±2 nm: 100 samples unknown · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
