@@ -113,6 +113,21 @@ function perfWx(m) {
   const vis = v === null ? "vis ?" : v > 6 || (q === ">" && v >= 6) ? "6+ SM" : `${q === "<" ? "<" : ""}${frac(q ? Math.round(v * 10000) / 10000 : v)} SM`;
   return { cat, sky, vis };
 }
+// Precipitation at the station in a report's weather ("-SN BR" -> ["SN"], "FZRA" -> ["FZRA"]); not
+// weather only in the vicinity (VCSH, VCTS), nor fog or mist. [] when none is reported.
+function precipIn(m) {
+  const out = [];
+  for (const t of String((m && m.wxString) || "").toUpperCase().split(/\s+/)) {
+    const g = t.replace(/^[+-]/, "");
+    if (/^VC/.test(g)) continue;
+    for (const c of g.match(/.{2}/g) || []) {
+      if (!["RA", "DZ", "SN", "SG", "PL", "GR", "GS", "UP"].includes(c)) continue;
+      const code = `${/^FZ/.test(g) ? "FZ" : ""}${c}`;
+      if (!out.includes(code)) out.push(code);
+    }
+  }
+  return out;
+}
 // Report age at this refresh, e.g. "12m", "1h 5m" (iOS decides when the widget refreshes)
 function ageText(m) {
   const a = Math.max(0, Math.round(reportAgeMin(m)));

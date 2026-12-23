@@ -136,6 +136,10 @@ export const CASES = [
   // it; the caution line says what's left and that 13 has more margin (owner, 21 Dec 2026, option B)
   c("TDW Perf", "small", "KAPA", { suffix: "tight-margin", world: { wind: { dir: 200, spd: 10, gst: 0 } },
     knownPatch: `KNOWN_AIRPORTS.KAPA = { ...KNOWN_AIRPORTS.KAPA, runways: [{ ids: ["02", "20"], hdg: [12, 192], len: 3400, lda: [3400, 3400], elev: [5850, 5850], paved: true }, { ids: ["13", "31"], hdg: [130, 310], len: 4800, lda: [4800, 4800], elev: [5850, 5850], paved: true }] };` }),
+  // Snow and below 0 °C (as AMA, 22 Dec 2026): dry-runway note on every size; nothing about the 0 °C column.
+  // Small with a tight runway: the dry-runway note comes before the tight notes
+  ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA", { suffix: "snow", world: { temp: -2, wx: { KAPA: "-SN BR" } } })),
+  c("TDW Perf", "small", "KAPA", { suffix: "tight-rain", world: { wx: { KAPA: "RA" } }, knownPatch: kapaDecl("[3400, 3400]", "[3400, 3400]") }),
   // Declared distances (test runway): ground roll over TORA with a long TODA, on every size and in ROLL mode
   ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA", { suffix: "decl-roll-short", knownPatch: kapaDecl("[2200, 2200]", "[9000, 9000]") })),
   c("TDW Perf", "large", "KAPA ROLL", { suffix: "decl-roll-short", knownPatch: kapaDecl("[2200, 2200]", "[9000, 9000]") }),

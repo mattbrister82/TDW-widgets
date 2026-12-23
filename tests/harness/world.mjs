@@ -151,7 +151,9 @@ export function makeWorld(nowMs, o = {}) {
       const lifr = (m) => lifr0((o.lowerOvc || []).includes(m.icaoId) ? { ...m, clouds: [{ cover: "ovc", base: 300 }], visib: 10, fltCat: null } : m);
       // opts.metarOld: [ids]: that station's report is 75 min old (over the hour the widgets flag)
       const old0 = (m) => ((o.metarOld || []).includes(m.icaoId) ? { ...m, obsTime: NOW - 75 * 60, reportTime: iso(NOW - 75 * 60) } : m);
-      const noDir = (m) => old0(lifr(noDir0((o.noAltim || []).includes(m.icaoId) ? { ...m, altim: null } : m)));
+      // opts.wx: { id: "-SN BR" }: that station reports this weather
+      const wx0 = (m) => ((o.wx || {})[m.icaoId] ? { ...m, wxString: o.wx[m.icaoId] } : m);
+      const noDir = (m) => wx0(old0(lifr(noDir0((o.noAltim || []).includes(m.icaoId) ? { ...m, altim: null } : m))));
       if (p.endsWith("/metar")) return listOr204(pick(metar).map(noDir).flatMap((m) => (o.newerIncomplete
         ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));
       if (p.endsWith("/taf")) return listOr204(pick(taf, [...NO_TAF, ...(o.noTaf || [])]));

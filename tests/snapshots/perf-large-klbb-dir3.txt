@@ -6,30 +6,30 @@ case perf-large-klbb-dir3: TDW Perf, large, Parameter "KLBB", at 2026-12-04T02:0
     "METAR 7:43 PM (17m) · CST"  {systemFont 10; #FFFFFF@0.82; lines 1}
   <spacer 8>
   [stack]
-    [stack]  {bg #22A447; setPadding(5,6,5,6)}
+    [stack]  {bg #22A447; size 0x38; centerAlignContent() setPadding(4,6,4,6)}
       [stack]  {layoutVertically()}
         "FEW060 6+SM"  {systemFont 10; #FFFFFF@0.85; lines 1}
         "VFR"  {heavySystemFont 12; #FFFFFF; lines 1}
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
+    <spacer>
+    [stack]  {bg #FFFFFF@0.08; size 0x38; centerAlignContent() setPadding(4,6,4,6)}
       [stack]  {layoutVertically()}
-        "Weight (asm)"  {systemFont 10; #94A3B8; lines 1}
+        "Wt (asm)"  {systemFont 10; #94A3B8; lines 1}
         "3,600 lb"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-      <spacer>
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
+    <spacer>
+    [stack]  {bg #FFFFFF@0.08; size 0x38; centerAlignContent() setPadding(4,6,4,6)}
       [stack]  {layoutVertically()}
         "Temp"  {systemFont 10; #94A3B8; lines 1}
         "4°C"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-      <spacer>
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
+    <spacer>
+    [stack]  {bg #FFFFFF@0.08; size 0x38; centerAlignContent() setPadding(4,6,4,6)}
       [stack]  {layoutVertically()}
         "Wind"  {systemFont 10; #94A3B8; lines 1}
         "200@14G24"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-      <spacer>
-    [stack]  {bg #FFFFFF@0.08; setPadding(5,6,5,6)}
+    <spacer>
+    [stack]  {bg #FFFFFF@0.08; size 0x38; centerAlignContent() setPadding(4,6,4,6)}
       [stack]  {layoutVertically()}
         "DA"  {systemFont 10; #94A3B8; lines 1}
         "2,600′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
-      <spacer>
   <spacer 8>
   [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}

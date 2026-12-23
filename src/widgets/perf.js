@@ -142,20 +142,22 @@ function header(w, ctx, size) {
 const CAT_BG = { VFR: "#22A447", MVFR: "#2F6FEB", IFR: "#E0352B", LIFR: "#C2339A", UNK: "#475569" };
 function chips(w, ctx) {
   const row = w.addStack();
-  row.spacing = 5; // five chips: flight category, weight, temp, wind, DA (pressure altitude is in the footer)
-  // Equal boxes across the row (owner, 21 Dec 2026, option A: the Weight box had taken all the spare
-  // width). The flight category box fits its text ("CLR 6+SM", "OVC002 1/2SM"); the other four each
-  // hold a flexible space, so iOS shares the rest of the row equally among them and the row always
-  // reaches both edges. (#162 set fixed widths from the screen size: on the iPad the row stopped
-  // short of the edge and "Weight (asm)" was cut off; the widget's real width isn't known to the script.)
+  // Five chips: flight category, weight, temp, wind, DA (pressure altitude is in the footer). Each fits
+  // its text and all are CHIP_H tall, with flexible spaces between them, so the row reaches both edges
+  // (owner, 22 Dec 2026, option A). Equal widths (#162 to #164) were too narrow for "Weight (asm)" and
+  // a gusty wind: iOS shrank or cut the text, and the boxes then differed in height too.
+  const CHIP_H = 38;
   const fx = perfWx(ctx.m);
   const catLabel = `${fx.sky} ${fx.vis.replace(" SM", "SM")}`;
   let n = 0;
-  const chip = (label, value, color, grow = false, bg = null, labelColor = null) => {
-    // Each box's text may shrink before anything is cut off: 75%, the wind's value 60% (a long wind,
-    // 200@14G24 120V240, in a box a fifth of the row)
+  const chip = (label, value, color, bg = null, labelColor = null) => {
+    if (n++ > 0) row.addSpacer();
+    // On a narrow phone, or with a long wind (200@14G24 120V240), text may shrink before anything is
+    // cut off: 75%, the wind's value 60%; the box keeps its height
     const c = row.addStack();
-    c.setPadding(5, 6, 5, 6);
+    c.size = new Size(0, CHIP_H);   // 0: as wide as its text
+    c.centerAlignContent();
+    c.setPadding(4, 6, 4, 6);
     c.cornerRadius = 9;
     c.backgroundColor = bg || COL.card;
     const inner = c.addStack();
@@ -164,13 +166,12 @@ function chips(w, ctx) {
     l.minimumScaleFactor = 0.75;
     const v = txt(inner, value, 12, bg ? "heavy" : "semi", color || COL.white);
     v.minimumScaleFactor = label === "Wind" ? 0.6 : 0.75;
-    if (n++ > 0) c.addSpacer();   // every box but the flight category's takes an equal share of the rest
   };
   // The report's flight category first, in its colour (owner, 21 Dec 2026, option A): the ceiling and
   // visibility above it. N/A (grey) when the report lacks one of them; never green then.
-  chip(catLabel, fx.cat === "UNK" ? "N/A" : fx.cat, COL.white, false, new Color(CAT_BG[fx.cat]), new Color("#FFFFFF", 0.85));
+  chip(catLabel, fx.cat === "UNK" ? "N/A" : fx.cat, COL.white, new Color(CAT_BG[fx.cat]), new Color("#FFFFFF", 0.85));
   const wt = ctx.weight;
-  chip(ctx.defaultWeight ? "Weight (asm)" : "Weight", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white);
+  chip(ctx.defaultWeight ? "Wt (asm)" : "Wt", `${wt.toLocaleString("en-US")} lb`, wt > 3600 ? COL.redT : COL.white);
   chip("Temp", `${Math.round(ctx.ev.t)}°C`);
   const spd = Number(ctx.m.wspd) || 0;
   const wdir = ctx.m.wdir === "VRB" || isNaN(Number(ctx.m.wdir)) ? "VRB" : String(Number(ctx.m.wdir)).padStart(3, "0");
@@ -338,10 +339,20 @@ function tightNotes(ctx) {
 }
 function smallNotes(ctx) {
   const why = ctx.ownWhy && ctx.m._source !== STATION ? `${shortId(STATION)} ${ctx.ownWhy.replace(/^\d{1,2}:\d{2}\s?[AP]M: /, "")}` : null;
-  return [...tightNotes(ctx), ...keyNotes(ctx)].flatMap((t) => (/^WX from /.test(t) ? (why ? [why] : []) : t === "cached wx" || t === "wt assumed" || t === "rwy data approx" ? [] : [t]));
+  // Rain or snow with dry-runway numbers comes first, so a tight runway's notes never push it into "+N more"
+  const dry = dryNote(ctx);
+  return [...(dry ? [dry] : []), ...tightNotes(ctx), ...keyNotes(ctx).filter((t) => t !== dry)].flatMap((t) => (/^WX from /.test(t) ? (why ? [why] : []) : t === "cached wx" || t === "wt assumed" || t === "rwy data approx" ? [] : [t]));
+}
+// Rain, snow or other precipitation in the report used: the AFM distances are for a dry runway (owner,
+// 22 Dec 2026: snow at AMA with nothing said). The numbers don't change; with WET its own note says it.
+function dryNote(ctx) {
+  const p = WET ? [] : precipIn(ctx.m);
+  return p.length ? `${p.join("/")}: dry-rwy data` : "";
 }
 function keyNotes(ctx) {
   const b = ctx.ev.best, n = [];
+  const dry = dryNote(ctx);
+  if (dry) n.push(dry);
   if (b && b.obsTight && !obsWarn(b.to)) n.push(`50′ TO ${pctText(b.to.obsPct)}`);   // ROLL: the 50 ft distance is tight
   if (b && b.to.basis === "obs" && b.to.limit === "roll") n.push(`roll ${pctText(b.to.rollPct)} of TORA`);   // TORA limits, not TODA
   const de = ctx.ev.ends.filter((e) => e.distErr);
@@ -352,7 +363,6 @@ function keyNotes(ctx) {
   if (ctx.newer) n.push("newer METAR incomplete");
   if (WT_INTERP(ctx.weight)) n.push(`TO ${ctx.weight.toLocaleString("en-US")} lb est.`);
   if (ctx.weight < 2900) n.push("2,900 lb TO table");
-  if (ctx.ev.t < 0) n.push("<0°C: 0°C column");
   if (ctx.ev.pa < 0) n.push("PA<SL: SL row");
   if (WET && b && b.paved) n.push("WET: dry data only");
   if (!rwyVerified()) n.push("rwy data approx");
@@ -416,7 +426,7 @@ function footer(w, ctx) {
   if (ctx.weightNote) notes.push(ctx.weightNote);
   notes.push(...ctx.ev.flags);
   const b = ctx.ev.best;
-  // An assumed weight is said once, in the Weight box ("Weight (asm)"; owner, 21 Dec 2026)
+  // An assumed weight is said once, in the weight box ("Wt (asm)"; owner, 21 Dec 2026)
   if (ctx.newer) notes.unshift(`newer ${shortId(ctx.newer._source || ctx.m._source)} METAR ${clock(ctx.newer)} incomplete: ${clock(ctx.m)} used`);
   // Another airport's weather (named in the header): why this airport's own wasn't used
   if (ctx.ownWhy && ctx.m._source !== STATION) notes.unshift(`${shortId(STATION)} ${/^no /.test(ctx.ownWhy) ? `METAR: ${ctx.ownWhy}` : `METAR ${ctx.ownWhy}`}`);
@@ -426,6 +436,7 @@ function footer(w, ctx) {
     notes.unshift(`TO ${ctx.weight.toLocaleString("en-US")} lb est.` +
       (r && Number.isFinite(r.pct) ? ` · TO 3,600 lb @ ${pctText(r.pct)}` : ""));
   }
+  if (dryNote(ctx)) notes.unshift(`${precipIn(ctx.m).join("/")} reported: distances are for a dry runway`);
   if (WET) notes.push(b && b.paved ? "DRY DATA ONLY — WET PERFORMANCE UNKNOWN" : "WET grass");
   if (ctx.stale) notes.push("cached wx");
   if (SITE.known && SITE.known.note) notes.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits applied" : SITE.known.note);

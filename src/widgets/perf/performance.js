@@ -172,7 +172,8 @@ function evaluate(m, elevFt, magVar, weight) {
   const pa = pressureAltitude(m, elevFt);
   const t = num(m.temp);
   const flags = [];
-  if (t < 0) flags.push("below 0°C: 0°C column (AFM 5-3)");
+  // Below 0 °C the 0 °C column is used, as the AFM says (5-3), and the distances are the longer ones:
+  // not said on the widget (owner, 22 Dec 2026)
   if (pa < 0) flags.push("press alt below SL: SL row used");
   if (weight < 2900) flags.push("below 2,900 lb: 2,900 lb takeoff table used");
   // Above the tables (PA over 10,000 ft or over 50°C): no numbers at all, never clamped
