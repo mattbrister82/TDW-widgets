@@ -61,9 +61,10 @@ export function makeWorld(nowMs, o = {}) {
         { timeFrom: t(8), timeTo: t(12), fcstChange: "PROB", probability: 30, visib: 2, wxString: "TSRA", clouds: [{ cover: "BKN", base: 1000, type: "CB" }] },
         { timeFrom: t(12), timeTo: t(18), fcstChange: "FM", wdir: 340, wspd: 18, wgst: 30, visib: "6+", clouds: [{ cover: "BKN", base: 4000 }], wshearHgt: 20, wshearDir: 360, wshearSpd: 45 },
         { timeFrom: t(18), timeTo: vt, timeBec: t(20), fcstChange: "BECMG", wdir: 330, wspd: 10 },
+      // opts.tafGustNow: 25 (with tafQuiet): the opening group's wind gusts to that
       // opts.tafQuiet: nothing to alert on (no TEMPO, PROB, gusts or wind shear), with an IFR period from +6 h
       ].filter(() => !o.tafQuiet).concat(o.tafQuiet ? [
-        { timeFrom: t(0), timeTo: t(8), fcstChange: null, wdir: 200, wspd: 8, visib: "6+", clouds: base },
+        { timeFrom: t(0), timeTo: t(8), fcstChange: null, wdir: 200, wspd: 8, ...(o.tafGustNow ? { wspd: 14, wgst: o.tafGustNow } : {}), visib: "6+", clouds: base },
         { timeFrom: t(8), timeTo: vt, fcstChange: "FM", wdir: 180, wspd: 6, visib: 2, wxString: "BR", clouds: [{ cover: "OVC", base: 600 }] }] : []),
       ...(o.tafQuiet ? { rawTAF: `TAF ${id} 000000Z 0000/0006 20008KT P6SM SCT080 FM000800 18006KT 2SM BR OVC006` } : {}) };
   };

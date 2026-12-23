@@ -112,6 +112,14 @@ test("PROB30 thunderstorm warns as PROB30, never replaces the main forecast", ()
   const ts = plain(C.collectWarnings(t, NOW, null)).find((w) => w.key === "TS");
   assert.ok(ts && /PROB30 TS/.test(ts.text), JSON.stringify(ts));
 });
+test("a forecast in effect now says \"fcst now\"; TEMPO and PROB tags already say it's a forecast (23 Dec 2026)", () => {
+  const text = (t, key) => (plain(C.collectWarnings(t, NOW, null)).find((w) => w.key === key) || {}).text || "";
+  assert.match(text(taf([g({ wspd: 14, wgst: 25 })]), "GUST"), /G25 fcst now/);
+  assert.match(text(taf([g({ wxString: "SN" })]), "SN"), /SN fcst now/);
+  assert.match(text(taf([g({ wshearHgt: 20, wshearSpd: 45 })]), "LLWS"), /LLWS fcst now/);
+  const tempo = text(taf([g({}), g({ fcstChange: "TEMPO", timeFrom: NOW - H, timeTo: NOW + 2 * H, wxString: "TSRA" })]), "TS");
+  assert.match(tempo, /TEMPO TS now/);
+});
 test("wind shear later in the TAF warns from its own start, not \"now\"", () => {
   const t = taf([g({ timeTo: NOW + 6 * H }), g({ fcstChange: "FM", timeFrom: NOW + 6 * H, wshearHgt: 20, wshearSpd: 45 })]);
   const ws = plain(C.collectWarnings(t, NOW, null)).find((w) => w.key === "LLWS");

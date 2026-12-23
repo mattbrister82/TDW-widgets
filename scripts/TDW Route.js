@@ -3187,9 +3187,10 @@ function hazardLines(ctx) {
   // More than one freezing level in the model (a warm layer aloft): freezing rain or drizzle possible
   const mf = fine.filter((p) => p.multiFrz);
   if (mf.length) { const st = nearSt(mf[0].s); out.push({ rank: 19, sev: "warn", text: `🌡️ Model: warm layer aloft with cloud${st ? ` near ${disp(st.id)}` : ""}: freezing rain/drizzle possible` }); }
-  // Model icing estimate along your flight path
+  // Model icing estimate along your flight path (a rough rule: cloud at ICE_T_MIN_C to ICE_T_MAX_C). Short
+  // (owner, 23 Dec 2026): on a full widget the long wording was cut off, and with it the "+N more" count
   const iceNm = Math.round(fine.filter((p) => p.iceEst).length * step);
-  if (iceNm) out.push({ rank: 18, sev: "warn", text: `🧊 Model icing est. on your path · ${iceNm} nm (cloud ${ICE_T_MIN_C} to ${ICE_T_MAX_C}°C; rough rule, not CIP/FIP)` });
+  if (iceNm) out.push({ rank: 18, sev: "warn", text: `🧊 Model icing est. ${iceNm} nm on path (not CIP/FIP)` });
   return out.sort((a, b) => b.rank - a.rank);
 }
 

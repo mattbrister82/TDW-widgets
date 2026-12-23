@@ -1833,7 +1833,10 @@ function groupTag(p, taf) {
   const g = taf && rawGroups(taf).find((x) => x.kind === "PROB" && Math.abs(x.s - p.timeFrom) < 60);
   return `PROB${pr}${g && /^PROB\d{2} TEMPO\b/.test(g.g) ? " TEMPO" : ""} `;
 }
-const whenText = (t, now) => (t <= now ? "now" : dayTimeText(t)); // "Thu 3 AM" when not today
+// When a forecast condition applies: "Thu 3 AM" when not today. In effect now: "fcst now", since it's the
+// TAF's, not observed (owner, 23 Dec 2026: "G25 now" beside a METAR with no gusts); after a TEMPO or PROB
+// tag, which already says it's a forecast, just "now". Observed weather is worded in obsHazards.
+const whenText = (t, now, tag = "") => (t <= now ? (tag ? "now" : "fcst now") : dayTimeText(t));
 
 // The raw TAF text split into its parts, with times in epoch seconds:
 // [{ g: text, kind: "BASE" | "FM" | "BECMG" | "TEMPO" | "PROB", s: start, e: end }].
@@ -1907,7 +1910,7 @@ function collectWarnings(taf, now, obs, until = Infinity) {
   for (const p of taf.fcsts.filter(isTemp)) {
     if (p.timeTo <= now || p.timeFrom >= end) continue;
     const t = Math.max(p.timeFrom, now, num(taf.validTimeFrom) || 0);   // never "now" before the TAF starts
-    for (const h of wxHazards(p.wxString)) add(h.code, h.rank, t, `${h.icon} ${groupTag(p, taf)}${h.code} ${whenText(t, now)}`);
+    for (const h of wxHazards(p.wxString)) add(h.code, h.rank, t, `${h.icon} ${groupTag(p, taf)}${h.code} ${whenText(t, now, groupTag(p, taf))}`);
   }
 
   // Low-level wind shear (WS group), only while it's in effect within the window. From the decoded
@@ -1924,11 +1927,11 @@ function collectWarnings(taf, now, obs, until = Infinity) {
     const has = (num(p.wshearHgt) !== null && num(p.wshearHgt) >= 0) || (num(p.wshearSpd) !== null && num(p.wshearSpd) >= 0);
     if (!has) continue;
     const t = shearAt(p.timeFrom, num(p.timeTo));
-    if (t !== null) add("LLWS", 7, t, `🌀 ${groupTag(p, taf)}LLWS ${whenText(t, now)}`);
+    if (t !== null) add("LLWS", 7, t, `🌀 ${groupTag(p, taf)}LLWS ${whenText(t, now, groupTag(p, taf))}`);
   }
   for (const g of rawShearTimes(taf)) {
     const t = shearAt(g.s, g.e);
-    if (t !== null) add("LLWS", 7, t, `🌀 ${g.tag}LLWS ${whenText(t, now)}`);
+    if (t !== null) add("LLWS", 7, t, `🌀 ${g.tag}LLWS ${whenText(t, now, g.tag)}`);
   }
 
   // TEMPO/PROB worse category
@@ -1942,7 +1945,7 @@ function collectWarnings(taf, now, obs, until = Infinity) {
   // 9: a forecast gust at least 10 kt above the observed one is its own warning (not hidden by it)
   const gust = gustAhead(taf, now, until);
   const obsG = Math.max(0, ...obsHazards(obs).filter((w) => w.key === "GUST").map((w) => w.g));
-  if (gust) add(obsG && Math.max(gust.g, gust.max ? gust.max.g : 0) >= obsG + 10 ? "GUSTF" : "GUST", 2, gust.t, `💨 ${gust.tag}G${gust.g} ${gust.active ? "now" : "at " + dayTimeText(gust.t)}` +
+  if (gust) add(obsG && Math.max(gust.g, gust.max ? gust.max.g : 0) >= obsG + 10 ? "GUSTF" : "GUST", 2, gust.t, `💨 ${gust.tag}G${gust.g} ${gust.active ? whenText(now, now, gust.tag) : "at " + dayTimeText(gust.t)}` +
     // The strongest one too (small: without "max", so it fits)
     (gust.max ? ` · ${typeof widgetSize === "function" && widgetSize() === "small" ? "" : "max "}G${gust.max.g} ${dayTimeText(gust.max.t)}` : ""), gust.wind,
     Math.max(gust.g, gust.max ? gust.max.g : 0));
