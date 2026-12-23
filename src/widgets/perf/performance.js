@@ -114,10 +114,12 @@ function takeoff(pa, t, weight, end, w) {
     obsNeed: NaN, obsPct: Infinity, rollNeed: NaN, rollPct: Infinity, invalid: true };
   if (!okN(roll) || !okN(total) || !okN(end.tora) || !okN(end.toda) || end.toda < end.tora) return bad;
   const rollNeed = roll * SAFETY_FACTOR, obsNeed = total * SAFETY_FACTOR;
-  const rollPct = (rollNeed / end.tora) * 100, obsPct = (obsNeed / end.toda) * 100;     // roll vs TORA, 50 ft vs TODA
+  // Both against TORA, the runway itself (review of #164, PERF-002): TODA adds a clearway, which an
+  // SR22T under Part 91 has no rule or AFM data for counting (AIM 4-3-6 leaves its use to the
+  // operating rules and the aircraft's performance data). TODA is still read, checked and shown.
+  const rollPct = (rollNeed / end.tora) * 100, obsPct = (obsNeed / end.tora) * 100;
   if (![rollNeed, obsNeed, rollPct, obsPct].every(okN)) return bad;
-  // 50 ft basis: the factored ground roll must fit TORA AND the factored 50 ft distance must fit TODA,
-  // each on its own (a long TODA never makes up for a short TORA). pct is the worse of the two and
+  // 50 ft basis: the factored ground roll and the factored 50 ft distance must each fit TORA. pct is the worse of the two and
   // limit says which; it drives fits, ranking, margins and colors. ROLL basis: the ground roll vs
   // TORA (the 50 ft distance is still checked, see obsWarn/obsTight).
   const limit = obs && obsPct >= rollPct ? "obs" : "roll";

@@ -21,7 +21,7 @@ case perf-medium-kapa-decl-obs-short: TDW Perf, medium, Parameter "KAPA", at 202
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
-      "Over 50′ 2,584′ ×1.25 = 3,229′ of TODA 3,000′"  {systemFont 10; #F87171; lines 1}
+      "Over 50′ 2,584′ ×1.25 = 3,229′ of TORA 3,000′"  {systemFont 10; #F87171; lines 1}
       <spacer>
       "229′ short"  {semiboldSystemFont 10; #F87171; lines 1}
     <spacer 3>

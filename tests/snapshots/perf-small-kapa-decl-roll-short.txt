@@ -13,7 +13,7 @@ case perf-small-kapa-decl-roll-short: TDW Perf, small, Parameter "KAPA", at 2026
   [stack]
     "🛫 Takeoff"  {semiboldSystemFont 12; #E2E8F0; lines 1}
     <spacer>
-    "109%"  {boldSystemFont 14; #F87171; lines 1}
+    "147%"  {boldSystemFont 14; #F87171; lines 1}
   <spacer 2>
   [stack]
     "🛬 Landing F100"  {semiboldSystemFont 12; #E2E8F0; lines 1}

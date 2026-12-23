@@ -38,7 +38,10 @@ test("all 528 table entries match the AFM fixture (5-21, 5-23, 5-61, 5-63)", () 
 test("table grid points come back exactly; no extrapolation past 10,000 ft or 50 °C", () => {
   for (let i = 0; i <= 10; i++) for (let j = 0; j <= 5; j++) assert.equal(P.lookup(AFM.to3600.total, i * 1000, j * 10), AFM.to3600.total[i][j]);
   assert.equal(P.lookup(AFM.to3600.roll, 10000, 50), 3789);
-  assert.equal(P.lookup(AFM.to3600.roll, 12000, 60), 3789);       // clamped: evaluate() blocks these
+  // Above the tables: no number at all, never the edge value (review of #164, PERF-004)
+  assert.ok(Number.isNaN(P.lookup(AFM.to3600.roll, 12000, 60)));
+  assert.ok(Number.isNaN(P.lookup(AFM.to3600.roll, 10001, 20)));
+  assert.ok(Number.isNaN(P.lookup(AFM.ldg100.total, 5000, 50.1)));
 });
 
 test("bilinear interpolation between rows and columns", () => {

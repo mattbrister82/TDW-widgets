@@ -21,7 +21,7 @@ case perf-medium-klbb-dir3-north: TDW Perf, medium, Parameter "KLBB", at 2026-12
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
-      "Over 50′ 2,189′ ×1.25 = 2,736′ of TODA 6,000′"  {systemFont 10; #E2E8F0; lines 1}
+      "Over 50′ 2,189′ ×1.25 = 2,736′ of TORA 6,000′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "3,264′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>

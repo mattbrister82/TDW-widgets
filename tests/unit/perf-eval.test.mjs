@@ -29,12 +29,12 @@ test("the selected landing flap setting drives fits, ranking and worst (FLAP50)"
   assert.equal(f50.best.worst, Math.max(f50.best.to.pct, f50.best.ldg.pct));
 });
 
-test("declared distances: ground roll vs TORA, 50 ft takeoff vs TODA, landing vs LDA", () => {
+test("declared distances: both takeoff distances vs TORA (a clearway isn't counted), landing vs LDA", () => {
   const P = load("");
   const e = run(P, { len: 5000, lda: [4500, 4600], tora: [4800, 5000], toda: [5600, 5000] }).ends[0];
   assert.equal(e.tora, 4800); assert.equal(e.toda, 5600); assert.equal(e.lda, 4500);
   assert.ok(Math.abs(e.to.rollPct - (e.to.rollNeed / 4800) * 100) < 1e-9);
-  assert.ok(Math.abs(e.to.obsPct - (e.to.obsNeed / 5600) * 100) < 1e-9);
+  assert.ok(Math.abs(e.to.obsPct - (e.to.obsNeed / 4800) * 100) < 1e-9);
   // None published (the built-in airports): TORA = TODA = length
   const d = run(P, { len: 5000, lda: [4500, 4600] }).ends[0];
   assert.equal(d.tora, 5000); assert.equal(d.toda, 5000);
@@ -92,18 +92,24 @@ test("TORA = TODA: both checked, the 50 ft distance limits", () => {
   assert.equal(e.to.limit, "obs"); assert.equal(e.to.pct, e.to.obsPct); assert.ok(e.fits);
 });
 
-test("TODA longer than TORA: 50 ft vs TODA, roll vs TORA, worse of the two", () => {
+test("TODA longer than TORA: both takeoff distances vs TORA, worse of the two (PERF-002)", () => {
   const e = run(load(""), { ...ld, tora: [3000, 3000], toda: [4000, 4000] }).ends[0];
-  assert.ok(Math.abs(e.to.obsPct - pctOf(OBS_NEED, 4000)) < 1e-9);          // 72.0%
+  assert.equal(e.toda, 4000);                                                // still read and shown
+  assert.ok(Math.abs(e.to.obsPct - pctOf(OBS_NEED, 3000)) < 1e-9);          // 96.0%
   assert.ok(Math.abs(e.to.rollPct - pctOf(ROLL_NEED, 3000)) < 1e-9);         // 69.75%
   assert.equal(e.to.pct, Math.max(e.to.rollPct, e.to.obsPct)); assert.ok(e.fits);
 });
 
+test("a 50 ft distance longer than the runway never fits on a clearway (PERF-002)", () => {
+  const ev = run(load(""), { ...ld, tora: [2600, 2600], toda: [5000, 5000] }), e = ev.ends[0];
+  assert.ok(e.to.rollPct < 100 && e.to.obsPct > 100);                        // would fit TODA (5,000 ft)
+  assert.equal(e.fits, false); assert.equal(ev.anyUsable, false);
+});
+
 test("ground roll over TORA is never made up by a long TODA", () => {
   const ev = run(load(""), { ...ld, tora: [2000, 2000], toda: [6000, 6000] }), e = ev.ends[0];
-  assert.ok(e.to.obsPct < 50);                                               // 50 ft fits TODA easily
-  assert.ok(Math.abs(e.to.pct - pctOf(ROLL_NEED, 2000)) < 1e-9);             // 104.6%: the roll limits
-  assert.equal(e.to.limit, "roll"); assert.equal(e.to.need, e.to.rollNeed);
+  assert.ok(e.to.rollPct > 100);                                             // 104.6%
+  assert.equal(e.to.limit, "obs"); assert.equal(e.to.pct, e.to.obsPct);     // both vs TORA: the 50 ft limits
   assert.equal(e.fits, false); assert.equal(ev.anyUsable, false); assert.ok(e.worst > 100);
 });
 

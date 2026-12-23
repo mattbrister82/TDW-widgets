@@ -139,6 +139,8 @@ export const CASES = [
   // Declared distances (test runway): ground roll over TORA with a long TODA, on every size and in ROLL mode
   ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA", { suffix: "decl-roll-short", knownPatch: kapaDecl("[2200, 2200]", "[9000, 9000]") })),
   c("TDW Perf", "large", "KAPA ROLL", { suffix: "decl-roll-short", knownPatch: kapaDecl("[2200, 2200]", "[9000, 9000]") }),
+  // ROLL mode, ground roll fits but the 50 ft distance doesn't: the best card is red, not amber (review of #164, PERF-003)
+  c("TDW Perf", "large", "KAPA ROLL", { suffix: "roll-fits-obs-short", knownPatch: kapaDecl("[2600, 2600]", "[2600, 2600]") }),
   c("TDW Perf", "medium", "KAPA", { suffix: "decl-roll-limits", knownPatch: kapaDecl("[2600, 2600]", "[9000, 9000]") }),
   c("TDW Perf", "large", "KAPA", { suffix: "decl-toda-long", knownPatch: kapaDecl("[3600, 3600]", "[5000, 5000]") }),
   c("TDW Perf", "medium", "KAPA", { suffix: "decl-obs-short", knownPatch: kapaDecl("[3000, 3000]", "[3000, 3000]") }),

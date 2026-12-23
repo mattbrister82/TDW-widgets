@@ -20,7 +20,7 @@ case perf-medium-kapa-decl-toda-under-tora: TDW Perf, medium, Parameter "KAPA", 
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
-      "Over 50′ 6,081′ ×1.25 = 7,601′ of TODA 5,000′"  {systemFont 10; #F87171; lines 1}
+      "Over 50′ 6,081′ ×1.25 = 7,601′ of TORA 5,000′"  {systemFont 10; #F87171; lines 1}
       <spacer>
       "2,601′ short"  {semiboldSystemFont 10; #F87171; lines 1}
     <spacer 3>

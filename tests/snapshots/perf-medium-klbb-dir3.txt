@@ -12,18 +12,18 @@ case perf-medium-klbb-dir3: TDW Perf, medium, Parameter "KLBB", at 2026-12-04T02
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · over 50′ · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "43%"  {boldSystemFont 12; #FBBF77; lines 1}
+      "47%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 290x8}
-      [stack]  {bg #F59E0B; size 72.86x8}
-      [stack]  {bg #F59E0B@0.55; size 26.62x8}
-      [stack]  {bg #F59E0B@0.25; size 24.87x8}
+      [stack]  {bg #F59E0B; size 78.93x8}
+      [stack]  {bg #F59E0B@0.55; size 28.84x8}
+      [stack]  {bg #F59E0B@0.25; size 26.94x8}
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
-      "Over 50′ 2,230′ ×1.25 = 2,788′ of TODA 6,500′"  {systemFont 10; #E2E8F0; lines 1}
+      "Over 50′ 2,230′ ×1.25 = 2,788′ of TORA 6,000′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
-      "3,712′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+      "3,212′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
     [stack]  {centerAlignContent()}
       "🛬 Landing · flaps 100% · ice-free · advisory"  {semiboldSystemFont 11; #FFFFFF; lines 1}

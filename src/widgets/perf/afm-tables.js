@@ -35,9 +35,11 @@ const POH = {
 // AFM doesn't describe interpolation). Below 0 °C: the 0 °C column, as the AFM says (5-3: "use the
 // lowest temperature shown ... more conservative"). Pressure altitude below sea level: the SL row
 // (this widget's choice: the SL distances are the longer ones). Above 10,000 ft or 50 °C nothing is
-// extrapolated: evaluate() reports those as outside the tables.
+// extrapolated: evaluate() reports those as outside the tables, and lookup itself gives no number
+// there (review of #164, PERF-004: it had clamped them to the table's edge).
 function lookup(tab, pa, t) {
   if (!Number.isFinite(pa) || !Number.isFinite(t)) return NaN;   // never a number from missing inputs
+  if (pa > 10000 || t > 50) return NaN;                         // above the tables: never the edge value
   const p = Math.min(Math.max(pa, 0), 10000), tc = Math.min(Math.max(t, 0), 50);
   const i = Math.min(Math.floor(p / 1000), 9), fp = (p - TABLE_PA[i]) / 1000;
   const j = Math.min(Math.floor(tc / 10), 4), ft = (tc - TABLE_T[j]) / 10;
