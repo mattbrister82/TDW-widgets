@@ -255,13 +255,20 @@ try {
   // highest sample (as true altitude: colder than standard counted, from the model temperature
   // there) until past it, then descends up to DESCENT_MAX_FPM; not within END_ZONE_NM of the
   // destination (the approach), and none where the terrain is unknown
-  const stationFt0 = Math.min(e0, e1);
+  // The altimeter station's elevation the cold correction measures from. Within END_ZONE_NM of an
+  // airport: that airport's (its setting is right on the ground there; measured from the lower of the
+  // two, a cold TDW -> TUL climb read "100 ft BELOW sampled terrain" on the runway; owner's iPhone,
+  // 23 Dec 2026). Between them, or within it of both: the lower of the two (the larger correction).
+  const stationAt = (sv) => {
+    const nearA = sv < END_ZONE_NM, nearB = D - sv < END_ZONE_NM;
+    return nearA && !nearB ? e0 : nearB && !nearA ? e1 : Math.min(e0, e1);
+  };
   floor = fine.map((p, i) => {
     const gm = corridorMax(i);
     if (gm === null || D - p.s < END_ZONE_NM) return null;
     const want = gm + DESCENT_CLEAR_FT, e = env(p.s, P.depMs, want), oat = e ? e.oat : null;
     let ind = want;
-    for (let k = 0; k < 3; k++) ind += want - coldTrueAltFt(ind, stationFt0, oat, ind + paOff);
+    for (let k = 0; k < 3; k++) ind += want - coldTrueAltFt(ind, stationAt(p.s), oat, ind + paOff);
     return { s: p.s, ft: Math.ceil(ind) };
   }).filter(Boolean);
   prof = fly(topInd(), env);
@@ -386,7 +393,6 @@ try {
   // or destination (never a waypoint), terrain no more than 300 ft above that field is left out
   // (the field itself and its surroundings, where the climb starts and the descent ends); a profile
   // more than 100 ft below the terrain (the elevation model's noise) is never left out.
-  const stationFt = Math.min(e0, e1);
   const endExempt = (sv, ground, c) => {
     const f = sv < 3 ? e0 : D - sv < 3 ? e1 : null;
     return f !== null && ground <= f + 300 && c >= -100;
@@ -397,7 +403,7 @@ try {
   const terrClose = (q, alt, oat, pa, phase) => {
     const gnd = D - q.s < END_ZONE_NM || q.s < END_ZONE_NM ? q.ground : q.groundMax;
     if (gnd === null || gnd === undefined) return null;
-    const c = coldTrueAltFt(alt, stationFt, oat, pa) - gnd;
+    const c = coldTrueAltFt(alt, stationAt(q.s), oat, pa) - gnd;
     return c < (phase === "cruise" ? 1000 : 500) && !endExempt(q.s, gnd, c) ? c : null;
   };
   // Oxygen (14 CFR 91.211) by CABIN pressure altitude: unpressurized, so the outside pressure

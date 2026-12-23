@@ -71,8 +71,9 @@ case perf-large-kapa-calm: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:0
       "6,650′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 4>
     [stack]  {centerAlignContent()}
-      "🛬 Landing · over 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      "🛬 Landing · 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
+      "F50 44%   "  {systemFont 11; #94A3B8; lines 1}
       "41%"  {boldSystemFont 12; #B9F5C9; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 316x10}
@@ -86,9 +87,6 @@ case perf-large-kapa-calm: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:0
       <spacer>
       "5,984′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 4>
-    "Bar: solid = ground roll · mid = to 50′ · faint = ×1.25 margin · empty = runway left"  {systemFont 9; #94A3B8; lines 1}
-    <spacer 2>
-    "Landing flaps 50%: 44%"  {systemFont 10; #E2E8F0; lines 1}
   <spacer 7>
   [stack]
     "Other ends (+3 more)"  {systemFont 10; #94A3B8; lines 1}

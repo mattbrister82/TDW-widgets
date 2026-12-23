@@ -78,7 +78,7 @@ export function makeWorld(nowMs, o = {}) {
     const time = [], h = { time };
     for (let i = 0; i < 30; i++) time.push(Math.floor(NOW / 3600) * 3600 - 3600 + i * 3600);
     for (const [L, z] of Object.entries(Z)) {
-      h[`temperature_${L}hPa`] = time.map(() => 18 - (6.5 * z) / 1000 - (la - 30) * 1.4);
+      h[`temperature_${L}hPa`] = time.map(() => 18 - (6.5 * z) / 1000 - (la - 30) * 1.4 - (o.modelColder || 0));   // opts.modelColder: °C colder at every level
       h[`geopotential_height_${L}hPa`] = time.map(() => z);
       h[`cloud_cover_${L}hPa`] = time.map(() => (la > 33 && la < 37.5 && (L == 700 || L == 600) ? 85 : la > 36 && L == 500 ? 60 : 0));
       h[`wind_speed_${L}hPa`] = time.map(() => 10 + (1000 - L) / 15);

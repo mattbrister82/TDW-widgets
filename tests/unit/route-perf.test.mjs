@@ -228,6 +228,11 @@ test("footer source warning: saved, partly saved and missing named once; data cr
   // MOS split by area: one box saved, one missing -> said once, not under both headings
   assert.equal(C.sourceNote({ "mos-1": "cached", "mos-2": "failed", model: "live" }), "⚠️ GFS MOS: part saved copy, part didn't load. ");
   assert.equal(C.sourceNote({ "mos-1": "cached", lamp: "failed", "taf-2": "failed" }), "⚠️ saved copy: GFS MOS · didn't load: LAMP, TAF (part of the strip). ");
+  // "part of the strip" beside METAR/TAF, not after whichever source came last (iPhone, 23 Dec 2026)
+  assert.equal(C.sourceNote({ metar: "failed", pirep: "failed" }, {}, { metar: "timed out" }), "⚠️ didn't load: METAR (timed out, part of the strip), PIREP. ");
+  assert.equal(C.sourceNote({ metar: "failed", taf: "failed", pirep: "failed" }, {}, { metar: "timed out", taf: "timed out" }), "⚠️ didn't load: METAR, TAF (timed out, part of the strip), PIREP. ");
+  assert.equal(C.sourceNote({ metar: "failed", taf: "failed" }, {}, { metar: "timed out" }), "⚠️ didn't load: METAR (timed out, part of the strip), TAF (part of the strip). ");
+  assert.equal(C.sourceNote({ pirep: "failed", mos: "time" }), "⚠️ didn't load: PIREP · out of time: GFS MOS (part of the strip). ");
 });
 
 // ---- VFR cruising altitude (14 CFR 91.159) ----

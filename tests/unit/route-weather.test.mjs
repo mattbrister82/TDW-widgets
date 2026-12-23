@@ -818,6 +818,8 @@ test("Route text rows: a long provider warning takes two rows of the budget; the
   assert.equal(rowBudget(false, short), ROWS - 1);
   assert.equal(rowBudget(false, long), ROWS - 2, "a long warning: two rows (was one)");
   assert.equal(rowBudget(true, long), ROWS - 4, "with the Not checked line too");
+  // 23 Dec 2026, iPhone: 61 characters fit one row, but two were set aside and a line was hidden
+  assert.equal(rowBudget(false, "⚠️ didn't load: METAR (timed out), PIREP (part of the strip)."), ROWS - 1);
   // A crowded route: winds, fuel, an AFM limit, four hazards (two at your altitude), a wind-only note
   const items = [{ pri: 90 }, { pri: 95 }, { pri: 100 }, { pri: 80, hz: true, len: 50 }, { pri: 80, hz: true, len: 88 }, { pri: 45, hz: true, len: 60 }, { pri: 45, hz: true, len: 40 }, { pri: 35 }]
     .map((x) => ({ ...x }));

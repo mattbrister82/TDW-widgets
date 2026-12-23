@@ -130,6 +130,10 @@ export const CASES = [
   // Perf picks a runway that isn't the most into the wind (made-up runways): 20 is most into the wind but
   // short, 17 has 1 kt less headwind (as TDW Runway rounds it) and far more length, so 17 is picked as
   // "most margin" (owner, 14 Dec 2026: not "best for wind")
+  // The same with 20 long enough not to be tight: 20 is picked, as TDW Large and TDW Runway do, though 17
+  // has more margin (owner, 23 Dec 2026: AMA 31 and 04)
+  c("TDW Perf", "large", "KAPA", { suffix: "wind-pick", world: { wind: { dir: 200, spd: 10, gst: 0 } },
+    knownPatch: `KNOWN_AIRPORTS.KAPA = { ...KNOWN_AIRPORTS.KAPA, runways: [{ ids: ["02", "20"], hdg: [12, 192], len: 7500, lda: [7500, 7500], elev: [5850, 5850], paved: true }, { ids: ["17", "35"], hdg: [170, 350], len: 12000, lda: [12000, 12000], elev: [5850, 5850], paved: true }] };` }),
   c("TDW Perf", "large", "KAPA", { suffix: "margin-pick", world: { wind: { dir: 200, spd: 10, gst: 0 } },
     knownPatch: `KNOWN_AIRPORTS.KAPA = { ...KNOWN_AIRPORTS.KAPA, runways: [{ ids: ["02", "20"], hdg: [12, 192], len: 4500, lda: [4500, 4500], elev: [5850, 5850], paved: true }, { ids: ["17", "35"], hdg: [170, 350], len: 9000, lda: [9000, 9000], elev: [5850, 5850], paved: true }] };` }),
   // Small, tight best runway (made-up runways): 20 is best for the wind but landing uses nearly all of
@@ -181,6 +185,11 @@ export const CASES = [
   // The same 2 nm beside the climb-out, 1.5 nm after TDW (iPad, TDW->STL, 12 Dec 2026: "100 ft BELOW
   // sampled terrain near TDW" and every other altitude skipped): the route line only there too
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "hill-beside-climb", world: { ridge: { lat: 35.205, lon: -101.80, nm: 1.2, ft: 4600 } } }),
+  // Cold air leaving the higher airport (iPhone, TDW->TUL, 23 Dec 2026: "100 ft BELOW sampled terrain near
+  // TDW" on the runway): the cold correction is measured from TDW there, so nothing is said; a real
+  // ridge under the route 5 nm after TDW in the same cold air is still said
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "cold-departure", world: { modelColder: 18 } }),
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "cold-ridge-climb", world: { modelColder: 18, ridge: { lat: 35.225, lon: -101.725, nm: 1.5, ft: 6500 } } }),
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "ridge-6nm", world: { ridge: { lat: 35.355, lon: -97.06, nm: 2, ft: 6000 } } }),
   // Open-Meteo's limit (HTTP 429, iPad 10 Dec 2026): reached in this run (said, back-off saved), and a
   // run during the back-off (Open-Meteo not asked at all; no saved copies here)
