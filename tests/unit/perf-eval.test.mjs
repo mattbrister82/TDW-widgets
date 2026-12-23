@@ -7,7 +7,7 @@ import { loadCore, DateFormatter, Color } from "./load-core.mjs";
 
 const W = "widgets/perf";   // Perf's section files (widgets/perf.js includes them)
 const load = (param) => loadCore(["core/airport.js", ...["settings", "afm-tables", "runway", "weather", "performance"].map((f) => `${W}/${f}.js`)],
-  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds", "perfWx"],
+  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds", "perfWx", "precipIn"],
   { DateFormatter, Color, args: { widgetParameter: param }, config: { runsInWidget: false } });
 
 // Calm, 20 °C, altimeter 1013.25 hPa at a sea-level field: pressure altitude ~0, AFM SL/20 °C row
@@ -227,4 +227,20 @@ test("perfWx: lowercase cover codes read the same as capitals", () => {
   const m = (o) => ({ temp: 15, altim: 1016, wspd: 0, wdir: 0, visib: 10, ...o });
   assert.deepEqual({ ...perfWx(m({ clouds: [{ cover: "ovc", base: 300 }] })) }, { cat: "LIFR", sky: "OVC003", vis: "6+ SM" });
   assert.equal(perfWx(m({ clouds: [{ cover: "ovc", base: null }] })).cat, "UNK");
+});
+
+test("precipIn: rain, snow and ice at the station; not vicinity weather, fog or mist", () => {
+  const p = (wxString) => [...load("").precipIn({ wxString })];
+  assert.deepEqual(p("-SN BR"), ["SN"]);
+  assert.deepEqual(p("+TSRA"), ["RA"]);
+  assert.deepEqual(p("-FZRA"), ["FZRA"]);
+  assert.deepEqual(p("RASN"), ["RA", "SN"]);
+  for (const none of ["VCSH", "VCTS BR", "FG", "HZ", "TS", null, undefined, ""]) assert.deepEqual(p(none), [], String(none));
+});
+
+test("below 0 °C: the 0 °C distances, with no note about it (owner, 22 Dec 2026)", () => {
+  const P = load("");
+  P.applyRecord(record({ len: 5000, lda: [5000, 5000] }));
+  const ev = P.evaluate({ ...METAR, temp: -5, dewp: -10 }, 0, 0, 3600);
+  assert.ok(ev.anyUsable && !ev.flags.some((t) => /0°C/.test(t)));
 });

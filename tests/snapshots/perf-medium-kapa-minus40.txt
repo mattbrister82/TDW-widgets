@@ -41,7 +41,7 @@ case perf-medium-kapa-minus40: TDW Perf, medium, Parameter "KAPA", at 2026-12-04
       <spacer>
       "6,953′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
-    "HW 12 · XW 6R G9 · uphill · ⚠️ <0°C: 0°C column · wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
+    "HW 12 · XW 6R G9 · uphill · ⚠️ wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
