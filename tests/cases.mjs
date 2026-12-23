@@ -140,6 +140,9 @@ export const CASES = [
   // Small with a tight runway: the dry-runway note comes before the tight notes
   ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA", { suffix: "snow", world: { temp: -2, wx: { KAPA: "-SN BR" } } })),
   c("TDW Perf", "small", "KAPA", { suffix: "tight-rain", world: { wx: { KAPA: "RA" } }, knownPatch: kapaDecl("[3400, 3400]", "[3400, 3400]") }),
+  // Forecast gusts with none reported (as TDW, 23 Dec 2026): "fcst now", never just "now"
+  c("TDW Large", "large", "KAMA", { suffix: "gust-fcst-only", world: { tafQuiet: true, tafGustNow: 25, wind: { dir: 340, spd: 10, gst: 0 } } }),
+  c("TDW TAF", "small", "KAMA", { suffix: "gust-fcst-only", world: { tafQuiet: true, tafGustNow: 25, wind: { dir: 340, spd: 10, gst: 0 } } }),
   // Declared distances (test runway): ground roll over TORA with a long TODA, on every size and in ROLL mode
   ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA", { suffix: "decl-roll-short", knownPatch: kapaDecl("[2200, 2200]", "[9000, 9000]") })),
   c("TDW Perf", "large", "KAPA ROLL", { suffix: "decl-roll-short", knownPatch: kapaDecl("[2200, 2200]", "[9000, 9000]") }),

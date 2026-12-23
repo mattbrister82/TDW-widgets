@@ -7,7 +7,7 @@ import { loadCore, DateFormatter, Color } from "./load-core.mjs";
 
 const W = "widgets/perf";   // Perf's section files (widgets/perf.js includes them)
 const load = (param) => loadCore(["core/airport.js", ...["settings", "afm-tables", "runway", "weather", "performance"].map((f) => `${W}/${f}.js`)],
-  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds", "perfWx", "precipIn"],
+  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds", "perfWx", "precipIn", "barWidth"],
   { DateFormatter, Color, args: { widgetParameter: param }, config: { runsInWidget: false } });
 
 // Calm, 20 °C, altimeter 1013.25 hPa at a sea-level field: pressure altitude ~0, AFM SL/20 °C row
@@ -243,4 +243,18 @@ test("below 0 °C: the 0 °C distances, with no note about it (owner, 22 Dec 202
   P.applyRecord(record({ len: 5000, lda: [5000, 5000] }));
   const ev = P.evaluate({ ...METAR, temp: -5, dewp: -10 }, 0, 0, 3600);
   assert.ok(ev.anyUsable && !ev.flags.some((t) => /0°C/.test(t)));
+});
+
+// Widget widths by iPhone screen width: usual published sizes (not checked on each phone); 402 measured on the owner's phone
+test("barWidth: the best card fits inside the widget's margins on every iPhone size", () => {
+  const P = load("");
+  for (const [screen, widget] of [[375, 321], [375, 329], [390, 338], [393, 338], [402, 350], [414, 348], [414, 360], [428, 364], [430, 364]])
+    for (const compact of [false, true]) {
+      const card = P.barWidth(screen, false, compact) + 20;                 // 10 pt a side
+      assert.ok(card <= widget - 28, `${screen}: card ${card} in ${widget - 28}`);
+    }
+  assert.equal(P.barWidth(402, false, false), 302);
+  assert.equal(P.barWidth(430, false, false), 316);
+  assert.equal(P.barWidth(1024, true, false), 316);
+  assert.equal(P.barWidth(1024, true, true), 250);
 });

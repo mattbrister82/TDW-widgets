@@ -5,8 +5,8 @@ implemented: this is for the owner's decision. No API endpoints are assumed beyo
 sources below document.
 
 ## What the widget does now
-- Icing: a model heuristic (Open-Meteo cloud ≥ 60% at −16 to 0 °C), labeled "Model icing est.
-  … rough rule, not CIP/FIP". It can't establish that there is no icing; where cloud or temperature
+- Icing: a model heuristic (Open-Meteo cloud ≥ 60% at −16 to 0 °C), a rough rule labeled "Model icing
+  est. … (not CIP/FIP)". It can't establish that there is no icing; where cloud or temperature
   is missing, icing is now "unknown" (counted and shown), never "none".
 - Turbulence: only official advisories (G-AIRMET TANGO, SIGMETs, CWAs) and PIREPs; no GTG.
 - Neither is equivalent to the official CIP/FIP or GTG guidance.

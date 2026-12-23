@@ -52,3 +52,13 @@ const WEIGHT_PARAM = (() => {
   return v;
 })();
 
+// Width of the best card's bars (points), so the card (bars + 10 a side) fits inside the widget's 14 pt
+// margins. A script can't ask for the widget's width, only the screen's: known iPhones by screen width
+// (402: measured on the owner's iPhone, 23 Dec 2026), else 66 less than the screen, the most any iPhone
+// differs. Too wide, and iOS shifts the whole widget left and clips text (seen at 402: the card was
+// 14 pt too wide). iPads: fixed widths known to fit.
+const WIDGET_W = { 390: 338, 393: 338, 402: 350 };
+function barWidth(screenW, isPad, compact) {
+  const inner = isPad ? 316 : (WIDGET_W[Math.round(screenW)] || screenW - 66) - 28 - 20;
+  return Math.max(200, compact ? Math.min(isPad ? 250 : 290, inner) : Math.min(316, inner));
+}

@@ -254,11 +254,10 @@ function bestCard(w, ctx, compact) {
   card.addSpacer(6);
   }
 
-  // Bar width: the large widget's inner width (screen minus margins and padding), at most 316
+  // Bar width: what fits this device's widget (barWidth, perf/settings.js)
   const sw = (typeof Device !== "undefined" && Device.screenSize) ? Device.screenSize().width : 430;
   const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
-  // Medium: the medium widget's inner width (about 290 on most iPhones; iPads vary, so narrower)
-  const width = compact ? (pad ? 250 : Math.max(220, Math.min(290, sw - 100))) : Math.max(220, Math.min(316, (pad ? 400 : sw) - 84));
+  const width = barWidth(sw, pad, compact);
   const cap = capOf(e) || !ctx.ev.anyUsable; // a non-qualifying runway's numbers are never green
   const line = (icon, name, r, len, detail, left = "") => {
     const l = card.addStack();
@@ -486,8 +485,11 @@ function footer(w, ctx) {
   // numbers against the book; here, not in a box (owner, 21 Dec 2026: the box row had no room for
   // the flight category's ceiling and visibility)
   const pa = Number.isFinite(ctx.ev.pa) ? `PA ${ft(ctx.ev.pa)} · ` : "";
-  const as = txt(ar, `${pa}${rwyNote() ? `${cap(rwyNote())} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · Advisory only`, 9, "", COL.label);   // ×1.25 is on every bar's line (owner, 16 Dec 2026)
-  as.lineLimit = 2;
+  const line = `${pa}${rwyNote() ? `${cap(rwyNote())} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · Advisory only`;   // ×1.25 is on every bar's line (owner, 16 Dec 2026)
+  const as = txt(ar, line, 9, "", COL.label);
+  // One line, shrinking a little if needed (owner, 23 Dec 2026: with a weight entered "Advisory only"
+  // dropped to a second line, squeezing the card above); only a much longer one may wrap
+  as.lineLimit = [...line].length > 85 ? 2 : 1;
   as.centerAlignText();
   ar.addSpacer();
 }

@@ -121,7 +121,7 @@ case perf-large-klbb-dir3: TDW Perf, large, Parameter "KLBB", at 2026-12-04T02:0
     <spacer 4>
     [stack]
       <spacer>
-      "PA 3,114′ · Rwy data FAA 2026-11-26 · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+      "PA 3,114′ · Rwy data FAA 2026-11-26 · A/C on · Advisory only"  {systemFont 9; #94A3B8; lines 1; centerAlignText()}
       <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=32.660,-103.082,34.660,-100.558&format=json

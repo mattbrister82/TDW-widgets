@@ -15,7 +15,7 @@ case route-large-tdw-snl-10500-65-fuel30-res60: TDW Route, large, Parameter "TDW
   "🛩️ PIREP MOD ICE 8,000 ft near CSM · 40m ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "🧊 Model icing est. on your path · 175 nm (cloud -16 to 0°C; rough rule, not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "🧊 Model icing est. 175 nm on path (not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   <spacer 4>
   [stack]

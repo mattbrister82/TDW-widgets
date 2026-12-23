@@ -1137,6 +1137,16 @@ const WEIGHT_PARAM = (() => {
   return v;
 })();
 
+// Width of the best card's bars (points), so the card (bars + 10 a side) fits inside the widget's 14 pt
+// margins. A script can't ask for the widget's width, only the screen's: known iPhones by screen width
+// (402: measured on the owner's iPhone, 23 Dec 2026), else 66 less than the screen, the most any iPhone
+// differs. Too wide, and iOS shifts the whole widget left and clips text (seen at 402: the card was
+// 14 pt too wide). iPads: fixed widths known to fit.
+const WIDGET_W = { 390: 338, 393: 338, 402: 350 };
+function barWidth(screenW, isPad, compact) {
+  const inner = isPad ? 316 : (WIDGET_W[Math.round(screenW)] || screenW - 66) - 28 - 20;
+  return Math.max(200, compact ? Math.min(isPad ? 250 : 290, inner) : Math.min(316, inner));
+}
 // ---------- SR22T AFM performance tables ----------
 // AFM P/N 44767-001 Revision 1 (15 Jan 2025). These pages are unchanged in Revision 1: each is the
 // Original Issue, 01 Aug 2023 (pages 5-21, 5-23, 5-61, 5-63). All 528 entries (ISA columns not
@@ -2197,11 +2207,10 @@ function bestCard(w, ctx, compact) {
   card.addSpacer(6);
   }
 
-  // Bar width: the large widget's inner width (screen minus margins and padding), at most 316
+  // Bar width: what fits this device's widget (barWidth, perf/settings.js)
   const sw = (typeof Device !== "undefined" && Device.screenSize) ? Device.screenSize().width : 430;
   const pad = typeof Device !== "undefined" && Device.isPad && Device.isPad();
-  // Medium: the medium widget's inner width (about 290 on most iPhones; iPads vary, so narrower)
-  const width = compact ? (pad ? 250 : Math.max(220, Math.min(290, sw - 100))) : Math.max(220, Math.min(316, (pad ? 400 : sw) - 84));
+  const width = barWidth(sw, pad, compact);
   const cap = capOf(e) || !ctx.ev.anyUsable; // a non-qualifying runway's numbers are never green
   const line = (icon, name, r, len, detail, left = "") => {
     const l = card.addStack();
@@ -2429,8 +2438,11 @@ function footer(w, ctx) {
   // numbers against the book; here, not in a box (owner, 21 Dec 2026: the box row had no room for
   // the flight category's ceiling and visibility)
   const pa = Number.isFinite(ctx.ev.pa) ? `PA ${ft(ctx.ev.pa)} · ` : "";
-  const as = txt(ar, `${pa}${rwyNote() ? `${cap(rwyNote())} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · Advisory only`, 9, "", COL.label);   // ×1.25 is on every bar's line (owner, 16 Dec 2026)
-  as.lineLimit = 2;
+  const line = `${pa}${rwyNote() ? `${cap(rwyNote())} · ` : ""}${ROLL_ONLY ? "TO judged on roll · " : ""}${ctx.weight < 3600 ? "LDG 3,600 lb · " : ""}A/C ${AC_ON ? "on" : "off"} · Advisory only`;   // ×1.25 is on every bar's line (owner, 16 Dec 2026)
+  const as = txt(ar, line, 9, "", COL.label);
+  // One line, shrinking a little if needed (owner, 23 Dec 2026: with a weight entered "Advisory only"
+  // dropped to a second line, squeezing the card above); only a much longer one may wrap
+  as.lineLimit = [...line].length > 85 ? 2 : 1;
   as.centerAlignText();
   ar.addSpacer();
 }
