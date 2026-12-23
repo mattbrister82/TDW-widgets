@@ -57,18 +57,17 @@ case perf-large-kapa-roll-decl-roll-short: TDW Perf, large, Parameter "KAPA ROLL
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · over 50′"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "36%"  {boldSystemFont 12; #FBBF77; lines 1}
+      "147%"  {boldSystemFont 12; #F87171; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 316x10}
-      [stack]  {bg #F59E0B; size 67.24x10}
-      [stack]  {bg #F59E0B@0.55; size 23.46x10}
-      [stack]  {bg #F59E0B@0.25; size 22.67x10}
+      [stack]  {bg #EF4444; size 275.07x10}
+      [stack]  {bg #EF4444@0.55; size 40.93x10}
       <spacer>
     <spacer 2>
     [stack]  {size 316x0}
-      "Over 50′ 2,584′ × 1.25 = 3,229′"  {systemFont 10; #E2E8F0; lines 1}
+      "Over 50′ 2,584′ × 1.25 = 3,229′"  {systemFont 10; #F87171; lines 1}
       <spacer>
-      "5,771′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+      "1,029′ short"  {semiboldSystemFont 10; #F87171; lines 1}
     <spacer 4>
     [stack]  {centerAlignContent()}
       "🛬 Landing · over 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
@@ -99,7 +98,7 @@ case perf-large-kapa-roll-decl-roll-short: TDW Perf, large, Parameter "KAPA ROLL
     "35 · 2,200′ (LDA 9,000′)"  {systemFont 11; #E2E8F0; lines 1}
     <spacer>
     "TW 23 · XW 6L G9 TW>10   "  {systemFont 10; #F87171; lines 1}
-    "257%"  {semiboldSystemFont 11; #F87171; lines 1}
+    "257%⚠️"  {semiboldSystemFont 11; #F87171; lines 1}
     " · "  {systemFont 11; #94A3B8; lines 1}
     "85%"  {semiboldSystemFont 11; #FBBF77; lines 1}
   <spacer>

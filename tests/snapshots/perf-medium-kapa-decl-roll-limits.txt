@@ -8,31 +8,32 @@ case perf-medium-kapa-decl-roll-limits: TDW Perf, medium, Parameter "KAPA", at 2
     <spacer 5>
     "METAR 7:43 PM (17m)"  {systemFont 10; #FFFFFF@0.82; lines 1}
   <spacer 8>
-  [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
+  [stack]  {bg #EF4444@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
-      "🛫 Takeoff · ground roll · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      "🛫 Takeoff · over 50′ · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "93%"  {boldSystemFont 12; #FBBF77; lines 1}
+      "125%"  {boldSystemFont 12; #F87171; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 290x8}
-      [stack]  {bg #F59E0B; size 213.6x8}
-      [stack]  {bg #F59E0B@0.25; size 53.4x8}
+      [stack]  {bg #EF4444; size 213.6x8}
+      [stack]  {bg #EF4444@0.55; size 74.53x8}
+      [stack]  {bg #EF4444@0.25; size 1.88x8}
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
-      "Roll 1,916′ ×1.25 = 2,394′ of TORA 2,600′"  {systemFont 10; #E2E8F0; lines 1}
+      "Over 50′ 2,584′ ×1.25 = 3,229′ of TORA 2,600′"  {systemFont 10; #F87171; lines 1}
       <spacer>
-      "206′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+      "629′ short"  {semiboldSystemFont 10; #F87171; lines 1}
     <spacer 3>
     [stack]  {centerAlignContent()}
       "🛬 Landing · flaps 100% · ice-free · advisory"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "36%"  {boldSystemFont 12; #B9F5C9; lines 1}
+      "36%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 290x8}
-      [stack]  {bg #34C759; size 40.57x8}
-      [stack]  {bg #34C759@0.55; size 42.56x8}
-      [stack]  {bg #34C759@0.25; size 20.78x8}
+      [stack]  {bg #F59E0B; size 40.57x8}
+      [stack]  {bg #F59E0B@0.55; size 42.56x8}
+      [stack]  {bg #F59E0B@0.25; size 20.78x8}
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
@@ -40,7 +41,7 @@ case perf-medium-kapa-decl-roll-limits: TDW Perf, medium, Parameter "KAPA", at 2
       <spacer>
       "5,774′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
-    "HW 12 · XW 6R G9 · ⚠️ roll 93% of TORA · wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
+    "⚠️ NO RUNWAY · TW > 10 kt (AFM limit) · too short · HW 12 · XW 6R G9"  {semiboldSystemFont 10; #F87171; lines 2}
   <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json

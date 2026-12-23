@@ -21,7 +21,7 @@ case perf-medium-klbb-kama-own-no-altim: TDW Perf, medium, Parameter "KLBB KAMA"
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
-      "Over 50′ 2,232′ ×1.25 = 2,790′ of TODA 11,500′"  {systemFont 10; #E2E8F0; lines 1}
+      "Over 50′ 2,232′ ×1.25 = 2,790′ of TORA 11,500′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "8,710′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>

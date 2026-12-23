@@ -21,7 +21,7 @@ case perf-medium-kapa-3200: TDW Perf, medium, Parameter "KAPA 3200", at 2026-12-
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
-      "Over 50′ 2,136′ ×1.25 = 2,670′ of TODA 10,001′"  {systemFont 10; #E2E8F0; lines 1}
+      "Over 50′ 2,136′ ×1.25 = 2,670′ of TORA 10,001′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "7,331′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>

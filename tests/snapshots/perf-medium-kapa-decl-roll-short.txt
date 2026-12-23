@@ -10,19 +10,19 @@ case perf-medium-kapa-decl-roll-short: TDW Perf, medium, Parameter "KAPA", at 20
   <spacer 8>
   [stack]  {bg #EF4444@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
-      "🛫 Takeoff · ground roll · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      "🛫 Takeoff · over 50′ · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "109%"  {boldSystemFont 12; #F87171; lines 1}
+      "147%"  {boldSystemFont 12; #F87171; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 290x8}
       [stack]  {bg #EF4444; size 252.43x8}
-      [stack]  {bg #EF4444@0.25; size 37.57x8}
+      [stack]  {bg #EF4444@0.55; size 37.57x8}
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
-      "Roll 1,916′ ×1.25 = 2,394′ of TORA 2,200′"  {systemFont 10; #F87171; lines 1}
+      "Over 50′ 2,584′ ×1.25 = 3,229′ of TORA 2,200′"  {systemFont 10; #F87171; lines 1}
       <spacer>
-      "194′ short"  {semiboldSystemFont 10; #F87171; lines 1}
+      "1,029′ short"  {semiboldSystemFont 10; #F87171; lines 1}
     <spacer 3>
     [stack]  {centerAlignContent()}
       "🛬 Landing · flaps 100% · ice-free · advisory"  {semiboldSystemFont 11; #FFFFFF; lines 1}

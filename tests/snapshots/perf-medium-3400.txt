@@ -21,7 +21,7 @@ case perf-medium-3400: TDW Perf, medium, Parameter "3400", at 2026-12-04T02:00:3
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
-      "Over 50′ 1,883′ ×1.25 = 2,354′ of TODA 5,098′"  {systemFont 10; #E2E8F0; lines 1}
+      "Over 50′ 1,883′ ×1.25 = 2,354′ of TORA 5,098′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "2,744′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>

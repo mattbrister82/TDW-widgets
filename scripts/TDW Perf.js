@@ -1174,9 +1174,11 @@ const POH = {
 // AFM doesn't describe interpolation). Below 0 °C: the 0 °C column, as the AFM says (5-3: "use the
 // lowest temperature shown ... more conservative"). Pressure altitude below sea level: the SL row
 // (this widget's choice: the SL distances are the longer ones). Above 10,000 ft or 50 °C nothing is
-// extrapolated: evaluate() reports those as outside the tables.
+// extrapolated: evaluate() reports those as outside the tables, and lookup itself gives no number
+// there (review of #164, PERF-004: it had clamped them to the table's edge).
 function lookup(tab, pa, t) {
   if (!Number.isFinite(pa) || !Number.isFinite(t)) return NaN;   // never a number from missing inputs
+  if (pa > 10000 || t > 50) return NaN;                         // above the tables: never the edge value
   const p = Math.min(Math.max(pa, 0), 10000), tc = Math.min(Math.max(t, 0), 50);
   const i = Math.min(Math.floor(p / 1000), 9), fp = (p - TABLE_PA[i]) / 1000;
   const j = Math.min(Math.floor(tc / 10), 4), ft = (tc - TABLE_T[j]) / 10;
@@ -1809,10 +1811,12 @@ function takeoff(pa, t, weight, end, w) {
     obsNeed: NaN, obsPct: Infinity, rollNeed: NaN, rollPct: Infinity, invalid: true };
   if (!okN(roll) || !okN(total) || !okN(end.tora) || !okN(end.toda) || end.toda < end.tora) return bad;
   const rollNeed = roll * SAFETY_FACTOR, obsNeed = total * SAFETY_FACTOR;
-  const rollPct = (rollNeed / end.tora) * 100, obsPct = (obsNeed / end.toda) * 100;     // roll vs TORA, 50 ft vs TODA
+  // Both against TORA, the runway itself (review of #164, PERF-002): TODA adds a clearway, which an
+  // SR22T under Part 91 has no rule or AFM data for counting (AIM 4-3-6 leaves its use to the
+  // operating rules and the aircraft's performance data). TODA is still read, checked and shown.
+  const rollPct = (rollNeed / end.tora) * 100, obsPct = (obsNeed / end.tora) * 100;
   if (![rollNeed, obsNeed, rollPct, obsPct].every(okN)) return bad;
-  // 50 ft basis: the factored ground roll must fit TORA AND the factored 50 ft distance must fit TODA,
-  // each on its own (a long TODA never makes up for a short TORA). pct is the worse of the two and
+  // 50 ft basis: the factored ground roll and the factored 50 ft distance must each fit TORA. pct is the worse of the two and
   // limit says which; it drives fits, ranking, margins and colors. ROLL basis: the ground roll vs
   // TORA (the 50 ft distance is still checked, see obsWarn/obsTight).
   const limit = obs && obsPct >= rollPct ? "obs" : "roll";
@@ -2144,7 +2148,8 @@ function bestCard(w, ctx, compact) {
   card.layoutVertically();
   card.setPadding(8, 10, 8, 10);
   card.cornerRadius = 12;
-  const tone = ctx.ev.wetOnly ? COL.orange : !ctx.ev.anyUsable || e.worst > 100 || !e.xwOk ? COL.red : e.worst >= CAUTION_PCT || capOf(e) ? COL.orange : COL.green;
+  // Red too when ROLL mode's 50 ft takeoff distance doesn't fit (review of #164, PERF-003)
+  const tone = ctx.ev.wetOnly ? COL.orange : !ctx.ev.anyUsable || e.worst > 100 || !e.xwOk || obsWarn(e.to) ? COL.red : e.worst >= CAUTION_PCT || capOf(e) ? COL.orange : COL.green;
   card.backgroundColor = new Color(tone.hex, 0.14);
 
   // Medium (layout C): no top row (runway in the header, wind on the note line), so both bars fit
@@ -2201,20 +2206,17 @@ function bestCard(w, ctx, compact) {
   };
   const to = e.to, sf = `× ${SAFETY_FACTOR}`;
   const rollFitsObsNot = to.rollPct <= 100 && to.obsPct > 100;
-  const obsFitsRollNot = to.basis === "obs" && to.obsPct <= 100 && to.rollPct > 100;
   if (!compact) {
     // Large: takeoff ground roll, takeoff over 50 ft, landing, each with its own bar
     line("🛫", `Takeoff · ground roll${to.basis === "roll" ? "" : ""}`, { roll: to.roll, total: to.roll, need: to.rollNeed, pct: to.rollPct, basis: "roll" }, e.tora,
       `Roll ${ft(to.roll)} ${sf} = ${ft(to.rollNeed)}`, leftText(e.tora, to.rollNeed));
-    line("🛫", "Takeoff · over 50′", { roll: to.roll, total: to.total, need: to.obsNeed, pct: to.obsPct, basis: "obs" }, e.toda,
-      `Over 50′ ${ft(to.total)} ${sf} = ${ft(to.obsNeed)}`, leftText(e.toda, to.obsNeed));
+    line("🛫", "Takeoff · over 50′", { roll: to.roll, total: to.total, need: to.obsNeed, pct: to.obsPct, basis: "obs" }, e.tora,
+      `Over 50′ ${ft(to.total)} ${sf} = ${ft(to.obsNeed)}`, leftText(e.tora, to.obsNeed));
     line("🛬", `Landing · over 50′ · flaps ${LDG_FLAPS}%`, e.ldg, e.lda, `Roll ${ft(e.ldg.roll)} · 50′ ${ft(e.ldg.total)} ${sf} = ${ft(e.ldg.need)}`, leftText(e.lda, e.ldg.need));
     txt(card, "Bar: solid = ground roll · mid = to 50′ · faint = ×" + SAFETY_FACTOR + " margin · empty = runway left", 9, "", COL.label);
     card.addSpacer(2);
     if (rollFitsObsNot) {
       txt(card, "Ground roll fits, but the factored 50′ takeoff distance exceeds the runway.", 10, "semi", COL.redT);
-    } else if (obsFitsRollNot) {
-      txt(card, "50′ distance fits TODA, but the factored ground roll exceeds TORA.", 10, "semi", COL.redT);
     } else if (e.obsNote) {
       txt(card, `⚠️ ${e.obsNote}`, 10, "", COL.orangeT);
     } else {
@@ -2227,9 +2229,9 @@ function bestCard(w, ctx, compact) {
   // Medium (layout C): each check with its bar, the distance it needs out of the runway distance it's
   // judged against (TORA, TODA or LDA, named), and what's left or short
   const lim = to.limit === "obs";
-  const toLen = lim ? e.toda : e.tora;
+  const toLen = e.tora;   // both takeoff distances against TORA (PERF-002)
   line("🛫", `${lim ? "Takeoff · over 50′" : "Takeoff · ground roll"} · A/C ${AC_ON ? "on" : "off"}`, { ...to, basis: lim ? "obs" : "roll" }, toLen,
-    `${lim ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} ×${SAFETY_FACTOR} = ${ft(to.need)} of ${lim ? "TODA" : "TORA"} ${ft(toLen)}`, leftText(toLen, to.need));
+    `${lim ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} ×${SAFETY_FACTOR} = ${ft(to.need)} of TORA ${ft(toLen)}`, leftText(toLen, to.need));
   line("🛬", `Landing · flaps ${LDG_FLAPS}% · ice-free · advisory`, e.ldg, e.lda,
     `From 50′ ${ft(e.ldg.total)} ×${SAFETY_FACTOR} = ${ft(e.ldg.need)} of LDA ${ft(e.lda)}`, leftText(e.lda, e.ldg.need));
   // Note line: wind first (as the large card's top row gives it), then the most important note
@@ -2257,7 +2259,7 @@ function tightNotes(ctx) {
   const e = ctx.ev && ctx.ev.best;
   if (!e || !ctx.ev.anyUsable || !(e.worst >= CAUTION_PCT)) return [];
   const ldg = e.ldg.pct >= e.to.pct;
-  const left = ldg ? leftText(e.lda, e.ldg.need) : leftText(e.to.limit === "obs" ? e.toda : e.tora, e.to.need);
+  const left = ldg ? leftText(e.lda, e.ldg.need) : leftText(e.tora, e.to.need);
   const a = ctx.ev.margin;
   return [left ? `${ldg ? "LDG" : "TO"} ${left}` : "", a ? `${a.id}: ${pctText(a.worst)}` : ""].filter(Boolean);
 }

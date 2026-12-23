@@ -21,7 +21,7 @@ case perf-medium-kapa-9900ft: TDW Perf, medium, Parameter "KAPA 9900FT", at 2026
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
-      "Over 50′ 4,335′ ×1.25 = 5,418′ of TODA 10,001′"  {systemFont 10; #E2E8F0; lines 1}
+      "Over 50′ 4,335′ ×1.25 = 5,418′ of TORA 10,001′"  {systemFont 10; #E2E8F0; lines 1}
       <spacer>
       "4,583′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
