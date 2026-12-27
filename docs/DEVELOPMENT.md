@@ -97,17 +97,32 @@ Full form (changes to shared code, behaviour changes, releases):
   names a release, the saved previous version isn't enough (it can be older): the release before is
   read too, and every TDW-named script on the device is looked up in the earlier releases.
 - The build refuses a manifest.json without a script that was ever released (`EVER_RELEASED` in
-  `src/build.mjs`), unless it is in `removed`. A new script is added to that list.
+  `src/build.mjs`), unless it is in `removed`. A new script is added to that list. Taking a name out of
+  both is caught too (S4-F07): the build compares with the `release.json` already there before it
+  overwrites it, and a unit test holds the released names written out. A script added on a branch and
+  dropped before it was ever released: restore `release.json` from `main` first, then build.
 - **Owner's policies for the updater (Matt, 27 Dec 2026):**
   - **D1:** a checked whole backup is never replaced by a mixed, damaged, hand-changed or unchecked
-    set. A copy changed on the device that isn't saved is named in the alert.
+    set. **Amended the same day:** before a copy changed on the device is replaced unsaved, the updater
+    asks, by name ("Locally Modified Scripts": Cancel Update / Replace and Continue). Anything but
+    "Replace and Continue" cancels with nothing changed. It asks before downloading, and reads every
+    script again just before the first write: one that changed meanwhile stops the update. A copy
+    that is already in the saved version, or will be saved, needs no question. A copy counts as
+    published only when its SHA-256 is in the installed release's list, or, when that can't be used
+    (damaged record), in the record or another release's list that could be read; else it is said to
+    be unconfirmed ("Scripts Not Confirmed"), never unmodified. Undo, and finishing an update or undo
+    that was cut short, ask the same way about copies changed since (`replaces` in the journal: the
+    SHA-256 of each copy it set out to replace, so what was agreed isn't asked again).
   - **D2:** undo keeps the newer Update TDW Widgets; the alert and the journal say so.
   - **D3:** a script removed on purpose stays on the device; every run names it (`retained` in the
-    journal), it is never deleted.
+    journal, carried through every update, undo and repair: S4-F06), it is never deleted, changed,
+    saved with a release or put back. Deleted by hand, it is no longer named. A lost journal loses the
+    names of scripts that only a withdrawn release had.
   - **D4:** removals are named for good, checked by the build and by the updater.
   - **D5:** going back to an older release after a newer one was withdrawn (its tag deleted) is
     allowed and said, with the same checks and protection. An older release that lacks a script of an
-    earlier one, or that can't be checked, is refused.
+    earlier one, or that can't be checked, is refused: every earlier release's list is read, and has to
+    be readable (S4-F08).
 - Every changed script is downloaded into "TDW Update/staging" and checked (size and SHA-256 from
   `release.json`, again after saving) before anything is replaced. Any failure: nothing changed.
 - The installed scripts (with their icon and color lines) are saved complete to

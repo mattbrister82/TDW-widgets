@@ -228,3 +228,16 @@ test("shared code a script never uses is left out; used code, headings and odd s
   const own = B.buildTemplate(tpl("prune2", '//@include {"file": "widgets/own/part.js"}\n'));
   assert.ok(own.includes("function MINE2() {}"), "a widget's own unused code is deleted in src/, not by the build");
 });
+
+// S4-F07 (review of #200): a name taken out of EVER_RELEASED and manifest.json together went unnoticed
+test("S4-F07: the nine released scripts, written out here too, are in EVER_RELEASED and in manifest.json (or removed)", () => {
+  // A script released later is added here as well; none is ever taken out
+  const ever = ["TDW Runway", "TDW TAF", "TDW Large", "TDW Perf", "TDW Route", "TDW NOTAM", "TDW Ranch", "Airport Directory", "Update TDW Widgets"];
+  const m = JSON.parse(fs.readFileSync(new URL("../../manifest.json", import.meta.url), "utf8")), r = JSON.parse(fs.readFileSync(new URL("../../release.json", import.meta.url), "utf8"));
+  for (const n of ever) { assert.ok(B.EVER_RELEASED.includes(n), n); for (const l of [m, r]) assert.ok([...l.scripts, ...(l.removed || [])].includes(n), n); }
+});
+test("S4-F07: the build refuses to drop a name that the release.json already here has", () => {
+  const j = (scripts, removed) => JSON.stringify({ scripts, ...(removed ? { removed } : {}) }), was = j(["TDW A", "TDW B"], ["TDW Old"]);
+  B.checkKept(was, was); B.checkKept(was, j(["TDW A", "TDW New"], ["TDW Old", "TDW B"])); B.checkKept(null, was);
+  assert.throws(() => B.checkKept(was, j(["TDW A"], ["TDW Old"])), /already names TDW B/); assert.throws(() => B.checkKept(was, j(["TDW A", "TDW B"])), /already names TDW Old/);
+});

@@ -355,6 +355,14 @@ export function releaseJson(root = ROOT, texts = null) {
 // manifest.json's scripts, or in its removed list for good (policy D4: devices can skip releases). A new
 // script is added here when it is first released; a name never comes out.
 export const EVER_RELEASED = ["TDW Runway", "TDW TAF", "TDW Large", "TDW Perf", "TDW Route", "TDW NOTAM", "TDW Ranch", "Airport Directory", "Update TDW Widgets"];
+// The same against the release.json already here, before it is overwritten (S4-F07, review of #200: a name
+// taken out of EVER_RELEASED and manifest.json together went unnoticed). before: its text, or null
+export function checkKept(before, after) {
+  let old; try { old = JSON.parse(before); } catch (e) { return; }              // none, or a merge conflict: the pinned test still holds
+  const names = (m) => [...(m && Array.isArray(m.scripts) ? m.scripts : []), ...(m && Array.isArray(m.removed) ? m.removed : [])], now = names(JSON.parse(after));
+  const lost = names(old).filter((n) => !now.includes(n));
+  if (lost.length) throw new Error(`release.json already names ${lost.join(", ")}: keep ${lost.length === 1 ? "it" : "them"} in manifest.json's scripts, or in "removed" (never released? restore release.json from main first)`);
+}
 export function checkHistory(manifest, ever = EVER_RELEASED) {
   const removed = manifest.removed || [], errs = [];
   for (const n of ever) if (!manifest.scripts.includes(n) && !removed.includes(n)) errs.push(`${n} was released before: keep it in manifest.json's scripts, or name it in "removed"`);
@@ -383,6 +391,8 @@ if (isMain) {
       checkRegistries(manifest.scripts);
       checkHistory(manifest);
       rel = releaseJson(ROOT, built);
+      const was = path.join(ROOT, "release.json");
+      if (fs.existsSync(was)) checkKept(fs.readFileSync(was, "utf8"), rel);
     } catch (e) { console.error(`✗ release: ${e.message}`); bad++; }
   }
   if (bad) {
