@@ -332,3 +332,25 @@ test("descent floor near the field: drawn rate matches the warning, flagged beyo
   assert.equal(ok.stats.descBeyond, false);
   assert.equal(ok.stats.descSteepFpm, 0);
 });
+
+// ---------- Step 3 of the audit corrections (Dec 2026): ROUTE-001, how the cold correction works today ----------
+// Characterization only, all "protection": no method was changed, and none of these figures has been
+// checked against a published cold-temperature method (that reference is still to be chosen).
+test("ROUTE-001 protection: the correction grows with the height above the station and the cold; none without a temperature", () => {
+  const at = (st, t, ind = 10000) => R.coldTrueAltFt(ind, st, t, ind);
+  assert.deepEqual([3000, 5000, 0].map((st) => Math.round(at(st, -30))), [9343, 9530, 9061]);
+  assert.ok(at(3000, -40) < at(3000, -30) && at(3000, -30) < at(3000, -10));
+  for (const t of [null, undefined, NaN]) assert.equal(at(3000, t), 10000, String(t));          // indicated kept: said on the widget
+  assert.equal(at(3000, 40), 10000); assert.equal(at(10000, -30), 10000); assert.equal(at(12000, -30), 10000);   // no credit; at or below the station: none
+});
+test("ROUTE-001 protection: the station measured from: each airport's own within 3 nm of it, the lower of the two between", () => {
+  const S = (e0, e1, D) => loadCore(["core/airport.js", "widgets/route/settings.js", { file: "widgets/route.js", raw: true, from: "const stationAt = (sv)", to: "  floor = fine.map" }], ["stationAt"],
+    { DateFormatter, Color, args: { widgetParameter: "" }, config: { runsInWidget: false }, e0, e1, D }).stationAt;
+  const s = S(3600, 700, 200);
+  assert.deepEqual([0, 2.99, 3, 100, 197, 197.01, 200].map(s), [3600, 3600, 700, 700, 700, 700, 700]);
+  assert.deepEqual([0, 2.99, 3, 197, 197.01, 200].map(S(700, 3600, 200)), [700, 700, 700, 700, 3600, 3600]);
+  assert.deepEqual([0, 2.5, 5].map(S(3600, 700, 5)), [3600, 700, 700]);                           // within 3 nm of both: the lower
+  // The step at 3 nm: at 6,600 ft and -20 °C the correction changes by about 230 ft from one point to the next
+  const c = (sv) => R.coldTrueAltFt(6600, s(sv), -20, 6600);
+  assert.ok(c(2.99) - c(3) > 225 && c(2.99) - c(3) < 240, `${c(2.99) - c(3)}`);
+});

@@ -1,0 +1,73 @@
+case route-large-tdw-snl-10500-11pm-cancelled-taf-sent-again: TDW Route, large, Parameter "TDW SNL 10500 11PM", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#111827,#0B1220); url https://aviationweather.gov/gfa/; refresh +30 min; setPadding(12,12,14,12)}
+  [stack]  {centerAlignContent()}
+    "✈️ TDW → SNL"  {boldSystemFont 14; #FFFFFF; lines 1}
+    "  10,500 ft · 240 nm "  {systemFont 11; #94A3B8; lines 1}
+    <spacer>
+    "ETE 1:14"  {semiboldSystemFont 11; #E2E8F0; lines 1}
+  <spacer 2>
+  <image drawing #1: 973 calls, sha1 93ce7a2f2222>  {size 336x210.99}
+  <spacer 3>
+  "10,500: TW 30 kt avg · OAT -10/-10°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+  "⛽ ~23 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
+  "🛩️ PIREP MOD ICE 8,000 ft near CSM · 1h 20m ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "🧊 Model icing est. 175 nm on path (not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⚠️ Not checked: CWAs: only those in effect now · 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  <spacer>
+  <spacer 4>
+  [stack]
+    <spacer>
+    "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
+    <spacer>
+drawing #1: 973 calls, sha1 93ce7a2f2222
+  text "SFC"
+  text "5k"
+  text "10k"
+  text "15k"
+  text "FL200"
+  text "ICE"
+  text "0°C"
+  text "10,500 ft"
+  text "TDW"
+  text "PPA"
+  text "CSM"
+  text "OJA"
+  text "RQO"
+  text "OKC"
+  text "SNL"
+  text "VFR AMA"
+  text "MVFR"
+  text "VFR"
+  text "no TAF"
+  text "MVFR"
+  text "VFR"
+  text "TAF"
+  text "METAR"
+  text "LAMP"
+  text "⚡35%"
+  text "⚡35%"
+  text "⚡"
+  text "MOS"
+  text "NWS"
+  text "BKN"
+  text "BKN"
+  text "BKN"
+  text "BKN"
+  text "BKN"
+  text "BKN"
+  text "BKN"
+  text "Dep 11:00 PM"
+  text "Arr ~Fri 12:13 AM CST"
+requests:
+  GET https://aviationweather.gov/api/data/airsigmet?format=json&type=sigmet
+  GET https://aviationweather.gov/api/data/cwa?format=json
+  GET https://aviationweather.gov/api/data/gairmet?format=json
+  GET https://aviationweather.gov/api/data/gairmet?format=json&fore=3
+  GET https://aviationweather.gov/api/data/gairmet?format=json&fore=6
+  GET https://aviationweather.gov/api/data/metar?bbox=34.65,-102.46,35.81,-98.76&format=json
+  GET https://aviationweather.gov/api/data/metar?bbox=34.77,-100.07,35.88,-96.31&format=json
+  GET https://aviationweather.gov/api/data/pirep?id=KPPA&distance=147&age=2&format=json
+  GET https://aviationweather.gov/api/data/pirep?id=KRQO&distance=126&age=2&format=json
+  GET https://aviationweather.gov/api/data/taf?ids=KAMA,KCSM,KOJA,KOKC,KPPA,KRQO,KSNL,KTDW&format=json

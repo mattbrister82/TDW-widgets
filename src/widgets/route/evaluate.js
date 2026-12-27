@@ -268,8 +268,8 @@ function hazardsAlong(fine, gair, sigs, cwas, geo) {
     else out.push({ kind: `CWA-${kind}`, label: `CWA${kind ? ` ${kind}` : ""}`, base, top, idx, src });
     return true;
   };
-  for (const r of sigs || []) if (r && !advisory(r, "SIGMET")) unread.sig++;
-  for (const r of cwas || []) if (r && !advisory(r, "CWA")) unread.cwa++;
+  for (const r of sigs || []) if (!r || !advisory(r, "SIGMET")) unread.sig++;
+  for (const r of cwas || []) if (!r || !advisory(r, "CWA")) unread.cwa++;
   out.unread = unread; out.altBad = altBad; out.altBadWhat = altBadWhat;
   return out;
 }
@@ -287,18 +287,21 @@ function stationCat(st, ms) {
   const nowMs = Date.now();
   if (st.obs && Math.abs(ms - nowMs) <= 75 * 60000 && st.obs.cat !== "UNK") return { cat: st.obs.cat, src: "obs" };
   if (st.taf) {
-    const t = ms / 1000;
-    const p = t >= st.taf.validTimeFrom && t < st.taf.validTimeTo ? prevailingAt(st.taf, t) : null;
+    // The newest TAF in effect then (st.tafs: newest first). An older one counts only until a newer one
+    // starts, or when it starts after that one ends (the next period): never one a newer one had replaced
+    const t = ms / 1000, tafs = st.tafs || [st.taf];
+    const taf = tafs.find((x, k) => t >= x.validTimeFrom && t < x.validTimeTo && !tafs.slice(0, k).some((n) => t >= n.validTimeFrom && x.validTimeFrom < n.validTimeTo));
+    const p = taf ? prevailingAt(taf, t) : null;
     if (p) {
       let tempo = null;
-      for (const g of st.taf.fcsts.filter(isTemp)) {
+      for (const g of taf.fcsts.filter(isTemp)) {
         if (!(g.timeFrom <= t && (g.timeTo || 0) > t)) continue;
         const hasSky = cloudsOf(g).length || (g.vertVis !== null && g.vertVis !== undefined);
         const given = g.visib !== null && g.visib !== undefined && g.visib !== "";
         const c = category(hasSky ? ceilingOf(g) : p.ceil, given ? parseVis(g.visib) : p.vis, hasSky ? skyKnown(g) : p.sky);
         if (c !== "UNK" && RANK[c] > RANK[p.cat] && (!tempo || RANK[c] > RANK[tempo])) tempo = c;
       }
-      return { cat: p.cat, tempo, src: "taf" };
+      return { cat: p.cat, tempo, src: "taf", savedAt: taf._savedAt };
     }
   }
   return { cat: "UNK", src: "none" };

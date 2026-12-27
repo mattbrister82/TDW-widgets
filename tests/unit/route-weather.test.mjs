@@ -961,3 +961,438 @@ test("oxygen line: each part of 91.211 that applies, from the profile's own time
   assert.equal(l.warn, false); assert.equal(l.pri, 30);
   assert.equal(line([[0, 5000], [30, 12000], [60, 5000]]), null);
 });
+
+// ---------- Step 3 of the audit corrections (Dec 2026): ROUTE-002 to ROUTE-005, Route's saved TAFs ----------
+// "protection" in a name: right before the corrections too (release #167). All data is made up.
+const okBox = () => box(34, -98, 36, -96);
+const BAD_POINT = { "a null point": null, "a missing longitude": { lat: 34 }, "a null longitude": { lat: 34, lon: null }, "a null latitude": { lat: null, lon: -98 }, "a blank longitude": { lat: 34, lon: "" }, "true for a longitude": { lat: 34, lon: true },
+  "text": "x", "a longitude past 180": { lat: 34, lon: -198 }, "a latitude past 90": { lat: 95, lon: -98 }, "an infinite longitude": { lat: 34, lon: Infinity } };
+test("ROUTE-002: one point that can't be read makes the whole outline unreadable, never a smaller or moved one", () => {
+  for (const [what, pt] of Object.entries(BAD_POINT)) for (const at of [0, 2, 4]) {
+    const coords = okBox(); coords.splice(at, 0, pt);
+    assert.equal(R.areaOf({ coords }), null, `coords, ${what} at ${at}`);
+  }
+  for (const c of [null, [], [-98], [null, 34], [-98, null], ["", 34], [-198, 34], "x"]) {
+    const ring = sq(34, -98, 36, -96); ring.splice(2, 0, c);
+    assert.equal(R.areaOf({ geometry: { type: "Polygon", coordinates: [ring] } }), null, `GeoJSON, ${JSON.stringify(c)}`);
+    assert.equal(R.areaOf({ geometry: { type: "Polygon", coordinates: [sq(30, -100, 40, -90), ring] } }), null, `GeoJSON hole, ${JSON.stringify(c)}`);
+    assert.equal(R.areaOf({ geometry: { type: "MultiPolygon", coordinates: [[sq(30, -100, 32, -98)], [ring]] } }), null, `MultiPolygon, ${JSON.stringify(c)}`);
+  }
+  for (const g of [{ type: "Polygon", coordinates: "x" }, { type: "Polygon", coordinates: [null] }, { type: "Polygon", coordinates: null }, { type: "MultiPolygon", coordinates: ["x"] }, { type: "MultiPolygon", coordinates: [null] }, { type: "MultiPolygon", coordinates: [{}] }])
+    assert.equal(R.areaOf({ geometry: g }), null, JSON.stringify(g));
+  assert.equal(R.areaOf({ geometry: "POLYGON ((-98 34, -96, -96 36, -98 36, -98 34))" }), null);
+  assert.equal(R.areaOf({ coords: Array(4).fill({ lat: 34, lon: -98 }) }), null, "the same point four times is no area");
+});
+const sigR = (coords, o = {}) => ({ hazard: "CONVECTIVE", altitudeLow1: null, altitudeHi1: 45000, validTimeFrom: T0 / 1000 - 3600, validTimeTo: T0 / 1000 + 6 * 3600, coords, ...o });
+test("ROUTE-002: a damaged SIGMET or CWA is counted, the valid ones next to it are kept, nothing stops", () => {
+  for (const [what, pt] of Object.entries(BAD_POINT)) {
+    const bad = sigR([...okBox(), pt]), good = sigR(okBox());
+    const h = R.hazardsAlong(line(), null, [bad, good], [{ ...bad, hazard: "TS", base: 0, top: 40000 }, { ...good, hazard: "TS", base: 0, top: 40000 }]);
+    assert.deepEqual([h.unread.sig, h.unread.cwa], [1, 1], what);
+    assert.deepEqual([...h.map((x) => x.src)], ["SIGMET", "CWA"], what);
+  }
+  const h = R.hazardsAlong(line(), null, [null, sigR(okBox())], [null]);      // a record that is null
+  assert.deepEqual([h.unread.sig, h.unread.cwa, h.length], [1, 1, 1]);
+});
+test("ROUTE-002: a damaged G-AIRMET is counted as unreadable and left out; the valid areas are kept", async () => {
+  const at = (h, o = {}) => ({ hazard: h, validTime: new Date(T0).toISOString(), forecast: 0, base: "SFC", top: "100", coords: okBox(), ...o });
+  const fine = line(21).map((p, i) => ({ ...p, ms: T0 + i * 3 * 60000 }));
+  for (const [what, pt] of Object.entries(BAD_POINT)) {
+    const g = await loadGair(() => [at("ICE", { coords: [...okBox(), pt] }), at("ICE", { top: "120" }), at("IFR")]).loadGairmets("k", fine, T0 + 3600000);
+    assert.ok(g, what);
+    assert.deepEqual([[...g.unreadable], g.list.filter((x) => x.hazard === "ICE").length, g.list.filter((x) => x.hazard === "IFR").length], [["ICE"], 1, 1], what);
+    const out = R.hazardsAlong(fine, g, [], []);
+    assert.deepEqual([...out.map((x) => x.kind)].sort(), ["ICE", "IFR"], what);
+  }
+});
+test("ROUTE-002 protection: valid outlines are read as before: text numbers, closed rings, across 180°", () => {
+  assert.ok(R.areaOf({ coords: okBox().map((p) => ({ lat: String(p.lat), lon: String(p.lon) })) }));
+  assert.ok(R.areaOf({ coords: [...okBox(), okBox()[0]] }));
+  assert.ok(R.inArea({ lat: 52, lon: -179 }, R.areaOf({ coords: [{ lat: 50, lon: 175 }, { lat: 50, lon: -175 }, { lat: 55, lon: -175 }, { lat: 55, lon: 175 }] })));
+  assert.ok(R.areaOf({ coords: [{ lat: 0, lon: 0 }, { lat: 0, lon: 5 }, { lat: 5, lon: 5 }] }), "a real 0 is a number");
+});
+
+// ROUTE-003: the parameter code as Route runs it, with its words given
+const altOf = (words) => loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/profile.js", "widgets/route/setup.js"], ["ROUTE_PARAM"],
+  { Color, ROUTE_TOKENS: words.split(" "), args: { widgetParameter: "" }, config: { runsInWidget: false } }).ROUTE_PARAM;
+test("ROUTE-003: an altitude in feet and a flight level together are refused, also when the number is the same", () => {
+  for (const w of ["15000 FL150", "FL150 15000", "FL150 9500", "9500 FL095"]) assert.match(altOf(`TDW SNL ${w}`).err || "", /altitude given twice with different values/, w);
+});
+test("ROUTE-003 protection: one altitude, or the same one twice, is accepted with its kind", () => {
+  for (const [w, alt, fl] of [["FL150", 15000, true], ["FL150 FL150", 15000, true], ["15000", 15000, false], ["15000 15000", 15000, false], ["9500", 9500, false]]) {
+    const p = altOf(`TDW SNL ${w}`); assert.deepEqual([p.err, p.alt, p.fl], [undefined, alt, fl], w);
+  }
+  assert.match(altOf("TDW SNL 9500 10500").err, /altitude given twice/); assert.equal(altOf("TDW SNL").altAssumed, true);
+  assert.match(altOf("TDW SNL FL260").err, /1,000 ft to FL250/);
+});
+
+// ROUTE-004: a saved terrain copy with an impossible elevation
+const memFm = (files) => ({ documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache", createDirectory() {}, readString: (p) => files[p], writeString: (p, t) => { files[p] = t; }, remove: (p) => { delete files[p]; } });
+test("ROUTE-004: saved terrain outside -1,510 to 29,530 ft is refused and asked for again; with no answer it is unknown", async () => {
+  for (const bad of [-99999, 99999, -1511, 29531]) for (const base of ["terrain", "terrain-side"]) {
+    const files = {}; let answer = true, asked = 0;
+    const T = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadTerrain", "SOURCES"],
+      { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => memFm(files) } },
+      { getJSON: async () => { asked++; if (!answer) throw new Error("offline"); return { elevation: [1100, 1200] }; } });
+    const pts = [{ lat: 35.1, lon: -101.8 }, { lat: 35.2, lon: -101.7 }], good = [3609, 3937];
+    assert.deepEqual([...await T.loadTerrain(pts, "k", base)], good);
+    const f = Object.keys(files).find((k) => /terrain/.test(k)), damage = () => { const o = JSON.parse(files[f]); o.d[1] = bad; files[f] = JSON.stringify(o); };
+    damage(); answer = false;
+    assert.equal(await T.loadTerrain(pts, "k", base), null, `${base} ${bad}: no answer: unknown`);
+    answer = true; asked = 0;
+    assert.deepEqual([...await T.loadTerrain(pts, "k", base)], good, `${base} ${bad}: asked again`);
+    assert.equal(asked, 1); assert.deepEqual(JSON.parse(files[f]).d, good, "and the good answer saved");
+  }
+});
+test("ROUTE-004 protection: saved terrain at the limits is used without asking", async () => {
+  const files = {}; let asked = 0;
+  const T = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadTerrain"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => memFm(files) } }, { getJSON: async () => { asked++; return { elevation: [-460, 9000] }; } });
+  const pts = [{ lat: 35.1, lon: -101.8 }, { lat: 35.2, lon: -101.7 }];
+  const a = await T.loadTerrain(pts, "k"); assert.deepEqual([...await T.loadTerrain(pts, "k")], [...a]); assert.equal(asked, 1);
+});
+
+// Route's saved TAFs (owner, 26 Dec 2026): the same protection as TDW TAF and Large (TAF-003)
+const TNOW = Date.UTC(2026, 11, 4, 18, 0, 30);
+const rTaf = (id, hhmm, o = {}) => { const vf = o.validTimeFrom ?? TNOW / 1000 - 3600, vt = o.validTimeTo ?? TNOW / 1000 + 86400;
+  return { icaoId: id, lat: 35.2, lon: -101.7, rawTAF: "", issueTime: `2026-12-04T${hhmm}:00.000Z`, validTimeFrom: vf, validTimeTo: vt, fcsts: [{ timeFrom: vf, timeTo: vt, fcstChange: null, wdir: 180, wspd: 8, visib: "6+", clouds: [{ cover: "SCT", base: 8000 }] }], ...o }; };
+const tafRun = (files, answer, at = TNOW) => { const L = loadCore(["core/airport.js", "core/atmosphere.js", "core/weather-data.js", "core/weather.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadStations"],
+  { Color, Date: fixedDate(at), ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => memFm(files) } },
+  { getJSON: async (u) => { if (!/\/taf\?/.test(u)) return []; if (answer === null) throw new Error("offline"); return JSON.parse(JSON.stringify(answer)); }, remainingS: () => 5 });
+  return async (key = "k") => { const s = await L.loadStations([{ lat: 35.2, lon: -101.7, s: 0 }, { lat: 35.3, lon: -101.5, s: 12 }], key, ["KAMA", "KLBB"]);
+    return (id) => [...s.tafs.filter((t) => t.icaoId === id).map((t) => t.issueTime.slice(11, 16))].sort().reverse(); }; };
+const OLD = TNOW + 40 * 60000;       // the next run, 40 minutes later (past the 30 minutes a copy is reused)
+test("Route TAFs: an older download never replaces a newer saved one that is still valid", async () => {
+  const files = {};
+  await tafRun(files, [rTaf("KAMA", "17:45"), rTaf("KLBB", "17:45")])();
+  for (const at of [OLD, OLD + 40 * 60000]) {      // and it stays saved: the same again a run later
+    const got = await tafRun(files, [rTaf("KAMA", "17:00"), rTaf("KLBB", "17:50")], at)();
+    assert.deepEqual([got("KAMA")[0], got("KLBB")[0]], ["17:45", "17:50"]);
+  }
+});
+test("Route TAFs: the same when another route was drawn in between, or the station list changed", async () => {
+  const files = {};
+  await tafRun(files, [rTaf("KAMA", "17:45")])("route A"); await tafRun(files, [rTaf("KLBB", "17:45")])("route B");
+  assert.equal((await tafRun(files, [rTaf("KAMA", "17:00")], OLD)("route A"))("KAMA")[0], "17:45");
+});
+test("Route TAFs protection: a later amendment, the same issue, an expired, impossible or missing one: the download", async () => {
+  for (const [why, first, then, want] of [
+    ["amendment", rTaf("KAMA", "17:45"), rTaf("KAMA", "17:50"), ["17:50"]], ["same issue", rTaf("KAMA", "17:45"), rTaf("KAMA", "17:45"), ["17:45"]],
+    ["expired", rTaf("KAMA", "17:45", { validTimeTo: TNOW / 1000 + 600 }), rTaf("KAMA", "17:00"), ["17:00"]],
+    ["dated a year ahead", rTaf("KAMA", "17:45", { issueTime: "2027-12-04T17:45:00.000Z" }), rTaf("KAMA", "17:00"), ["17:00"]],
+    ["another station", rTaf("KLBB", "17:45"), rTaf("KAMA", "17:00"), ["17:00"]],
+  ]) { const files = {}; await tafRun(files, [first])(); assert.deepEqual((await tafRun(files, [then], OLD)())("KAMA"), want, why); }
+  // The feed no longer has a TAF for the station: none, as before
+  const files = {}; await tafRun(files, [rTaf("KAMA", "17:45"), rTaf("KLBB", "17:45")])();
+  assert.deepEqual((await tafRun(files, [rTaf("KLBB", "17:45")], OLD)())("KAMA"), []);
+});
+test("Route TAFs: a newer saved TAF still to start: the older one in effect is used until then", () => {
+  const S = loadCore(["core/airport.js", "core/atmosphere.js", "core/weather-data.js", "core/weather.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/evaluate.js"], ["stationCat"],
+    { Color, Date: fixedDate(TNOW), ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } }).stationCat;
+  const start = TNOW / 1000 + 7200, now = rTaf("KAMA", "11:30"), next = rTaf("KAMA", "17:45", { validTimeFrom: start, _savedAt: 5 });
+  next.fcsts[0].clouds = [{ cover: "OVC", base: 800 }];
+  const st = { taf: next, tafs: [next, now] };
+  assert.deepEqual([S(st, start * 1000 - 60000).cat, S(st, start * 1000).cat], ["VFR", "IFR"]);
+  assert.deepEqual([S(st, start * 1000 - 60000).savedAt, S(st, start * 1000).savedAt], [undefined, 5]);
+});
+test("Route TAFs protection: once the newest TAF has started, an older one is never used, even after the newest ends", () => {
+  const S = loadCore(["core/airport.js", "core/atmosphere.js", "core/weather-data.js", "core/weather.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/evaluate.js"], ["stationCat"],
+    { Color, Date: fixedDate(TNOW), ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } }).stationCat;
+  const old = rTaf("KAMA", "11:30"), end = old.validTimeTo - 3600, short = rTaf("KAMA", "17:45", { validTimeTo: end });
+  assert.equal(S({ taf: short, tafs: [short, old] }, end * 1000 - 60000).src, "taf");
+  assert.equal(S({ taf: short, tafs: [short, old] }, end * 1000 + 60000).cat, "UNK");
+});
+
+// ---------- Review of #197 (26 Dec 2026): Route's saved TAFs, from the download to the strip's category ----------
+// The real path: loadStations (download and saved file), pickStations1 (route.js), stationCat. "protection":
+// right on 11c47ad too. IFR: OVC008; VFR: SCT080. Times are hours from TNOW (18:00:30Z).
+const tafPath = (files, answer, at = TNOW, o = {}) => {
+  const L = loadCore(["core/airport.js", "core/atmosphere.js", "core/weather-data.js", "core/weather.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/evaluate.js", "widgets/route/load.js",
+    { file: "widgets/route.js", raw: true, from: "const pickStations1 = (sta)", to: "  // PIREPs: searched" }], ["loadStations", "pickStations1", "stationCat", "SOURCES"],
+    { Color, Date: fixedDate(at), ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => o.fm || memFm(files) },
+      fine: [{ lat: 35.2, lon: -101.7, s: 0 }, { lat: 35.3, lon: -101.5, s: 12 }], aps: [{ id: "KAMA", lat: 35.2, lon: -101.7 }], apS: [0], D: 12 },
+    { getJSON: async (u) => { if (!/\/taf\?/.test(u)) return []; if (o.wait) await o.wait; if (answer === null) throw new Error("offline"); return JSON.parse(JSON.stringify(answer)); }, remainingS: () => 5 });
+  return async (key = "k") => {
+    const sta = await L.loadStations([{ lat: 35.2, lon: -101.7, s: 0 }, { lat: 35.3, lon: -101.5, s: 12 }], key, ["KAMA", "KLBB"]);
+    const st = L.pickStations1(sta).find((x) => x.id === "KAMA");
+    return { at: (h) => (st.none ? { cat: "none" } : L.stationCat(st, TNOW + h * 3600000)), st, sources: L.SOURCES };
+  };
+};
+const hh = (h) => TNOW / 1000 + h * 3600;
+const T = (issue, sky, from = -1, to = 24, o = {}) => rTaf(o.icaoId || "KAMA", "00:00", { issueTime: typeof issue === "number" ? new Date(TNOW + issue * 3600000).toISOString() : issue, validTimeFrom: hh(from), validTimeTo: hh(to),
+  fcsts: [{ timeFrom: hh(from), timeTo: hh(to), fcstChange: null, wdir: 180, wspd: 8, visib: "6+", clouds: [sky === "IFR" ? { cover: "OVC", base: 800 } : { cover: "SCT", base: 8000 }] }], ...o });
+const orders = (a) => (a.length < 2 ? [a] : a.flatMap((x, i) => orders([...a.slice(0, i), ...a.slice(i + 1)]).map((r) => [x, ...r])));
+const LATER = TNOW + 40 * 60000;
+const savedThen = async (saved, dl, at = LATER) => { const files = {}; for (const s of saved) await tafPath(files, s.dl || [s], s.at)("k"); return tafPath(files, dl, at)("k"); };
+const UNREADABLE = { "a malformed issue time": "yesterday", "no issue time": undefined, "a null issue time": null, "an issue time a year ahead": "2027-12-04T17:45:00.000Z", "an issue time 3 h ahead": 3.7 };
+
+test("Route TAFs: a TAF whose issue time can't be trusted never beats the newer saved one, in any order", async () => {
+  for (const [why, issue] of Object.entries(UNREADABLE)) {
+    for (const dl of orders([T(-1, "VFR"), T(issue, "VFR")])) assert.equal((await savedThen([T(-0.25, "IFR")], dl)).at(1).cat, "IFR", `${why}, with an older valid one`);
+    assert.equal((await savedThen([T(-0.25, "IFR")], [T(issue, "VFR")])).at(1).cat, "IFR", `${why}, alone`);
+  }
+});
+test("Route TAFs: a TAF that can't be used never beats the newer saved one, even with a later issue time", async () => {
+  for (const [why, o] of Object.entries({ "no forecast groups": { fcsts: [] }, "groups not a list": { fcsts: "x" }, "no validity": { validTimeFrom: null, validTimeTo: null }, "expired": { validTimeTo: hh(0.1) }, "ends before it starts": { validTimeTo: hh(-3) } }))
+    for (const dl of [...orders([T(-1, "VFR"), T(0.5, "VFR", -1, 24, o)]), [T(0.5, "VFR", -1, 24, o)]]) assert.equal((await savedThen([T(-0.25, "IFR")], dl)).at(1).cat, "IFR", `${why} (${dl.length})`);
+});
+test("Route TAFs: valid and damaged ones together, all 120 orders: always the newest valid one", async () => {
+  const set = [T(-2, "VFR"), T(-0.25, "IFR"), T("x", "VFR"), T("2027-12-04T17:45:00.000Z", "VFR"), T(0, "VFR", -1, 24, { fcsts: [] })];
+  for (const dl of orders(set)) assert.equal((await tafPath({}, dl)()).at(1).cat, "IFR");
+});
+test("Route TAFs: only an untrusted issue time and nothing saved: unknown (N/A), never its category", async () => {
+  for (const [why, issue] of Object.entries(UNREADABLE)) { const r = await tafPath({}, [T(issue, "VFR")])(); assert.deepEqual([r.at(1).cat, r.at(1).src], ["UNK", "none"], why); assert.ok(r.st.tafBad, `${why}: said as N/A, not "no TAF"`); }
+});
+test("Route TAFs protection: a cancelled TAF (CNL, later issue) ends the saved one", async () => {
+  const cnl = T(0.5, "VFR", -1, 24, { fcsts: [], rawTAF: "TAF AMD KAMA 041830Z 0418/0518 CNL" });
+  assert.equal((await savedThen([T(-0.25, "IFR")], [cnl])).at(1).cat, "none");
+});
+
+const NOW_IFR = T(-0.5, "IFR", -1, 23), NEXT_VFR = T(-0.25, "VFR", 4, 30), OLD_VFR = T(-1, "VFR", -1, 23);
+test("Route TAFs: the current IFR one is kept behind a newer one still to start, when an older VFR one comes in", async () => {
+  for (const [how, saved] of [["one after the other", [NOW_IFR, NEXT_VFR]], ["together", [{ dl: [NEXT_VFR, NOW_IFR] }]]]) {
+    const r = await savedThen(saved.map((s, i) => (s.dl ? s : { dl: [s], at: TNOW + i * 60000 * 31 })), [OLD_VFR], TNOW + 80 * 60000);
+    assert.deepEqual([2, 4 - 1 / 60, 4, 10, 29].map((h) => r.at(h).cat), ["IFR", "IFR", "VFR", "VFR", "VFR"], how);
+    assert.ok(Number.isFinite(r.at(2).savedAt) && Number.isFinite(r.at(4).savedAt), `${how}: both said as saved copies`);
+  }
+});
+test("Route TAFs: an amendment to the current one, or to the next one, replaces that one only", async () => {
+  const both = [{ dl: [NOW_IFR, NEXT_VFR] }], c = (r) => [2, 5].map((h) => r.at(h).cat);
+  assert.deepEqual(c(await savedThen(both, [T(-0.4, "VFR", -1, 23)])), ["VFR", "VFR"], "current amended before the next was issued");
+  assert.deepEqual(c(await savedThen(both, [T(0.5, "IFR", 4, 30), OLD_VFR])), ["IFR", "IFR"], "next amended");
+  assert.deepEqual(c(await savedThen([{ dl: [NOW_IFR, T(-0.25, "VFR", 4, 30)] }], [T(0.5, "IFR", 0.5, 4)])), ["IFR", "VFR"], "a newer one that ends where the next starts leaves the next");
+  assert.deepEqual(c(await savedThen(both, [T(0.5, "IFR", 0.5, 28)])), ["IFR", "IFR"], "a newer one over both replaces both");
+});
+test("Route TAFs protection: expired saved ones aren't used; a gap between two is unknown, never bridged", async () => {
+  assert.equal((await savedThen([T(-0.25, "IFR", -1, 0.5)], [OLD_VFR])).at(1).cat, "VFR");
+  const gap = await tafPath({}, [T(-0.5, "VFR", -1, 2), T(-0.25, "VFR", 4, 30)])();
+  assert.deepEqual([1, 2, 3, 4 - 1 / 60, 4].map((h) => gap.at(h).cat), ["VFR", "UNK", "UNK", "UNK", "VFR"]);
+});
+test("Route TAFs: current and next kept across routes; stations never mixed", async () => {
+  const files = {}, lbb = (t) => ({ ...t, icaoId: "KLBB" });
+  await tafPath(files, [NOW_IFR, NEXT_VFR, lbb(OLD_VFR)])("route A"); await tafPath(files, [lbb(T(-0.1, "VFR"))])("route B");
+  const r = await tafPath(files, [OLD_VFR], LATER)("route C");
+  assert.deepEqual([r.at(2).cat, r.at(5).cat], ["IFR", "VFR"]);
+});
+
+const NEWEST = "/d/route-cache/taf-newest.json", inFile = (files) => JSON.parse(files[NEWEST]).list;
+test("Route TAFs protection: a run that started first and ends last never puts an older issue over a newer one", async () => {
+  const files = {}; let go; const slow = tafPath(files, [OLD_VFR], TNOW, { wait: new Promise((r) => { go = r; }) })("route A");
+  await tafPath(files, [NOW_IFR])("route B"); go(); const r = await slow;
+  assert.equal(r.at(1).cat, "IFR"); assert.deepEqual(inFile(files).map((x) => x.d.issueTime), [NOW_IFR.issueTime]);
+});
+test("Route TAFs: another run saving between this one's read and write: its newer issue stays", async () => {
+  const files = {}; await tafPath(files, [T(-2, "VFR")])("k");
+  const other = {}; await tafPath(other, [NOW_IFR])("other");
+  const fm = memFm(files), read = fm.readString; let n = 0;
+  fm.readString = (p) => { const t = read(p); if (p === NEWEST && ++n === 1) files[NEWEST] = other[NEWEST]; return t; };
+  const r = await tafPath(files, [OLD_VFR], LATER, { fm })("k");
+  assert.deepEqual(inFile(files).map((x) => x.d.issueTime), [NOW_IFR.issueTime]); assert.equal(r.at(1).cat, "IFR");
+});
+test("Route TAFs protection: a damaged file never stops the widget, and is replaced", async () => {
+  const good = { t: TNOW, d: NOW_IFR };
+  for (const text of ["", "{", "null", "5", "[]", "{\"list\":5}", "{\"list\":[null,5,\"x\",{},{\"t\":1},{\"t\":1,\"d\":5}]}", ...[{ fcsts: "x" }, { fcsts: [null, 5] }, { icaoId: 7 }, { lat: "x" }, { issueTime: {} }, { rawTAF: 5, fcsts: [] }].map((o) => JSON.stringify({ list: [{ t: 1, d: { ...NOW_IFR, ...o } }] }))]) {
+    const files = { [NEWEST]: text }, r = await tafPath(files, [OLD_VFR], LATER)();
+    assert.equal(r.at(1).cat, "VFR", text.slice(0, 80)); assert.equal(inFile(files).length, 1);
+  }
+  const files = { [NEWEST]: JSON.stringify({ list: [null, { t: 1, d: 5 }, good] }) };
+  assert.equal((await tafPath(files, [OLD_VFR], LATER)()).at(1).cat, "IFR", "the good record beside damaged ones is used");
+});
+test("Route TAFs: a saved time that can't be right: the TAF is still used, its age counted from its issue", async () => {
+  const iss = Date.parse(NOW_IFR.issueTime);
+  for (const t of [null, undefined, "x", 0, -5, 1, LATER + 60000, LATER * 10, iss - 2 * 3600000]) {
+    const r = await tafPath({ [NEWEST]: JSON.stringify({ list: [{ t, d: NOW_IFR }] }) }, [OLD_VFR], LATER)();
+    assert.deepEqual([r.at(1).cat, r.at(1).savedAt], ["IFR", iss], String(t));
+  }
+  const ok = await tafPath({ [NEWEST]: JSON.stringify({ list: [{ t: TNOW, d: NOW_IFR }] }) }, [OLD_VFR], LATER)();
+  assert.equal(ok.at(1).savedAt, TNOW, "a possible one is used as it is");
+});
+test("Route TAFs: a saved copy used offline isn't recorded as saved now", async () => {
+  const files = {}; await tafPath(files, [NOW_IFR])(); delete files[NEWEST];
+  await tafPath(files, null, LATER)();
+  assert.equal(inFile(files)[0].t, TNOW);
+});
+test("Route TAFs: at most 200 kept; a station is kept or dropped whole, this route's first", async () => {
+  const id = (i) => `Q${String(i).padStart(3, "0")}`, files = { [NEWEST]: JSON.stringify({ list: Array.from({ length: 150 }, (_, i) => [NOW_IFR, NEXT_VFR].map((t) => ({ t: TNOW, d: { ...t, icaoId: id(i) } }))).flat() }) };
+  await tafPath(files, [T(-0.9, "IFR", -1, 23), T(-0.8, "VFR", 4, 30)], LATER)();
+  const by = {}; for (const x of inFile(files)) by[x.d.icaoId] = (by[x.d.icaoId] || 0) + 1;
+  assert.ok(inFile(files).length <= 200 && inFile(files).length >= 198); assert.ok(Object.values(by).every((n) => n === 2)); assert.equal(by.KAMA, 2);
+});
+test("Route TAFs protection: offline: the route's own saved answer as before; a station the feed leaves out: none", async () => {
+  const files = {}; await tafPath(files, [NOW_IFR, NEXT_VFR])();
+  const r = await tafPath(files, null, LATER)(); assert.deepEqual([r.at(2).cat, r.at(5).cat, r.sources["taf-0"]], ["IFR", "VFR", "cached"]);
+  assert.equal((await tafPath(files, [{ ...OLD_VFR, icaoId: "KLBB", lat: 33.66, lon: -101.82 }], LATER)()).at(2).cat, "none");
+});
+test("Route TAFs: 300 made-up histories: the same category as when every TAF ever seen had been kept", async () => {
+  // Reference: every issue seen that is still valid; the one in effect that no newer one, started by then,
+  // overlaps. A fixed random series (the same every run)
+  let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  for (let c = 0; c < 300; c++) {
+    const files = {}, seen = [], used = new Set();
+    for (let run = 0; run < 4; run++) {
+      const h = run * 1.1, now = TNOW + h * 3600000, dl = [];
+      for (let k = rnd(2) + 1; k; k--) {
+        let iss; do { iss = h - rnd(60) / 10 - 0.01 * c / 300; } while (used.has(iss)); used.add(iss);
+        const from = h - 1 + rnd(4) * 2, x = T(iss, rnd(2) ? "IFR" : "VFR", from, from + 3 + rnd(4) * 4); dl.push(x); seen.push({ x, iss });
+      }
+      const r = await tafPath(files, dl, now)(`route ${run}`), live = seen.filter((s) => s.x.validTimeTo > now / 1000).sort((a, b) => b.iss - a.iss);
+      for (const dt of [0.1, 1.5, 3, 5, 9, 14]) {
+        const t = hh(h + dt), on = live.filter(({ x }) => t >= x.validTimeFrom);
+        const w = on.find(({ x, iss }) => t < x.validTimeTo && !on.some((n) => n.iss > iss && x.validTimeFrom < n.x.validTimeTo)), want = !w ? "UNK" : w.x.fcsts[0].clouds[0].cover === "OVC" ? "IFR" : "VFR";
+        assert.equal(r.at(h + dt).cat, r.st.none ? "none" : want, `history ${c}, run ${run}, +${dt} h`);
+      }
+    }
+  }
+});
+
+// ---------- Review of #197: malformed outlines are never read as a different outline ----------
+test("ROUTE-002: WKT with a stray bracket, a missing comma or extra text is unreadable, never an outline with fewer corners", () => {
+  for (const g of ["POLYGON ((-98 34, -96 34, -96 36), -98 36, -98 34)", "POLYGON ((-98 34, (-96 34), -96 36, -98 36, -97 35, -98 34))", "POLYGON ((-98 34 -96 34, -96 36, -98 36, -98 34))",
+    "POLYGON ((-98 34, -96 34, -96 36, -98 36, -98 34)) -90 30", "POLYGON ((-98 34, -96 34, -96 36, -98 36 x, -98 34))", "MULTIPOLYGON (((-98 34, -96 34, -96 36, -98 34)), (-90 30, -88 30, -88 32, -90 30))",
+    "POLYGON (-98 34, -96 34, -96 36, -98 34)", "POLYGON ((-98 34, -96 34, -96 36, -98 34)", "POLYGON EMPTY", "POLYGON"]) assert.equal(R.areaOf({ geometry: g }), null, g);
+});
+test("ROUTE-002: a GeoJSON point of 4 or more numbers (two points run together) is unreadable", () => {
+  assert.equal(R.areaOf({ geometry: { type: "Polygon", coordinates: [[[-98, 34, -96, 34], [-96, 36], [-98, 36], [-98, 34]]] } }), null);
+});
+test("ROUTE-002 protection: WKT and GeoJSON with a height, and usual spacing, are read as before", () => {
+  for (const g of ["POLYGON((-98 34,-96 34,-96 36,-98 36,-98 34))", "polygon z (( -98 34 0 , -96 34 0, -96 36 0, -98 36 0, -98 34 0 ))", { type: "Polygon", coordinates: [sq(34, -98, 36, -96).map((p) => [...p, 0])] }])
+    { const a = R.areaOf({ geometry: g }); assert.ok(a && R.inArea({ lat: 35, lon: -97 }, a) && a.polys[0].outer.length === 4, JSON.stringify(g)); }
+});
+test("ROUTE-002 protection: one damaged value anywhere in an outline or hole, any form: unreadable, never another outline", () => {
+  const V = [null, undefined, "", " ", "x", "0x22", "1e1", true, [], {}, NaN, Infinity, 91, -540, 181], s = sq(34, -98, 36, -96), hole = sq(34.5, -97.5, 35.5, -96.5), far = sq(38, -92, 40, -90);
+  for (const v of V) for (let i = 0; i < 4; i++) for (const k of [0, 1]) {
+    if (v === 91 && k === 0) continue;                              // 91 is a possible longitude
+    const bad = (r) => r.map((p, m) => (m === i ? p.map((x, n) => (n === k ? v : x)) : p)), why = `${String(v)} at ${i}/${k}`;
+    assert.equal(R.areaOf({ coords: bad(s).map(([lon, lat]) => ({ lat, lon })) }), null, `coords ${why}`);
+    for (const c of [[bad(s)], [s, bad(hole)]]) { assert.equal(R.areaOf({ geometry: { type: "Polygon", coordinates: c } }), null, `Polygon ${why}`);
+      assert.equal(R.areaOf({ geometry: { type: "MultiPolygon", coordinates: [[far], c] } }), null, `MultiPolygon ${why}`); }
+    if (typeof v !== "object" || v === null) { const w = (r) => `(${r.map((p) => p.join(" ")).join(", ")})`; assert.equal(R.areaOf({ geometry: `POLYGON (${w(s)}, ${w(bad(hole))})` }), null, `WKT ${why}`); }
+  }
+});
+test("ROUTE-002 protection: records that are null or not a record are counted, the valid ones kept (SIGMET, CWA, G-AIRMET)", async () => {
+  for (const junk of [null, 5, "x", [], {}]) {
+    const h = R.hazardsAlong(line(), null, [junk, sigR(okBox())], [junk, { ...sigR(okBox()), hazard: "TS", base: 0, top: 40000 }]);
+    assert.deepEqual([h.unread.sig, h.unread.cwa, h.length], [1, 1, 2], JSON.stringify(junk));
+    const fine = line(21).map((p, i) => ({ ...p, ms: T0 + i * 3 * 60000 })), at = (h1) => ({ hazard: h1, validTime: new Date(T0).toISOString(), forecast: 0, base: "SFC", top: "100", coords: okBox() });
+    const g = await loadGair(() => [junk, at("ICE"), at("IFR")]).loadGairmets("k", fine, T0 + 3600000);
+    assert.ok(g && g.list.length >= 2 && g.unreadable.length > 0, `G-AIRMET ${JSON.stringify(junk)}`);
+  }
+});
+
+// ---------- Second review of #197 (27 Dec 2026). "protection": right on 086481a too ----------
+test("Route TAFs protection: blank issue times, and ones that aren't text, never beat the saved one or stand alone", async () => {
+  for (const issue of ["", " ", "2026-13-40T99:99:00Z", true, {}, []]) {
+    const bad = T("x", "VFR", -1, 24, { issueTime: issue });
+    for (const dl of [...orders([T(-1, "VFR"), bad]), [bad]]) assert.equal((await savedThen([T(-0.25, "IFR")], dl)).at(1).cat, "IFR", JSON.stringify(issue));
+    assert.equal((await tafPath({}, [bad])()).at(1).cat, "UNK", JSON.stringify(issue));
+  }
+});
+test("Route TAFs protection: an issue time up to exactly 1 h ahead of the clock counts; 1 ms more doesn't", async () => {
+  const at = (ms) => T(new Date(LATER + ms).toISOString(), "VFR");
+  for (const [ms, cat] of [[0, "VFR"], [3599999, "VFR"], [3600000, "VFR"], [3600001, "IFR"], [3601000, "IFR"]]) {
+    assert.equal((await savedThen([T(-0.25, "IFR")], [at(ms)])).at(1).cat, cat, `${ms} ms ahead, a saved IFR one`);
+    assert.equal((await tafPath({}, [at(ms)], LATER)()).at(1).cat, cat === "VFR" ? "VFR" : "UNK", `${ms} ms ahead, alone`);
+  }
+});
+test("Route TAFs protection: current and next, both download orders, run after run, to the exact change and end", async () => {
+  for (const first of [[NOW_IFR, NEXT_VFR], [NEXT_VFR, NOW_IFR]]) {
+    const files = {}; await tafPath(files, first)();
+    for (const h of [0.7, 1.4, 2.1, 2.8, 3.5]) {                       // five more runs, each with only the older VFR one
+      const r = await tafPath(files, [OLD_VFR], TNOW + h * 3600000)("k"), s = 1 / 3600;
+      assert.deepEqual([4 - s, 4, 23, 30 - s, 30].map((x) => r.at(x).cat), ["IFR", "VFR", "VFR", "VFR", "UNK"], `run at +${h} h`);
+    }
+    // From the change on: the next one is in effect, the IFR one is never used again
+    const r = await tafPath(files, [OLD_VFR], TNOW + 4 * 3600000)("k"); assert.equal(r.at(5).cat, "VFR"); assert.equal(r.at(5).savedAt, TNOW);
+    assert.deepEqual(inFile(files).filter((x) => x.d.icaoId === "KAMA").map((x) => x.d.issueTime), [NEXT_VFR.issueTime]);
+  }
+});
+test("Route TAFs protection: a save that fails: the strip is right, and the saved file is as it was", async () => {
+  const files = {}; await tafPath(files, [NOW_IFR])(); const was = files[NEWEST], fm = memFm(files), write = fm.writeString;
+  fm.writeString = (p, t) => { if (p === NEWEST) throw new Error("disk full"); write(p, t); };
+  assert.equal((await tafPath(files, [OLD_VFR], LATER, { fm })("k")).at(1).cat, "IFR");
+  assert.equal((await tafPath(files, [T(0.5, "VFR")], LATER, { fm })("k2")).at(1).cat, "VFR", "a valid amendment is used though it couldn't be saved");
+  assert.equal(files[NEWEST], was);
+});
+test("Route TAFs: a file that exists but can't be read is never saved over", async () => {
+  const files = {}; await tafPath(files, [NOW_IFR])(); const was = files[NEWEST], fm = memFm(files), read = fm.readString;
+  fm.readString = (p) => { if (p === NEWEST) throw new Error("busy"); return read(p); };
+  await tafPath(files, [OLD_VFR], LATER, { fm })("k");
+  assert.equal(files[NEWEST], was);
+  assert.equal((await tafPath(files, [OLD_VFR], LATER)("j")).at(1).cat, "IFR", "used again once it can be read");
+});
+test("Route TAFs: a file cut off while it was being saved: the whole records before the cut are kept, wherever it was cut", async () => {
+  const src = {}; await tafPath(src, [NOW_IFR, NEXT_VFR, { ...OLD_VFR, icaoId: "KLBB" }])();
+  const text = src[NEWEST], recs = JSON.parse(text).list, ends = []; let n = '{"list":['.length;
+  for (const r of recs) { n += JSON.stringify(r).length; ends.push(n); n++; }
+  assert.deepEqual(recs.slice(0, 2).map((x) => x.d.icaoId), ["KAMA", "KAMA"]);
+  for (let cut = 0; cut < text.length; cut += 7) {
+    // A record counts once the next one has begun (or the list has ended): the last one could be cut inside
+    const whole = ends.filter((e, i) => cut > e + (i < ends.length - 1 ? 5 : 1)).length, some = ends.filter((e) => cut >= e).length;
+    const r = await tafPath({ [NEWEST]: text.slice(0, cut) }, [OLD_VFR], LATER)();
+    const have = (k) => recs.slice(0, k).filter((x) => x.d.icaoId === "KAMA").map((x) => x.d.issueTime);
+    const cats = (l) => [2, 5].map((h) => (h >= 4 && l.includes(NEXT_VFR.issueTime) ? "VFR" : l.includes(NOW_IFR.issueTime) && !(h >= 4 && l.includes(NEXT_VFR.issueTime)) ? "IFR" : "VFR"));
+    const got = [2, 5].map((h) => r.at(h).cat).join();
+    assert.ok([cats(have(whole)).join(), cats(have(some)).join()].includes(got), `cut at ${cut}: ${got}`);
+  }
+});
+
+// ---------- Third review of #197 (27 Dec 2026): a cancellation is remembered. "protection": right on 9bb3f6f too ----------
+const CNL = (issue, o = {}) => T(issue, "VFR", -1, 24, { fcsts: [], rawTAF: "TAF AMD KAMA CNL", ...o });
+const H = (h) => TNOW + h * 3600000, steps = async (list, files = {}) => { let r; for (const [h, dl, key] of list) r = await tafPath(files, dl, H(h))(key || `run ${h}`); return { r, files }; };
+test("Route TAFs: a cancelled TAF sent again by a lagging server stays cancelled, run after run, to the end of its validity", async () => {
+  for (const [why, c] of Object.entries({ "a CNL record": CNL(0.5), "without a position": CNL(0.5, { lat: null, lon: null }), "without validity times": CNL(0.5, { validTimeFrom: null, validTimeTo: null }) }))
+    for (const saved of [[[0, [T(-0.5, "VFR")]]], []]) {
+      const { files } = await steps([...saved, [0.6, [c]]]);
+      for (const h of [1.2, 2, 6, 12, 20, 23.9]) {                    // each run starts afresh, with only the files: as after a restart
+        const { r } = await steps([[h, [T(-0.5, "VFR")]]], files);
+        assert.equal(r.at(h + 0.05).cat, "none", `${why}, ${saved.length ? "saved before" : "never seen before"}, +${h} h`);
+      }
+    }
+});
+test("Route TAFs: a cancellation seen on one route holds on another, and for a route's own offline copy", async () => {
+  const { files } = await steps([[0, [T(-0.5, "VFR")], "A"], [0.6, [CNL(0.5)], "B"]]);
+  assert.equal((await steps([[1, [T(-0.5, "VFR")], "C"]], files)).r.at(1.1).cat, "none");
+  assert.equal((await tafPath(files, null, H(1.2))("A")).at(1.3).cat, "none", "offline: the copy saved before the cancellation");
+});
+test("Route TAFs: after a cancellation a newer TAF is used; the cancelled one still isn't", async () => {
+  const { files } = await steps([[0, [T(-0.5, "VFR")]], [0.6, [CNL(0.5)]], [1.2, [T(1.1, "IFR", 3, 24)]]]);
+  const { r } = await steps([[1.9, [T(-0.5, "VFR")]]], files);
+  assert.deepEqual([2, 3 - 1 / 3600, 3, 10].map((h) => r.at(h).cat), ["UNK", "UNK", "IFR", "IFR"]);
+  assert.equal((await steps([[2.6, [T(-0.5, "VFR"), T(2.5, "VFR")]]], files)).r.at(3).cat, "VFR", "and a still newer one");
+});
+test("Route TAFs: a cancellation is kept 36 h from its issue, only the newest for a station, then dropped", async () => {
+  const cnls = (f) => inFile(f).filter((x) => /CNL/.test(x.d.rawTAF)).map((x) => x.d.issueTime), late = (h) => T(h - 0.2, "IFR", h - 1, h + 20);
+  const { files } = await steps([[0, [CNL(-1)]], [0.6, [CNL(0.5)]]]); assert.deepEqual(cnls(files), [CNL(0.5).issueTime]);
+  await steps([[36.4, [late(36.4)]]], files); assert.deepEqual(cnls(files), [CNL(0.5).issueTime]);
+  const { r } = await steps([[36.6, [late(36.6)]]], files); assert.deepEqual(cnls(files), []); assert.equal(r.at(37).cat, "IFR");
+});
+test("Route TAFs: a cancellation is for its own station only", async () => {
+  const far = (t) => ({ ...t, icaoId: "KLBB", lat: 33.66, lon: -101.82 });
+  const { r } = await steps([[0, [NOW_IFR, far(OLD_VFR)]], [0.6, [far(CNL(0.5))]], [1.2, [OLD_VFR, far(OLD_VFR)]]]);
+  assert.equal(r.at(2).cat, "IFR");
+});
+test("Route TAFs: the size limit never drops a cancellation and keeps what it cancelled", async () => {
+  const id = (i) => `Q${String(i).padStart(3, "0")}`, files = { [NEWEST]: JSON.stringify({ list: Array.from({ length: 120 }, (_, i) => [T(-0.25, "VFR", 4, 30), CNL(-0.5)].map((d) => ({ t: TNOW, d: { ...d, icaoId: id(i) } }))).flat() }) };
+  await steps([[0.6, [CNL(0.5)]]], files);
+  const l = inFile(files), n = {}; for (const x of l) n[x.d.icaoId] = (n[x.d.icaoId] || 0) + 1;
+  assert.ok(l.length <= 200); assert.equal(n.KAMA, 1); delete n.KAMA; assert.ok(Object.keys(n).length > 90 && Object.values(n).every((k) => k === 2));
+  assert.equal((await steps([[1.2, [T(-0.5, "VFR")]]], files)).r.at(1.3).cat, "none");
+});
+test("Route TAFs protection: a cancellation with no readable issue time, or a future one, cancels nothing", async () => {
+  for (const issue of ["yesterday", undefined, 9]) assert.equal((await steps([[0, [NOW_IFR]], [0.6, [CNL(issue), OLD_VFR]]])).r.at(1).cat, "IFR");
+});
+test("Route TAFs: another run writing over this one's save: read back, and merged again", async () => {
+  for (const [why, mine, theirs, want] of [["a newer TAF", NOW_IFR, OLD_VFR, "IFR"], ["a cancellation", CNL(-0.4), T(-0.5, "VFR"), "none"]]) {
+    const files = {}, other = {}; await tafPath(other, [theirs])("other");
+    const fm = memFm(files), write = fm.writeString; let n = 0;
+    fm.writeString = (p, t) => { write(p, t); if (p === NEWEST && ++n === 1) files[NEWEST] = other[NEWEST]; };
+    await tafPath(files, [mine], TNOW, { fm })("k");
+    assert.equal((await tafPath(files, [T(-0.6, "VFR")], LATER)("later")).at(1).cat, want, why);
+  }
+});
+test("Route TAFs protection: a file another run keeps changing: this run ends, and its strip is right", async () => {
+  const files = {}, fm = memFm(files), read = fm.readString; let n = 0;
+  await tafPath(files, [NOW_IFR])("x");
+  fm.readString = (p) => { const t = read(p); if (p === NEWEST) { n++; const l = JSON.parse(t); l.n = n; files[NEWEST] = JSON.stringify(l); } return t; };
+  assert.equal((await tafPath(files, [OLD_VFR], LATER, { fm })("k")).at(1).cat, "IFR"); assert.ok(n < 12, String(n));
+});
