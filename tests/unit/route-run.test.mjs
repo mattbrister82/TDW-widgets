@@ -26,7 +26,7 @@ const cwa = (coords) => ({ hazard: "TS", base: 0, top: 45000, coords });
 const gair = (coords) => ({ hazard: "ICE", base: "040", top: "160", coords });
 
 for (const [what, pt] of [["null", null], ["one with no longitude", { lat: 41 }], ["one with a null longitude", { lat: 41, lon: null }]]) {
-  test(`ROUTE-002: a SIGMET and a CWA near New York with a damaged point (${what}): counted; the valid ones on the route stay`, () => {
+  test(`ROUTE-002${what === "one with no longitude" ? " protection" : ""}: a SIGMET and a CWA near New York with a damaged point (${what}): counted; the valid ones on the route stay`, () => {
     const r = show(SNL, { world: { sigmets: [sig([...newYork, pt]), sig(onRoute)], cwas: [cwa([...newYork, pt]), cwa(onRoute)] } });
     assert.doesNotMatch(r.all, /Script error/);
     assert.match(r.all, /CONVECTIVE SIGMET SFC–FL450/); assert.match(r.all, /CWA TS SFC–FL450/);
