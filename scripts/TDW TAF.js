@@ -1248,7 +1248,7 @@ async function fetchTaf(pre) {
   }
   // The download is older than a TAF already saved from the same station (a lagging server, TAF-003):
   // the saved one is used in its place, marked as cached
-  const dl = taf, newer = taf ? newerSaved(fm, cache, [taf]) : null;
+  const dl = taf, newer = taf ? newerSaved(fm, cache, taf) : null;
   if (newer) taf = newer;
   const older = (t) => { if (newer) t._olderDl = true; return { taf: t, stale: !!newer }; };
   if (taf) {
@@ -1305,17 +1305,19 @@ function cachedTaf() {
     return cur ? { taf: cur, stale: true } : null;
   } catch (e) { return null; }
 }
-// The newest saved TAF (in effect or still to start) that is a later issue than the ones given from its
-// station, or null. Only a saved copy that could itself be shown counts: from a station this airport
-// uses, not expired, and with a readable issue time no more than 1 h ahead of the clock (an
-// impossible future date would otherwise block every real TAF until it expired).
-function newerSaved(fm, path, tafs) {
-  const at = (t) => Date.parse(t.issueTime);
+// A TAF's issue time (ms), or NaN when it can't be compared: unreadable, or more than 1 h ahead of the
+// clock (an impossible future date would otherwise pass for the newest until it expired)
+const issuedAt = (t) => { const ms = Date.parse(t.issueTime); return ms <= Date.now() + 3600000 ? ms : NaN; };
+// The saved TAFs (in effect, and still to start) that could themselves be shown: from a station this
+// airport uses, not expired, with an issue time that can be compared
+function savedTafs(fm, path) {
   const raw = readJson(fm, path);
   return [raw, raw && raw._nextSaved].map((s) => (s && typeof s === "object" ? cleanGroups(s) : null))
-    .filter((s) => s && tafUsable(s) && tafSourceOk(s) && at(s) <= Date.now() + 3600000)
-    .filter((s) => { const same = tafs.filter((t) => t && t._source === s._source); return same.length && same.every((t) => at(s) > at(t)); })
-    .sort((a, b) => at(b) - at(a))[0] || null;
+    .filter((s) => s && tafUsable(s) && tafSourceOk(s) && Number.isFinite(issuedAt(s)));
+}
+// The newest saved TAF that is a later issue than this one from the same station, or null
+function newerSaved(fm, path, taf) {
+  return savedTafs(fm, path).filter((s) => s._source === taf._source && issuedAt(s) > issuedAt(taf)).sort((a, b) => issuedAt(b) - issuedAt(a))[0] || null;
 }
 // Saved: the TAF in effect, and (next) a newer one that hasn't started yet, each checked first. Not
 // after the run has finished (a late answer never overwrites what a newer run saved), and never in
@@ -1324,8 +1326,14 @@ function saveTafs(fm, path, cur, next) {
   if (typeof RUN_DONE !== "undefined" && RUN_DONE) return;
   const plain = (t) => { const { _next, _newFrom, _held, _nextSaved, _groups, _olderDl, ...rest } = t; return rest; };
   const ok = (t) => t && String(t.icaoId || "").toUpperCase() === t._source && tafUsable(t) && Number.isFinite(Date.parse(t.issueTime));
-  if (!ok(cur) || newerSaved(fm, path, [cur, next])) return;
-  writeJson(fm, path, { ...plain(cur), _nextSaved: next && ok(next) && next.validTimeFrom > cur.validTimeFrom ? plain(next) : undefined });
+  if (!ok(cur)) return;
+  // Only what would really be saved is compared: a next TAF refused here can't stand in for a newer saved
+  // one, nor can one with an impossible issue time, or one still to start for the newest in effect
+  const nxt = next && ok(next) && next.validTimeFrom > cur.validTimeFrom ? next : null, set = nxt ? [cur, nxt] : [cur], nowS = Date.now() / 1000;
+  const lost = savedTafs(fm, path).some((s) => set.some((t) => t._source === s._source) &&
+    !set.some((t) => t._source === s._source && issuedAt(t) >= issuedAt(s) && (s.validTimeFrom > nowS || t.validTimeFrom <= nowS)));
+  if (lost) return;
+  writeJson(fm, path, { ...plain(cur), _nextSaved: nxt ? plain(nxt) : undefined });
 }
 
 // Latest METAR (the airport, else its backup), or null if neither has a recent report.
