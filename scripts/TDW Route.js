@@ -581,12 +581,15 @@ function obsOf(m) {
   o.visQ = visQual(o.visib);
   o.lat = num(m.lat); o.lon = num(m.lon);
   o.cat = obsCategory(o, m.fltCat) || "UNK";
-  const incomplete = !(o.vis !== null && o.sky);
-  // Category from the report's own flight category (ceiling or visibility missing), not worked out
-  o.catGiven = incomplete && o.cat !== "UNK" && o.cat === String(m.fltCat || "").toUpperCase();
-  // The report says VFR but its ceiling or visibility is missing: not confirmed, so the widget shows N/A
-  // (never green) with "rptd VFR" beside it
-  o.rptdCat = incomplete && o.cat === "UNK" && String(m.fltCat || "").toUpperCase() === "VFR" ? "VFR" : null;
+  const incomplete = !(o.vis !== null && o.sky), given = String(m.fltCat || "").toUpperCase();
+  // The report's own category is worse than the one worked out from its ceiling and visibility: it's the
+  // one shown, and said to be the report's (owner, 26 Dec 2026)
+  const worse = o.cat !== "UNK" && o.cat === given && RANK[given] > RANK[category(o.ceil, o.vis, o.sky)];
+  // Category from the report's own flight category (worse, or ceiling or visibility missing), not worked out
+  o.catGiven = worse || (incomplete && o.cat !== "UNK" && o.cat === given);
+  // The reported category named on the widget ("rptd IFR"): the worse one shown; or VFR when the ceiling or
+  // visibility is missing: not confirmed, so the widget shows N/A (never green) with "rptd VFR" beside it
+  o.rptdCat = worse ? given : incomplete && o.cat === "UNK" && given === "VFR" ? "VFR" : null;
   // Kept even when the category can't be worked out, if it has wind or weather (e.g. TS) or a reported
   // category: the warnings still come from it
   const useful = o.cat !== "UNK" || !!o.rptdCat || num(o.wspd) !== null || !!o.wx;
@@ -596,26 +599,29 @@ function obsOf(m) {
 // Sky and flight category of a METAR: the category rule for an observation (obsCategory), clear-sky
 // codes, the cloud cover codes and whether the sky is known. Used with core/weather.js (ceilingOf,
 // category, parseVis). Included inside core/weather-data.js (TAF, Large, Route) and by TDW Perf.
-// Flight category of an observation. With a visibility, from ceiling and visibility
-// (no cloud layers = no ceiling). Without one, the worse of the category the report
-// itself gives and what the ceiling alone allows, so a missing value never looks better.
+// Flight category of an observation: the worse of the category the report itself gives and what its
+// ceiling and visibility allow (no cloud layers = no ceiling), also when both are known (owner,
+// 26 Dec 2026, D4: a report saying IFR never shows as VFR). A better reported category never counts.
 // Missing sky or visibility: the worse of the report's own category and what the known
 // part shows, but only as a restriction (MVFR or worse). VFR needs both ceiling and visibility
 // known: a report's own "VFR" with either missing is unconfirmed (null, shown as N/A).
 // null = nothing usable.
 function obsCategory(o, fltCat) {
   const own = category(o.ceil, o.vis, o.sky);
-  if (o.vis !== null && o.sky) return own;
   const f = String(fltCat || "").toUpperCase();
   const given = ["MVFR", "IFR", "LIFR"].includes(f) ? f : null;   // a reported restriction stands
   const cat = given && RANK[given] > RANK[own] ? given : own;
+  if (o.vis !== null && o.sky) return cat;
   return cat === "UNK" || cat === "VFR" ? null : cat;
 }
 
 // METAR reported a clear sky. The feed gives no cloud layers then, with the clear code
-// in "cover" (CLR, SKC ...); the raw report is checked too.
+// in "cover" (CLR, SKC ...); the raw report is checked too, but only its current observation: the text
+// from the remarks (RMK) or the trend (TEMPO, BECMG, NOSIG) on says nothing about the sky now (WX-001,
+// Dec 2026: "RMK ... CLR BLO 120" and "BECMG NSC" had counted as a clear sky).
 const CLEAR_SKY = /\b(SKC|CLR|NSC|NCD|CAVOK)\b/;
-const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCase()) || CLEAR_SKY.test(String((m && m.rawOb) || ""));
+const obsPart = (raw) => String(raw || "").split(/\b(?:RMK|TEMPO|BECMG|NOSIG)\b/i)[0];
+const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCase()) || CLEAR_SKY.test(obsPart(m && m.rawOb));
 
 // The sky is known: cloud layers (an SKC/CLR entry counts), vertical visibility, or a
 // reported clear sky. An empty layer list alone means "not stated", never "clear".
@@ -862,9 +868,10 @@ function prevailingAt(taf, t) {
   }
   if (!cur) return null;
   if (t >= coveredTo) return null;        // a gap the forecast doesn't explain
-  // An unreadable main group since the last full (FM/opening) forecast: unknown until the next one
-  // (a BECMG after it would only change part of conditions nobody can read)
-  if ((taf._badStarts || []).some((b) => b <= t && b > lastReset)) return null;
+  // An unreadable main group since the last full (FM/opening) forecast, or starting at the same time as
+  // it (TAF-002: which of the two applies can't be told, whatever their order): unknown until the next
+  // one (a BECMG after it would only change part of conditions nobody can read)
+  if ((taf._badStarts || []).some((b) => b <= t && b >= lastReset)) return null;
   cur.becUncertain = becUncertain;
   const ceil = ceilingOf(cur);
   const vis = parseVis(cur.visib);

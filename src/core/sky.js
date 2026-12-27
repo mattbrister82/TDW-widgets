@@ -1,26 +1,29 @@
 // Sky and flight category of a METAR: the category rule for an observation (obsCategory), clear-sky
 // codes, the cloud cover codes and whether the sky is known. Used with core/weather.js (ceilingOf,
 // category, parseVis). Included inside core/weather-data.js (TAF, Large, Route) and by TDW Perf.
-// Flight category of an observation. With a visibility, from ceiling and visibility
-// (no cloud layers = no ceiling). Without one, the worse of the category the report
-// itself gives and what the ceiling alone allows, so a missing value never looks better.
+// Flight category of an observation: the worse of the category the report itself gives and what its
+// ceiling and visibility allow (no cloud layers = no ceiling), also when both are known (owner,
+// 26 Dec 2026, D4: a report saying IFR never shows as VFR). A better reported category never counts.
 // Missing sky or visibility: the worse of the report's own category and what the known
 // part shows, but only as a restriction (MVFR or worse). VFR needs both ceiling and visibility
 // known: a report's own "VFR" with either missing is unconfirmed (null, shown as N/A).
 // null = nothing usable.
 function obsCategory(o, fltCat) {
   const own = category(o.ceil, o.vis, o.sky);
-  if (o.vis !== null && o.sky) return own;
   const f = String(fltCat || "").toUpperCase();
   const given = ["MVFR", "IFR", "LIFR"].includes(f) ? f : null;   // a reported restriction stands
   const cat = given && RANK[given] > RANK[own] ? given : own;
+  if (o.vis !== null && o.sky) return cat;
   return cat === "UNK" || cat === "VFR" ? null : cat;
 }
 
 // METAR reported a clear sky. The feed gives no cloud layers then, with the clear code
-// in "cover" (CLR, SKC ...); the raw report is checked too.
+// in "cover" (CLR, SKC ...); the raw report is checked too, but only its current observation: the text
+// from the remarks (RMK) or the trend (TEMPO, BECMG, NOSIG) on says nothing about the sky now (WX-001,
+// Dec 2026: "RMK ... CLR BLO 120" and "BECMG NSC" had counted as a clear sky).
 const CLEAR_SKY = /\b(SKC|CLR|NSC|NCD|CAVOK)\b/;
-const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCase()) || CLEAR_SKY.test(String((m && m.rawOb) || ""));
+const obsPart = (raw) => String(raw || "").split(/\b(?:RMK|TEMPO|BECMG|NOSIG)\b/i)[0];
+const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCase()) || CLEAR_SKY.test(obsPart(m && m.rawOb));
 
 // The sky is known: cloud layers (an SKC/CLR entry counts), vertical visibility, or a
 // reported clear sky. An empty layer list alone means "not stated", never "clear".

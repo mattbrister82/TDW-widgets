@@ -285,9 +285,10 @@ function buildLarge(taf, tafStale, wx) {
   badge.cornerRadius = 10;
   badge.backgroundColor = new Color(CAT[catKey].top);
   const b1 = badge.addStack(); b1.addSpacer(); txt(b1, CAT[catKey].label, 26, "heavy", WHITE); b1.addSpacer();
-  // "rptd VFR": the METAR says VFR but its sky or visibility is missing, so it isn't confirmed (N/A)
+  // "rptd VFR": the METAR says VFR but its sky or visibility is missing, so it isn't confirmed (N/A).
+  // "rptd IFR" (MVFR, LIFR): the METAR's own category, worse than its sky and visibility show
   const b2 = badge.addStack(); b2.addSpacer();
-  txt(b2, obs ? (obs.rptdCat ? "rptd VFR" : "Observed") : shown ? "Forecast" : "no obs", 11, "semi", obs && obs.rptdCat ? WARN_ON_COLOR : SOFT); b2.addSpacer();
+  txt(b2, obs ? (obs.rptdCat ? `rptd ${obs.rptdCat}` : "Observed") : shown ? "Forecast" : "no obs", 11, "semi", obs && obs.rptdCat ? WARN_ON_COLOR : SOFT); b2.addSpacer();
   // The observation's age right under "Observed" (review, 14 Dec 2026), amber past METAR_OLD_MINUTES;
   // the METAR line at the bottom still gives its time
   if (obs && obs.time) {
