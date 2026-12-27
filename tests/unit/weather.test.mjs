@@ -408,6 +408,38 @@ test("TAF-003: at the newer saved one's start it takes over, while the older one
     assert.deepEqual([hm(r.taf), hm(r.taf._next), r.stale, hm(s.saved()), hm(s.saved()._nextSaved)], [shown, next, true, shown, next], `${at - start} s`);
   }
 });
+// Owner, 26 Dec 2026: the airport's own newer TAF, saved and still to start, is kept when only its backup's downloads
+const LF = "taf-KLBB-cache.json", lbbT = (h, m, o = {}) => iss(h, m, { icaoId: "KLBB", validTimeFrom: NOW + H / 2, ...o });
+const lbbStore = (file, answers, at = NOW) => { const s = tafStore({ param: "KLBB KAMA", at, answers }); s.files[LF] = JSON.stringify(file); return s; };
+const lbbKept = (s) => { const f = JSON.parse(s.files[LF]), one = (x) => (x ? `${x._source} ${hm(x)}` : null); return [one(f), one(f._nextSaved)]; };
+test("TAF-003: only the backup's TAF downloads: the airport's own, waiting for its start, stays saved", async () => {
+  for (const file of [{ ...iss(11, 30), _nextSaved: lbbT(17, 45) }, lbbT(17, 45)]) {      // behind the backup's, or alone
+    const s = lbbStore(file, { KAMA: iss(17, 30) });
+    const r = await s.P.fetchTaf();
+    assert.deepEqual([r.taf._source, hm(r.taf), r.stale], ["KAMA", "17:30", false]);
+    assert.deepEqual(lbbKept(s), ["KAMA 17:30", "KLBB 17:45"]);
+    // From its start, with no answer for the airport: shown, as cached
+    const later = lbbStore(JSON.parse(s.files[LF]), { KAMA: iss(17, 30) }, NOW + H / 2), r2 = await later.P.fetchTaf();
+    assert.deepEqual([r2.taf._source, hm(r2.taf), r2.stale], ["KLBB", "17:45", true]);
+  }
+});
+test("TAF-003 protection: with the backup's download, no other saved TAF is kept", async () => {
+  for (const [why, file] of Object.entries({
+    "in effect, over 6 h old": lbbT(11, 0, { validTimeFrom: NOW - H }),
+    expired: lbbT(17, 45, { validTimeFrom: NOW - 5 * H, validTimeTo: NOW - 60 }),
+    "impossible date": lbbT(17, 45, { issueTime: "2027-12-04T17:45:00.000Z" }),
+    "a third station's": { ...iss(11, 30), _nextSaved: lbbT(17, 45, { icaoId: "KDHT" }) },
+  })) {
+    const s = lbbStore(file, { KAMA: iss(17, 30) });
+    await s.P.fetchTaf();
+    assert.deepEqual(lbbKept(s), ["KAMA 17:30", null], why);
+  }
+});
+test("TAF-003 protection: a new download from the airport itself replaces its waiting one", async () => {
+  const s = lbbStore({ ...iss(11, 30), _nextSaved: lbbT(17, 45) }, { KAMA: iss(17, 30), KLBB: lbbT(17, 55) });
+  await s.P.fetchTaf();
+  assert.deepEqual(lbbKept(s), ["KAMA 11:30", "KLBB 17:55"]);
+});
 test("TAF-003 protection: a later amendment, and the same issue downloaded again, replace the saved one", async () => {
   for (const m of [45, 50]) {
     const s = tafStore({ file: iss(17, 45, { mark: "old" }), answers: { KAMA: iss(17, m, { mark: "new" }) } });

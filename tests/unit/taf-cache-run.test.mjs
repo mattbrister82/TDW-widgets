@@ -46,6 +46,9 @@ const CASES = [["TDW TAF", "medium"], ["TDW Large", "large"]].flatMap(([widget, 
     // The backup is the same station, so no other report stands in for this one. Route: AMA's TAF is IFR, so
     // its strip shows whether the report or the forecast was used
     ({ name: `${widget} cover ${k}`, widget, family, param: widget === "TDW Route" ? "TDW SNL 10500" : "KAMA KAMA", now: NOW, world: { allVfr: true, ...(widget === "TDW Route" ? { tafEdit: { KAMA: { opening: { visib: 2, clouds: [{ cover: "OVC", base: 800 }] } } } } : {}), report: { KAMA: { ...COVER, rawOb } } } }))));
+// LBB with AMA as its backup: LBB's own TAF is saved, waiting for its start, and only AMA's downloads
+for (const [widget, family] of [["TDW TAF", "medium"], ["TDW Large", "large"]]) CASES.push({ name: `${widget} backup only`, widget, family, param: "KLBB KAMA", now: NOW, savedTaf: "taf-KLBB-cache.json",
+  files: { "taf-KLBB-cache.json": JSON.stringify({ ...CUR, _nextSaved: saved(`${D4}01:30:00Z`, `${D4}03:00:00Z`, { id: "KLBB" }) }) }, world: { noTaf: ["KLBB"] } });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-tafcache-"));
 fs.writeFileSync(path.join(tmp, "cases.mjs"), `export const CASES = ${JSON.stringify(CASES)};`);
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -66,6 +69,11 @@ for (const [widget, line] of [["TDW TAF", /^ *"((?:⚠️ Cached |Saved )?)(?:AM
     assert.ok(out.includes(`\nsaved TAF: ${kept[0]}; next: ${kept[1]}\n`), out.match(/^saved TAF: .*/m)[0]);
   }));
 
+for (const widget of ["TDW TAF", "TDW Large"]) test(`${widget}, TAF-003 only the backup's TAF downloads: the airport's own waiting one stays saved`, () => {
+  const out = run(`${widget} backup only`);
+  assert.match(out, /AMA (TAF|· issued) 5:40 PM/);
+  assert.match(out, /^saved TAF: KAMA 2026-12-03T23:40:00Z; next: KLBB 2026-12-04T01:30:00Z$/m);
+});
 // The feed says CLR and gives no category; the raw report has CLR only in its remarks, or in the observation
 const CATEGORY = { "TDW Perf": [/"sky \? 6\+SM".*\n *"N\/A"/, /"CLR 6\+SM".*\n *"VFR"/], "TDW TAF": [/"N\/A"  \{heavySystemFont 30/, /"VFR"  \{heavySystemFont 30/],
   "TDW Large": [/"N\/A"  \{heavySystemFont 26/, /"VFR"  \{heavySystemFont 26/], "TDW Route": [/text "IFR AMA"/, /text "VFR AMA"/] };
