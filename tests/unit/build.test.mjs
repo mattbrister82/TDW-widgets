@@ -88,6 +88,14 @@ test("UPDATE-001: manifest.json's removed list goes into release.json, checked; 
   fs.rmSync(root, { recursive: true });
 });
 
+test("D4: a script ever released stays in manifest.json, listed or removed; the real one does", () => {
+  const ever = ["TDW A", "TDW Old", "Update TDW Widgets"], ok = (m) => B.checkHistory(m, ever);
+  ok({ scripts: ever }); ok({ scripts: ["TDW A", "Update TDW Widgets"], removed: ["TDW Old"] });
+  assert.throws(() => ok({ scripts: ["TDW A", "Update TDW Widgets"] }), /TDW Old was released before/);
+  assert.throws(() => ok({ scripts: [...ever, "TDW New"] }), /TDW New isn't in EVER_RELEASED/); assert.throws(() => ok({ scripts: ever, removed: ["TDW Typo"] }), /TDW Typo isn't in EVER_RELEASED/);
+  B.checkHistory(JSON.parse(fs.readFileSync(new URL("../../manifest.json", import.meta.url), "utf8")));
+});
+
 // The build as a whole (node src/build.mjs) in a throwaway source folder and repository root
 // (review, Dec 2026): nothing written unless every script and release.json check out, and WIDGETS
 // and manifest.json must agree
