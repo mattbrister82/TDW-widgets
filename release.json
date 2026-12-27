@@ -30,8 +30,8 @@
     },
     "TDW Perf": {
       "path": "scripts/TDW Perf.js",
-      "bytes": 173321,
-      "sha256": "7afc79f347541a91d09217ec9797eb002bfbb4d6d8ff40a9b2472bc37fe93876"
+      "bytes": 178244,
+      "sha256": "b7de9dbb9c9dbbf66db14f1be73d6ec9ffdf59627fe7a60bdb52be041025b20c"
     },
     "TDW Route": {
       "path": "scripts/TDW Route.js",

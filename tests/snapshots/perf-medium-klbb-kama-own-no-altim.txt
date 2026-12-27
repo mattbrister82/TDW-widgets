@@ -6,7 +6,7 @@ case perf-medium-klbb-kama-own-no-altim: TDW Perf, medium, Parameter "KLBB KAMA"
     [stack]  {bg #22A447; setPadding(1,5,1,5)}
       "VFR"  {heavySystemFont 10; #FFFFFF; lines 1}
     <spacer 5>
-    "AMA METAR 7:43 PM (17m)"  {systemFont 10; #FBBF77; lines 1}
+    "AMA 7:43 PM (17m, 94 nm)"  {systemFont 10; #FBBF77; lines 1}
   <spacer 8>
   [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}

@@ -114,10 +114,13 @@ comparison tries altitudes that fit the rule when the direction is clear.
 - TDW Perf follows the SR22T AFM tables (P/N 44767-001 Rev 1) with stated corrections and assumptions;
   it doesn't establish that a takeoff or landing is safe. Green means only that the factored distance
   fits the runway distance used, under those assumptions. It covers normal, ice-free operation only;
-  weights between 2,900 and 3,600 lb are an estimate; backup and cached weather are never green; the
+  weights between 2,900 and 3,600 lb are an estimate; backup and cached weather, a report over an hour old, and
+  one with rain or snow (the distances stay those for a dry runway) are never green; the
   50 ft figure isn't obstacle clearance. The way corrections are combined is a planning estimate, not
-  a method from Cirrus. Ground roll is compared with TORA and the 50 ft takeoff with TODA, and both
-  must fit (a longer TODA never makes up for a short TORA); landing is compared with LDA. Where no
+  a method from Cirrus. Ground roll and the 50 ft takeoff are both compared with TORA, and both
+  must fit (a longer TODA is shown but never counted); landing is compared with LDA. With ROLL in the
+  Parameter, a runway that also fits the 50 ft distance comes first; with none, the one shown says
+  "ground roll only". Where no
   declared distances are published (all built-in airports, as checked December 2026) TORA = TODA =
   runway length and LDA = length less any displaced threshold. Declared distances that are
   inconsistent (TODA shorter than TORA) or invalid are rejected and named, never adjusted. A distance

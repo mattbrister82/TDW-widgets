@@ -115,9 +115,16 @@ function perfWx(m) {
 }
 // Precipitation at the station in a report's weather ("-SN BR" -> ["SN"], "FZRA" -> ["FZRA"]); not
 // weather only in the vicinity (VCSH, VCTS), nor fog or mist. [] when none is reported.
+// From the feed's decoded weather and from the raw report's current observation (obsPart: never its
+// remarks or trend), in either one: decoded weather that is missing or disagrees hides no rain or snow
+// (ChatGPT's review of #196, PERF-007). In the raw report only a whole group made of weather codes counts,
+// after the time (so not the station's code).
+const RAW_PRECIP = /^[+-]?(?:MI|PR|BC|DR|BL|SH|TS|FZ)?(?:DZ|RA|SN|SG|IC|PL|GR|GS|UP)+$/;
 function precipIn(m) {
   const out = [];
-  for (const t of String((m && m.wxString) || "").toUpperCase().split(/\s+/)) {
+  const raw = obsPart(m && m.rawOb).toUpperCase().replace(/^(?:.*?\b\d{6}Z|\s*(?:(?:METAR|SPECI|COR)\s+)*[A-Z][A-Z0-9]{3})\b/, "");
+  const groups = [...String((m && m.wxString) || "").toUpperCase().split(/\s+/), ...raw.split(/[\s=]+/).filter((t) => RAW_PRECIP.test(t))];
+  for (const t of groups) {
     const g = t.replace(/^[+-]/, "");
     if (/^VC/.test(g)) continue;
     for (const c of g.match(/.{2}/g) || []) {
@@ -128,6 +135,13 @@ function precipIn(m) {
   }
   return out;
 }
+// A report over METAR_OLD_MINUTES old (3,600 s; at exactly that it isn't yet)
+const reportOld = (m) => reportAgeMin(m) > METAR_OLD_MINUTES;
+// The weather used carries a reservation, so no number is green: a saved report, another airport's, one
+// with a newer report skipped as incomplete, one over an hour old, or one with rain or snow (owner, 26
+// Dec 2026, D1: the distances are for a dry runway and don't change; it doesn't say the runway is wet)
+// old: whether it is over an hour old, when that was decided already (one decision for the whole widget)
+const wxCaution = (met, old = reportOld(met.m)) => !!(met.stale || met.newer) || met.m._source !== STATION || old || precipIn(met.m).length > 0;
 // Report age at this refresh, e.g. "12m", "1h 5m" (iOS decides when the widget refreshes)
 function ageText(m) {
   const a = Math.max(0, Math.round(reportAgeMin(m)));

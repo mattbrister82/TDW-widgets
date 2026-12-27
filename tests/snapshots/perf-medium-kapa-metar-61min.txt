@@ -1,0 +1,48 @@
+case perf-medium-kapa-metar-61min: TDW Perf, medium, Parameter "KAPA", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/metar/?ids=KAPA; refresh +15 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "✈️ SR22T · APA · Rwy 17L · 3,600 lb (assumed)"  {boldSystemFont 14; #FFFFFF; lines 1}
+    <spacer>
+    [stack]  {bg #E0352B; setPadding(1,5,1,5)}
+      "IFR"  {heavySystemFont 10; #FFFFFF; lines 1}
+    <spacer 5>
+    "⚠️ METAR 6:59 PM (1h 1m)"  {systemFont 10; #FBBF77; lines 1}
+  <spacer 8>
+  [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
+    [stack]  {centerAlignContent()}
+      "🛫 Takeoff · over 50′ · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "40%"  {boldSystemFont 12; #FBBF77; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size 290x8}
+      [stack]  {bg #F59E0B; size 72.81x8}
+      [stack]  {bg #F59E0B@0.55; size 19.37x8}
+      [stack]  {bg #F59E0B@0.25; size 23.05x8}
+      <spacer>
+    <spacer 1>
+    [stack]  {size 290x0}
+      "Over 50′ 3,180′ ×1.25 = 3,975′ of TORA 10,001′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "6,026′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 3>
+    [stack]  {centerAlignContent()}
+      "🛬 Landing · flaps 100% · ice-free · advisory"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "31%"  {boldSystemFont 12; #FBBF77; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size 290x8}
+      [stack]  {bg #F59E0B; size 33.16x8}
+      [stack]  {bg #F59E0B@0.55; size 38.3x8}
+      [stack]  {bg #F59E0B@0.25; size 17.87x8}
+      <spacer>
+    <spacer 1>
+    [stack]  {size 290x0}
+      "From 50′ 2,465′ ×1.25 = 3,081′ of LDA 10,001′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "6,920′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 3>
+    "HW 12 · XW 6R G9 · uphill · ⚠️ wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  <spacer>
+requests:
+  GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KAPA,KBKF&format=json

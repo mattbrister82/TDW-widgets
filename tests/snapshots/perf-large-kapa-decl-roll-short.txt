@@ -34,7 +34,7 @@ case perf-large-kapa-decl-roll-short: TDW Perf, large, Parameter "KAPA", at 2026
   [stack]  {bg #EF4444@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
       "Rwy 17"  {heavySystemFont 17; #FFFFFF; lines 1}
-      "  NO RUNWAY · TW > 10 kt (AFM limit) · too short"  {systemFont 10; #F87171; lines 1}
+      "  NO RUNWAY · too short · other ends: TW > 10 kt (AFM limit) · too short"  {systemFont 10; #F87171; lines 2}
       <spacer>
     <spacer 2>
     "TORA 2,200′ · TODA 9,000′ · LDA 9,000′ · HW 12 · XW 6R G9"  {systemFont 11; #E2E8F0; lines 1}

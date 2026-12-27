@@ -7,7 +7,7 @@ import { loadCore, DateFormatter, Color } from "./load-core.mjs";
 
 const W = "widgets/perf";   // Perf's section files (widgets/perf.js includes them)
 const load = (param) => loadCore(["core/airport.js", ...["settings", "afm-tables", "runway", "weather", "performance"].map((f) => `${W}/${f}.js`)],
-  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds", "perfWx", "precipIn", "barWidth"],
+  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds", "perfWx", "precipIn", "barWidth", "windOn"],
   { DateFormatter, Color, args: { widgetParameter: param }, config: { runsInWidget: false } });
 
 // Calm, 20 °C, altimeter 1013.25 hPa at a sea-level field: pressure altitude ~0, AFM SL/20 °C row
@@ -292,4 +292,85 @@ test("the runway most into the wind is picked unless it is tight; then the one w
   // The sustained wind favors 31, but gusts or a variable direction leave it well behind: not picked
   assert.equal(pick([end("31", 1, 2, 40, { sus: { hw: 9, xw: 2 } }), end("04", 6, 6, 24)]), "04");
   assert.equal(pick([end("31", 0, 0, 40), end("04", 0, 0, 24)], null), "04", "calm or variable wind: more margin");
+});
+
+// ---------- Step 2 of the audit corrections (Dec 2026) ----------
+// PERF-003 (owner, D3): in ROLL mode a runway that fits both the ground roll and the 50 ft distance comes
+// before one that fits the ground roll only. SL, 20 °C, 3,600 lb, A/C on (made-up runways)
+const two = (P, tora, m = {}, more = []) => { P.applyRecord({ ...record({ len: 9000, lda: [9000, 9000], tora, toda: tora }), runways: [
+  { ids: ["18", "36"], hdg: [180, 360], elev: [0, 0], paved: true, len: 9000, lda: [9000, 9000], tora, toda: tora }, ...more] }); return P.evaluate({ ...METAR, ...m }, 0, 0, 3600); };
+test("PERF-003: ROLL mode picks the end that fits completely over one that fits the ground roll only", () => {
+  const ev = two(load("ROLL"), [2400, 9000], { wdir: 180, wspd: 8 });      // 18: headwind, 50 ft doesn't fit; 36: tailwind 8, all fits
+  const [a, b] = ev.ends;
+  assert.ok(a.to.rollPct <= 100 && a.to.obsPct > 100 && b.to.obsPct <= 100);
+  assert.deepEqual([a.rollFits, a.obsFits, b.rollFits, b.obsFits], [true, false, true, true]);
+  assert.equal(ev.best.id, "36");
+  assert.match(ev.differs.text, /18 — 50′ takeoff doesn't fit/);
+});
+test("PERF-003: with no end that fits completely, the ground-roll-only end is still picked", () => {
+  const ev = two(load("ROLL"), [2400, 2400], { wdir: 180, wspd: 8 });
+  assert.equal(ev.best.id, "18"); assert.equal(ev.anyUsable, true); assert.equal(ev.best.obsFits, false);
+});
+test("PERF-003: a complete fit never overrides the wind limits, nor pavement over grass", () => {
+  // 36 fits completely but has 11 kt of tailwind: not eligible
+  assert.equal(two(load("ROLL"), [2400, 9000], { wdir: 180, wspd: 11 }).best.id, "18");
+  // A grass runway that fits completely isn't picked while a paved one is there
+  const grass = { ids: ["17", "35"], hdg: [170, 350], elev: [0, 0], paved: false, surf: "grass", len: 9000, lda: [9000, 9000] };
+  assert.ok(["18", "36"].includes(two(load("ROLL"), [2400, 2400], {}, [grass]).best.id));
+});
+test("PERF-003 protection: outside ROLL mode nothing changes: a 50 ft distance that doesn't fit is no fit", () => {
+  const ev = two(load(""), [2400, 9000], { wdir: 180, wspd: 8 });
+  assert.equal(ev.ends[0].fits, false); assert.equal(ev.best.id, "36");
+  assert.equal(two(load(""), [2400, 2400], { wdir: 180, wspd: 8 }).anyUsable, false);
+});
+test("PERF-008 protection: called with no direction, the wind counts as full tailwind and crosswind, never headwind", () => {
+  const P = load("");
+  for (const wdir of [null, undefined, "abc", "VRB"]) {
+    const w = P.windOn({ wdir, wspd: 12, wgst: 18, rawOb: "" }, 180, 0);
+    assert.deepEqual([w.hw, w.tw, w.gxw], [0, 18, 18], String(wdir));
+  }
+});
+test("PERF-001 protection (D2 not approved): over 10 kt of tailwind, distances are still calculated and the end refused", () => {
+  const e = two(load(""), [9000, 9000], { wdir: 180, wspd: 11 }).ends[1];
+  assert.equal(e.twOk, false); assert.ok(e.w.tw > 10 && Number.isFinite(e.to.pct) && Number.isFinite(e.ldg.pct));
+});
+
+// ---------- ChatGPT's review of #196 (Dec 2026) ----------
+// PERF-003: "More margin" in ROLL mode, over a grid of made-up runway pairs and winds
+const grid = (fn) => { const P = load("ROLL");
+  for (const a of [2100, 2300, 2600, 2900, 3300, 5000]) for (const b of [2100, 2300, 2600, 2900, 3300, 5000]) for (const wdir of [170, 180, 260, 350]) for (const wspd of [2, 4, 8, 11, 24])
+    fn(two(P, [a, b], { wdir, wspd }), `${a}/${b} ft, ${wdir}/${wspd}`); };
+test("PERF-003: a runway that fits completely never has a ground-roll-only one as \"More margin\"", () => {
+  let full = 0, only = 0;
+  grid((ev, what) => {
+    if (!ev.margin) return;
+    if (ev.best.obsFits) { full++; assert.equal(ev.margin.obsFits, true, what); } else { only++; assert.equal(ev.margin.obsFits, false, what); }
+  });
+  assert.ok(only > 0, "the ground-roll-only case is reached");
+});
+test("PERF-003 protection: \"More margin\" always meets every eligibility rule", () => {
+  let n = 0;
+  grid((ev, what) => { const a = ev.margin; if (!a) return; n++;
+    assert.ok(a.fits && a.rollFits && a.twOk && a.xwOk && !a.noData && !a.invalid && a.paved && a.worst < ev.best.worst - 15, what); });
+  assert.ok(n > 0);
+});
+// PERF-007: precipitation in the raw observation when the feed's decoded weather lacks it. [] = none
+const RAW = (wx, tail = "RMK AO2") => `METAR KAMA 041753Z 20012KT 6SM ${wx ? `${wx} ` : ""}OVC020 05/03 A2992 ${tail}`;
+const pr = (o) => [...load("").precipIn(o)];
+test("PERF-007: rain, snow or drizzle in the raw observation counts when the decoded weather is missing or empty", () => {
+  for (const [wx, want] of [["RA", ["RA"]], ["-SN", ["SN"]], ["DZ", ["DZ"]], ["+TSRA", ["RA"]], ["-RASN BR", ["RA", "SN"]], ["FZDZ", ["FZDZ"]], ["SHRA", ["RA"]], ["UP", ["UP"]]])
+    for (const wxString of [undefined, null, "", " "]) assert.deepEqual(pr({ wxString, rawOb: RAW(wx) }), want, `${wx}, ${JSON.stringify(wxString)}`);
+});
+test("PERF-007: the two disagree: precipitation in either one counts", () => {
+  assert.deepEqual(pr({ wxString: "BR", rawOb: RAW("-RA BR") }), ["RA"]);
+  assert.deepEqual(pr({ wxString: "RA", rawOb: RAW("SN") }), ["RA", "SN"]);
+  assert.deepEqual(pr({ wxString: "RA", rawOb: RAW("BR") }), ["RA"]);
+  assert.deepEqual(pr({ wxString: "-RA", rawOb: RAW("-RA") }), ["RA"]);          // said once
+});
+test("PERF-007 protection: precipitation only in the remarks or trend, recent, in the vicinity, or none: doesn't count", () => {
+  for (const [wx, tail] of [["", "RMK AO2 RAB15E30 P0002"], ["", "RMK RA SN"], ["", "TEMPO RA"], ["", "BECMG -SN"], ["", "NOSIG RA"], ["BR", "RERA NOSIG"], ["VCSH", "RMK AO2"], ["BR", "RMK AO2"], ["FG", "RMK AO2"], ["TS", "RMK AO2"]])
+    for (const wxString of [undefined, "", wx]) assert.deepEqual(pr({ wxString, rawOb: RAW(wx, tail) }), [], `${wx} ${tail}`);
+  // A station whose own code reads like weather
+  assert.deepEqual(pr({ wxString: "", rawOb: "METAR SNRA 041753Z 20012KT 9999 FEW020 25/20 Q1013" }), []);
+  assert.deepEqual(pr({ wxString: "", rawOb: "SNRA 20012KT 9999 FEW020 25/20 Q1013" }), []);
 });

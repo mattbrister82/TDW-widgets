@@ -34,7 +34,7 @@ case perf-large-kapa-decl-toda-under-tora: TDW Perf, large, Parameter "KAPA", at
   [stack]  {bg #EF4444@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
       "Rwy 35"  {heavySystemFont 17; #FFFFFF; lines 1}
-      "  NO RUNWAY · TW > 10 kt (AFM limit) · declared distance error · too short"  {systemFont 10; #F87171; lines 1}
+      "  NO RUNWAY · TW > 10 kt (AFM limit) · too short · other ends: declared distance error"  {systemFont 10; #F87171; lines 2}
       <spacer>
     <spacer 2>
     "TORA 5,000′ · LDA 9,000′ · TW 23 · XW 6L G9"  {systemFont 11; #E2E8F0; lines 1}

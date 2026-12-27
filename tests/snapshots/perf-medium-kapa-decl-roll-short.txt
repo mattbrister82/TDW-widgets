@@ -40,7 +40,7 @@ case perf-medium-kapa-decl-roll-short: TDW Perf, medium, Parameter "KAPA", at 20
       <spacer>
       "5,774′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
-    "⚠️ NO RUNWAY · TW > 10 kt (AFM limit) · too short · HW 12 · XW 6R G9"  {semiboldSystemFont 10; #F87171; lines 2}
+    "⚠️ NO RUNWAY · too short · HW 12 · XW 6R G9 · other ends: TW > 10 kt (AFM limit) · too short"  {semiboldSystemFont 10; #F87171; lines 2}
   <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json
