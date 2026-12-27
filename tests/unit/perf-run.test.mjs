@@ -78,3 +78,49 @@ for (const f of SIZES) {
     assert.equal(others, "TW > 10 kt (AFM limit) · too short");
   });
 }
+
+// ---------- ChatGPT's review of #196 (Dec 2026) ----------
+const rawRa = (rawWx, o = {}) => ({ world: { report: { KAPA: { wxString: null, rawOb: `METAR KAPA 040143Z 20014G24KT 2SM ${rawWx}OVC006 04/M03 A3011 RMK AO2`, ...o } } } });
+for (const f of SIZES) {
+  test(`${f}, PERF-003: passed over for its 50 ft distance, the headwind runway is named; the tailwind is shown`, () => {
+    const r = show(f, "KAPA ROLL", { world: wind(170, 8), knownPatch: runway("[2800, 9000]") });
+    assert.match(r.all, /Rwy 35/); assert.match(r.all, /TW 8/); assert.match(r.all, /17(: 50′| — 50′ takeoff) doesn't fit/);
+  });
+  test(`${f}, PERF-007: rain only in the raw observation: no green number, the dry-runway note, the same distances`, () => {
+    const r = show(f, "KAPA", rawRa("-RA ")), dry = show(f, "KAPA", rawRa(""));
+    assert.ok(dry.pct.some((x) => x.c === GREEN), dry.all);
+    assert.ok(r.pct.length >= 2 && r.pct.every((x) => x.c !== GREEN), r.all); assert.match(r.all, /RA: dry-rwy data|RA reported: distances are for a dry runway/);
+    assert.deepEqual(r.pct.map((x) => x.s), dry.pct.map((x) => x.s));
+  });
+  test(`${f}, PERF-007: WET keeps its own notes with rain, and its numbers stay amber`, () => {
+    const r = show(f, "KAPA WET", rawRa("RA "));
+    assert.ok(r.pct.every((x) => x.c !== GREEN)); assert.match(r.all, /WET|wet/); assert.doesNotMatch(r.all, /RA: dry-rwy data|RA reported/);
+  });
+  test(`${f}, PERF-011: a clock that passes 3,600 s during the run never leaves the colors and the warning apart`, () => {
+    // The clock stands at 3,600 s, then at 3,601 s from its k-th reading on: every k
+    const at = (k) => show(f, "KAPA", { world: { metarAge: { KAPA: 60 } }, knownPatch: `{ let n = 0; const t = Date.parse("2026-12-04T02:00:30Z"); Date.now = () => { n++; return t + (n > ${k} ? 1000 : 0); }; }` });
+    const seen = new Set();
+    for (let k = 0; k <= 40; k++) {
+      const r = at(k), warned = r.t.some((x) => /⚠️ (METAR )?7:00 PM/.test(x.s)), amber = r.pct.every((x) => x.c !== GREEN);
+      assert.equal(amber, warned, `reading ${k}: numbers ${amber ? "amber" : "green"}, warning ${warned ? "shown" : "not shown"}`);
+      seen.add(warned);
+    }
+    assert.equal(seen.size, 2);   // both sides of the threshold were reached
+  });
+  test(`${f}, PERF-011 protection: another airport's report 61 min old: amber, ⚠️, its name and distance`, () => {
+    const r = show(f, "KLBB KAMA", { world: { noAltim: ["KLBB"], metarAge: { KAMA: 61 } } });
+    assert.ok(r.pct.every((x) => x.c !== GREEN)); assert.match(r.all, /⚠️ AMA (METAR )?6:59 PM \(1h 1m, 94 nm\)/);
+  });
+  test(`${f}, PERF-003: ROLL mode with no runway usable still names a 50 ft distance that doesn't fit`, () => {
+    // Crosswind over 21 kt on both ends; the ground roll fits, the 50 ft distance doesn't
+    const r = show(f, "KAPA ROLL", { world: wind(260, 26), knownPatch: runway("[2900, 2900]") });
+    assert.match(r.all, /NO RUNWAY/); assert.match(r.all, /50′ TO \d{3}%|50′ takeoff distance exceeds the runway/);
+  });
+}
+test("large, PERF-003: a ground-roll-only \"More margin\" says so, names its 50 ft percentage, and is red", () => {
+  const r = show("large", "KAPA ROLL", { world: wind(170, 4), knownPatch: runway("[2700, 4150]") });
+  const i = r.t.findIndex((x) => /^More margin/.test(x.s));
+  assert.ok(i > 0, r.all);
+  assert.match(r.t[i].s, /ground roll only/); assert.match(r.t[i + 1].s, /50′ TO 1\d\d%/);
+  assert.equal(r.t[i + 2].c, RED, JSON.stringify(r.t.slice(i, i + 3)));
+});
