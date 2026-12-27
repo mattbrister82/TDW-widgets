@@ -39,7 +39,8 @@ iCloud, or another update is running, nothing is changed. Each script keeps its 
 The scripts that were installed are kept, so **Undo last update** (shown after an update) puts them
 back and removes any script the update added; running the updater again reinstalls the newest
 release. If an update or undo is interrupted, the next run finishes or undoes it first; when
-something couldn't be put back, the alert says which scripts. Only TDW's scripts are ever touched.
+something couldn't be put back, the alert says which scripts. If its own record is damaged, it keeps
+your saved previous version and installs the newest release in full. Only TDW's scripts are ever touched.
 With iCloud on for Scriptable, your other devices get the scripts too, after a few minutes; until
 iCloud catches up they can show a mix, which the next run there repairs. Widgets pick up new code
 at their next refresh.

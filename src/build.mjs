@@ -327,6 +327,19 @@ export function releaseJson(root = ROOT, texts = null) {
     if (seen.has(name.toLowerCase())) throw new Error(`manifest.json: ${name} listed twice`);
     seen.add(name.toLowerCase());
   }
+  // removed (optional): scripts of earlier releases left out on purpose. Without it, Update TDW Widgets
+  // refuses a release that leaves out an installed script (UPDATE-001). A name stays in it for good: a
+  // device can skip releases.
+  if (manifest.removed !== undefined) {
+    const names = new Set();
+    if (!Array.isArray(manifest.removed)) throw new Error("manifest.json: removed must be a list");
+    for (const name of manifest.removed) {
+      if (typeof name !== "string" || !SCRIPT_NAME.test(name) || name === "Update TDW Widgets") throw new Error(`manifest.json: removed has ${JSON.stringify(name)}, not a script that can be removed`);
+      if (names.has(name.toLowerCase())) throw new Error(`manifest.json: ${name} removed twice`);
+      if (seen.has(name.toLowerCase())) throw new Error(`manifest.json: ${name} is both in scripts and in removed`);
+      names.add(name.toLowerCase());
+    }
+  }
   const files = {};
   for (const name of manifest.scripts) {
     const p = path.join(root, "scripts", `${name}.js`);
@@ -336,7 +349,25 @@ export function releaseJson(root = ROOT, texts = null) {
     else buf = fs.readFileSync(p);
     files[name] = { path: `scripts/${name}.js`, bytes: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
   }
-  return JSON.stringify({ format: "tdw-release-1", version: manifest.version, scripts: manifest.scripts, files }, null, 2) + "\n";
+  return JSON.stringify({ format: "tdw-release-1", version: manifest.version, scripts: manifest.scripts, ...(manifest.removed ? { removed: manifest.removed } : {}), files }, null, 2) + "\n";
+}
+// Every script ever released (from the 66 releases #102 to #167, checked 27 Dec 2026). Each must be in
+// manifest.json's scripts, or in its removed list for good (policy D4: devices can skip releases). A new
+// script is added here when it is first released; a name never comes out.
+export const EVER_RELEASED = ["TDW Runway", "TDW TAF", "TDW Large", "TDW Perf", "TDW Route", "TDW NOTAM", "TDW Ranch", "Airport Directory", "Update TDW Widgets"];
+// The same against the release.json already here, before it is overwritten (S4-F07, review of #200: a name
+// taken out of EVER_RELEASED and manifest.json together went unnoticed). before: its text, or null
+export function checkKept(before, after) {
+  let old; try { old = JSON.parse(before); } catch (e) { return; }              // none, or a merge conflict: the pinned test still holds
+  const names = (m) => [...(m && Array.isArray(m.scripts) ? m.scripts : []), ...(m && Array.isArray(m.removed) ? m.removed : [])], now = names(JSON.parse(after));
+  const lost = names(old).filter((n) => !now.includes(n));
+  if (lost.length) throw new Error(`release.json already names ${lost.join(", ")}: keep ${lost.length === 1 ? "it" : "them"} in manifest.json's scripts, or in "removed" (never released? restore release.json from main first)`);
+}
+export function checkHistory(manifest, ever = EVER_RELEASED) {
+  const removed = manifest.removed || [], errs = [];
+  for (const n of ever) if (!manifest.scripts.includes(n) && !removed.includes(n)) errs.push(`${n} was released before: keep it in manifest.json's scripts, or name it in "removed"`);
+  for (const n of [...manifest.scripts, ...removed]) if (!ever.includes(n)) errs.push(`${n} isn't in EVER_RELEASED (src/build.mjs): add it there`);
+  if (errs.length) throw new Error(errs.join("; "));
 }
 // "2026-12-09 #101" -> "scripts-2026-12-09-101": the tag the release workflow puts on that commit
 export const releaseTag = (version) => `scripts-${String(version).replace(" #", "-")}`;
@@ -358,7 +389,10 @@ if (isMain) {
     try {
       const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
       checkRegistries(manifest.scripts);
+      checkHistory(manifest);
       rel = releaseJson(ROOT, built);
+      const was = path.join(ROOT, "release.json");
+      if (fs.existsSync(was)) checkKept(fs.readFileSync(was, "utf8"), rel);
     } catch (e) { console.error(`✗ release: ${e.message}`); bad++; }
   }
   if (bad) {
