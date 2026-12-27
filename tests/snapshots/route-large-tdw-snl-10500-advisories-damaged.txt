@@ -13,8 +13,8 @@ case route-large-tdw-snl-10500-advisories-damaged: TDW Route, large, Parameter "
   "⚡️ CONVECTIVE SIGMET SFC–FL450 · 100 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "📢 CWA TS SFC–FL450 · 100 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🛩️ PIREP MOD ICE 8,000 ft near CSM · 40m ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude · +2 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "⚠️ Not checked: G-AIRMET ICE partly unreadable (readable areas shown) · 1 CWA unreadable · 1 SIGMET unreadable · 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "🧊 (+2 hazards) ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⚠️ 2 other lines hidden · Not checked: G-AIRMET ICE partly unreadable (readable areas shown) · 1 CWA unreadable · 1 SIGMET unreadable"  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer>
   <spacer 4>
   [stack]

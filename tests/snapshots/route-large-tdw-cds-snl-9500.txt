@@ -14,7 +14,7 @@ case route-large-tdw-cds-snl-9500: TDW Route, large, Parameter "TDW CDS SNL 9500
   "🧊 ICE AIRMET FZL–FL180 · 47 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near OKC (+1 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 Model icing est. 200 nm on path (not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "⚠️ Not checked: terrain ±2 nm: 100 samples unknown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "⚠️ Not checked: terrain unknown: 100 corridor samples"  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer>
   <spacer 4>
   [stack]

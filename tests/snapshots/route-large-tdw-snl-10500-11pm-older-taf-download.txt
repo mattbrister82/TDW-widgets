@@ -12,8 +12,8 @@ case route-large-tdw-snl-10500-11pm-older-taf-download: TDW Route, large, Parame
   "⛽ ~23 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
   "🛩️ PIREP MOD ICE 8,000 ft near CSM · 1h 20m ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "⚡ LAMP thunderstorm 35% near RQO (+2 more) · +1 more"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "⚠️ Not checked: CWAs: only those in effect now · 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "⚡ (+1 hazard) LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
+  "⚠️ 2 other lines hidden · Not checked: CWAs: now only"  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer>
   "⚠️ saved copy (up to 40 min old): TAF."  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer 4>
