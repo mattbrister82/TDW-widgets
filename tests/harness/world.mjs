@@ -174,8 +174,12 @@ export function makeWorld(nowMs, o = {}) {
       // No hazard filter: every hazard's areas in one answer (as the real feed does: checked on the
       // owner's device, 13 Dec 2026, every hazard identical both ways)
       if (p.endsWith("/gairmet")) { const f = Number(q.get("fore") || 0) / 3, h = q.get("hazard");
-        return json((h ? gair[h] || [] : Object.values(gair).flat()).filter((g) => g.validTime === vtime(f))); }
-      if (p.endsWith("/airsigmet")) return json([]);
+        // opts.gairAdd: [record, ...]: more areas in every snapshot (null: a null record)
+        return json([...(h ? gair[h] || [] : Object.values(gair).flat()).filter((g) => g.validTime === vtime(f)), ...(o.gairAdd || []).map((g) => g && { validTime: vtime(f), forecast: f * 3, ...g })]); }
+      // opts.sigmets, opts.cwas: [record, ...]: in effect from an hour ago for 3 h unless they say otherwise
+      const inEffect = (r) => r && { validTimeFrom: NOW - 3600, validTimeTo: NOW + 2 * 3600, ...r };
+      if (p.endsWith("/airsigmet")) return json((o.sigmets || []).map(inEffect));
+      if (p.endsWith("/cwa") && o.cwas) return json(o.cwas.map(inEffect));
       // No CWAs: HTTP 204, as aviationweather.gov answers a valid request with no data (a blank 200 is
       // not an answer: review of #125); opts.cwaBlank200 gives the blank 200
       if (p.endsWith("/cwa")) return o.cwaBlank200 ? { status: 200, text: " " } : { status: 204, text: "" };
@@ -191,7 +195,9 @@ export function makeWorld(nowMs, o = {}) {
       // 2 = all but the first, which is the route line: only the ±2 nm side samples are lost)
       if (p.startsWith("/v1/elevation") && o.elevFailFrom && ++elevN >= o.elevFailFrom) return null;
       if (p.startsWith("/v1/elevation")) return json({ elevation: la.map((a, i) => terrainFt(a, lo[i]) / 3.28084) });
-      if (p.startsWith("/v1/forecast")) return json(la.length > 1 ? la.map((a, i) => model(a, lo[i])) : model(la[0], lo[0]));
+      // opts.modelNoTemp: the model gives no temperatures at any level
+      const mdl = (a, b) => { const m = model(a, b); if (o.modelNoTemp) for (const k of Object.keys(m.hourly)) if (/^temperature_/.test(k)) m.hourly[k] = m.hourly[k].map(() => null); return m; };
+      if (p.startsWith("/v1/forecast")) return json(la.length > 1 ? la.map((a, i) => mdl(a, lo[i])) : mdl(la[0], lo[0]));
       return null;
     }
     // opts.mesonet429: every Mesonet request answered "too many requests"

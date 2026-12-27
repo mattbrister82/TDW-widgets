@@ -961,3 +961,137 @@ test("oxygen line: each part of 91.211 that applies, from the profile's own time
   assert.equal(l.warn, false); assert.equal(l.pri, 30);
   assert.equal(line([[0, 5000], [30, 12000], [60, 5000]]), null);
 });
+
+// ---------- Step 3 of the audit corrections (Dec 2026): ROUTE-002 to ROUTE-005, Route's saved TAFs ----------
+// "protection" in a name: right before the corrections too (release #167). All data is made up.
+const okBox = () => box(34, -98, 36, -96);
+const BAD_POINT = { "a null point": null, "a missing longitude": { lat: 34 }, "a null longitude": { lat: 34, lon: null }, "a null latitude": { lat: null, lon: -98 }, "a blank longitude": { lat: 34, lon: "" }, "true for a longitude": { lat: 34, lon: true },
+  "text": "x", "a longitude past 180": { lat: 34, lon: -198 }, "a latitude past 90": { lat: 95, lon: -98 }, "an infinite longitude": { lat: 34, lon: Infinity } };
+test("ROUTE-002: one point that can't be read makes the whole outline unreadable, never a smaller or moved one", () => {
+  for (const [what, pt] of Object.entries(BAD_POINT)) for (const at of [0, 2, 4]) {
+    const coords = okBox(); coords.splice(at, 0, pt);
+    assert.equal(R.areaOf({ coords }), null, `coords, ${what} at ${at}`);
+  }
+  for (const c of [null, [], [-98], [null, 34], [-98, null], ["", 34], [-198, 34], "x"]) {
+    const ring = sq(34, -98, 36, -96); ring.splice(2, 0, c);
+    assert.equal(R.areaOf({ geometry: { type: "Polygon", coordinates: [ring] } }), null, `GeoJSON, ${JSON.stringify(c)}`);
+    assert.equal(R.areaOf({ geometry: { type: "Polygon", coordinates: [sq(30, -100, 40, -90), ring] } }), null, `GeoJSON hole, ${JSON.stringify(c)}`);
+    assert.equal(R.areaOf({ geometry: { type: "MultiPolygon", coordinates: [[sq(30, -100, 32, -98)], [ring]] } }), null, `MultiPolygon, ${JSON.stringify(c)}`);
+  }
+  for (const g of [{ type: "Polygon", coordinates: "x" }, { type: "Polygon", coordinates: [null] }, { type: "Polygon", coordinates: null }, { type: "MultiPolygon", coordinates: ["x"] }, { type: "MultiPolygon", coordinates: [null] }, { type: "MultiPolygon", coordinates: [{}] }])
+    assert.equal(R.areaOf({ geometry: g }), null, JSON.stringify(g));
+  assert.equal(R.areaOf({ geometry: "POLYGON ((-98 34, -96, -96 36, -98 36, -98 34))" }), null);
+  assert.equal(R.areaOf({ coords: Array(4).fill({ lat: 34, lon: -98 }) }), null, "the same point four times is no area");
+});
+const sigR = (coords, o = {}) => ({ hazard: "CONVECTIVE", altitudeLow1: null, altitudeHi1: 45000, validTimeFrom: T0 / 1000 - 3600, validTimeTo: T0 / 1000 + 6 * 3600, coords, ...o });
+test("ROUTE-002: a damaged SIGMET or CWA is counted, the valid ones next to it are kept, nothing stops", () => {
+  for (const [what, pt] of Object.entries(BAD_POINT)) {
+    const bad = sigR([...okBox(), pt]), good = sigR(okBox());
+    const h = R.hazardsAlong(line(), null, [bad, good], [{ ...bad, hazard: "TS", base: 0, top: 40000 }, { ...good, hazard: "TS", base: 0, top: 40000 }]);
+    assert.deepEqual([h.unread.sig, h.unread.cwa], [1, 1], what);
+    assert.deepEqual([...h.map((x) => x.src)], ["SIGMET", "CWA"], what);
+  }
+  const h = R.hazardsAlong(line(), null, [null, sigR(okBox())], [null]);      // a record that is null
+  assert.deepEqual([h.unread.sig, h.unread.cwa, h.length], [1, 1, 1]);
+});
+test("ROUTE-002: a damaged G-AIRMET is counted as unreadable and left out; the valid areas are kept", async () => {
+  const at = (h, o = {}) => ({ hazard: h, validTime: new Date(T0).toISOString(), forecast: 0, base: "SFC", top: "100", coords: okBox(), ...o });
+  const fine = line(21).map((p, i) => ({ ...p, ms: T0 + i * 3 * 60000 }));
+  for (const [what, pt] of Object.entries(BAD_POINT)) {
+    const g = await loadGair(() => [at("ICE", { coords: [...okBox(), pt] }), at("ICE", { top: "120" }), at("IFR")]).loadGairmets("k", fine, T0 + 3600000);
+    assert.ok(g, what);
+    assert.deepEqual([[...g.unreadable], g.list.filter((x) => x.hazard === "ICE").length, g.list.filter((x) => x.hazard === "IFR").length], [["ICE"], 1, 1], what);
+    const out = R.hazardsAlong(fine, g, [], []);
+    assert.deepEqual([...out.map((x) => x.kind)].sort(), ["ICE", "IFR"], what);
+  }
+});
+test("ROUTE-002 protection: valid outlines are read as before: text numbers, closed rings, across 180°", () => {
+  assert.ok(R.areaOf({ coords: okBox().map((p) => ({ lat: String(p.lat), lon: String(p.lon) })) }));
+  assert.ok(R.areaOf({ coords: [...okBox(), okBox()[0]] }));
+  assert.ok(R.inArea({ lat: 52, lon: -179 }, R.areaOf({ coords: [{ lat: 50, lon: 175 }, { lat: 50, lon: -175 }, { lat: 55, lon: -175 }, { lat: 55, lon: 175 }] })));
+  assert.ok(R.areaOf({ coords: [{ lat: 0, lon: 0 }, { lat: 0, lon: 5 }, { lat: 5, lon: 5 }] }), "a real 0 is a number");
+});
+
+// ROUTE-003: the parameter code as Route runs it, with its words given
+const altOf = (words) => loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/profile.js", "widgets/route/setup.js"], ["ROUTE_PARAM"],
+  { Color, ROUTE_TOKENS: words.split(" "), args: { widgetParameter: "" }, config: { runsInWidget: false } }).ROUTE_PARAM;
+test("ROUTE-003: an altitude in feet and a flight level together are refused, also when the number is the same", () => {
+  for (const w of ["15000 FL150", "FL150 15000", "FL150 9500", "9500 FL095"]) assert.match(altOf(`TDW SNL ${w}`).err || "", /altitude given twice with different values/, w);
+});
+test("ROUTE-003 protection: one altitude, or the same one twice, is accepted with its kind", () => {
+  for (const [w, alt, fl] of [["FL150", 15000, true], ["FL150 FL150", 15000, true], ["15000", 15000, false], ["15000 15000", 15000, false], ["9500", 9500, false]]) {
+    const p = altOf(`TDW SNL ${w}`); assert.deepEqual([p.err, p.alt, p.fl], [undefined, alt, fl], w);
+  }
+  assert.match(altOf("TDW SNL 9500 10500").err, /altitude given twice/); assert.equal(altOf("TDW SNL").altAssumed, true);
+  assert.match(altOf("TDW SNL FL260").err, /1,000 ft to FL250/);
+});
+
+// ROUTE-004: a saved terrain copy with an impossible elevation
+const memFm = (files) => ({ documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files || p === "/d/route-cache", createDirectory() {}, readString: (p) => files[p], writeString: (p, t) => { files[p] = t; }, remove: (p) => { delete files[p]; } });
+test("ROUTE-004: saved terrain outside -1,510 to 29,530 ft is refused and asked for again; with no answer it is unknown", async () => {
+  for (const bad of [-99999, 99999, -1511, 29531]) for (const base of ["terrain", "terrain-side"]) {
+    const files = {}; let answer = true, asked = 0;
+    const T = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadTerrain", "SOURCES"],
+      { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => memFm(files) } },
+      { getJSON: async () => { asked++; if (!answer) throw new Error("offline"); return { elevation: [1100, 1200] }; } });
+    const pts = [{ lat: 35.1, lon: -101.8 }, { lat: 35.2, lon: -101.7 }], good = [3609, 3937];
+    assert.deepEqual([...await T.loadTerrain(pts, "k", base)], good);
+    const f = Object.keys(files).find((k) => /terrain/.test(k)), damage = () => { const o = JSON.parse(files[f]); o.d[1] = bad; files[f] = JSON.stringify(o); };
+    damage(); answer = false;
+    assert.equal(await T.loadTerrain(pts, "k", base), null, `${base} ${bad}: no answer: unknown`);
+    answer = true; asked = 0;
+    assert.deepEqual([...await T.loadTerrain(pts, "k", base)], good, `${base} ${bad}: asked again`);
+    assert.equal(asked, 1); assert.deepEqual(JSON.parse(files[f]).d, good, "and the good answer saved");
+  }
+});
+test("ROUTE-004 protection: saved terrain at the limits is used without asking", async () => {
+  const files = {}; let asked = 0;
+  const T = loadCore(["core/airport.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadTerrain"],
+    { Color, ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => memFm(files) } }, { getJSON: async () => { asked++; return { elevation: [-460, 9000] }; } });
+  const pts = [{ lat: 35.1, lon: -101.8 }, { lat: 35.2, lon: -101.7 }];
+  const a = await T.loadTerrain(pts, "k"); assert.deepEqual([...await T.loadTerrain(pts, "k")], [...a]); assert.equal(asked, 1);
+});
+
+// Route's saved TAFs (owner, 26 Dec 2026): the same protection as TDW TAF and Large (TAF-003)
+const TNOW = Date.UTC(2026, 11, 4, 18, 0, 30);
+const rTaf = (id, hhmm, o = {}) => { const vf = o.validTimeFrom ?? TNOW / 1000 - 3600, vt = o.validTimeTo ?? TNOW / 1000 + 86400;
+  return { icaoId: id, lat: 35.2, lon: -101.7, rawTAF: "", issueTime: `2026-12-04T${hhmm}:00.000Z`, validTimeFrom: vf, validTimeTo: vt, fcsts: [{ timeFrom: vf, timeTo: vt, fcstChange: null, wdir: 180, wspd: 8, visib: "6+", clouds: [{ cover: "SCT", base: 8000 }] }], ...o }; };
+const tafRun = (files, answer, at = TNOW) => { const L = loadCore(["core/airport.js", "core/atmosphere.js", "core/weather-data.js", "core/weather.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/load.js"], ["loadStations"],
+  { Color, Date: fixedDate(at), ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false }, FileManager: { local: () => memFm(files) } },
+  { getJSON: async (u) => { if (!/\/taf\?/.test(u)) return []; if (answer === null) throw new Error("offline"); return JSON.parse(JSON.stringify(answer)); }, remainingS: () => 5 });
+  return async (key = "k") => { const s = await L.loadStations([{ lat: 35.2, lon: -101.7, s: 0 }, { lat: 35.3, lon: -101.5, s: 12 }], key, ["KAMA", "KLBB"]);
+    return (id) => [...s.tafs.filter((t) => t.icaoId === id).map((t) => t.issueTime.slice(11, 16))].sort().reverse(); }; };
+const OLD = TNOW + 40 * 60000;       // the next run, 40 minutes later (past the 30 minutes a copy is reused)
+test("Route TAFs: an older download never replaces a newer saved one that is still valid", async () => {
+  const files = {};
+  await tafRun(files, [rTaf("KAMA", "17:45"), rTaf("KLBB", "17:45")])();
+  for (const at of [OLD, OLD + 40 * 60000]) {      // and it stays saved: the same again a run later
+    const got = await tafRun(files, [rTaf("KAMA", "17:00"), rTaf("KLBB", "17:50")], at)();
+    assert.deepEqual([got("KAMA")[0], got("KLBB")[0]], ["17:45", "17:50"]);
+  }
+});
+test("Route TAFs: the same when another route was drawn in between, or the station list changed", async () => {
+  const files = {};
+  await tafRun(files, [rTaf("KAMA", "17:45")])("route A"); await tafRun(files, [rTaf("KLBB", "17:45")])("route B");
+  assert.equal((await tafRun(files, [rTaf("KAMA", "17:00")], OLD)("route A"))("KAMA")[0], "17:45");
+});
+test("Route TAFs protection: a later amendment, the same issue, an expired, impossible or missing one: the download", async () => {
+  for (const [why, first, then, want] of [
+    ["amendment", rTaf("KAMA", "17:45"), rTaf("KAMA", "17:50"), ["17:50"]], ["same issue", rTaf("KAMA", "17:45"), rTaf("KAMA", "17:45"), ["17:45"]],
+    ["expired", rTaf("KAMA", "17:45", { validTimeTo: TNOW / 1000 + 600 }), rTaf("KAMA", "17:00"), ["17:00"]],
+    ["dated a year ahead", rTaf("KAMA", "17:45", { issueTime: "2027-12-04T17:45:00.000Z" }), rTaf("KAMA", "17:00"), ["17:00"]],
+    ["another station", rTaf("KLBB", "17:45"), rTaf("KAMA", "17:00"), ["17:00"]],
+  ]) { const files = {}; await tafRun(files, [first])(); assert.deepEqual((await tafRun(files, [then], OLD)())("KAMA"), want, why); }
+  // The feed no longer has a TAF for the station: none, as before
+  const files = {}; await tafRun(files, [rTaf("KAMA", "17:45"), rTaf("KLBB", "17:45")])();
+  assert.deepEqual((await tafRun(files, [rTaf("KLBB", "17:45")], OLD)())("KAMA"), []);
+});
+test("Route TAFs: a newer saved TAF still to start: the older one in effect is used until then", () => {
+  const S = loadCore(["core/airport.js", "core/atmosphere.js", "core/weather-data.js", "core/weather.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/evaluate.js"], ["stationCat"],
+    { Color, Date: fixedDate(TNOW), ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } }).stationCat;
+  const start = TNOW / 1000 + 7200, now = rTaf("KAMA", "11:30"), next = rTaf("KAMA", "17:45", { validTimeFrom: start, _savedAt: 5 });
+  next.fcsts[0].clouds = [{ cover: "OVC", base: 800 }];
+  const st = { taf: next, tafs: [next, now] };
+  assert.deepEqual([S(st, start * 1000 - 60000).cat, S(st, start * 1000).cat], ["VFR", "IFR"]);
+  assert.deepEqual([S(st, start * 1000 - 60000).savedAt, S(st, start * 1000).savedAt], [undefined, 5]);
+});

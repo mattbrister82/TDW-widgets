@@ -229,6 +229,10 @@ let crash = null;
 // C.runs: run the script this many times on the same saved files (e.g. a refresh that reuses saved
 // data); only the last run is recorded
 for (let run = 1; run <= (C.runs || 1); run++) {
+  // C.editSaved: { file, find, put }: before the later runs, in saved files whose path has "file" in it, the
+  // first match of the pattern "find" replaced (a damaged saved copy)
+  if (run > 1 && C.editSaved) { const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+    for (const f of walk(tmp).filter((x) => path.basename(x).includes(C.editSaved.file))) { const t = fs.readFileSync(f, "utf8"), u = t.replace(new RegExp(C.editSaved.find), C.editSaved.put); if (u === t) throw new Error("editSaved: nothing replaced"); fs.writeFileSync(f, u); } }
   // C.worldSecondRun: the weather options change for the later runs (e.g. the connection lost)
   if (run > 1 && C.worldSecondRun) respond = makeWorld(base, { ...(C.world || {}), ...C.worldSecondRun });
   if (run > 1) { skip += (C.gapMin || 0) * 60000; requests.length = 0; drawings.length = 0; log.length = 0; unanswered.length = 0; shown = null; crash = null; broken.clear(); svc.awc = 0; svc.om = 0; }
