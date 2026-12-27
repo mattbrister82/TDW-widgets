@@ -1182,3 +1182,14 @@ test("D1: undo asks before it replaces a script changed since the update; cancel
     fs.rmSync(root, { recursive: true });
   }
 });
+test("D1: closed at every file step of an update or an undo, the script then written really cut off: finished without a question", async () => {
+  // (The older tests above put "// half" there: that isn't the start of the new script, so it is asked about, like an edit)
+  for (const undo of [false, true]) for (let k = 1; ; k++) {
+    const { root, r1, r2, all } = await twoUp(); if (undo) await run(root, { releases: all });
+    let n = 0, on = !undo; const step = () => on && ++n >= k, next = undo ? r1 : r2;
+    await run(root, { releases: all }, { get tap() { on = true; return undo ? 1 : 0; }, failWrite: (p) => { if (!step()) return false; if (n === k && isScript(root)(p)) fs.writeFileSync(p, next.files[`scripts/${path.basename(p)}`].slice(0, 300)); return true; }, failMove: step, failRemove: step });
+    const died = n >= k; fs.rmSync(path.join(U(root), "lock.json"), { force: true });
+    for (let i = 0; i < 2; i++) { const a = await run(root, { releases: all }); assert.equal(a.asked.length, 0, `${undo ? "undo" : "update"}, step ${k}: ${a.asked[0] && a.asked[0].message}`); }
+    assert.ok(isWhole(root, r2), `step ${k}`); fs.rmSync(root, { recursive: true }); if (!died) { assert.ok(k > (undo ? 5 : 20), `${k} steps`); break; }
+  }
+});
