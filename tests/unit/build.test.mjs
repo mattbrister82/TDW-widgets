@@ -79,6 +79,15 @@ test("release.json: every listed script with its UTF-8 size and SHA-256; the tag
   fs.rmSync(root, { recursive: true });
 });
 
+test("UPDATE-001: manifest.json's removed list goes into release.json, checked; without one release.json is as before", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-rem-")), text = "x".repeat(600);
+  fs.mkdirSync(path.join(root, "scripts")); for (const n of ["TDW A", "Update TDW Widgets"]) fs.writeFileSync(path.join(root, "scripts", `${n}.js`), text);
+  const rel = (o) => { fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "2026-12-10 #102", scripts: ["TDW A", "Update TDW Widgets"], ...o })); return JSON.parse(B.releaseJson(root)); };
+  assert.deepEqual(rel({ removed: ["TDW Old"] }).removed, ["TDW Old"]); assert.equal("removed" in rel({}), false);
+  for (const removed of ["TDW Old", null, ["TDW A"], ["tdw a"], ["Update TDW Widgets"], ["Daily Shots"], [5], ["TDW Old", "TDW OLD"]]) assert.throws(() => rel({ removed }), /removed/, JSON.stringify(removed));
+  fs.rmSync(root, { recursive: true });
+});
+
 // The build as a whole (node src/build.mjs) in a throwaway source folder and repository root
 // (review, Dec 2026): nothing written unless every script and release.json check out, and WIDGETS
 // and manifest.json must agree
