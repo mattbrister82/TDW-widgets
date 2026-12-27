@@ -165,11 +165,15 @@ export function makeWorld(nowMs, o = {}) {
       const noDir = (m) => report0(wx0(old0(lifr(noDir0((o.noAltim || []).includes(m.icaoId) ? { ...m, altim: null } : m)))));
       if (p.endsWith("/metar")) return listOr204(pick(metar).map(noDir).flatMap((m) => (o.newerIncomplete
         ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));
-      const tafEdit = (t) => { const e = (o.tafEdit || {})[t.icaoId]; return !e ? t : { ...t, issueTime: iso(Date.parse(t.issueTime) / 1000 + (e.issueMin || 0) * 60),
+      const tafEdit = (t) => tafEdit1(t, (o.tafEdit || {})[t.icaoId]);
+      const tafEdit1 = (t, e) => { return !e ? t : { ...t, issueTime: iso(Date.parse(t.issueTime) / 1000 + (e.issueMin || 0) * 60),
         validTimeFrom: t.validTimeFrom + (e.shiftH || 0) * 3600, validTimeTo: t.validTimeTo + (e.shiftH || 0) * 3600,
         fcsts: t.fcsts.map((f, i) => { const g = i ? { ...f } : { ...f, ...(e.opening || {}) };
           for (const k of ["timeFrom", "timeTo", "timeBec"]) if (g[k] !== undefined) g[k] += (e.shiftH || 0) * 3600; return g; }), ...(e.set || {}) }; };
-      if (p.endsWith("/taf")) return listOr204(pick(taf, [...NO_TAF, ...(o.noTaf || [])]).map(tafEdit));
+      // opts.tafAdd: [{ id, first, ...an edit as in tafEdit }]: one more TAF for that station, after (first: before) its own
+      const tafMore = (own) => (o.tafAdd || []).reduce((l, e) => { const t = own.find((x) => x.icaoId === e.id); if (!t) return l;
+        const x = tafEdit1(t, e); return e.first ? [x, ...l] : [...l, x]; }, own.map(tafEdit));
+      if (p.endsWith("/taf")) return listOr204(tafMore(pick(taf, [...NO_TAF, ...(o.noTaf || [])])));
       if (p.endsWith("/airport")) return json(ids.map(find).filter(Boolean).map(airport));
       // No hazard filter: every hazard's areas in one answer (as the real feed does: checked on the
       // owner's device, 13 Dec 2026, every hazard identical both ways)

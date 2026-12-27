@@ -60,6 +60,8 @@ const RANCH_PICK = { "tdw-ranch-station.json": JSON.stringify({ id: 101, name: "
 // observation, "CLR" only in the remarks, and the report's own category IFR. Made up, not a real report
 const RMK_CLR = (id) => ({ report: { [id]: { clouds: [], visib: "10+", wxString: null, fltCat: "IFR",
   rawOb: `METAR ${id} 040143Z AUTO 20014G24KT 10SM 04/M03 A3011 RMK AO2 CLR BLO 120` } } });
+// These stations' TAFs issued so many minutes later, IFR at first
+const IFR_AT = (ids, issueMin) => Object.fromEntries(ids.map((id) => [id, { issueMin, opening: { visib: 2, clouds: [{ cover: "OVC", base: 800 }] } }]));
 // A box as advisory outline points (south-west and north-east corners)
 const AREA = (la0, lo0, la1, lo1) => [{ lat: la0, lon: lo0 }, { lat: la0, lon: lo1 }, { lat: la1, lon: lo1 }, { lat: la1, lon: lo0 }];
 export const CASES = [
@@ -310,6 +312,14 @@ export const CASES = [
   // Route's saved TAFs (TAF-003): older TAFs arrive 40 min later: the newer saved ones stay (IFR), said as a saved copy
   c("TDW Route", "large", "TDW SNL 10500 11PM", { suffix: "older-taf-download", runs: 2, gapMin: 40, worldSecondRun: { tafEdit: {} },
     world: { tafEdit: Object.fromEntries(["KOKC", "KRQO", "KOJA"].map((id) => [id, { issueMin: 30, opening: { visib: 2, clouds: [{ cover: "OVC", base: 800 }] } }])) } }),
+  // Review of #197: newer IFR TAFs saved; then an older TAF, one with an unreadable issue time and one dated a
+  // year ahead (all VFR): the saved ones stay. At Oklahoma City nothing is saved and the issue time is unreadable: N/A
+  c("TDW Route", "large", "TDW SNL 10500 11PM", { suffix: "untrusted-taf-download", runs: 2, gapMin: 40,
+    world: { tafEdit: IFR_AT(["KCSM", "KOJA"], 30), noTaf: ["KOKC"] },
+    worldSecondRun: { noTaf: [], tafEdit: { KOKC: { set: { issueTime: "yesterday" } } }, tafAdd: ["KCSM", "KOJA"].flatMap((id) => [{ id, set: { issueTime: "yesterday" } }, { id, first: true, issueMin: 60 * 24 * 365 }]) } }),
+  // The IFR TAF in effect and a newer VFR one from 06Z are saved; older VFR ones come in: IFR until 06Z
+  c("TDW Route", "large", "TDW SNL 10500 11PM", { suffix: "current-and-next-taf", runs: 2, gapMin: 40,
+    world: { tafEdit: IFR_AT(["KCSM", "KOJA", "KRQO"], 10), tafAdd: ["KCSM", "KOJA", "KRQO"].map((id) => ({ id, issueMin: 30, shiftH: 6 })) }, worldSecondRun: { tafEdit: {} } }),
 
   // TDW Ranch (WeatherLink, made-up stations and readings): the station picked in the app, every size;
   // a station named in the Parameter; Vantage field names; old, offline, saved, and refused-key runs
