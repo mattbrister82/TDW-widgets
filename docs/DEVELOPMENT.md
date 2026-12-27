@@ -91,8 +91,11 @@ Full form (changes to shared code, behaviour changes, releases):
 - A release that leaves out a script installed before is refused, before anything is written, unless
   it names it in `removed` (UPDATE-001). To drop a script: take it out of `scripts` in `manifest.json`
   and add it to `"removed": ["TDW ..."]` there, for good (a device can skip releases). The updater
-  leaves the old script on the device and says so. What was installed is known from the journal, else
-  the saved previous version, else the release before. Going back after a tag was deleted is allowed.
+  leaves the old script on the device and says so. What was installed is known from the journal and
+  the list of the release it names. Without a sound journal, the saved previous version isn't enough
+  (it can be older): the release before is read too, and every TDW-named script on the device is
+  looked up in the releases since the saved one. A list that can't be read: refused, not let through.
+  Going back after a tag was deleted is allowed.
 - Every changed script is downloaded into "TDW Update/staging" and checked (size and SHA-256 from
   `release.json`, again after saving) before anything is replaced. Any failure: nothing changed.
 - The installed scripts (with their icon and color lines) are saved complete to
@@ -101,9 +104,12 @@ Full form (changes to shared code, behaviour changes, releases):
   last, each read back. The journal also records which scripts the previous installation had, and
   the SHA-256 of every script of the release.
 - **A whole saved version is only ever replaced by another whole one** (UPDATE-002): the installed
-  scripts must match the release the journal names, by its hashes (a journal from #167 or earlier:
-  by that release's `release.json` on GitHub). When they don't (a mix, or a script changed by hand),
-  the saved version stays, and the alert says so; the hand-made change isn't saved then. Its files
+  scripts must match the list (`release.json` on GitHub) of the release the journal names; the
+  journal's own hashes are never proof of that. When they don't, or the list can't be had (a mix, a
+  script changed by hand, no answer), the saved version stays, and the alert says so; a hand-made
+  change isn't saved then. `info.json` says `checked: true` only for a set compared that way. One saved
+  by #167 or earlier has no such mark: it could be a mix under a release's name, so the alerts call it
+  "the set saved as ...". Its files
   still arriving from iCloud: nothing is changed.
 - A write that fails: the scripts already written are put back exactly as they were (from memory),
   and any the update added are removed; the alert says "weren't changed" only when that all
@@ -113,8 +119,13 @@ Full form (changes to shared code, behaviour changes, releases):
   backup (added scripts removed); a repair is simply redone; with neither copy, the newest release
   is installed over whatever is there. An undo cut short is finished, and that run stops there.
   "Is back" is only said when every script, read again, has the backup's SHA-256.
-- A journal that is there but can't be trusted (not readable, or its phase, names or hashes don't
-  check out, `stateBad`) is not the same as none: nothing is finished or undone from it, the saved
+- The journal says `done` only once every script of that version was read again and matches. Until
+  then it stays unresolved, and every run says so: also when the other scripts aren't right, when a
+  journal from #167 or earlier can't show that they are, or (`unsure`) after a failed update that
+  began from an unresolved one. After an undo, `updater` names the exception: Update TDW Widgets
+  itself stays newer, and the alert says so.
+- A journal that is there but can't be trusted (not readable, changed since it was written (`seal`,
+  its SHA-256), or its parts are missing or contradict each other, `stateBad`) is not the same as none: nothing is finished or undone from it, the saved
   version isn't touched, and that run checks every script against the newest release.
 - Scriptable keeps a script's icon and color in its first three comment lines. The updater hashes
   the rest and keeps those lines when replacing a script.
