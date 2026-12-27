@@ -56,6 +56,10 @@ const c = (widget, family, param, extra = {}) => ({
 // TDW Ranch: a made-up WeatherLink key in the Keychain stand-in, and the station picked in the app
 const RANCH_KEY = { "tdw-ranch-weatherlink-key": "test-key", "tdw-ranch-weatherlink-secret": "test-secret" };
 const RANCH_PICK = { "tdw-ranch-station.json": JSON.stringify({ id: 101, name: "Made-up Ranch", place: "Testville, TX" }) };
+// Step 1 of the audit corrections (Dec 2026, WX-001): no cloud layers and no clear-sky code in the
+// observation, "CLR" only in the remarks, and the report's own category IFR. Made up, not a real report
+const RMK_CLR = (id) => ({ report: { [id]: { clouds: [], visib: "10+", wxString: null, fltCat: "IFR",
+  rawOb: `METAR ${id} 040143Z AUTO 20014G24KT 10SM 04/M03 A3011 RMK AO2 CLR BLO 120` } } });
 export const CASES = [
   c("TDW Runway", "small", ""), c("TDW Runway", "medium", ""), c("TDW Runway", "medium", "KLBB"),
   c("TDW Runway", "medium", "F21"), c("TDW Runway", "medium", "", { suffix: "offline", world: { offline: true } }),
@@ -263,6 +267,15 @@ export const CASES = [
   ...["TDW Runway medium", "TDW Large large", "TDW Perf large", "TDW TAF medium"].map((x) => { const [w1, w2, size] = x.split(" ");
     return c(`${w1} ${w2}`, size, "NEAREST", { suffix: "near-f21", files: MEMPHIS, location: [34.83, -100.62] }); }),
   c("TDW NOTAM", "medium", "NEAREST", { suffix: "dir3", files: LBB3, location: [33.7, -101.8] }),
+
+  // Clear sky only in the remarks, reported IFR (WX-001): never VFR; TAF marks it, Large says "rptd IFR"
+  c("TDW Perf", "large", "KAPA", { suffix: "remarks-clr", world: RMK_CLR("KAPA") }),
+  c("TDW TAF", "medium", "KAMA", { suffix: "remarks-clr", world: RMK_CLR("KAMA") }),
+  c("TDW Large", "large", "KAMA", { suffix: "remarks-clr", world: RMK_CLR("KAMA") }),
+  c("TDW Route", "large", "TDW SNL 10500", { suffix: "remarks-clr", world: RMK_CLR("KAMA") }),
+  // A TAF issued 45 min earlier than the saved one arrives 10 min later (TAF-003): the saved one stays, cached
+  c("TDW TAF", "medium", "KAMA", { suffix: "older-download", runs: 2, gapMin: 10,
+    world: { tafEdit: { KAMA: { opening: { visib: 2, clouds: [{ cover: "OVC", base: 800 }] } } } }, worldSecondRun: { tafEdit: { KAMA: { issueMin: -45 } } } }),
 
   // TDW Ranch (WeatherLink, made-up stations and readings): the station picked in the app, every size;
   // a station named in the Parameter; Vantage field names; old, offline, saved, and refused-key runs

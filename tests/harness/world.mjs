@@ -46,6 +46,8 @@ export function makeWorld(nowMs, o = {}) {
   //   opts.tafGap: the opening group ends at +6 h and the FM change starts at +9 h (no forecast between)
   //   opts.tafBad: one more group that can't be read (it ends before it starts)
   //   opts.noTaf: [ids]: stations with no TAF at all (besides NO_TAF)
+  //   opts.tafEdit: { id: { issueMin, opening } }: that station's TAF issued so many minutes later (less
+  //   than 0: earlier), and these fields in its opening group
   const taf = ([id, la, lo]) => {
     const later = o.tafLater === "all" || (o.tafLater || []).includes(id);   // "all": every station's
     const vf = Math.floor(NOW / 3600) * 3600 + (later ? 2 * 3600 : -2 * 3600), vt = vf + 30 * 3600, c = catOf(la, o);
@@ -154,10 +156,15 @@ export function makeWorld(nowMs, o = {}) {
       const old0 = (m) => ((o.metarOld || []).includes(m.icaoId) ? { ...m, obsTime: NOW - 75 * 60, reportTime: iso(NOW - 75 * 60) } : m);
       // opts.wx: { id: "-SN BR" }: that station reports this weather
       const wx0 = (m) => ((o.wx || {})[m.icaoId] ? { ...m, wxString: o.wx[m.icaoId] } : m);
-      const noDir = (m) => wx0(old0(lifr(noDir0((o.noAltim || []).includes(m.icaoId) ? { ...m, altim: null } : m))));
+      // opts.report: { id: { fields } }: those fields replace that station's report's own (e.g. no cloud
+      // layers, a clear-sky code only in the raw text's remarks, another reported category)
+      const report0 = (m) => ({ ...m, ...((o.report || {})[m.icaoId] || {}) });
+      const noDir = (m) => report0(wx0(old0(lifr(noDir0((o.noAltim || []).includes(m.icaoId) ? { ...m, altim: null } : m)))));
       if (p.endsWith("/metar")) return listOr204(pick(metar).map(noDir).flatMap((m) => (o.newerIncomplete
         ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));
-      if (p.endsWith("/taf")) return listOr204(pick(taf, [...NO_TAF, ...(o.noTaf || [])]));
+      const tafEdit = (t) => { const e = (o.tafEdit || {})[t.icaoId]; return !e ? t : { ...t, issueTime: iso(Date.parse(t.issueTime) / 1000 + (e.issueMin || 0) * 60),
+        fcsts: t.fcsts.map((f, i) => (i ? f : { ...f, ...(e.opening || {}) })) }; };
+      if (p.endsWith("/taf")) return listOr204(pick(taf, [...NO_TAF, ...(o.noTaf || [])]).map(tafEdit));
       if (p.endsWith("/airport")) return json(ids.map(find).filter(Boolean).map(airport));
       // No hazard filter: every hazard's areas in one answer (as the real feed does: checked on the
       // owner's device, 13 Dec 2026, every hazard identical both ways)
