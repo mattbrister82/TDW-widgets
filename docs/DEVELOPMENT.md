@@ -324,6 +324,7 @@ without an independent source.
   ones. A station with no record in the download shows none, as before.
 - Two runs at once (widget and app): the file is read again just before it is saved and merged if it
   changed. Scriptable has no file lock, so two saves in the same instant can still lose one.
+  A file that can't be read is not saved over; one cut off during a save keeps its whole records.
 
 ### Combined corrections: basis and limits
 - The combination is a planning estimate, not a manufacturer-approved method.

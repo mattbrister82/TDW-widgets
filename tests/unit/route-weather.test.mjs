@@ -1278,3 +1278,60 @@ test("ROUTE-002 protection: records that are null or not a record are counted, t
     assert.ok(g && g.list.length >= 2 && g.unreadable.length > 0, `G-AIRMET ${JSON.stringify(junk)}`);
   }
 });
+
+// ---------- Second review of #197 (27 Dec 2026). "protection": right on 086481a too ----------
+test("Route TAFs protection: blank issue times, and ones that aren't text, never beat the saved one or stand alone", async () => {
+  for (const issue of ["", " ", "2026-13-40T99:99:00Z", true, {}, []]) {
+    const bad = T("x", "VFR", -1, 24, { issueTime: issue });
+    for (const dl of [...orders([T(-1, "VFR"), bad]), [bad]]) assert.equal((await savedThen([T(-0.25, "IFR")], dl)).at(1).cat, "IFR", JSON.stringify(issue));
+    assert.equal((await tafPath({}, [bad])()).at(1).cat, "UNK", JSON.stringify(issue));
+  }
+});
+test("Route TAFs protection: an issue time up to exactly 1 h ahead of the clock counts; 1 ms more doesn't", async () => {
+  const at = (ms) => T(new Date(LATER + ms).toISOString(), "VFR");
+  for (const [ms, cat] of [[0, "VFR"], [3599999, "VFR"], [3600000, "VFR"], [3600001, "IFR"], [3601000, "IFR"]]) {
+    assert.equal((await savedThen([T(-0.25, "IFR")], [at(ms)])).at(1).cat, cat, `${ms} ms ahead, a saved IFR one`);
+    assert.equal((await tafPath({}, [at(ms)], LATER)()).at(1).cat, cat === "VFR" ? "VFR" : "UNK", `${ms} ms ahead, alone`);
+  }
+});
+test("Route TAFs protection: current and next, both download orders, run after run, to the exact change and end", async () => {
+  for (const first of [[NOW_IFR, NEXT_VFR], [NEXT_VFR, NOW_IFR]]) {
+    const files = {}; await tafPath(files, first)();
+    for (const h of [0.7, 1.4, 2.1, 2.8, 3.5]) {                       // five more runs, each with only the older VFR one
+      const r = await tafPath(files, [OLD_VFR], TNOW + h * 3600000)("k"), s = 1 / 3600;
+      assert.deepEqual([4 - s, 4, 23, 30 - s, 30].map((x) => r.at(x).cat), ["IFR", "VFR", "VFR", "VFR", "UNK"], `run at +${h} h`);
+    }
+    // From the change on: the next one is in effect, the IFR one is never used again
+    const r = await tafPath(files, [OLD_VFR], TNOW + 4 * 3600000)("k"); assert.equal(r.at(5).cat, "VFR"); assert.equal(r.at(5).savedAt, TNOW);
+    assert.deepEqual(inFile(files).filter((x) => x.d.icaoId === "KAMA").map((x) => x.d.issueTime), [NEXT_VFR.issueTime]);
+  }
+});
+test("Route TAFs protection: a save that fails: the strip is right, and the saved file is as it was", async () => {
+  const files = {}; await tafPath(files, [NOW_IFR])(); const was = files[NEWEST], fm = memFm(files), write = fm.writeString;
+  fm.writeString = (p, t) => { if (p === NEWEST) throw new Error("disk full"); write(p, t); };
+  assert.equal((await tafPath(files, [OLD_VFR], LATER, { fm })("k")).at(1).cat, "IFR");
+  assert.equal((await tafPath(files, [T(0.5, "VFR")], LATER, { fm })("k2")).at(1).cat, "VFR", "a valid amendment is used though it couldn't be saved");
+  assert.equal(files[NEWEST], was);
+});
+test("Route TAFs: a file that exists but can't be read is never saved over", async () => {
+  const files = {}; await tafPath(files, [NOW_IFR])(); const was = files[NEWEST], fm = memFm(files), read = fm.readString;
+  fm.readString = (p) => { if (p === NEWEST) throw new Error("busy"); return read(p); };
+  await tafPath(files, [OLD_VFR], LATER, { fm })("k");
+  assert.equal(files[NEWEST], was);
+  assert.equal((await tafPath(files, [OLD_VFR], LATER)("j")).at(1).cat, "IFR", "used again once it can be read");
+});
+test("Route TAFs: a file cut off while it was being saved: the whole records before the cut are kept, wherever it was cut", async () => {
+  const src = {}; await tafPath(src, [NOW_IFR, NEXT_VFR, { ...OLD_VFR, icaoId: "KLBB" }])();
+  const text = src[NEWEST], recs = JSON.parse(text).list, ends = []; let n = '{"list":['.length;
+  for (const r of recs) { n += JSON.stringify(r).length; ends.push(n); n++; }
+  assert.deepEqual(recs.slice(0, 2).map((x) => x.d.icaoId), ["KAMA", "KAMA"]);
+  for (let cut = 0; cut < text.length; cut += 7) {
+    // A record counts once the next one has begun (or the list has ended): the last one could be cut inside
+    const whole = ends.filter((e, i) => cut > e + (i < ends.length - 1 ? 5 : 1)).length, some = ends.filter((e) => cut >= e).length;
+    const r = await tafPath({ [NEWEST]: text.slice(0, cut) }, [OLD_VFR], LATER)();
+    const have = (k) => recs.slice(0, k).filter((x) => x.d.icaoId === "KAMA").map((x) => x.d.issueTime);
+    const cats = (l) => [2, 5].map((h) => (h >= 4 && l.includes(NEXT_VFR.issueTime) ? "VFR" : l.includes(NOW_IFR.issueTime) && !(h >= 4 && l.includes(NEXT_VFR.issueTime)) ? "IFR" : "VFR"));
+    const got = [2, 5].map((h) => r.at(h).cat).join();
+    assert.ok([cats(have(whole)).join(), cats(have(some)).join()].includes(got), `cut at ${cut}: ${got}`);
+  }
+});

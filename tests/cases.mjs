@@ -64,6 +64,8 @@ const RMK_CLR = (id) => ({ report: { [id]: { clouds: [], visib: "10+", wxString:
 const IFR_AT = (ids, issueMin) => Object.fromEntries(ids.map((id) => [id, { issueMin, opening: { visib: 2, clouds: [{ cover: "OVC", base: 800 }] } }]));
 // A box as advisory outline points (south-west and north-east corners)
 const AREA = (la0, lo0, la1, lo1) => [{ lat: la0, lon: lo0 }, { lat: la0, lon: lo1 }, { lat: la1, lon: lo1 }, { lat: la1, lon: lo0 }];
+// A SIGMET near New York with one damaged point: it can't be read
+const FAR_BAD_SIGMET = { hazard: "CONVECTIVE", altitudeHi1: 45000, coords: [...AREA(40, -75, 42, -73), { lat: "x", lon: -74 }] };
 export const CASES = [
   c("TDW Runway", "small", ""), c("TDW Runway", "medium", ""), c("TDW Runway", "medium", "KLBB"),
   c("TDW Runway", "medium", "F21"), c("TDW Runway", "medium", "", { suffix: "offline", world: { offline: true } }),
@@ -320,6 +322,15 @@ export const CASES = [
   // The IFR TAF in effect and a newer VFR one from 06Z are saved; older VFR ones come in: IFR until 06Z
   c("TDW Route", "large", "TDW SNL 10500 11PM", { suffix: "current-and-next-taf", runs: 2, gapMin: 40,
     world: { tafEdit: IFR_AT(["KCSM", "KOJA", "KRQO"], 10), tafAdd: ["KCSM", "KOJA", "KRQO"].map((id) => ({ id, issueMin: 30, shiftH: 6 })) }, worldSecondRun: { tafEdit: {} } }),
+
+  // Combined warnings (second review of #197, 27 Dec 2026). Text only: whether it all fits is for a phone to show
+  // All five at once: incomplete coverage, an advisory and oxygen at the faster altitude, no temperatures, terrain samples missing
+  c("TDW Route", "large", "TDW CDS SNL 9500", { suffix: "combined-faster-altitude", world: { sigmets: [FAR_BAD_SIGMET], modelNoTemp: true } }),
+  // The same at 13,500 ft, with a SIGMET on the route and part of the route line's terrain missing too
+  c("TDW Route", "large", "TDW CDS SNL 13500", { suffix: "combined-terrain-missing", world: { sigmets: [FAR_BAD_SIGMET, { hazard: "CONVECTIVE", altitudeHi1: 45000, coords: AREA(34, -100, 36.5, -98) }], modelNoTemp: true, elevFailFrom: 2 } }),
+  // The longest "Not checked" of these; and the profile below the terrain, which comes before the rest
+  c("TDW Route", "large", "TDW APA 13500", { suffix: "combined-longest", world: { sigmets: [FAR_BAD_SIGMET], modelNoTemp: true, elevFailFrom: 2 } }),
+  c("TDW Route", "large", "TDW APA 13500", { suffix: "combined-below-terrain", world: { sigmets: [FAR_BAD_SIGMET], modelNoTemp: true } }),
 
   // TDW Ranch (WeatherLink, made-up stations and readings): the station picked in the app, every size;
   // a station named in the Parameter; Vantage field names; old, offline, saved, and refused-key runs

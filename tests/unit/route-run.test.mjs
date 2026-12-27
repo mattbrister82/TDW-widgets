@@ -67,3 +67,16 @@ test("Route TAFs: an older download 40 min later: the strip keeps the newer save
   assert.deepEqual(older.strip, same.strip);
   assert.match(older.all, /saved copy.*TAF/); assert.doesNotMatch(same.all, /saved copy/);
 });
+// Second review of #197 (27 Dec 2026): several warnings at once. What the text holds and in which order; not
+// whether a phone shows all of it
+const badSig = sig([...newYork, { lat: "x", lon: -74 }]), found = (r, re) => r.all.split("\n").find((l) => re.test(l)) || "";
+test("ROUTE-001, 004, 005 protection: combined warnings: each is in the text, the gravest first, and what is left out is counted", () => {
+  const a = show("TDW CDS SNL 9500", { world: { sigmets: [badSig], modelNoTemp: true } });
+  assert.match(found(a, /min faster/), /coverage incomplete there · ICE AIRMET, O2 required$/);
+  assert.match(found(a, /Not checked/), /1 SIGMET unreadable · no cold correction in the terrain check · terrain ±2 nm: \d+ samples unknown · model data/);
+  const b = show("TDW CDS SNL 13500", { world: { sigmets: [badSig, sig(onRoute)], modelNoTemp: true, elevFailFrom: 2 } }), at = (re) => b.all.split("\n").findIndex((l) => re.test(l));
+  assert.ok(at(/crew O2/) > 0 && at(/crew O2/) < at(/CONVECTIVE SIGMET/) && at(/CONVECTIVE SIGMET/) < at(/ICE AIRMET/) && at(/ICE AIRMET/) < at(/Not checked/), b.all);
+  assert.match(found(b, /Not checked/), /1 SIGMET unreadable · terrain: \d+ of \d+ points unknown · no cold correction .* lower-priority lines? not shown$/);
+  const d = show("TDW APA 13500", { world: { sigmets: [badSig], modelNoTemp: true } });
+  assert.match(d.all, /BELOW sampled terrain[^\n]*no obstacles\)\n[^\n]*ICE AIRMET[^\n]* · \+2 more/);
+});

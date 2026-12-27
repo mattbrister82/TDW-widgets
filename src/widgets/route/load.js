@@ -453,13 +453,15 @@ function newestTafs(got) {
     } catch (e) { return null; }                                  // a damaged record in the file
   };
   const covers = (n, s) => n.cnl || (n.from <= Math.max(nowS, s.from) && s.to <= n.to);
-  const read = () => { try { return fm.fileExists(path) ? fm.readString(path) : null; } catch (e) { return null; } };
+  // null: no file yet; undefined: it's there but can't be read now (then it isn't saved over)
+  const read = () => { try { return fm.fileExists(path) ? fm.readString(path) : null; } catch (e) { return undefined; } };
+  // A file cut off while it was being saved: the whole records before the cut
+  const parse = (text) => { try { return JSON.parse(text); } catch (e) { /* below */ } try { return JSON.parse(`${text.slice(0, text.lastIndexOf(',{"t":'))}]}`); } catch (e) { return null; } };
   const dls = got.map((g) => entry(g, true)).filter(Boolean), here = new Set(got.map((g) => g.d.icaoId));
   let kept = [];
   // Read again just before saving: if another run saved meanwhile, merged with that instead
   for (let i = 0; i < 3; i++) {
-    const text = read(); let file = null;
-    try { file = JSON.parse(text); } catch (e) { /* damaged: replaced below */ }
+    const text = read(), file = text ? parse(text) : null;
     const all = [...dls, ...(file && Array.isArray(file.list) ? file.list : []).map((s) => entry(s, false)).filter(Boolean)];
     // The same issue twice: the copy downloaded last
     kept = all.filter((s, k) => !s.cnl && !all.some((n, m) => m !== k && n.id === s.id && covers(n, s) && (n.iss > s.iss || (n.iss === s.iss && (n.cnl || n.t > s.t || (n.t === s.t && m < k))))));
@@ -467,7 +469,7 @@ function newestTafs(got) {
     for (const s of [...kept].sort((a, b) => here.has(b.id) - here.has(a.id) || b.iss - a.iss)) by.set(s.id, [...(by.get(s.id) || []), s]);
     for (const l of by.values()) if (out.length + l.length <= TAF_NEWEST_MAX) out.push(...l.map((s) => ({ t: s.t, d: s.d })));   // a station whole, or not at all
     const next = JSON.stringify({ list: out });
-    if (RUN_DONE || next === text) break;
+    if (RUN_DONE || text === undefined || next === text) break;
     if (read() !== text) continue;
     writeJson(fm, path, { list: out });
     break;
