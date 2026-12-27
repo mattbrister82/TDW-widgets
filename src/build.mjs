@@ -327,6 +327,19 @@ export function releaseJson(root = ROOT, texts = null) {
     if (seen.has(name.toLowerCase())) throw new Error(`manifest.json: ${name} listed twice`);
     seen.add(name.toLowerCase());
   }
+  // removed (optional): scripts of earlier releases left out on purpose. Without it, Update TDW Widgets
+  // refuses a release that leaves out an installed script (UPDATE-001). A name stays in it for good: a
+  // device can skip releases.
+  if (manifest.removed !== undefined) {
+    const names = new Set();
+    if (!Array.isArray(manifest.removed)) throw new Error("manifest.json: removed must be a list");
+    for (const name of manifest.removed) {
+      if (typeof name !== "string" || !SCRIPT_NAME.test(name) || name === "Update TDW Widgets") throw new Error(`manifest.json: removed has ${JSON.stringify(name)}, not a script that can be removed`);
+      if (names.has(name.toLowerCase())) throw new Error(`manifest.json: ${name} removed twice`);
+      if (seen.has(name.toLowerCase())) throw new Error(`manifest.json: ${name} is both in scripts and in removed`);
+      names.add(name.toLowerCase());
+    }
+  }
   const files = {};
   for (const name of manifest.scripts) {
     const p = path.join(root, "scripts", `${name}.js`);
@@ -336,7 +349,7 @@ export function releaseJson(root = ROOT, texts = null) {
     else buf = fs.readFileSync(p);
     files[name] = { path: `scripts/${name}.js`, bytes: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
   }
-  return JSON.stringify({ format: "tdw-release-1", version: manifest.version, scripts: manifest.scripts, files }, null, 2) + "\n";
+  return JSON.stringify({ format: "tdw-release-1", version: manifest.version, scripts: manifest.scripts, ...(manifest.removed ? { removed: manifest.removed } : {}), files }, null, 2) + "\n";
 }
 // "2026-12-09 #101" -> "scripts-2026-12-09-101": the tag the release workflow puts on that commit
 export const releaseTag = (version) => `scripts-${String(version).replace(" #", "-")}`;

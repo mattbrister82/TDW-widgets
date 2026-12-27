@@ -55,8 +55,8 @@
     },
     "Update TDW Widgets": {
       "path": "scripts/Update TDW Widgets.js",
-      "bytes": 34906,
-      "sha256": "f5c4a428a1d016040da7907f77e69aabb1527f28d10f5bd1169f00615228f1ad"
+      "bytes": 44280,
+      "sha256": "8a7e9a41f24123ca02b90689561b2ec4ccea5620fb256c4af28e14d3bdbcbd97"
     }
   }
 }
