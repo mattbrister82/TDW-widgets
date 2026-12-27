@@ -45,7 +45,7 @@ test("ROUTE-003: \"15000 FL150\" is refused, whichever comes first", () => {
 test("ROUTE-004: a damaged saved terrain copy and no answer: terrain unknown, never clear; with an answer: as before", () => {
   const damage = { runs: 2, gapMin: 5, editSaved: { file: "terrain-", find: '"d":\\[-?\\d+', put: '"d":[-99999' } };
   const lost = show(SNL, { ...damage, worldSecondRun: { elevFailFrom: 1 } }), back = show(SNL, damage), plain = show(SNL, { runs: 2, gapMin: 5 });
-  assert.match(lost.all, /terrain: 97 of 97 points unknown/);
+  assert.match(lost.all, /terrain unknown: 97\/97 points/);
   assert.equal(back.all, plain.all);
 });
 test("ROUTE-005: an advisory named for the faster altitude keeps \"coverage incomplete there\" beside it", () => {
@@ -56,7 +56,7 @@ test("ROUTE-005: an advisory named for the faster altitude keeps \"coverage inco
   assert.match(line({}), /ICE AIRMET/); assert.doesNotMatch(line({}), /incomplete/);
 });
 test("ROUTE-001: no temperatures: the terrain check says it has no cold correction", () => {
-  assert.match(show(SNL, { world: { modelNoTemp: true } }).all, /Not checked:.*no cold correction in the terrain check/);
+  assert.match(show(SNL, { world: { modelNoTemp: true } }).all, /Not checked:.*terrain: no cold correction/);
   assert.doesNotMatch(show(SNL).all, /cold correction/);
 });
 const ids = ["KOKC", "KRQO", "KOJA"], ifr = Object.fromEntries(ids.map((id) => [id, { issueMin: 30, opening: { visib: 2, clouds: [{ cover: "OVC", base: 800 }] } }]));
@@ -73,10 +73,10 @@ const badSig = sig([...newYork, { lat: "x", lon: -74 }]), found = (r, re) => r.a
 test("ROUTE-001, 004, 005 protection: combined warnings: each is in the text, the gravest first, and what is left out is counted", () => {
   const a = show("TDW CDS SNL 9500", { world: { sigmets: [badSig], modelNoTemp: true } });
   assert.match(found(a, /min faster/), /coverage incomplete there · ICE AIRMET, O2 required$/);
-  assert.match(found(a, /Not checked/), /1 SIGMET unreadable · no cold correction in the terrain check · terrain ±2 nm: \d+ samples unknown · model data/);
+  assert.match(found(a, /Not checked/), /1 SIGMET unreadable · terrain unknown: \d+ corridor samples · terrain: no cold correction · icing unknown \d+ nm · model partial/);
   const b = show("TDW CDS SNL 13500", { world: { sigmets: [badSig, sig(onRoute)], modelNoTemp: true, elevFailFrom: 2 } }), at = (re) => b.all.split("\n").findIndex((l) => re.test(l));
   assert.ok(at(/crew O2/) > 0 && at(/crew O2/) < at(/CONVECTIVE SIGMET/) && at(/CONVECTIVE SIGMET/) < at(/ICE AIRMET/) && at(/ICE AIRMET/) < at(/Not checked/), b.all);
-  assert.match(found(b, /Not checked/), /1 SIGMET unreadable · terrain: \d+ of \d+ points unknown · no cold correction .* lower-priority lines? not shown$/);
+  assert.match(found(b, /Not checked/), /^⚠️ \d other lines? hidden · Not checked: 1 SIGMET unreadable · terrain unknown: \d+\/\d+ points, \d+ corridor samples · terrain: no cold correction · /);
   const d = show("TDW APA 13500", { world: { sigmets: [badSig], modelNoTemp: true } });
-  assert.match(d.all, /BELOW sampled terrain[^\n]*no obstacles\)\n[^\n]*ICE AIRMET[^\n]* · \+2 more/);
+  assert.match(d.all, / BELOW terrain [^\n]*excl\. obstacles\)\n🧊 \(\+2 hazards\) ICE AIRMET/);
 });

@@ -13,8 +13,8 @@ case route-large-tdw-apa-13500-combined-longest: TDW Route, large, Parameter "TD
   "⚠️ VFR alt (91.159): westbound (323° mag) → even thousands + 500: 12,500 or 14,500"  {semiboldSystemFont 10; #FBBF77; lines 2}
   "🫁 Cabin >12,500 8:11 PM, 98 min: crew O2 after 30 min (91.211)"  {semiboldSystemFont 10; #FBBF77; lines 2}
   "🧊 ICE AIRMET FZL–FL180 · 112 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "🛩️ 1 TURB PIREP, not near your alt · LGT-MOD FL190 · +1 more"  {semiboldSystemFont 10; #E2E8F0; lines 1}
-  "⚠️ Not checked: 1 SIGMET unreadable · CWAs: only those in effect now · terrain: 22 of 122 points unknown · no cold correction in the terrain check · terrain ±2 nm: 244 samples unknown · model data partial at 100% · model data estimated at 18% · icing est. unknown 303 nm · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "🛩️ (+1 hazard) 1 TURB PIREP, not near your alt · LGT-MOD FL190"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+  "⚠️ 1 other line hidden · Not checked: 1 SIGMET unreadable · terrain unknown: 22/122 points, 244 corridor samples · terrain: no cold correction · icing unknown 303 nm · CWAs: now only · model partial 100%, est. 18%"  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer>
   <spacer 4>
   [stack]

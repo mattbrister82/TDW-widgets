@@ -3215,39 +3215,42 @@ function hazardLines(ctx) {
       text: `${h.kind.startsWith("SIG-") ? "⚡️" : h.kind.startsWith("CWA") ? "📢" : h.kind === "ICE" ? "🧊" : h.kind.startsWith("TURB") ? "〰️" : h.kind === "IFR" ? "☁️" : "⛰️"} ` +
         `${h.label}${h.src === "G-AIRMET" ? " AIRMET" : ""} ${band} · ${nm} nm${hit.length && !["IFR", "MT_OBSC"].includes(h.kind) ? " · at your altitude" : hit.length ? " · on your climb/descent" : ""}` });
   }
-  // What couldn't be checked (always listed, so "nothing found" is never read as "all clear")
+  // What couldn't be checked (always listed, so "nothing found" is never read as "all clear"). In order of
+  // what matters most, in few words (owner, 27 Dec 2026, option A): a phone may cut off the end
   const cv = ctx.coverage || {};
-  const gaps = [];
+  const gaps = [], pct = (n) => `${Math.max(1, Math.round((n / fine.length) * 100))}%`, many = (n, one) => `${n} ${one}${n > 1 ? "s" : ""}`;
+  // Advisories missing, incomplete or unreadable. Records that couldn't be read are counted, never
+  // skipped as if they weren't there
+  const ur = hazards.unread || {};
   if (!cv.gair) gaps.push(cv.gairUnread && cv.gairUnread.length ? `G-AIRMET ${cv.gairUnread.join(", ")} partly unreadable (readable areas shown)` : "G-AIRMETs unavailable");
   else if (cv.gairShort) gaps.push(`G-AIRMETs end ${clockText(cv.gairEnd)}`);
   if (!cv.sig) gaps.push("SIGMETs unavailable");
-  else if (cv.sigShort) gaps.push("SIGMETs: only those in effect now");
-  if (!cv.model) gaps.push("no model data (clouds, icing est., winds)");
   if (!cv.cwa) gaps.push("CWAs unavailable");
-  // Records that couldn't be read are counted, never skipped as if they weren't there
-  const ur = hazards.unread || {};
-  if (cv.cwa && ur.cwa) gaps.push(`${ur.cwa} CWA${ur.cwa > 1 ? "s" : ""} unreadable`);
-  if (cv.sig && ur.sig) gaps.push(`${ur.sig} SIGMET${ur.sig > 1 ? "s" : ""} unreadable`);
-  if (cv.gair && ur.gair) gaps.push(`${ur.gair} G-AIRMET area${ur.gair > 1 ? "s" : ""} unreadable`);
-  if (hazards.altBad) gaps.push(`${hazards.altBad} advisory altitude${hazards.altBad > 1 ? "s" : ""} unreadable (shown from SFC)`);
+  if (cv.cwa && ur.cwa) gaps.push(`${many(ur.cwa, "CWA")} unreadable`);
+  if (cv.sig && ur.sig) gaps.push(`${many(ur.sig, "SIGMET")} unreadable`);
+  if (cv.gair && ur.gair) gaps.push(`${many(ur.gair, "G-AIRMET area")} unreadable`);
+  if (hazards.altBad) gaps.push(`${many(hazards.altBad, "advisory altitude")} unreadable (shown from SFC)`);
   if (cv.gair && hazards.gairUncovered && !cv.gairShort) gaps.push(`G-AIRMETs miss ${Math.round((hazards.gairUncovered / fine.length) * 100)}% of the route times`);
+  // Terrain: points on the route line, and samples TERRAIN_CORRIDOR_NM each side of it (the corridor)
+  if (cv.terrMissing || cv.corridorMissing) gaps.push(`terrain unknown: ${[cv.terrMissing ? `${cv.terrMissing}/${fine.length} points` : "", cv.corridorMissing ? many(cv.corridorMissing, "corridor sample") : ""].filter(Boolean).join(", ")}`);
+  if (cv.terrNoTemp) gaps.push(`terrain: no cold correction${cv.terrNoTemp < fine.length - (cv.terrMissing || 0) ? ` at ${pct(cv.terrNoTemp)}` : ""}`);
+  if (cv.terrSpacing > FINE_SPACING_NM * 1.05) gaps.push(`terrain every ${cv.terrSpacing.toFixed(1)} nm`);
+  // Icing
+  if (!cv.model) gaps.push("no model data (clouds, icing est., winds)");
+  else if (cv.iceUnknownNm && !cv.modelGap) gaps.push(`icing unknown ${cv.iceUnknownNm} nm`);
   if (!cv.pirep) gaps.push("PIREPs unavailable");
   else if (cv.pirepUnread) gaps.push("PIREPs couldn't be read");
-  else if (cv.pirepUnreadHz) gaps.push(`${cv.pirepUnreadHz} icing/turb PIREP${cv.pirepUnreadHz > 1 ? "s" : ""} unreadable (no position or altitude)`);
+  else if (cv.pirepUnreadHz) gaps.push(`${many(cv.pirepUnreadHz, "icing/turb PIREP")} unreadable (no position or altitude)`);
+  // Only those in effect now: none is issued yet for later on the route
+  if (cv.sig && cv.sigShort) gaps.push("SIGMETs: now only");
+  if (cv.cwa && cv.cwaShort) gaps.push("CWAs: now only");
   if (cv.lampNoTs) gaps.push("no LAMP thunderstorm chance");
   else if (cv.lampTsBad) gaps.push("LAMP thunderstorm chance unreadable at some hours");
-  if (cv.cwa && cv.cwaShort) gaps.push("CWAs: only those in effect now");
-  if (cv.terrMissing) gaps.push(`terrain: ${cv.terrMissing} of ${fine.length} points unknown`);
-  if (cv.terrNoTemp) gaps.push(`no cold correction in the terrain check${cv.terrNoTemp < fine.length - (cv.terrMissing || 0) ? ` at ${Math.max(1, Math.round((cv.terrNoTemp / fine.length) * 100))}%` : ""}`);
-  if (cv.terrSpacing > FINE_SPACING_NM * 1.05) gaps.push(`terrain every ${cv.terrSpacing.toFixed(1)} nm`);
-  if (cv.corridorMissing) gaps.push(`terrain ±${TERRAIN_CORRIDOR_NM} nm: ${cv.corridorMissing} samples unknown`);
   if (cv.elevEst && cv.elevEst.length) gaps.push(`${cv.elevEst.join(", ")} elevation est. (terrain model)`);
   if (cv.apOld && cv.apOld.length) gaps.push(`airport data over a year old: ${cv.apOld.join(", ")}`);
-  // Model values: unavailable, partly missing, or estimated (outside its hours / ground unknown)
-  if (cv.model && cv.modelGap) gaps.push(`model data missing at ${Math.max(1, Math.round((cv.modelGap / fine.length) * 100))}% of points`);
-  if (cv.model && cv.modelPartial) gaps.push(`model data partial at ${Math.max(1, Math.round((cv.modelPartial / fine.length) * 100))}%`);
-  if (cv.model && cv.modelEst) gaps.push(`model data estimated at ${Math.max(1, Math.round((cv.modelEst / fine.length) * 100))}%`);
-  if (cv.model && cv.iceUnknownNm && !cv.modelGap) gaps.push(`icing est. unknown ${cv.iceUnknownNm} nm`);
+  // Model values: missing, partly missing, or estimated (outside its hours / ground unknown)
+  const mdl = cv.model ? [cv.modelGap ? `missing ${pct(cv.modelGap)}` : "", cv.modelPartial ? `partial ${pct(cv.modelPartial)}` : "", cv.modelEst ? `est. ${pct(cv.modelEst)}` : ""].filter(Boolean) : [];
+  if (mdl.length) gaps.push(`model ${mdl.join(", ")}`);
   ctx.gaps = gaps;                      // shown on the bottom line (never pushed out by hazards)
   out.push(...pirepLines(ctx.pireps || [], fine, ctx.stations || [], Date.now()));
   const nearSt = (sv) => (ctx.stations || []).reduce((a, b) => (!a || Math.abs(b.s - sv) < Math.abs(a.s - sv) ? b : a), null);
@@ -3260,7 +3263,7 @@ function hazardLines(ctx) {
   // Estimated profile close to (or below) the sampled terrain
   const tw = ctx.terrWarn;
   if (tw) { const st = nearSt(tw.p.s);
-    out.push({ rank: 50, sev: "warn", text: `⛰️ Est. profile ${tw.c < 0 ? `${ftText(-tw.c)} ft BELOW` : `only ${ftText(tw.c)} ft above`} sampled terrain${st ? ` near ${disp(st.id)}` : ""} (±${TERRAIN_CORRIDOR_NM} nm, no obstacles)` }); }
+    out.push({ rank: 50, sev: "warn", text: `⛰️ ${tw.c < 0 ? `${ftText(-tw.c)} ft BELOW` : `Only ${ftText(tw.c)} ft above`} terrain${st ? ` near ${disp(st.id)}` : ""} (est. ±${TERRAIN_CORRIDOR_NM} nm, excl. obstacles)` }); }
   // Descent held high over terrain, then steeper than DESCENT_MAX_FPM to reach the field: said
   // (not when the profile is already below the terrain somewhere: that warning says what matters)
   const steep = tw && tw.c < 0 ? null : ctx.descSteep;
@@ -3270,7 +3273,7 @@ function hazardLines(ctx) {
   const mf = fine.filter((p) => p.multiFrz);
   if (mf.length) { const st = nearSt(mf[0].s); out.push({ rank: 19, sev: "warn", text: `🌡️ Model: warm layer aloft with cloud${st ? ` near ${disp(st.id)}` : ""}: freezing rain/drizzle possible` }); }
   // Model icing estimate along your flight path (a rough rule: cloud at ICE_T_MIN_C to ICE_T_MAX_C). Short
-  // (owner, 23 Dec 2026): on a full widget the long wording was cut off, and with it the "+N more" count
+  // (owner, 23 Dec 2026): on a full widget the long wording was cut off, and with it the count of hidden lines
   const iceNm = Math.round(fine.filter((p) => p.iceEst).length * step);
   if (iceNm) out.push({ rank: 18, sev: "warn", text: `🧊 Model icing est. ${iceNm} nm on path (not CIP/FIP)` });
   return out.sort((a, b) => b.rank - a.rank);
@@ -3313,6 +3316,16 @@ function o2Line(ox, clock) {
   return { pri: 30, warn: false, text: `🫁 Cabin >12,500 ${Math.floor(band)} min (crew O2 after 30 min, 91.211)` };
 }
 
+// Hidden hazards counted at the start of a hazard line, after its icon: never the part cut off
+function withHidden(text, n) {
+  return n ? text.replace(/^(\S+ )/, `$1(+${n} hazard${n > 1 ? "s" : ""}) `) : text;
+}
+// The line under the hazards: what is hidden first (hazards apart from other lines), then what wasn't checked
+function bottomLine(hz, other, gaps) {
+  const hid = [hz ? `${hz} hazard${hz > 1 ? "s" : ""}` : "", other ? `${other} other line${other > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
+  const l = [hid ? `${hid} hidden` : "", gaps.length ? `Not checked: ${gaps.join(" · ")}` : ""].filter(Boolean).join(" · ");
+  return l ? `⚠️ ${l}` : "";
+}
 function buildRoute(ctx) {
   const w = new ListWidget();
   const g = new LinearGradient(); g.colors = [R.bg1, R.bg2]; g.locations = [0, 1];
@@ -3340,14 +3353,14 @@ function buildRoute(ctx) {
   w.addSpacer(3);
   // The lines under the chart compete for a fixed space (about 8 rows on a phone; "Not checked"
   // takes 2 when shown). Each gets a priority; the most important are shown, in this order on
-  // screen, and what didn't fit is counted ("+N more", or "N lines not shown"), so a critical
+  // screen, and what didn't fit is counted ("+N hazards", "N other lines hidden"), so a critical
   // warning (AFM limits, fuel, below-terrain, no ETE) is never pushed out by lower-priority lines.
   const items = [];   // { pri, hz?, draw(extra) }
   // Each line counts as one row. Three (fuel, AFM limits, the cruising-altitude rule) are drawn with
   // up to two lines and still count as one: ROUTE_ROWS leaves about a row of slack for that on a
   // phone, and counting them as two hid the altitude-rule warning on ordinary routes (tried in the
   // review of #155, not kept).
-  const add = (pri, draw, hz = false, len = 0) => items.push({ pri, draw, hz, len });
+  const add = (pri, draw, hz = false, len = 0, terr = false) => items.push({ pri, draw, hz, len, terr });
   const add2 = (pri, text, color) => add(pri, () => rtxt(w, text, 10, "semi", color, 2));
   // Winds and temperatures at cruise
   // At cruise; a route too short to level off: around its peak
@@ -3412,7 +3425,7 @@ function buildRoute(ctx) {
     : "None found: G-AIRMETs, SIGMETs, CWAs, PIREPs, model icing est. Not an all-clear.", 10, "", R.label));
   // Terrain and descent lines (rank 50+): a size larger, so they stand out from the rest (owner,
   // 13 Dec 2026, option B)
-  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? 80 : 45, (extra, rows) => rtxt(w, `${l.text}${extra || ""}`, l.rank >= 50 ? 11 : 10, "semi", l.sev === "warn" ? R.warn : R.text, rows || 1), true, [...l.text].length));
+  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? 80 : 45, (more, rows) => rtxt(w, withHidden(l.text, more), l.rank >= 50 ? 11 : 10, "semi", l.sev === "warn" ? R.warn : R.text, rows || 1), true, [...l.text].length, l.rank >= 50));
   // Source problems (saved copies, missing sources, a provider's limit) get their own line above the
   // data credit (owner, 13 Dec 2026, option B), so the row budget leaves room for it
   const iemNote = IEM_LIMIT ? `⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after ${clockText(IEM_LIMIT.until)}. ` : "";
@@ -3423,21 +3436,24 @@ function buildRoute(ctx) {
   const budget = (gaps) => rowBudget(gaps, problems);
   let gapsShown = !!(ctx.gaps && ctx.gaps.length);
   let shown = fitRows(items, budget(gapsShown));
-  if (shown.size < items.length && !gapsShown && items.some((x) => !shown.has(x) && !x.hz)) { gapsShown = true; shown = fitRows(items, budget(true)); }
+  if (shown.size < items.length && !gapsShown && (items.some((x) => !shown.has(x) && !x.hz) || !items.some((x) => shown.has(x) && x.hz))) { gapsShown = true; shown = fitRows(items, budget(true)); }
   const hidden = items.filter((x) => !shown.has(x)), hidHz = hidden.filter((x) => x.hz).length, hidOther = hidden.length - hidHz;
   const lastHz = [...items].reverse().find((x) => x.hz && shown.has(x));
+  // Hidden hazards are counted on the last hazard line shown; with none, or a terrain line (its "excl.
+  // obstacles" would be pushed off the end), on the bottom line
+  const onHz = lastHz && !(lastHz.terr && gapsShown) ? hidHz : 0;
   // A long hazard line may take a second row while rows are free (owner, 19 Dec 2026: a long PIREP
   // line was shrunk to fit one row and still cut off, with three rows empty under it). Rows are
   // free only when every line is shown; each second row comes out of what is left of the budget.
   const vis = items.filter((x) => shown.has(x));
   const rows = rowsFor2(vis, hidden.length ? 0 : budget(gapsShown) - vis.length);
-  vis.forEach((x, i) => x.draw(x === lastHz && hidHz ? ` · +${hidHz} more` : "", rows[i]));
-  if (hidOther) ctx.gaps = [...(ctx.gaps || []), `${hidOther} lower-priority line${hidOther > 1 ? "s" : ""} not shown`];
+  vis.forEach((x, i) => x.draw(x === lastHz ? onHz : 0, rows[i]));
   // What wasn't checked comes straight under the lines it qualifies (review of #155; owner, 20 Dec
   // 2026: it had sat at the bottom, a blank band away from "Nothing found in the sources that
   // loaded"). Its two rows are still set aside in the budget, so hazards never push it out; the
   // source problems and the advisory stay at the bottom.
-  if (ctx.gaps && ctx.gaps.length) rtxt(w, `⚠️ Not checked: ${ctx.gaps.join(" · ")}`, 9, "semi", R.warn, 2);
+  const bottom = bottomLine(hidHz - onHz, hidOther, ctx.gaps || []);
+  if (bottom) rtxt(w, bottom, 9, "semi", R.warn, 2);
   w.addSpacer();
   // The performance assumptions, always said: AFM cruise table weight (the descent estimate isn't
   // named here any more: owner, 17 Dec 2026), and the

@@ -14,7 +14,7 @@ case route-large-tdw-snl-10500-no-temperatures: TDW Route, large, Parameter "TDW
   "🛩️ PIREP MOD ICE 8,000 ft near CSM · 40m ago"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "⚠️ Not checked: no cold correction in the terrain check · model data partial at 100% · icing est. unknown 242 nm · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "⚠️ 1 other line hidden · Not checked: terrain: no cold correction · icing unknown 242 nm · model partial 100%"  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer>
   <spacer 4>
   [stack]

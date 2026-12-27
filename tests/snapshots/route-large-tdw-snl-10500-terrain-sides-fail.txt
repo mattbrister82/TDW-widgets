@@ -14,7 +14,7 @@ case route-large-tdw-snl-10500-terrain-sides-fail: TDW Route, large, Parameter "
   "🧊 ICE AIRMET FZL–FL180 · 42 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near RQO (+2 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 Model icing est. 175 nm on path (not CIP/FIP)"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "⚠️ Not checked: terrain ±2 nm: 194 samples unknown · 2 lower-priority lines not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "⚠️ 2 other lines hidden · Not checked: terrain unknown: 194 corridor samples"  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer>
   <spacer 4>
   [stack]

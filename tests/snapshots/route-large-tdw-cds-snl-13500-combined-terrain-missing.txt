@@ -14,7 +14,7 @@ case route-large-tdw-cds-snl-13500-combined-terrain-missing: TDW Route, large, P
   "⚡️ CONVECTIVE SIGMET SFC–FL450 · 105 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "🧊 ICE AIRMET FZL–FL180 · 47 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near OKC (+1 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "⚠️ Not checked: 1 SIGMET unreadable · terrain: 6 of 106 points unknown · no cold correction in the terrain check · terrain ±2 nm: 212 samples unknown · model data partial at 100% · model data estimated at 6% · icing est. unknown 265 nm · 1 lower-priority line not shown"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "⚠️ 1 other line hidden · Not checked: 1 SIGMET unreadable · terrain unknown: 6/106 points, 212 corridor samples · terrain: no cold correction · icing unknown 265 nm · model partial 100%, est. 6%"  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer>
   <spacer 4>
   [stack]

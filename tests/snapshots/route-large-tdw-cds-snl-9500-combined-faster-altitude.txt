@@ -13,7 +13,7 @@ case route-large-tdw-cds-snl-9500-combined-faster-altitude: TDW Route, large, Pa
   "⏱ Wind only: 17,500 ft 3 min faster · coverage incomplete there · ICE AIRMET, O2 required"  {semiboldSystemFont 10; #FBBF77; lines 2}
   "🧊 ICE AIRMET FZL–FL180 · 47 nm · at your altitude"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⚡ LAMP thunderstorm 35% near OKC (+1 more)"  {semiboldSystemFont 10; #FBBF77; lines 1}
-  "⚠️ Not checked: 1 SIGMET unreadable · no cold correction in the terrain check · terrain ±2 nm: 100 samples unknown · model data partial at 100% · icing est. unknown 265 nm"  {semiboldSystemFont 9; #FBBF77; lines 2}
+  "⚠️ Not checked: 1 SIGMET unreadable · terrain unknown: 100 corridor samples · terrain: no cold correction · icing unknown 265 nm · model partial 100%"  {semiboldSystemFont 9; #FBBF77; lines 2}
   <spacer>
   <spacer 4>
   [stack]
