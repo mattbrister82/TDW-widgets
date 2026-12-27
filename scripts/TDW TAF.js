@@ -1330,10 +1330,14 @@ function saveTafs(fm, path, cur, next) {
   // Only what would really be saved is compared: a next TAF refused here can't stand in for a newer saved
   // one, nor can one with an impossible issue time, or one still to start for the newest in effect
   const nxt = next && ok(next) && next.validTimeFrom > cur.validTimeFrom ? next : null, set = nxt ? [cur, nxt] : [cur], nowS = Date.now() / 1000;
-  const lost = savedTafs(fm, path).some((s) => set.some((t) => t._source === s._source) &&
+  const have = savedTafs(fm, path);
+  const lost = have.some((s) => set.some((t) => t._source === s._source) &&
     !set.some((t) => t._source === s._source && issuedAt(t) >= issuedAt(s) && (s.validTimeFrom > nowS || t.validTimeFrom <= nowS)));
   if (lost) return;
-  writeJson(fm, path, { ...plain(cur), _nextSaved: nxt ? plain(nxt) : undefined });
+  // Only another station's TAF (the backup's) came in: this airport's own, saved and still to start, is
+  // kept behind it (owner, 26 Dec 2026), so it's there from its start if the airport's still doesn't answer
+  const own = nxt || cur._source === STATION ? null : have.find((s) => s._source === STATION && s.validTimeFrom > nowS && s.validTimeFrom > cur.validTimeFrom);
+  writeJson(fm, path, { ...plain(cur), _nextSaved: nxt || own ? plain(nxt || own) : undefined });
 }
 
 // Latest METAR (the airport, else its backup), or null if neither has a recent report.
