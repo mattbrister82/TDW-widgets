@@ -324,7 +324,7 @@ function bestCard(w, ctx, compact) {
   const slopeM = e.slopeKnown && Math.abs(e.slope) >= 0.2 ? (e.slope > 0 ? " · uphill" : " · downhill") : "";
   const wind = `${windText(e)}${surfNote(e)}${slopeM}`;
   const notes = keyNotes(ctx);
-  if (!ctx.ev.anyUsable) txt(card, `⚠️ ${whyNone(ctx.ev, ` · ${wind}`)}`, 10, "semi", COL.redT).lineLimit = 2;   // never cut: room left by the top row
+  if (!ctx.ev.anyUsable) txt(card, `⚠️ ${whyNone(ctx.ev, `${obsWarn(to) ? ` · 50′ TO ${pctText(to.obsPct)}` : ""} · ${wind}`)}`, 10, "semi", COL.redT).lineLimit = 2;   // never cut: room left by the top row
   else if (!e.xwOk) txt(card, `⚠️ ${wind} · XW > ${XW_LIMIT_KT} kt`, 10, "semi", COL.redT);
   else if (to.basis === "roll" && to.obsPct > 100) txt(card, `⚠️ Ground roll only · 50′ takeoff ${pctText(to.obsPct)}, doesn't fit · ${wind}`, 10, "semi", COL.redT);
   else if (notes.length) txt(card, `${wind} · ⚠️ ${notes.slice(0, 3).join(" · ")}${notes.length > 3 ? ` · +${notes.length - 3} more` : ""}`, 10, "semi", COL.orangeT);
@@ -353,7 +353,9 @@ function smallNotes(ctx) {
   const why = ctx.ownWhy && ctx.m._source !== STATION ? `${shortId(STATION)} ${ctx.ownWhy.replace(/^\d{1,2}:\d{2}\s?[AP]M: /, "")}` : null;
   // Rain or snow with dry-runway numbers comes first, so a tight runway's notes never push it into "+N more"
   const dry = dryNote(ctx);
-  return [...(dry ? [dry] : []), ...tightNotes(ctx), ...keyNotes(ctx).filter((t) => t !== dry)].flatMap((t) => (/^WX from /.test(t) ? (why ? [why] : []) : t === "cached wx" || t === "wt assumed" || t === "rwy data approx" ? [] : [t]));
+  // Then why the runway most into the wind was passed over, so both always show (review of #196, PERF-003)
+  const first = [dry, passedOver(ctx)].filter(Boolean);
+  return [...first, ...tightNotes(ctx), ...keyNotes(ctx).filter((t) => !first.includes(t))].flatMap((t) => (/^WX from /.test(t) ? (why ? [why] : []) : t === "cached wx" || t === "wt assumed" || t === "rwy data approx" ? [] : [t]));
 }
 // Rain, snow or other precipitation in the report used: the AFM distances are for a dry runway (owner,
 // 22 Dec 2026: snow at AMA with nothing said). The numbers don't change; with WET its own note says it.
@@ -361,10 +363,14 @@ function dryNote(ctx) {
   const p = WET ? [] : precipIn(ctx.m);
   return p.length ? `${p.join("/")}: dry-rwy data` : "";
 }
+// ROLL mode: the runway most into the wind fits on the ground roll only, so one that fits completely was
+// picked, perhaps with a tailwind: "17: 50′ doesn't fit" (large says it in full)
+const passedOver = (ctx) => (ctx.ev.differs && ctx.ev.differs.short) || "";
 function keyNotes(ctx) {
   const b = ctx.ev.best, n = [];
   const dry = dryNote(ctx);
   if (dry) n.push(dry);
+  if (passedOver(ctx)) n.push(passedOver(ctx));
   if (b && b.obsTight && !obsWarn(b.to)) n.push(`50′ TO ${pctText(b.to.obsPct)}`);   // ROLL: the 50 ft distance is tight
   if (b && b.to.basis === "obs" && b.to.limit === "roll") n.push(`roll ${pctText(b.to.rollPct)} of TORA`);   // TORA limits, not TODA
   const de = ctx.ev.ends.filter((e) => e.distErr);
@@ -394,12 +400,14 @@ function marginLine(w, ctx) {
   const s = w.addStack();
   s.setPadding(6, 10, 6, 10);
   s.cornerRadius = 10;
-  s.backgroundColor = new Color((capOf(a) ? COL.orange : COL.green).hex, 0.12);
+  // ROLL mode, when no runway fits completely: this one doesn't either. Red, with its 50 ft percentage
+  const only = obsWarn(a.to);
+  s.backgroundColor = new Color((only ? COL.red : capOf(a) ? COL.orange : COL.green).hex, 0.12);
   s.centerAlignContent();
-  txt(s, `More margin${obsWarn(a.to) ? " (ground roll only)" : ""}: ${rwyName(a)}`, 12, "semi", COL.white);
-  txt(s, `  ${ft(a.tora)}${surfNote(a)} · ${windText(a)}`, 10, "", COL.label);
+  txt(s, `More margin${only ? " (ground roll only)" : ""}: ${rwyName(a)}`, 12, "semi", COL.white);
+  txt(s, `  ${only ? `50′ TO ${pctText(a.to.obsPct)} · ` : ""}${ft(a.tora)}${surfNote(a)} · ${windText(a)}`, 10, "", only ? COL.redT : COL.label);
   s.addSpacer();
-  txt(s, `${pctText(a.to.pct)} · ${pctText(a.ldg.pct)}`, 12, "bold", pctColor(a.worst, capOf(a)));
+  txt(s, `${pctText(a.to.pct)} · ${pctText(a.ldg.pct)}`, 12, "bold", only ? COL.redT : pctColor(a.worst, capOf(a)));
 }
 
 function otherEnds(w, ctx, max) {
@@ -697,7 +705,7 @@ try {
   // weather, a newer report from the station used skipped as incomplete, a report over an hour old, or
   // rain or snow. The age is judged once, so the colors and the warning always agree
   const old = reportOld(met.m);
-  CAP_ALL = wxCaution(met) || old;
+  CAP_ALL = wxCaution(met, old);
   const raw = WEIGHT_PARAM || DEFAULT_WEIGHT_LB;
   WEIGHT_USED = raw;
   const weightNote = "";   // weight notes are in the flags and footer

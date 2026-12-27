@@ -19,6 +19,8 @@ case perf-small-kapa-roll-full-fit-first: TDW Perf, small, Parameter "KAPA ROLL"
     "🛬 Landing F100"  {semiboldSystemFont 12; #E2E8F0; lines 1}
     <spacer>
     "56%"  {boldSystemFont 14; #B9F5C9; lines 1}
+  <spacer 3>
+  "⚠️ 17: 50′ doesn't fit"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
   "7:43 PM (17m) · 3,600 lb asm · A⁠/⁠C on · ROLL · × 1.25 · ice-free"  {systemFont 9; #94A3B8; lines 2}
 requests:

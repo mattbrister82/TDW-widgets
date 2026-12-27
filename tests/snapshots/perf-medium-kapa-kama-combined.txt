@@ -1,0 +1,46 @@
+case perf-medium-kapa-kama-combined: TDW Perf, medium, Parameter "KAPA KAMA", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#1E293B,#0F172A); url https://aviationweather.gov/data/metar/?ids=KAMA; refresh +15 min; setPadding(14,14,14,14)}
+  [stack]  {centerAlignContent()}
+    "✈️ SR22T · APA · Rwy 17 · 3,600 lb (assumed)"  {boldSystemFont 14; #FFFFFF; lines 1}
+    <spacer>
+    [stack]  {bg #22A447; setPadding(1,5,1,5)}
+      "VFR"  {heavySystemFont 10; #FFFFFF; lines 1}
+    <spacer 5>
+    "AMA 7:43 PM (17m, 301 nm)"  {systemFont 10; #FBBF77; lines 1}
+  <spacer 8>
+  [stack]  {bg #EF4444@0.14; layoutVertically() setPadding(8,10,8,10)}
+    [stack]  {centerAlignContent()}
+      "🛫 Takeoff · over 50′ · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "127%"  {boldSystemFont 12; #F87171; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size 290x8}
+      [stack]  {bg #EF4444; size 218.31x8}
+      [stack]  {bg #EF4444@0.55; size 71.69x8}
+      <spacer>
+    <spacer 1>
+    [stack]  {size 290x0}
+      "Over 50′ 2,640′ ×1.25 = 3,300′ of TORA 2,600′"  {systemFont 10; #F87171; lines 1}
+      <spacer>
+      "700′ short"  {semiboldSystemFont 10; #F87171; lines 1}
+    <spacer 3>
+    [stack]  {centerAlignContent()}
+      "🛬 Landing · flaps 100% · ice-free · advisory"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      <spacer>
+      "37%"  {boldSystemFont 12; #FBBF77; lines 1}
+    <spacer 2>
+    [stack]  {bg #FFFFFF@0.08; size 290x8}
+      [stack]  {bg #F59E0B; size 41.44x8}
+      [stack]  {bg #F59E0B@0.55; size 43.47x8}
+      [stack]  {bg #F59E0B@0.25; size 21.23x8}
+      <spacer>
+    <spacer 1>
+    [stack]  {size 290x0}
+      "From 50′ 2,636′ ×1.25 = 3,294′ of LDA 9,000′"  {systemFont 10; #E2E8F0; lines 1}
+      <spacer>
+      "5,706′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
+    <spacer 3>
+    "⚠️ NO RUNWAY · XW > 21 kt (demo, planning) · too short · HW 10 · XW 26L · other ends: TW > 10 kt (AFM limit) · XW > 21 kt (demo, planning) · too short"  {semiboldSystemFont 10; #F87171; lines 2}
+  <spacer>
+requests:
+  GET https://aviationweather.gov/api/data/metar?ids=KAPA,KAMA&format=json

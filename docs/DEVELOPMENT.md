@@ -329,6 +329,8 @@ without an independent source.
   "ground roll only" (owner, 26 Dec 2026, D3).
 - Never green (`wxCaution`): another airport's or saved weather, a newer report skipped as incomplete,
   a report over 3,600 s old, or rain or snow reported (owner, 26 Dec 2026, D1; the distances don't change).
+  Rain or snow counts from the feed's decoded weather or the raw report's current observation, whichever
+  has it, never from the remarks or trend. The age is judged once per run, for the colors and the warning.
 - Declared distances are never repaired: TODA shorter than TORA, or a declared value missing from
   its pair, zero, negative, not finite or out of range, makes those ends invalid (`distErr`): no
   numbers, named in the footer and warnings, never ranked. No tora/toda at all is the normal case.

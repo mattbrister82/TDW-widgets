@@ -40,7 +40,7 @@ case perf-medium-kapa-roll-full-fit-first: TDW Perf, medium, Parameter "KAPA ROL
       <spacer>
       "3,997′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
-    "TW 8 · XW 2R · ⚠️ wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
+    "TW 8 · XW 2R · ⚠️ 17: 50′ doesn't fit · wt assumed"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json

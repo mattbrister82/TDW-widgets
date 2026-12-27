@@ -154,6 +154,14 @@ export const CASES = [
   // neither fits completely: 17, "ground roll only"
   ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA ROLL", { suffix: "full-fit-first", world: { wind: { dir: 170, spd: 8, gst: 0 } }, knownPatch: kapaDecl("[2800, 9000]", "[2800, 9000]") })),
   ...["small", "medium"].map((f) => c("TDW Perf", f, "KAPA ROLL", { suffix: "roll-only", world: { wind: { dir: 170, spd: 8, gst: 0 } }, knownPatch: kapaDecl("[2800, 2800]", "[2800, 2800]") })),
+  // Several conditions at once (ChatGPT's review of #196): is every required text still there? Small: a
+  // lower weight, a backup 94 nm away and its report 61 min old. Medium: a far backup and several reasons
+  // against each end. Large: several reasons, in ROLL mode with the 50 ft distance too long. Large: the
+  // "More margin" runway fits on the ground roll only
+  c("TDW Perf", "small", "KLBB KAMA 2800", { suffix: "combined", world: { noAltim: ["KLBB"], metarAge: { KAMA: 61 } } }),
+  c("TDW Perf", "medium", "KAPA KAMA", { suffix: "combined", world: { noAltim: ["KAPA"], wind: { dir: 110, spd: 28, gst: 0 } }, knownPatch: kapaDecl("[2600, 2600]", "[2600, 2600]") }),
+  c("TDW Perf", "large", "KAPA ROLL", { suffix: "combined", world: { wind: { dir: 110, spd: 28, gst: 0 } }, knownPatch: kapaDecl("[2700, 2700]", "[2700, 2700]") }),
+  c("TDW Perf", "large", "KAPA ROLL", { suffix: "margin-roll-only", world: { wind: { dir: 170, spd: 4, gst: 0 } }, knownPatch: kapaDecl("[2700, 4150]", "[2700, 4150]") }),
   // Forecast gusts with none reported (as TDW, 23 Dec 2026): "fcst now", never just "now"
   c("TDW Large", "large", "KAMA", { suffix: "gust-fcst-only", world: { tafQuiet: true, tafGustNow: 25, wind: { dir: 340, spd: 10, gst: 0 } } }),
   c("TDW TAF", "small", "KAMA", { suffix: "gust-fcst-only", world: { tafQuiet: true, tafGustNow: 25, wind: { dir: 340, spd: 10, gst: 0 } } }),

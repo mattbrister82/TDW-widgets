@@ -250,7 +250,8 @@ function evaluate(m, elevFt, magVar, weight) {
       } else if (!w.xwOk) {
         differs = { text: `Most into wind: ${rwyName(w)} — gust crosswind over ${XW_LIMIT_KT} kt`, warn: true };
       } else if (!w.obsFits && best.obsFits) {   // ROLL mode: passed over for an end that fits completely
-        differs = { text: `Most into wind: ${rwyName(w)} — 50′ takeoff doesn't fit (${Math.ceil(w.to.obsPct - 1e-9)}%)`, warn: true };
+        differs = { text: `Most into wind: ${rwyName(w)} — 50′ takeoff doesn't fit (${Math.ceil(w.to.obsPct - 1e-9)}%)`, warn: true,
+          short: `${w.id}: 50′ doesn't fit` };   // small and medium
       } else {
         // Rounded as TDW Runway shows them (headwind down, crosswind up), so the difference named here
         // matches the two numbers on that widget (HW 3 vs HW 2: "1 kt more", never "2 kt")
