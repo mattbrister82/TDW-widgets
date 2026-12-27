@@ -153,7 +153,8 @@ try {
       const c = cleanGroups(t);
       if (!tafUsable(c)) continue;
       const o = byId[t.icaoId] = byId[t.icaoId] || { id: t.icaoId, lat: num(t.lat), lon: num(t.lon) };
-      if (!o.taf || (Date.parse(c.issueTime) || 0) > (Date.parse(o.taf.issueTime) || 0)) o.taf = c;
+      o.tafs = [...(o.tafs || []), c].sort((x, y) => (Date.parse(y.issueTime) || 0) - (Date.parse(x.issueTime) || 0));   // newest first
+      o.taf = o.tafs[0];
     }
     const cand = Object.values(byId).map((o) => {
       let best = Infinity, s = 0;
@@ -308,6 +309,8 @@ try {
   const arrMs0 = fine[fine.length - 1].ms;
   const coverage = { gair: !!gair && !gair.partial, gairUnread: gair && Array.isArray(gair.unreadable) ? gair.unreadable : [], gairEnd: gEnd, gairShort: arrMs0 > gEnd, sig: !!sigs, sigShort: arrMs0 > Date.now() + 4 * 3600000, model: !!model,
     cwaShort: arrMs0 > Date.now() + 2 * 3600000,                // CWAs last up to 2 h: only those in effect now
+    // Terrain compared without the cold correction: no temperature there (ROUTE-001: said, not guessed)
+    terrNoTemp: fine.filter((p) => p.groundMax !== null && p.oat === null).length,
     terrMissing, wind: { ...wstat }, modelGap: model ? fine.filter((p) => p.noModel).length : 0,
     modelPartial: model ? fine.filter((p) => !p.noModel && p.modelPartial).length : 0, modelEst: model ? fine.filter((p) => !p.noModel && p.modelEst).length : 0,
     iceUnknownNm: model ? Math.round((fine.filter((p) => p.iceUnknown).length * D) / (fine.length - 1)) : null,
@@ -326,6 +329,9 @@ try {
       st.cat = st.none ? { cat: "UNK" } : stationCat(st, f.ms);
       stations.push(st);
     }
+    // A newer saved TAF used in the strip in place of an older download: said with the saved copies
+    const kept = stations.map((st) => st.cat.savedAt).filter((v) => v !== undefined && v !== null);
+    if (kept.length) { SOURCES["taf-newest"] = "cached"; SOURCE_AGE["taf-newest"] = Date.now() - Math.min(...kept); }
   }
   const pirP = part(PIR_EARLY || loadPireps(pirCenters(sta), key, fine), "pirep");
   // Guidance at each station's passing time; NWS grids fetched now that the stations are known

@@ -340,6 +340,7 @@ function hazardLines(ctx) {
   else if (cv.lampTsBad) gaps.push("LAMP thunderstorm chance unreadable at some hours");
   if (cv.cwa && cv.cwaShort) gaps.push("CWAs: only those in effect now");
   if (cv.terrMissing) gaps.push(`terrain: ${cv.terrMissing} of ${fine.length} points unknown`);
+  if (cv.terrNoTemp) gaps.push(`no cold correction in the terrain check${cv.terrNoTemp < fine.length - (cv.terrMissing || 0) ? ` at ${Math.max(1, Math.round((cv.terrNoTemp / fine.length) * 100))}%` : ""}`);
   if (cv.terrSpacing > FINE_SPACING_NM * 1.05) gaps.push(`terrain every ${cv.terrSpacing.toFixed(1)} nm`);
   if (cv.corridorMissing) gaps.push(`terrain ±${TERRAIN_CORRIDOR_NM} nm: ${cv.corridorMissing} samples unknown`);
   if (cv.elevEst && cv.elevEst.length) gaps.push(`${cv.elevEst.join(", ")} elevation est. (terrain model)`);
@@ -500,8 +501,11 @@ function buildRoute(ctx) {
     const save = Math.round(b.mine.min - b.fast.min);
     const notes = [...b.fast.hz, ...(b.fast.ice ? [`model icing est. ${b.fast.ice} nm`] : []), ...(b.fast.o2.a14.min > 0 ? ["O2 required"] : b.fast.o2.a125.min > 30 ? ["crew O2 >30 min"] : b.fast.o2.a125.min > 0 ? ["O2 if >30 min"] : [])];
     // "Nothing found there" only when the advisories and the icing estimate covered it all
-    const none = b.hzComplete && !b.fast.incomplete ? " · no advisories or icing est. found there" : " · advisory/icing coverage incomplete there";
-    if (save >= 3) add(40, () => rtxt(w, `⏱ Wind only: ${ftText(b.fast.alt)} ft ${save} min faster${notes.length ? ` · ${notes.join(", ")}` : none}`, 10, "semi", b.fast.hz.length || b.fast.ice > b.mine.ice || !notes.length && none.includes("incomplete") ? R.warn : R.text));
+    // Incomplete coverage is said beside what was found too (ROUTE-005, Dec 2026: only the advisory was),
+    // and first, so it is never the part cut off; that line may take two
+    const full = b.hzComplete && !b.fast.incomplete;
+    const found = notes.length ? ` · ${full ? "" : "coverage incomplete there · "}${notes.join(", ")}` : full ? " · no advisories or icing est. found there" : " · advisory/icing coverage incomplete there";
+    if (save >= 3) add(40, () => rtxt(w, `⏱ Wind only: ${ftText(b.fast.alt)} ft ${save} min faster${found}`, 10, "semi", b.fast.hz.length || b.fast.ice > b.mine.ice || !full ? R.warn : R.text, notes.length && !full ? 2 : 1));
     else add(35, () => rtxt(w, `⏱ Wind only: no altitude ${ftText(b.lo)}–${ftText(b.hi)} saves 3 min or more`, 10, "", R.label));
   }
   // Hazards, worst first: below/near terrain (92), at your altitude (80), elsewhere (45)

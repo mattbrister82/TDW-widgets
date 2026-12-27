@@ -29,7 +29,7 @@ for (const [what, pt] of [["null", null], ["one with no longitude", { lat: 41 }]
   test(`ROUTE-002: a SIGMET and a CWA near New York with a damaged point (${what}): counted; the valid ones on the route stay`, () => {
     const r = show(SNL, { world: { sigmets: [sig([...newYork, pt]), sig(onRoute)], cwas: [cwa([...newYork, pt]), cwa(onRoute)] } });
     assert.doesNotMatch(r.all, /Script error/);
-    assert.match(r.all, /CONVECTIVE SIGMET SFC–45,000/); assert.match(r.all, /CWA TS SFC–45,000/);
+    assert.match(r.all, /CONVECTIVE SIGMET SFC–FL450/); assert.match(r.all, /CWA TS SFC–FL450/);
     assert.match(r.all, /Not checked:.*1 CWA unreadable · 1 SIGMET unreadable/);
   });
   test(`ROUTE-002: a G-AIRMET with a damaged point (${what}): named as partly unreadable; the valid areas stay`, () => {

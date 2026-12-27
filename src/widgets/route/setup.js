@@ -5,7 +5,7 @@
 const ROUTE_PARAM = (() => {
   const toks = ROUTE_TOKENS || [];
   let alt = null, fl = false, dep = null, bad = null, ifr = null, power = null, fuel = null, res = null;
-  const codes = [], dup = [];
+  const codes = [], dup = [];       // alt: { ft, fl } while reading (feet MSL and a flight level differ: ROUTE-003)
   // The same option twice with different values is refused (never a silent pick); IFR with VFR,
   // two altitudes and two departure times too
   const pick = (name, cur, v) => { if (cur !== null && JSON.stringify(cur) !== JSON.stringify(v)) dup.push(name); return v; };
@@ -33,18 +33,19 @@ const ROUTE_PARAM = (() => {
     // Flight levels: FL010 to FL250 in 500 ft steps (FL095, FL150 ...); a pressure altitude
     else if ((m = t.match(/^FL(\d{2,3})$/))) {
       const v = Number(m[1]);
-      if (v < 10 || v % 5) bad = `flight level "${t}"`; else { alt = pick("altitude", alt, v * 100); fl = true; }
+      if (v < 10 || v % 5) bad = `flight level "${t}"`; else { alt = pick("altitude", alt, { ft: v * 100, fl: true }); }
     }
     // Plain altitudes are feet MSL (altimeter setting) and stop at 17,999: from 18,000 up, a flight level
     else if (/^\d{3,5}$/.test(t)) {
       const v = Number(t);
       if (v >= 18000) bad = `altitude ${t}: at 18,000 and above use a flight level (e.g. FL${Math.round(v / 100)})`;
-      else alt = pick("altitude", alt, v);
+      else alt = pick("altitude", alt, { ft: v, fl: false });
     }
     else if (/^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(t)) codes.push(/^[A-Z]{3}$/.test(t) ? "K" + t : t);
     else bad = `"${t}"`;
   }
   if (bad) return { err: `not understood: ${bad}` };
+  if (alt) { fl = alt.fl; alt = alt.ft; }
   if (dup.includes("IFR/VFR")) return { err: "IFR and VFR both given: choose one" };
   if (dup.length) return { err: `${[...new Set(dup)].join(", ")} given twice with different values` };
   if (fuel !== null && !(fuel > 0 && fuel <= USABLE_GAL)) return { err: `FUEL must be 1 to ${USABLE_GAL} usable gal` };

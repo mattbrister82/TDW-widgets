@@ -249,7 +249,9 @@ without an independent source.
   ignored, coverage stops at the current snapshot (said under "Not checked").
 - Areas: `src/core/areas.js` (coords, GeoJSON Polygon/MultiPolygon with holes, WKT; across 180°;
   a route segment crossing an area between two samples counts). Unreadable records and altitudes are
-  counted and shown; an unreadable altitude band is taken from the surface up.
+  counted and shown; an unreadable altitude band is taken from the surface up. One damaged point (null,
+  missing, not a number, outside ±90/±180) makes its whole outline unreadable, for SIGMETs, CWAs and
+  G-AIRMETs alike: never drawn without that point (ROUTE-002).
 - G-AIRMET snapshots: each route point uses the answered snapshot nearest its time, within 90 min;
   a snapshot with no area for a hazard means none then (never filled from an earlier one).
   Coverage is kept for each hazard (Dec 2026 review): a later snapshot counts for a hazard only when
@@ -268,7 +270,8 @@ without an independent source.
   oxygen and sampled terrain in every phase; one close to the terrain is left out (said). "No
   advisories or icing est. found there" only when G-AIRMETs, SIGMETs and CWAs all loaded and reach
   that candidate's own arrival (SIGMETs about 4 h, CWAs about 2 h, G-AIRMETs their last covered
-  snapshot).
+  snapshot). When they don't, "coverage incomplete there" is said, also beside an advisory or icing
+  found there (ROUTE-005).
 - Descent floor near the field (Dec 2026 review): when the 1,000 fpm still-air gradient can't reach
   the field from a floor point, that point's floor line is steepened to end at the field, so the
   drawn descent is one steady slope; the warning gives the steepest slope actually drawn (at the
@@ -279,6 +282,16 @@ without an independent source.
   when wider) plus samples 2 nm each side (`TERRAIN_CORRIDOR_NM`, at most 300 side samples); warnings
   use the highest nearby. Adaptive resolution in mountains was looked at and not added (a second
   round of requests within the run budget). No obstacle data: never a clearance or minimum altitude.
+  Elevations outside −1,510 to 29,530 ft are refused, downloaded or saved: asked for again, else
+  unknown (ROUTE-004).
+- Cold air (ROUTE-001, limits recorded in `tests/unit/route-perf.test.mjs`): the terrain check lowers a
+  planned altitude in feet MSL for air colder than standard (height above the
+  station × deviation from standard ÷ standard absolute temperature, `coldTrueAltFt`); warmer air
+  gives no credit. The station measured from is an assumption
+  (each airport's own within 3 nm, the lower of the two between), so the correction steps there. It
+  isn't an approved cold-temperature procedure. Without a temperature there is no correction, and
+  "Not checked" says so.
+- `15000` (feet MSL) and `FL150` (a pressure altitude) in one Parameter are refused (ROUTE-003).
 - Airport exemption: only the departure and destination, within 3 nm, and only for terrain no more
   than 300 ft above that field; a profile more than 100 ft below the terrain is never exempt.
   Waypoint airports get no exemption.
@@ -299,6 +312,10 @@ without an independent source.
   "live", and not a warning (the credit line says guidance runs are reused up to 3 h); a saved copy
   used after a failed download says its age; a download never overwrites a newer copy another run
   saved meanwhile; late NWS answers don't change a finished widget.
+- TAFs (TAF-003, owner 26 Dec 2026): the newest TAF seen for each station is kept in one file
+  (`taf-newest`, every route, at most 200). A download with an older issue doesn't replace a newer
+  one that is still valid: that one is used and said as a saved copy. The older one counts only until
+  the newer starts. A station with no TAF in the download shows none, as before.
 
 ### Combined corrections: basis and limits
 - The combination is a planning estimate, not a manufacturer-approved method.

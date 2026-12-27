@@ -4,18 +4,21 @@
 // MultiPolygon: [lon, lat] rings, the first of each polygon its outline, the rest holes); or WKT
 // text (POLYGON / MULTIPOLYGON, "lon lat" pairs). Longitudes are unwrapped along each ring, so an
 // area across the 180° line stays one shape. Anything that can't be read returns null (the caller
-// counts it as unreadable: never skipped as if it weren't there).
+// counts it as unreadable: never skipped as if it weren't there). One point that can't be read (missing,
+// null, not a number, or outside ±90 / ±180) makes the whole area unreadable: never an outline drawn
+// without it, or with 0 in its place (ROUTE-002, Dec 2026: a null point had stopped the whole widget).
 function areaRing(pts) {
+  if (!Array.isArray(pts)) return null;
   const r = [];
   for (const p of pts) {
-    const lat = Number(p.lat), lon = Number(p.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 540) return null;
+    const lat = p ? num(p.lat) : null, lon = p ? num(p.lon) : null;
+    if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
     let x = lon;
     if (r.length) { const prev = r[r.length - 1].lon; while (x - prev > 180) x -= 360; while (x - prev < -180) x += 360; }
     r.push({ lat, lon: x });
   }
   if (r.length > 1 && r[0].lat === r[r.length - 1].lat && r[0].lon === r[r.length - 1].lon) r.pop();   // closed: drop the repeat
-  return r.length >= 3 ? r : null;
+  return new Set(r.map((p) => `${p.lat},${p.lon}`)).size >= 3 ? r : null;   // three different points at least
 }
 const lonLat = (a) => (Array.isArray(a) ? a.map((c) => (Array.isArray(c) && c.length >= 2 ? { lon: c[0], lat: c[1] } : { lon: NaN, lat: NaN })) : null);
 function areaPolygon(rings) {
@@ -36,7 +39,7 @@ function wktPolys(text) {
     if (ch === "(") { depth++; ring = ""; continue; }
     if (ch === ")") {
       if (depth === (multi ? 3 : 2)) {
-        const pts = ring.split(",").map((pr) => pr.trim().split(/\s+/).map(Number)).map((a) => (a.length >= 2 ? { lon: a[0], lat: a[1] } : { lon: NaN, lat: NaN }));
+        const pts = ring.split(",").map((pr) => pr.trim().split(/\s+/)).map((a) => (a.length >= 2 ? { lon: a[0], lat: a[1] } : { lon: NaN, lat: NaN }));
         rings.push(pts);
       }
       if (depth === (multi ? 2 : 1)) { const pg = areaPolygon(rings.map((r) => r)); if (!pg) return null; polys.push(pg); rings = []; }
@@ -54,9 +57,9 @@ function areaOf(rec) {
   else if (typeof rec.geometry === "string") polys = wktPolys(rec.geometry);
   else if (rec.geometry && typeof rec.geometry === "object") {
     const g = rec.geometry;
-    if (g.type === "Polygon") { const pg = areaPolygon((g.coordinates || []).map(lonLat)); polys = pg ? [pg] : null; }
+    if (g.type === "Polygon") { const pg = Array.isArray(g.coordinates) ? areaPolygon(g.coordinates.map(lonLat)) : null; polys = pg ? [pg] : null; }
     else if (g.type === "MultiPolygon" && Array.isArray(g.coordinates)) {
-      polys = g.coordinates.map((pc) => areaPolygon((pc || []).map(lonLat)));
+      polys = g.coordinates.map((pc) => (Array.isArray(pc) ? areaPolygon(pc.map(lonLat)) : null));
       if (!polys.length || polys.some((x) => !x)) polys = null;
     }
   }

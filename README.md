@@ -133,7 +133,8 @@ comparison tries altitudes that fit the rule when the direction is clear.
   `docs/route-icing-turbulence-feasibility.md`); model values are checked, interpolated between
   forecast hours and model points, never taken from levels under the terrain, and marked when
   partial or estimated; advisory records or altitudes that can't be read are counted under "Not
-  checked"; terrain is sampled along the
+  checked"; without a model temperature the terrain check has no cold correction, and says so;
+  terrain is sampled along the
   centerline with no obstacles; climb, cruise (75% default, A/C on, Enhanced Vision) and fuel come
   from the SR22T AFM Section 5 tables (manufacturer data marked not FAA approved; the cruise table is
   for 3,400 lb; gray "may not be achievable" cells and temperatures outside the table are flagged),

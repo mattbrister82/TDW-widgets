@@ -150,7 +150,10 @@ async function loadTerrain(pts, key, base = "terrain") {
   // when every batch is in; until then it stays incomplete, and is said so.
   const partsPath = cachePath(`${name}-parts`);
   const elev = (v) => { const m = num(v); return m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084); };
-  const whole = (a) => Array.isArray(a) && a.length === pts.length && a.every((v) => v !== null && Number.isFinite(v));
+  // Elevations in feet within the same limits as elev's, for a saved copy too (ROUTE-004, Dec 2026: a
+  // damaged one with -99,999 ft had been used as it was): refused, asked for again, else unknown
+  const ftOk = (v) => Number.isFinite(v) && v >= -1510 && v <= 29530;
+  const whole = (a) => Array.isArray(a) && a.length === pts.length && a.every(ftOk);
   const d = await withCache(name, key, 24 * 365, async () => {
     const fm = FileManager.local();
     const chunks = [];
@@ -159,7 +162,7 @@ async function loadTerrain(pts, key, base = "terrain") {
     const saved0 = readJson(fm, partsPath);
     const saved = saved0 && saved0.key === key && saved0.parts && typeof saved0.parts === "object" ? saved0.parts : {};
     // A saved batch: same coordinates, one valid elevation (feet) per point
-    const fromSaved = (ci) => { const b = saved[qs[ci]]; return Array.isArray(b) && b.length === chunks[ci].length && b.every((v) => Number.isFinite(v) && v >= -1510 && v <= 29530) ? b : null; };
+    const fromSaved = (ci) => { const b = saved[qs[ci]]; return Array.isArray(b) && b.length === chunks[ci].length && b.every(ftOk) ? b : null; };
     const have = chunks.map((_, ci) => fromSaved(ci));
     const res = await Promise.all(chunks.map((c, ci) => (have[ci] ? Promise.resolve(null) : getJSON(`https://api.open-meteo.com/v1/elevation?${qs[ci]}`)
       .then((j) => (j && Array.isArray(j.elevation) ? j.elevation : null), (e) => { console.log(`${name}: ${e}`); if (/budget/.test(String(e))) held++; return null; }))));
@@ -263,8 +266,8 @@ async function loadGairmets(key, pts, arrMs) {
   const kinds = ["ice", "turb-hi", "turb-lo", "ifr", "mtn_obs"];
   const la = pts.map((p) => p.lat), lo = pts.map((p) => p.lon);
   const B = [Math.min(...la) - 1.5, Math.max(...la) + 1.5, Math.min(...lo) - 2, Math.max(...lo) + 2];
-  const near = (g) => {
-    const c = g && Array.isArray(g.coords) ? g.coords.map((x) => ({ la: num(x.lat), lo: num(x.lon) })).filter((x) => x.la !== null && x.lo !== null) : [];
+  const near = (g) => {                                             // readable records only
+    const c = g.coords.map((x) => ({ la: num(x.lat), lo: num(x.lon) }));
     if (!c.length) return false;
     const a = Math.min(...c.map((x) => x.la)), b = Math.max(...c.map((x) => x.la)), d = Math.min(...c.map((x) => x.lo)), e = Math.max(...c.map((x) => x.lo));
     return a <= B[1] && b >= B[0] && d <= B[3] && e >= B[2];       // its box overlaps the route's
@@ -273,11 +276,10 @@ async function loadGairmets(key, pts, arrMs) {
   // 13 Dec 2026, each hazard's areas identical to its own filtered request), then is split by hazard
   // here: 2 requests for now and +3 h instead of 10. Each hazard is still judged on its own below.
   const HZ = { ice: "ICE", "turb-hi": "TURB-HI", "turb-lo": "TURB-LO", ifr: "IFR", mtn_obs: "MT_OBSC" };
-  // A record that can't be read (no valid time, or fewer than 3 usable outline points) is counted
+  // A record that can't be read (no valid time, or an outline with any point that can't be) is counted
   // (bad), never dropped as if it weren't there: a hazard with one is not covered for that time
   // (review, 13 Dec 2026: an unreadable icing record had made icing count as "empty").
-  const readable = (x) => !!x && Number.isFinite(Date.parse(x.validTime)) && Array.isArray(x.coords) &&
-    x.coords.filter((c) => c && num(c.lat) !== null && num(c.lon) !== null && Math.abs(num(c.lat)) <= 90 && Math.abs(num(c.lon)) <= 180).length >= 3;
+  const readable = (x) => !!x && Number.isFinite(Date.parse(x.validTime)) && Array.isArray(x.coords) && !!areaOf({ coords: x.coords });
   const summary = (d, unknown = 0) => {
     const bad = d.filter((x) => !readable(x)).length + unknown;
     d = d.filter(readable);
@@ -428,6 +430,25 @@ function altimFor(metars, ap) {
   const m = own || ok.map((x) => ({ x, d: distNm({ lat: num(x.lat), lon: num(x.lon) }, ap) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d).map((o) => o.x)[0];
   return m ? { id: m.icaoId, hpa: num(m.altim) } : null;
 }
+// The newest TAF seen for each station, kept in one file for every route (owner, 26 Dec 2026: the same
+// protection as TDW TAF and Large, TAF-003): when the download has an older issue for a station than
+// one saved before that is still valid (a lagging server), the saved one is added to the list, marked
+// with when it was saved (_savedAt). Only for a station the download has a TAF for, and only an issue
+// time that can be compared (issuedAt). The download stays in the list: it is used until a newer one
+// still to start does (stationCat).
+const TAF_NEWEST_MAX = 200;
+function newestTafs(list) {
+  if (!list.length) return list;
+  const fm = FileManager.local(), path = cachePath("taf-newest"), file = readJson(fm, path);
+  const ok = (t) => !!t && typeof t === "object" && /^[A-Z0-9]{3,4}$/.test(String(t.icaoId || "")) && posOk(t.lat, t.lon) && tafUsable(cleanGroups({ ...t })) && Number.isFinite(issuedAt(t));
+  const saved = (file && Array.isArray(file.list) ? file.list : []).filter((s) => s && num(s.t) !== null && ok(s.d));
+  const newer = saved.filter((s) => { const dl = list.filter((t) => t.icaoId === s.d.icaoId); return dl.length > 0 && dl.every((t) => issuedAt(s.d) > issuedAt(t)); });
+  const best = new Map(saved.map((s) => [s.d.icaoId, s])), now = Date.now();
+  let changed = saved.length !== (file && Array.isArray(file.list) ? file.list.length : 0);
+  for (const t of list) if (ok(t) && !(best.has(t.icaoId) && issuedAt(best.get(t.icaoId).d) >= issuedAt(t))) { best.set(t.icaoId, { t: now, d: t }); changed = true; }
+  if (changed && !RUN_DONE) writeJson(fm, path, { list: [...best.values()].sort((a, b) => issuedAt(b.d) - issuedAt(a.d)).slice(0, TAF_NEWEST_MAX) });
+  return [...list, ...newer.map((s) => ({ ...s.d, _savedAt: num(s.t) }))];
+}
 async function loadStations(pts, key, extraIds = []) {
   // Boxes about METAR_BOX_NM of route long, by distance along the route (review of #126, Dec 2026:
   // the count had come from the number of terrain points, 27 boxes on a 400-point route), each the
@@ -472,7 +493,7 @@ async function loadStations(pts, key, extraIds = []) {
     ...chunks.map((c, i) => withCache(`taf-${i}`, `${key}-${c}`, ROUTE_CACHE_HOURS, () => once("taf", null, c), Array.isArray, FRESH_H.taf)),
     ...boxes.map((b, i) => (m[i] === null ? withCache(`taf-b${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("taf", b), Array.isArray, FRESH_H.taf) : [])),
   ]);
-  return { metars: m.flat().filter(Boolean), tafs: t.flat().filter(Boolean), partial: [...m, ...t].some((x) => x === null) };
+  return { metars: m.flat().filter(Boolean), tafs: newestTafs(t.flat().filter(Boolean)), partial: [...m, ...t].some((x) => x === null) };
 }
 
 

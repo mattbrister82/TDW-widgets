@@ -1095,3 +1095,10 @@ test("Route TAFs: a newer saved TAF still to start: the older one in effect is u
   assert.deepEqual([S(st, start * 1000 - 60000).cat, S(st, start * 1000).cat], ["VFR", "IFR"]);
   assert.deepEqual([S(st, start * 1000 - 60000).savedAt, S(st, start * 1000).savedAt], [undefined, 5]);
 });
+test("Route TAFs: once the newest TAF has started, an older one is never used, even after the newest ends", () => {
+  const S = loadCore(["core/airport.js", "core/atmosphere.js", "core/weather-data.js", "core/weather.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/evaluate.js"], ["stationCat"],
+    { Color, Date: fixedDate(TNOW), ROUTE_TOKENS: null, args: { widgetParameter: "" }, config: { runsInWidget: false } }).stationCat;
+  const old = rTaf("KAMA", "11:30"), end = old.validTimeTo - 3600, short = rTaf("KAMA", "17:45", { validTimeTo: end });
+  assert.equal(S({ taf: short, tafs: [short, old] }, end * 1000 - 60000).src, "taf");
+  assert.equal(S({ taf: short, tafs: [short, old] }, end * 1000 + 60000).cat, "UNK");
+});

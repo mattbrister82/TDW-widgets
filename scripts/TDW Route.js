@@ -566,6 +566,9 @@ function tafUsable(taf) {
     Array.isArray(taf.fcsts) && taf.fcsts.some((p) => isBase(p) && ok(p.timeFrom));
 }
 
+// A TAF's issue time (ms), or NaN when it can't be compared: unreadable, or more than 1 h ahead of the
+// clock (an impossible future date would otherwise pass for the newest until it expired)
+const issuedAt = (t) => { const ms = Date.parse(t.issueTime); return ms <= Date.now() + 3600000 ? ms : NaN; };
 
 
 
@@ -1209,7 +1212,7 @@ const ROUTE_TOKENS = await (async () => {
 const ROUTE_PARAM = (() => {
   const toks = ROUTE_TOKENS || [];
   let alt = null, fl = false, dep = null, bad = null, ifr = null, power = null, fuel = null, res = null;
-  const codes = [], dup = [];
+  const codes = [], dup = [];       // alt: { ft, fl } while reading (feet MSL and a flight level differ: ROUTE-003)
   // The same option twice with different values is refused (never a silent pick); IFR with VFR,
   // two altitudes and two departure times too
   const pick = (name, cur, v) => { if (cur !== null && JSON.stringify(cur) !== JSON.stringify(v)) dup.push(name); return v; };
@@ -1237,18 +1240,19 @@ const ROUTE_PARAM = (() => {
     // Flight levels: FL010 to FL250 in 500 ft steps (FL095, FL150 ...); a pressure altitude
     else if ((m = t.match(/^FL(\d{2,3})$/))) {
       const v = Number(m[1]);
-      if (v < 10 || v % 5) bad = `flight level "${t}"`; else { alt = pick("altitude", alt, v * 100); fl = true; }
+      if (v < 10 || v % 5) bad = `flight level "${t}"`; else { alt = pick("altitude", alt, { ft: v * 100, fl: true }); }
     }
     // Plain altitudes are feet MSL (altimeter setting) and stop at 17,999: from 18,000 up, a flight level
     else if (/^\d{3,5}$/.test(t)) {
       const v = Number(t);
       if (v >= 18000) bad = `altitude ${t}: at 18,000 and above use a flight level (e.g. FL${Math.round(v / 100)})`;
-      else alt = pick("altitude", alt, v);
+      else alt = pick("altitude", alt, { ft: v, fl: false });
     }
     else if (/^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(t)) codes.push(/^[A-Z]{3}$/.test(t) ? "K" + t : t);
     else bad = `"${t}"`;
   }
   if (bad) return { err: `not understood: ${bad}` };
+  if (alt) { fl = alt.fl; alt = alt.ft; }
   if (dup.includes("IFR/VFR")) return { err: "IFR and VFR both given: choose one" };
   if (dup.length) return { err: `${[...new Set(dup)].join(", ")} given twice with different values` };
   if (fuel !== null && !(fuel > 0 && fuel <= USABLE_GAL)) return { err: `FUEL must be 1 to ${USABLE_GAL} usable gal` };
@@ -1888,7 +1892,10 @@ async function loadTerrain(pts, key, base = "terrain") {
   // when every batch is in; until then it stays incomplete, and is said so.
   const partsPath = cachePath(`${name}-parts`);
   const elev = (v) => { const m = num(v); return m === null || m < -460 || m > 9000 ? null : Math.round(m * 3.28084); };
-  const whole = (a) => Array.isArray(a) && a.length === pts.length && a.every((v) => v !== null && Number.isFinite(v));
+  // Elevations in feet within the same limits as elev's, for a saved copy too (ROUTE-004, Dec 2026: a
+  // damaged one with -99,999 ft had been used as it was): refused, asked for again, else unknown
+  const ftOk = (v) => Number.isFinite(v) && v >= -1510 && v <= 29530;
+  const whole = (a) => Array.isArray(a) && a.length === pts.length && a.every(ftOk);
   const d = await withCache(name, key, 24 * 365, async () => {
     const fm = FileManager.local();
     const chunks = [];
@@ -1897,7 +1904,7 @@ async function loadTerrain(pts, key, base = "terrain") {
     const saved0 = readJson(fm, partsPath);
     const saved = saved0 && saved0.key === key && saved0.parts && typeof saved0.parts === "object" ? saved0.parts : {};
     // A saved batch: same coordinates, one valid elevation (feet) per point
-    const fromSaved = (ci) => { const b = saved[qs[ci]]; return Array.isArray(b) && b.length === chunks[ci].length && b.every((v) => Number.isFinite(v) && v >= -1510 && v <= 29530) ? b : null; };
+    const fromSaved = (ci) => { const b = saved[qs[ci]]; return Array.isArray(b) && b.length === chunks[ci].length && b.every(ftOk) ? b : null; };
     const have = chunks.map((_, ci) => fromSaved(ci));
     const res = await Promise.all(chunks.map((c, ci) => (have[ci] ? Promise.resolve(null) : getJSON(`https://api.open-meteo.com/v1/elevation?${qs[ci]}`)
       .then((j) => (j && Array.isArray(j.elevation) ? j.elevation : null), (e) => { console.log(`${name}: ${e}`); if (/budget/.test(String(e))) held++; return null; }))));
@@ -2001,8 +2008,8 @@ async function loadGairmets(key, pts, arrMs) {
   const kinds = ["ice", "turb-hi", "turb-lo", "ifr", "mtn_obs"];
   const la = pts.map((p) => p.lat), lo = pts.map((p) => p.lon);
   const B = [Math.min(...la) - 1.5, Math.max(...la) + 1.5, Math.min(...lo) - 2, Math.max(...lo) + 2];
-  const near = (g) => {
-    const c = g && Array.isArray(g.coords) ? g.coords.map((x) => ({ la: num(x.lat), lo: num(x.lon) })).filter((x) => x.la !== null && x.lo !== null) : [];
+  const near = (g) => {                                             // readable records only
+    const c = g.coords.map((x) => ({ la: num(x.lat), lo: num(x.lon) }));
     if (!c.length) return false;
     const a = Math.min(...c.map((x) => x.la)), b = Math.max(...c.map((x) => x.la)), d = Math.min(...c.map((x) => x.lo)), e = Math.max(...c.map((x) => x.lo));
     return a <= B[1] && b >= B[0] && d <= B[3] && e >= B[2];       // its box overlaps the route's
@@ -2011,11 +2018,10 @@ async function loadGairmets(key, pts, arrMs) {
   // 13 Dec 2026, each hazard's areas identical to its own filtered request), then is split by hazard
   // here: 2 requests for now and +3 h instead of 10. Each hazard is still judged on its own below.
   const HZ = { ice: "ICE", "turb-hi": "TURB-HI", "turb-lo": "TURB-LO", ifr: "IFR", mtn_obs: "MT_OBSC" };
-  // A record that can't be read (no valid time, or fewer than 3 usable outline points) is counted
+  // A record that can't be read (no valid time, or an outline with any point that can't be) is counted
   // (bad), never dropped as if it weren't there: a hazard with one is not covered for that time
   // (review, 13 Dec 2026: an unreadable icing record had made icing count as "empty").
-  const readable = (x) => !!x && Number.isFinite(Date.parse(x.validTime)) && Array.isArray(x.coords) &&
-    x.coords.filter((c) => c && num(c.lat) !== null && num(c.lon) !== null && Math.abs(num(c.lat)) <= 90 && Math.abs(num(c.lon)) <= 180).length >= 3;
+  const readable = (x) => !!x && Number.isFinite(Date.parse(x.validTime)) && Array.isArray(x.coords) && !!areaOf({ coords: x.coords });
   const summary = (d, unknown = 0) => {
     const bad = d.filter((x) => !readable(x)).length + unknown;
     d = d.filter(readable);
@@ -2166,6 +2172,25 @@ function altimFor(metars, ap) {
   const m = own || ok.map((x) => ({ x, d: distNm({ lat: num(x.lat), lon: num(x.lon) }, ap) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d).map((o) => o.x)[0];
   return m ? { id: m.icaoId, hpa: num(m.altim) } : null;
 }
+// The newest TAF seen for each station, kept in one file for every route (owner, 26 Dec 2026: the same
+// protection as TDW TAF and Large, TAF-003): when the download has an older issue for a station than
+// one saved before that is still valid (a lagging server), the saved one is added to the list, marked
+// with when it was saved (_savedAt). Only for a station the download has a TAF for, and only an issue
+// time that can be compared (issuedAt). The download stays in the list: it is used until a newer one
+// still to start does (stationCat).
+const TAF_NEWEST_MAX = 200;
+function newestTafs(list) {
+  if (!list.length) return list;
+  const fm = FileManager.local(), path = cachePath("taf-newest"), file = readJson(fm, path);
+  const ok = (t) => !!t && typeof t === "object" && /^[A-Z0-9]{3,4}$/.test(String(t.icaoId || "")) && posOk(t.lat, t.lon) && tafUsable(cleanGroups({ ...t })) && Number.isFinite(issuedAt(t));
+  const saved = (file && Array.isArray(file.list) ? file.list : []).filter((s) => s && num(s.t) !== null && ok(s.d));
+  const newer = saved.filter((s) => { const dl = list.filter((t) => t.icaoId === s.d.icaoId); return dl.length > 0 && dl.every((t) => issuedAt(s.d) > issuedAt(t)); });
+  const best = new Map(saved.map((s) => [s.d.icaoId, s])), now = Date.now();
+  let changed = saved.length !== (file && Array.isArray(file.list) ? file.list.length : 0);
+  for (const t of list) if (ok(t) && !(best.has(t.icaoId) && issuedAt(best.get(t.icaoId).d) >= issuedAt(t))) { best.set(t.icaoId, { t: now, d: t }); changed = true; }
+  if (changed && !RUN_DONE) writeJson(fm, path, { list: [...best.values()].sort((a, b) => issuedAt(b.d) - issuedAt(a.d)).slice(0, TAF_NEWEST_MAX) });
+  return [...list, ...newer.map((s) => ({ ...s.d, _savedAt: num(s.t) }))];
+}
 async function loadStations(pts, key, extraIds = []) {
   // Boxes about METAR_BOX_NM of route long, by distance along the route (review of #126, Dec 2026:
   // the count had come from the number of terrain points, 27 boxes on a 400-point route), each the
@@ -2210,7 +2235,7 @@ async function loadStations(pts, key, extraIds = []) {
     ...chunks.map((c, i) => withCache(`taf-${i}`, `${key}-${c}`, ROUTE_CACHE_HOURS, () => once("taf", null, c), Array.isArray, FRESH_H.taf)),
     ...boxes.map((b, i) => (m[i] === null ? withCache(`taf-b${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("taf", b), Array.isArray, FRESH_H.taf) : [])),
   ]);
-  return { metars: m.flat().filter(Boolean), tafs: t.flat().filter(Boolean), partial: [...m, ...t].some((x) => x === null) };
+  return { metars: m.flat().filter(Boolean), tafs: newestTafs(t.flat().filter(Boolean)), partial: [...m, ...t].some((x) => x === null) };
 }
 
 
@@ -2560,18 +2585,21 @@ const headwind = (wind, crs) => (wind ? wind.spd * Math.cos((wind.dir - crs) * R
 // MultiPolygon: [lon, lat] rings, the first of each polygon its outline, the rest holes); or WKT
 // text (POLYGON / MULTIPOLYGON, "lon lat" pairs). Longitudes are unwrapped along each ring, so an
 // area across the 180° line stays one shape. Anything that can't be read returns null (the caller
-// counts it as unreadable: never skipped as if it weren't there).
+// counts it as unreadable: never skipped as if it weren't there). One point that can't be read (missing,
+// null, not a number, or outside ±90 / ±180) makes the whole area unreadable: never an outline drawn
+// without it, or with 0 in its place (ROUTE-002, Dec 2026: a null point had stopped the whole widget).
 function areaRing(pts) {
+  if (!Array.isArray(pts)) return null;
   const r = [];
   for (const p of pts) {
-    const lat = Number(p.lat), lon = Number(p.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 540) return null;
+    const lat = p ? num(p.lat) : null, lon = p ? num(p.lon) : null;
+    if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
     let x = lon;
     if (r.length) { const prev = r[r.length - 1].lon; while (x - prev > 180) x -= 360; while (x - prev < -180) x += 360; }
     r.push({ lat, lon: x });
   }
   if (r.length > 1 && r[0].lat === r[r.length - 1].lat && r[0].lon === r[r.length - 1].lon) r.pop();   // closed: drop the repeat
-  return r.length >= 3 ? r : null;
+  return new Set(r.map((p) => `${p.lat},${p.lon}`)).size >= 3 ? r : null;   // three different points at least
 }
 const lonLat = (a) => (Array.isArray(a) ? a.map((c) => (Array.isArray(c) && c.length >= 2 ? { lon: c[0], lat: c[1] } : { lon: NaN, lat: NaN })) : null);
 function areaPolygon(rings) {
@@ -2592,7 +2620,7 @@ function wktPolys(text) {
     if (ch === "(") { depth++; ring = ""; continue; }
     if (ch === ")") {
       if (depth === (multi ? 3 : 2)) {
-        const pts = ring.split(",").map((pr) => pr.trim().split(/\s+/).map(Number)).map((a) => (a.length >= 2 ? { lon: a[0], lat: a[1] } : { lon: NaN, lat: NaN }));
+        const pts = ring.split(",").map((pr) => pr.trim().split(/\s+/)).map((a) => (a.length >= 2 ? { lon: a[0], lat: a[1] } : { lon: NaN, lat: NaN }));
         rings.push(pts);
       }
       if (depth === (multi ? 2 : 1)) { const pg = areaPolygon(rings.map((r) => r)); if (!pg) return null; polys.push(pg); rings = []; }
@@ -2610,9 +2638,9 @@ function areaOf(rec) {
   else if (typeof rec.geometry === "string") polys = wktPolys(rec.geometry);
   else if (rec.geometry && typeof rec.geometry === "object") {
     const g = rec.geometry;
-    if (g.type === "Polygon") { const pg = areaPolygon((g.coordinates || []).map(lonLat)); polys = pg ? [pg] : null; }
+    if (g.type === "Polygon") { const pg = Array.isArray(g.coordinates) ? areaPolygon(g.coordinates.map(lonLat)) : null; polys = pg ? [pg] : null; }
     else if (g.type === "MultiPolygon" && Array.isArray(g.coordinates)) {
-      polys = g.coordinates.map((pc) => areaPolygon((pc || []).map(lonLat)));
+      polys = g.coordinates.map((pc) => (Array.isArray(pc) ? areaPolygon(pc.map(lonLat)) : null));
       if (!polys.length || polys.some((x) => !x)) polys = null;
     }
   }
@@ -2790,8 +2818,8 @@ function hazardsAlong(fine, gair, sigs, cwas, geo) {
     else out.push({ kind: `CWA-${kind}`, label: `CWA${kind ? ` ${kind}` : ""}`, base, top, idx, src });
     return true;
   };
-  for (const r of sigs || []) if (r && !advisory(r, "SIGMET")) unread.sig++;
-  for (const r of cwas || []) if (r && !advisory(r, "CWA")) unread.cwa++;
+  for (const r of sigs || []) if (!r || !advisory(r, "SIGMET")) unread.sig++;
+  for (const r of cwas || []) if (!r || !advisory(r, "CWA")) unread.cwa++;
   out.unread = unread; out.altBad = altBad; out.altBadWhat = altBadWhat;
   return out;
 }
@@ -2809,18 +2837,20 @@ function stationCat(st, ms) {
   const nowMs = Date.now();
   if (st.obs && Math.abs(ms - nowMs) <= 75 * 60000 && st.obs.cat !== "UNK") return { cat: st.obs.cat, src: "obs" };
   if (st.taf) {
-    const t = ms / 1000;
-    const p = t >= st.taf.validTimeFrom && t < st.taf.validTimeTo ? prevailingAt(st.taf, t) : null;
+    // The newest TAF that has started by then (st.tafs: newest first; an older one counts only until a
+    // newer one starts, newestTafs), and only while it is valid
+    const t = ms / 1000, taf = (st.tafs || [st.taf]).find((x) => t >= x.validTimeFrom);
+    const p = taf && t < taf.validTimeTo ? prevailingAt(taf, t) : null;
     if (p) {
       let tempo = null;
-      for (const g of st.taf.fcsts.filter(isTemp)) {
+      for (const g of taf.fcsts.filter(isTemp)) {
         if (!(g.timeFrom <= t && (g.timeTo || 0) > t)) continue;
         const hasSky = cloudsOf(g).length || (g.vertVis !== null && g.vertVis !== undefined);
         const given = g.visib !== null && g.visib !== undefined && g.visib !== "";
         const c = category(hasSky ? ceilingOf(g) : p.ceil, given ? parseVis(g.visib) : p.vis, hasSky ? skyKnown(g) : p.sky);
         if (c !== "UNK" && RANK[c] > RANK[p.cat] && (!tempo || RANK[c] > RANK[tempo])) tempo = c;
       }
-      return { cat: p.cat, tempo, src: "taf" };
+      return { cat: p.cat, tempo, src: "taf", savedAt: taf._savedAt };
     }
   }
   return { cat: "UNK", src: "none" };
@@ -3168,6 +3198,7 @@ function hazardLines(ctx) {
   else if (cv.lampTsBad) gaps.push("LAMP thunderstorm chance unreadable at some hours");
   if (cv.cwa && cv.cwaShort) gaps.push("CWAs: only those in effect now");
   if (cv.terrMissing) gaps.push(`terrain: ${cv.terrMissing} of ${fine.length} points unknown`);
+  if (cv.terrNoTemp) gaps.push(`no cold correction in the terrain check${cv.terrNoTemp < fine.length - (cv.terrMissing || 0) ? ` at ${Math.max(1, Math.round((cv.terrNoTemp / fine.length) * 100))}%` : ""}`);
   if (cv.terrSpacing > FINE_SPACING_NM * 1.05) gaps.push(`terrain every ${cv.terrSpacing.toFixed(1)} nm`);
   if (cv.corridorMissing) gaps.push(`terrain ±${TERRAIN_CORRIDOR_NM} nm: ${cv.corridorMissing} samples unknown`);
   if (cv.elevEst && cv.elevEst.length) gaps.push(`${cv.elevEst.join(", ")} elevation est. (terrain model)`);
@@ -3328,8 +3359,11 @@ function buildRoute(ctx) {
     const save = Math.round(b.mine.min - b.fast.min);
     const notes = [...b.fast.hz, ...(b.fast.ice ? [`model icing est. ${b.fast.ice} nm`] : []), ...(b.fast.o2.a14.min > 0 ? ["O2 required"] : b.fast.o2.a125.min > 30 ? ["crew O2 >30 min"] : b.fast.o2.a125.min > 0 ? ["O2 if >30 min"] : [])];
     // "Nothing found there" only when the advisories and the icing estimate covered it all
-    const none = b.hzComplete && !b.fast.incomplete ? " · no advisories or icing est. found there" : " · advisory/icing coverage incomplete there";
-    if (save >= 3) add(40, () => rtxt(w, `⏱ Wind only: ${ftText(b.fast.alt)} ft ${save} min faster${notes.length ? ` · ${notes.join(", ")}` : none}`, 10, "semi", b.fast.hz.length || b.fast.ice > b.mine.ice || !notes.length && none.includes("incomplete") ? R.warn : R.text));
+    // Incomplete coverage is said beside what was found too (ROUTE-005, Dec 2026: only the advisory was),
+    // and first, so it is never the part cut off; that line may take two
+    const full = b.hzComplete && !b.fast.incomplete;
+    const found = notes.length ? ` · ${full ? "" : "coverage incomplete there · "}${notes.join(", ")}` : full ? " · no advisories or icing est. found there" : " · advisory/icing coverage incomplete there";
+    if (save >= 3) add(40, () => rtxt(w, `⏱ Wind only: ${ftText(b.fast.alt)} ft ${save} min faster${found}`, 10, "semi", b.fast.hz.length || b.fast.ice > b.mine.ice || !full ? R.warn : R.text, notes.length && !full ? 2 : 1));
     else add(35, () => rtxt(w, `⏱ Wind only: no altitude ${ftText(b.lo)}–${ftText(b.hi)} saves 3 min or more`, 10, "", R.label));
   }
   // Hazards, worst first: below/near terrain (92), at your altitude (80), elsewhere (45)
@@ -3535,7 +3569,8 @@ try {
       const c = cleanGroups(t);
       if (!tafUsable(c)) continue;
       const o = byId[t.icaoId] = byId[t.icaoId] || { id: t.icaoId, lat: num(t.lat), lon: num(t.lon) };
-      if (!o.taf || (Date.parse(c.issueTime) || 0) > (Date.parse(o.taf.issueTime) || 0)) o.taf = c;
+      o.tafs = [...(o.tafs || []), c].sort((x, y) => (Date.parse(y.issueTime) || 0) - (Date.parse(x.issueTime) || 0));   // newest first
+      o.taf = o.tafs[0];
     }
     const cand = Object.values(byId).map((o) => {
       let best = Infinity, s = 0;
@@ -3690,6 +3725,8 @@ try {
   const arrMs0 = fine[fine.length - 1].ms;
   const coverage = { gair: !!gair && !gair.partial, gairUnread: gair && Array.isArray(gair.unreadable) ? gair.unreadable : [], gairEnd: gEnd, gairShort: arrMs0 > gEnd, sig: !!sigs, sigShort: arrMs0 > Date.now() + 4 * 3600000, model: !!model,
     cwaShort: arrMs0 > Date.now() + 2 * 3600000,                // CWAs last up to 2 h: only those in effect now
+    // Terrain compared without the cold correction: no temperature there (ROUTE-001: said, not guessed)
+    terrNoTemp: fine.filter((p) => p.groundMax !== null && p.oat === null).length,
     terrMissing, wind: { ...wstat }, modelGap: model ? fine.filter((p) => p.noModel).length : 0,
     modelPartial: model ? fine.filter((p) => !p.noModel && p.modelPartial).length : 0, modelEst: model ? fine.filter((p) => !p.noModel && p.modelEst).length : 0,
     iceUnknownNm: model ? Math.round((fine.filter((p) => p.iceUnknown).length * D) / (fine.length - 1)) : null,
@@ -3708,6 +3745,9 @@ try {
       st.cat = st.none ? { cat: "UNK" } : stationCat(st, f.ms);
       stations.push(st);
     }
+    // A newer saved TAF used in the strip in place of an older download: said with the saved copies
+    const kept = stations.map((st) => st.cat.savedAt).filter((v) => v !== undefined && v !== null);
+    if (kept.length) { SOURCES["taf-newest"] = "cached"; SOURCE_AGE["taf-newest"] = Date.now() - Math.min(...kept); }
   }
   const pirP = part(PIR_EARLY || loadPireps(pirCenters(sta), key, fine), "pirep");
   // Guidance at each station's passing time; NWS grids fetched now that the stations are known
