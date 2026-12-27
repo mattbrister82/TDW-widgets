@@ -418,6 +418,24 @@ function o2Line(ox, clock) {
   return { pri: 30, warn: false, text: `🫁 Cabin >12,500 ${Math.floor(band)} min (crew O2 after 30 min, 91.211)` };
 }
 
+// Which lines are shown, and where the hidden hazards are counted: on the last hazard line shown; with
+// none, or a terrain line (its "excl. obstacles" would be pushed off the end), on the bottom line. budget:
+// the rows free with or without a bottom line. When that line is there only for the count, it is one short
+// row: a line ranked below an advisory at your altitude (HZ_PRI) gives way to it. When every line shown
+// ranks above that (oxygen, fuel, limits, terrain), none does: the row comes from the slack ROUTE_ROWS
+// leaves (review of #198, Dec 2026: two rows had been set aside, and the oxygen warning was hidden)
+const HZ_PRI = 80;
+function placeLines(items, gaps, budget) {
+  let gapsShown = gaps, shown = fitRows(items, budget(gapsShown));
+  const hid = (hz) => items.filter((x) => !shown.has(x) && !!x.hz === hz).length;
+  if (!gapsShown && hid(false)) { gapsShown = true; shown = fitRows(items, budget(true)); }
+  const lastHz = [...items].reverse().find((x) => x.hz && shown.has(x)), own = !!lastHz && !lastHz.terr;
+  if (!gapsShown && hid(true) && !own) {
+    const low = items.filter((x) => shown.has(x)).reduce((a, b) => (b.pri <= a.pri ? b : a));
+    if (low.pri < HZ_PRI) shown.delete(low);
+  }
+  return { shown, gapsShown, hz: hid(true), other: hid(false), lastHz, onHz: own ? hid(true) : 0 };
+}
 // Hidden hazards counted at the start of a hazard line, after its icon: never the part cut off
 function withHidden(text, n) {
   return n ? text.replace(/^(\S+ )/, `$1(+${n} hazard${n > 1 ? "s" : ""}) `) : text;
@@ -527,7 +545,7 @@ function buildRoute(ctx) {
     : "None found: G-AIRMETs, SIGMETs, CWAs, PIREPs, model icing est. Not an all-clear.", 10, "", R.label));
   // Terrain and descent lines (rank 50+): a size larger, so they stand out from the rest (owner,
   // 13 Dec 2026, option B)
-  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? 80 : 45, (more, rows) => rtxt(w, withHidden(l.text, more), l.rank >= 50 ? 11 : 10, "semi", l.sev === "warn" ? R.warn : R.text, rows || 1), true, [...l.text].length, l.rank >= 50));
+  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? HZ_PRI : 45, (more, rows) => rtxt(w, withHidden(l.text, more), l.rank >= 50 ? 11 : 10, "semi", l.sev === "warn" ? R.warn : R.text, rows || 1), true, [...l.text].length, l.rank >= 50));
   // Source problems (saved copies, missing sources, a provider's limit) get their own line above the
   // data credit (owner, 13 Dec 2026, option B), so the row budget leaves room for it
   const iemNote = IEM_LIMIT ? `⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after ${clockText(IEM_LIMIT.until)}. ` : "";
@@ -536,19 +554,12 @@ function buildRoute(ctx) {
   const problems = `${omNote}${iemNote}${srcNote}`.trim();
   // Fit: the highest priorities first (the order lines were added breaks ties), drawn in screen order
   const budget = (gaps) => rowBudget(gaps, problems);
-  let gapsShown = !!(ctx.gaps && ctx.gaps.length);
-  let shown = fitRows(items, budget(gapsShown));
-  if (shown.size < items.length && !gapsShown && (items.some((x) => !shown.has(x) && !x.hz) || !items.some((x) => shown.has(x) && x.hz))) { gapsShown = true; shown = fitRows(items, budget(true)); }
-  const hidden = items.filter((x) => !shown.has(x)), hidHz = hidden.filter((x) => x.hz).length, hidOther = hidden.length - hidHz;
-  const lastHz = [...items].reverse().find((x) => x.hz && shown.has(x));
-  // Hidden hazards are counted on the last hazard line shown; with none, or a terrain line (its "excl.
-  // obstacles" would be pushed off the end), on the bottom line
-  const onHz = lastHz && !(lastHz.terr && gapsShown) ? hidHz : 0;
+  const { shown, gapsShown, hz: hidHz, other: hidOther, lastHz, onHz } = placeLines(items, !!(ctx.gaps && ctx.gaps.length), budget);
   // A long hazard line may take a second row while rows are free (owner, 19 Dec 2026: a long PIREP
   // line was shrunk to fit one row and still cut off, with three rows empty under it). Rows are
   // free only when every line is shown; each second row comes out of what is left of the budget.
   const vis = items.filter((x) => shown.has(x));
-  const rows = rowsFor2(vis, hidden.length ? 0 : budget(gapsShown) - vis.length);
+  const rows = rowsFor2(vis, hidHz + hidOther ? 0 : budget(gapsShown) - vis.length);
   vis.forEach((x, i) => x.draw(x === lastHz ? onHz : 0, rows[i]));
   // What wasn't checked comes straight under the lines it qualifies (review of #155; owner, 20 Dec
   // 2026: it had sat at the bottom, a blank band away from "Nothing found in the sources that

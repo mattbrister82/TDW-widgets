@@ -297,7 +297,9 @@ without an independent source.
   can cut off the end. The bottom line starts with what is hidden (hazards apart from other lines), then
   "Not checked": advisories, terrain ("corridor samples": 2 nm each side), cold correction, icing, the
   rest, model gaps last. Hidden hazards are counted at the start of the last hazard line shown, except
-  a terrain line, whose "excl. obstacles" must stay. Whether it fits is for a phone to show; a third
+  a terrain line, whose "excl. obstacles" must stay: then, or with no hazard line shown, on the bottom
+  line. If that line is there only for the count, one lower-ranked line gives way, never oxygen, fuel,
+  limits or terrain; with none to give way it uses the slack in ROUTE_ROWS (`placeLines`). Whether it fits is for a phone to show; a third
   row (option C) only if this proves too long there.
 - `15000` (feet MSL) and `FL150` (a pressure altitude) in one Parameter are refused (ROUTE-003).
 - Airport exemption: only the departure and destination, within 3 nm, and only for terrain no more

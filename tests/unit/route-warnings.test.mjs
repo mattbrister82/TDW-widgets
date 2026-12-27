@@ -2,6 +2,7 @@
 // line cut off on a phone loses the least. The text only: what a phone shows is for a phone to say.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "fs";
 import { loadCore, Color } from "./load-core.mjs";
 
 const L = loadCore(["core/airport.js", "core/atmosphere.js", "core/weather-data.js", "core/weather.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/evaluate.js", "widgets/route/draw.js"],
@@ -49,4 +50,61 @@ test("the bottom line: hidden counts first, hazards apart from other lines, then
   assert.equal(L.bottomLine(0, 1, ["a", "b"]), "⚠️ 1 other line hidden · Not checked: a · b");
   assert.equal(L.bottomLine(4, 2, ["a"]), "⚠️ 4 hazards, 2 other lines hidden · Not checked: a");
   assert.equal(L.bottomLine(1, 0, []), "⚠️ 1 hazard hidden"); assert.equal(L.bottomLine(0, 0, ["a"]), "⚠️ Not checked: a"); assert.equal(L.bottomLine(0, 0, []), "");
+});
+
+// ---------- Follow-up review of #198 (27 Dec 2026): where the hidden-hazard count goes on a crowded widget ----------
+// The real buildRoute, with a made-up flight; only the chart isn't drawn. Lines as drawn, top to bottom.
+// Short climb-only flight (no altitude comparison line), so every line kept outranks an advisory at your altitude.
+const mk = () => {
+  const out = [], stack = () => ({ addText: (t) => { const o = { text: t, centerAlignText() {} }; out.push(o); return o; }, addSpacer() {}, addStack: stack, centerAlignContent() {}, addImage: () => ({}), setPadding() {} });
+  const font = new Proxy(class {}, { get: () => () => ({}) });
+  const X = loadCore(["core/airport.js", "core/atmosphere.js", "core/weather-data.js", "core/weather.js", "core/flight-profile.js", "widgets/route/settings.js", "widgets/route/setup.js", "widgets/route/evaluate.js", "widgets/route/draw.js"],
+    ["buildRoute", ...(HAS_PLACE ? ["placeLines"] : [])], { Color, ROUTE_TOKENS: ["TDW", "SNL", "10500"], args: { widgetParameter: "TDW SNL 10500" }, config: { runsInWidget: false }, Font: font, DateFormatter: class { string() { return "8:11 PM"; } }, LinearGradient: class {}, Size: class {}, SOURCES: {}, SOURCE_AGE: {}, SOURCE_WHY: {}, IEM_LIMIT: null, OM_LIMIT: null,
+      ListWidget: function () { return Object.assign(stack(), {}); } }, { drawRoute: () => ({}), chartWidth: () => 336, sourceNote: () => NOTE, clockText: () => "8:11 PM", zone: () => "CST" });
+  return { X, out };
+};
+let NOTE = "";
+const HAS_PLACE = fs.readFileSync(new URL("../../src/widgets/route/draw.js", import.meta.url), "utf8").includes("function placeLines(");   // not in fc5a6d0
+const LONG = "⚠️ saved copy (up to 40 min old): TAF, METAR, G-AIRMETs. Didn't load: PIREPs, LAMP.";   // two rows
+const ADV = (n, alt) => Array.from({ length: n }, () => ({ kind: "ICE", label: "ICE", src: "G-AIRMET", base: alt ? 0 : 30000, top: 40000, idx: [1, 2, 3] }));
+const flight = (o = {}) => {
+  NOTE = o.note === undefined ? LONG : o.note; const { X, out } = mk();
+  const fine = Array.from({ length: 11 }, (_, i) => ({ s: i, alt: 13000, hw: 45, oat: -5, phase: "climb", ground: 9000, frzFt: 8000 }));
+  X.buildRoute({ D: 10, prof: { capped: true, top: 13000, stats: {} }, eteMin: 12, fine, frz: [], wstat: { segs: 10, slow: 5 }, model: true, fuel: { assumedFull: true, total: 9, gph: 16.4 }, cruiseFlags: {}, limits: ["LXV above 10,000 ft elevation: AFM airport limit"],
+    o2: { a125: { min: 40, first: 0 }, a14: { min: 0 }, a15: { min: 0 } }, vfr: null, best: null, hazards: ADV(4, true), coverage: { ...ALL_OK, ...o.coverage }, terrWarn: { c: -700, p: { s: 9 } }, descSteep: null, destId: "KLXV", stations: [{ id: "KLXV", s: 10 }], paSrc: "x", ...o.ctx });
+  const t = out.map((x) => x.text), has = (re) => t.find((l) => re.test(l)); return { t, has };
+};
+const KEPT = [/AFM airport limit/, /^⛽/, /Ground speed under/, /HW 45 kt/, /crew O2/];
+test("a terrain warning is the last hazard shown, others hidden, nothing \"not checked\": the count is on the bottom line, nothing above it lost", () => {
+  const { t, has } = flight();
+  assert.equal(has(/BELOW terrain/), "⛰️ 700 ft BELOW terrain near LXV (est. ±2 nm, excl. obstacles)", t.join("\n"));
+  assert.equal(has(/hidden/), "⚠️ 4 hazards hidden"); assert.ok(!has(/AIRMET ICE|ICE AIRMET/)); for (const re of KEPT) assert.ok(has(re), String(re));
+});
+test("the same with a descent line under it", () => {
+  const { t, has } = flight({ ctx: { terrWarn: null, descSteep: 1500 } });
+  assert.match(has(/Descent into/), /^⛰️ Descent into LXV/, t.join("\n")); assert.equal(has(/hidden/), "⚠️ 4 hazards hidden"); for (const re of KEPT) assert.ok(has(re), String(re));
+});
+test("every hazard line hidden, nothing \"not checked\": the count is said, nothing ranked above it lost, no \"none found\"", () => {
+  // Advisories away from your altitude (they rank below the altitude rule), and no terrain warning
+  const { t, has } = flight({ ctx: { terrWarn: null, hazards: ADV(3, false), vfr: { text: "VFR alt (91.159): check" } } });
+  assert.equal(has(/hidden/), "⚠️ 3 hazards, 1 other line hidden", t.join("\n")); assert.ok(!has(/None found|Nothing found|ICE AIRMET/)); for (const re of KEPT) assert.ok(has(re), String(re));
+});
+test("protection: every hazard line hidden, with \"not checked\" too: the counts come first, on the space already set aside", () => {
+  const { t, has } = flight({ coverage: { cwa: false }, ctx: { terrWarn: null, vfr: { text: "VFR alt (91.159): check" } } });
+  assert.equal(has(/hidden/), "⚠️ 4 hazards, 2 other lines hidden · Not checked: CWAs unavailable", t.join("\n")); assert.ok(!has(/None found|Nothing found|ICE AIRMET/));
+});
+test("protection: with room, no count and no bottom line; a hidden hazard under an ordinary hazard line is counted there", () => {
+  const a = flight({ note: "", ctx: { hazards: ADV(1, true) } }); assert.ok(!a.has(/hidden|hazards?\)/) && a.has(/ICE AIRMET/), a.t.join("\n"));
+  const b = flight({ note: "", ctx: { hazards: ADV(4, true) } }); assert.match(b.has(/hazards?\)/), /^🧊 \(\+2 hazards\) ICE AIRMET/); assert.ok(!b.has(/hidden/));
+});
+test("protection: \"None found\" only when there is no hazard at all", () => {
+  assert.match(flight({ note: "", ctx: { terrWarn: null, hazards: [] } }).has(/found/), /^None found: .*Not an all-clear/);
+});
+test("the row for the count is taken from a line ranked below an advisory at your altitude, never from one ranked above it", () => {
+  const { X } = mk(), L = (pri, hz = false, terr = false) => ({ pri, hz, terr }), place = (items, gaps, rows) => { const r = X.placeLines(items, gaps, (g) => rows - (g ? 2 : 0)); return [items.filter((x) => r.shown.has(x)).map((x) => x.pri), r.hz, r.other, r.onHz]; };
+  assert.deepEqual(place([L(95), L(90), L(60), L(92, true, true), L(45, true)], false, 4), [[95, 90, 92], 1, 1, 0]);   // the altitude rule gives way, and is counted
+  assert.deepEqual(place([L(95), L(90), L(84), L(92, true, true), L(80, true)], false, 4), [[95, 90, 84, 92], 1, 0, 0]);   // oxygen doesn't
+  assert.deepEqual(place([L(95), L(92, true, true), L(80, true), L(80, true)], false, 3), [[95, 92, 80], 1, 0, 1]);        // an ordinary hazard line carries it
+  assert.deepEqual(place([L(95), L(92, true, true), L(80, true)], true, 4), [[95, 92], 1, 0, 0]);                          // the bottom line is there already
+  assert.deepEqual(place([L(95), L(80, true)], false, 4), [[95, 80], 0, 0, 0]);
 });
