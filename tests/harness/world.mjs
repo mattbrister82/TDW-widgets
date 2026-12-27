@@ -154,7 +154,9 @@ export function makeWorld(nowMs, o = {}) {
       // opts.lowerOvc: [ids]: that station reports "ovc" 300 ft in lowercase, 10 SM, no reported category
       const lifr = (m) => lifr0((o.lowerOvc || []).includes(m.icaoId) ? { ...m, clouds: [{ cover: "ovc", base: 300 }], visib: 10, fltCat: null } : m);
       // opts.metarOld: [ids]: that station's report is 75 min old (over the hour the widgets flag)
-      const old0 = (m) => ((o.metarOld || []).includes(m.icaoId) ? { ...m, obsTime: NOW - 75 * 60, reportTime: iso(NOW - 75 * 60) } : m);
+      // opts.metarAge: { id: minutes }: that station's report is so many minutes old
+      const age0 = (m) => { const a = (o.metarAge || {})[m.icaoId]; return a === undefined ? m : { ...m, obsTime: NOW - a * 60, reportTime: iso(NOW - a * 60) }; };
+      const old0 = (m) => age0((o.metarOld || []).includes(m.icaoId) ? { ...m, obsTime: NOW - 75 * 60, reportTime: iso(NOW - 75 * 60) } : m);
       // opts.wx: { id: "-SN BR" }: that station reports this weather
       const wx0 = (m) => ((o.wx || {})[m.icaoId] ? { ...m, wxString: o.wx[m.icaoId] } : m);
       // opts.report: { id: { fields } }: those fields replace that station's report's own (e.g. no cloud

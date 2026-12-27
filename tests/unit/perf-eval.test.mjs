@@ -7,7 +7,7 @@ import { loadCore, DateFormatter, Color } from "./load-core.mjs";
 
 const W = "widgets/perf";   // Perf's section files (widgets/perf.js includes them)
 const load = (param) => loadCore(["core/airport.js", ...["settings", "afm-tables", "runway", "weather", "performance"].map((f) => `${W}/${f}.js`)],
-  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds", "perfWx", "precipIn", "barWidth"],
+  ["evaluate", "rankEnds", "takeoff", "landing", "applyRecord", "obsWarn", "obsTight", "LDG_FLAPS", "ROLL_ONLY", "runwayEnds", "perfWx", "precipIn", "barWidth", "windOn"],
   { DateFormatter, Color, args: { widgetParameter: param }, config: { runsInWidget: false } });
 
 // Calm, 20 °C, altimeter 1013.25 hPa at a sea-level field: pressure altitude ~0, AFM SL/20 °C row
@@ -292,4 +292,45 @@ test("the runway most into the wind is picked unless it is tight; then the one w
   // The sustained wind favors 31, but gusts or a variable direction leave it well behind: not picked
   assert.equal(pick([end("31", 1, 2, 40, { sus: { hw: 9, xw: 2 } }), end("04", 6, 6, 24)]), "04");
   assert.equal(pick([end("31", 0, 0, 40), end("04", 0, 0, 24)], null), "04", "calm or variable wind: more margin");
+});
+
+// ---------- Step 2 of the audit corrections (Dec 2026) ----------
+// PERF-003 (owner, D3): in ROLL mode a runway that fits both the ground roll and the 50 ft distance comes
+// before one that fits the ground roll only. SL, 20 °C, 3,600 lb, A/C on (made-up runways)
+const two = (P, tora, m = {}, more = []) => { P.applyRecord({ ...record({ len: 9000, lda: [9000, 9000], tora, toda: tora }), runways: [
+  { ids: ["18", "36"], hdg: [180, 360], elev: [0, 0], paved: true, len: 9000, lda: [9000, 9000], tora, toda: tora }, ...more] }); return P.evaluate({ ...METAR, ...m }, 0, 0, 3600); };
+test("PERF-003: ROLL mode picks the end that fits completely over one that fits the ground roll only", () => {
+  const ev = two(load("ROLL"), [2400, 9000], { wdir: 180, wspd: 8 });      // 18: headwind, 50 ft doesn't fit; 36: tailwind 8, all fits
+  const [a, b] = ev.ends;
+  assert.ok(a.to.rollPct <= 100 && a.to.obsPct > 100 && b.to.obsPct <= 100);
+  assert.deepEqual([a.rollFits, a.obsFits, b.rollFits, b.obsFits], [true, false, true, true]);
+  assert.equal(ev.best.id, "36");
+  assert.match(ev.differs.text, /18 — 50′ takeoff doesn't fit/);
+});
+test("PERF-003: with no end that fits completely, the ground-roll-only end is still picked", () => {
+  const ev = two(load("ROLL"), [2400, 2400], { wdir: 180, wspd: 8 });
+  assert.equal(ev.best.id, "18"); assert.equal(ev.anyUsable, true); assert.equal(ev.best.obsFits, false);
+});
+test("PERF-003: a complete fit never overrides the wind limits, nor pavement over grass", () => {
+  // 36 fits completely but has 11 kt of tailwind: not eligible
+  assert.equal(two(load("ROLL"), [2400, 9000], { wdir: 180, wspd: 11 }).best.id, "18");
+  // A grass runway that fits completely isn't picked while a paved one is there
+  const grass = { ids: ["17", "35"], hdg: [170, 350], elev: [0, 0], paved: false, surf: "grass", len: 9000, lda: [9000, 9000] };
+  assert.ok(["18", "36"].includes(two(load("ROLL"), [2400, 2400], {}, [grass]).best.id));
+});
+test("PERF-003 protection: outside ROLL mode nothing changes: a 50 ft distance that doesn't fit is no fit", () => {
+  const ev = two(load(""), [2400, 9000], { wdir: 180, wspd: 8 });
+  assert.equal(ev.ends[0].fits, false); assert.equal(ev.best.id, "36");
+  assert.equal(two(load(""), [2400, 2400], { wdir: 180, wspd: 8 }).anyUsable, false);
+});
+test("PERF-008 protection: called with no direction, the wind counts as full tailwind and crosswind, never headwind", () => {
+  const P = load("");
+  for (const wdir of [null, undefined, "abc", "VRB"]) {
+    const w = P.windOn({ wdir, wspd: 12, wgst: 18, rawOb: "" }, 180, 0);
+    assert.deepEqual([w.hw, w.tw, w.gxw], [0, 18, 18], String(wdir));
+  }
+});
+test("PERF-001 protection (D2 not approved): over 10 kt of tailwind, distances are still calculated and the end refused", () => {
+  const e = two(load(""), [9000, 9000], { wdir: 180, wspd: 11 }).ends[1];
+  assert.equal(e.twOk, false); assert.ok(e.w.tw > 10 && Number.isFinite(e.to.pct) && Number.isFinite(e.ldg.pct));
 });
