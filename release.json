@@ -20,23 +20,23 @@
     },
     "TDW TAF": {
       "path": "scripts/TDW TAF.js",
-      "bytes": 155369,
-      "sha256": "eecdb871ab306c4e0b7e654f0a479d4e888e7ce6a41ed3edc0226677d499a783"
+      "bytes": 155782,
+      "sha256": "e96d7b7d7098b1ddbf0751e233c2b7e1e026a81b7d8a8a1e9ac28335085f43a0"
     },
     "TDW Large": {
       "path": "scripts/TDW Large.js",
-      "bytes": 187762,
-      "sha256": "503e1564c0373e5503e91a9d5cda0b87416dc406572154cc46bfcb06fb01acd8"
+      "bytes": 188175,
+      "sha256": "57061b3948abbf7a4ef72b3af32f93e31657cadf4330fa2dc2c7bffa5eac0fd5"
     },
     "TDW Perf": {
       "path": "scripts/TDW Perf.js",
-      "bytes": 172908,
-      "sha256": "47fd2202c82b96f3bce3194dd2cfb13ab5fb9b249fe025e3a53d491ba4075f05"
+      "bytes": 173321,
+      "sha256": "7afc79f347541a91d09217ec9797eb002bfbb4d6d8ff40a9b2472bc37fe93876"
     },
     "TDW Route": {
       "path": "scripts/TDW Route.js",
-      "bytes": 266456,
-      "sha256": "a5813ba918acbd065c96f812cd326e47e2b24839ed820a4e75232d3fcd00d71a"
+      "bytes": 266869,
+      "sha256": "67673a1a2fc77d84fcd8ded46141a779799d4261c93517d920f0b35704feb937"
     },
     "TDW NOTAM": {
       "path": "scripts/TDW NOTAM.js",

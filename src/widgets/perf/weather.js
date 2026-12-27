@@ -98,7 +98,7 @@ function cachedMetar() {
 //@include {"file": "core/sky.js"}
 // { cat: "VFR" | "MVFR" | "IFR" | "LIFR" | "UNK", sky: "OVC002" / "SKC" / "sky ?", vis: "3 SM" / "6+ SM" / "vis ?" }
 function perfWx(m) {
-  const o = { clouds: cloudsOf(m), visib: m.visib, vertVis: m.vertVis, skyClear: metarClear(m) };
+  const o = { clouds: metarClouds(m), visib: m.visib, vertVis: m.vertVis, skyClear: metarClear(m) };
   o.sky = skyKnown(o); o.ceil = ceilingOf(o); o.vis = parseVis(o.visib);
   const cat = obsCategory(o, m.fltCat) || "UNK";
   // The ceiling layer (or vertical visibility), else the lowest layer, else clear or unknown

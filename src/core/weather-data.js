@@ -240,7 +240,7 @@ async function fetchObs(pre) {
 }
 // METAR -> the observation the widget shows (clouds and wind checked like forecast groups)
 function obsOf(m) {
-  const o = { clouds: cloudsOf(m), visib: m.visib, vertVis: m.vertVis,
+  const o = { clouds: metarClouds(m), visib: m.visib, vertVis: m.vertVis,
     ...groupWind(m), wx: m.wxString, source: m._source };
   o.skyClear = metarClear(m);
   o.sky = skyKnown(o);

@@ -17,13 +17,17 @@ function obsCategory(o, fltCat) {
   return cat === "UNK" || cat === "VFR" ? null : cat;
 }
 
-// METAR reported a clear sky. The feed gives no cloud layers then, with the clear code
-// in "cover" (CLR, SKC ...); the raw report is checked too, but only its current observation: the text
-// from the remarks (RMK) or the trend (TEMPO, BECMG, NOSIG) on says nothing about the sky now (WX-001,
-// Dec 2026: "RMK ... CLR BLO 120" and "BECMG NSC" had counted as a clear sky).
+// METAR reported a clear sky. With the raw report there, its current observation decides: the text from
+// the remarks (RMK) or the trend (TEMPO, BECMG, NOSIG) on says nothing about the sky now (WX-001, Dec
+// 2026: "RMK ... CLR BLO 120" and "BECMG NSC" had counted as a clear sky). The feed's own clear code, in
+// "cover" or as a cloud layer (CLR, SKC ...), counts only when the observation has one too: the feed
+// doesn't say which part of the report it comes from. Without a raw report the feed's code is all there is.
 const CLEAR_SKY = /\b(SKC|CLR|NSC|NCD|CAVOK)\b/;
 const obsPart = (raw) => String(raw || "").split(/\b(?:RMK|TEMPO|BECMG|NOSIG)\b/i)[0];
-const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCase()) || CLEAR_SKY.test(obsPart(m && m.rawOb));
+const noRaw = (m) => !String((m && m.rawOb) || "").trim();
+const metarClear = (m) => CLEAR_SKY.test((noRaw(m) ? String((m && m.cover) || "") : obsPart(m.rawOb)).toUpperCase());
+// A METAR's cloud layers, without a clear-sky layer that its raw observation doesn't bear out
+const metarClouds = (m) => cloudsOf(m).filter((c) => noRaw(m) || metarClear(m) || !(c && CLEAR_SKY.test(c.cover)));
 
 // The sky is known: cloud layers (an SKC/CLR entry counts), vertical visibility, or a
 // reported clear sky. An empty layer list alone means "not stated", never "clear".
