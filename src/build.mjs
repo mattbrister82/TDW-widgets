@@ -351,6 +351,16 @@ export function releaseJson(root = ROOT, texts = null) {
   }
   return JSON.stringify({ format: "tdw-release-1", version: manifest.version, scripts: manifest.scripts, ...(manifest.removed ? { removed: manifest.removed } : {}), files }, null, 2) + "\n";
 }
+// Every script ever released (from the 66 releases #102 to #167, checked 27 Dec 2026). Each must be in
+// manifest.json's scripts, or in its removed list for good (policy D4: devices can skip releases). A new
+// script is added here when it is first released; a name never comes out.
+export const EVER_RELEASED = ["TDW Runway", "TDW TAF", "TDW Large", "TDW Perf", "TDW Route", "TDW NOTAM", "TDW Ranch", "Airport Directory", "Update TDW Widgets"];
+export function checkHistory(manifest, ever = EVER_RELEASED) {
+  const removed = manifest.removed || [], errs = [];
+  for (const n of ever) if (!manifest.scripts.includes(n) && !removed.includes(n)) errs.push(`${n} was released before: keep it in manifest.json's scripts, or name it in "removed"`);
+  for (const n of [...manifest.scripts, ...removed]) if (!ever.includes(n)) errs.push(`${n} isn't in EVER_RELEASED (src/build.mjs): add it there`);
+  if (errs.length) throw new Error(errs.join("; "));
+}
 // "2026-12-09 #101" -> "scripts-2026-12-09-101": the tag the release workflow puts on that commit
 export const releaseTag = (version) => `scripts-${String(version).replace(" #", "-")}`;
 
@@ -371,6 +381,7 @@ if (isMain) {
     try {
       const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
       checkRegistries(manifest.scripts);
+      checkHistory(manifest);
       rel = releaseJson(ROOT, built);
     } catch (e) { console.error(`✗ release: ${e.message}`); bad++; }
   }

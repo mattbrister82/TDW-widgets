@@ -144,9 +144,10 @@ const namesOk = (l) => Array.isArray(l) && l.every((n) => typeof n === "string" 
 const sameNames = (a, b) => a.length === b.length && a.every((n) => b.includes(n));
 const within = (a, b) => a.every((n) => b.includes(n));
 const has = (v) => v !== undefined && v !== null;
-// scripts, hashes: every script of the release and its SHA-256
+// scripts, hashes: every script of the release and its SHA-256. retained: scripts it no longer has, left
+// on this device (never in scripts)
 function stateBad(st) {
-  if (!isObj(st) || (has(st.scripts) && (!namesOk(st.scripts) || !st.scripts.length)) || (has(st.added) && !namesOk(st.added))) return true;
+  if (!isObj(st) || (has(st.scripts) && (!namesOk(st.scripts) || !st.scripts.length)) || (has(st.added) && !namesOk(st.added)) || (has(st.retained) && !namesOk(st.retained))) return true;
   if (has(st.hashes) && (!isObj(st.hashes) || !has(st.scripts) || !sameNames(Object.keys(st.hashes), st.scripts) || !Object.values(st.hashes).every(hex64) || !sealOk(st))) return true;
   const t = parseTag(st.tag), release = (v) => !!t && t.version === v && /^[0-9a-f]{40}$/.test(String(st.sha)) && (!has(st.scripts) || st.scripts.includes(SELF));
   if (st.phase === "unsure") return false;
@@ -459,42 +460,53 @@ async function update1(F, lock, notes) {
   // The saved previous version, before anything is decided (its files may still be on their way)
   const saved = await readBackup(F);
   const waiting = () => { if (saved && saved.pending) throw nothing("Couldn't save the current scripts before updating (the saved previous version is still arriving from iCloud: try again in a minute)"); };
-  if (!st.hashes) waiting();
-  // The list of the release that the record says is installed: the only proof that a set is that release
-  const cur = list.find((r) => r.version === st.installed && (!has(st.sha) || st.sha === r.sha));
-  const own = !cur ? null : cur.sha === rel.sha ? manifest : await listOf(cur);
-  // A script installed before must be in the release, or named in it as removed (UPDATE-001)
-  const removed = manifest.removed || [], out = (n) => !manifest.scripts.includes(n), known = new Set([...(st.scripts || []), ...(own ? own.scripts : [])]);
-  if (!st.hashes && !own) {
-    // No sound record: the saved previous version says some, but it can be older than what is installed
-    // (review of #200). So also the release before, and every TDW script on this device is looked up in
-    // the releases since the saved one. One in none of them is your own, and doesn't count.
-    for (const n of saved && !saved.pending ? Object.keys(saved.files) : []) known.add(n);
-    const extra = () => scriptsHere(F).filter((n) => out(n) && !removed.includes(n) && !known.has(n)), unread = [];
+  // Which scripts must be in the release, or named in it as removed (UPDATE-001). The list of the release
+  // installed here says; the record alone never does, however sound it looks (S4-F05, review of #200:
+  // its checksum shows that it wasn't damaged, not that it is complete). It only adds names.
+  // - rec: the record, also of an update cut short. at: the release it is about. back: that release is
+  //   newer than this one, so it was withdrawn (its tag deleted), and this run goes back (policy D5)
+  const rec = was || {}, at = rec.phase === "done" ? rec.installed : rec.to, back = rel.n < numberOf(at), sha40 = /^[0-9a-f]{40}$/.test(String(rec.sha));
+  const tagged = list.find((r) => r.version === at), src = tagged || (VERSION_OK.test(String(at)) && sha40 ? { version: at, sha: rec.sha } : null);   // withdrawn: still there by its commit
+  const inv = !src ? null : src.sha === rel.sha ? manifest : await listOf(src);
+  if (src && !inv && !back) throw nothing(`Couldn't check that ${rel.version} is complete: the script list (release.json) of ${at}, the version recorded here, couldn't be read. Not installed; try again later`);
+  // own: that list as proof that the set here is that release: only of a finished install, from its tag
+  const own = inv && tagged && st.phase && (!has(st.sha) || st.sha === tagged.sha) ? inv : null;
+  const removed = manifest.removed || [], out = (n) => !manifest.scripts.includes(n), known = new Set(back ? [] : [...(rec.scripts || []), ...(inv ? inv.scripts : [])]);
+  let added = [];                                 // back: scripts that only the withdrawn release had
+  if (!own) {
+    waiting();
+    // Without that proof more is needed. The saved previous version says some, but it can be older than what
+    // is installed. So also the release before this one, and every other TDW script here is looked up in
+    // the earlier releases. One in none of them is your own (or, going back, the withdrawn release's).
+    const older = !saved ? 0 : numberOf(saved.version);
+    if (saved && (!back || (older && older <= rel.n))) for (const n of Object.keys(saved.files)) known.add(n);
+    const more = back ? [...(rec.scripts || []), ...(inv ? inv.scripts : []), ...(saved ? Object.keys(saved.files) : [])] : [];
+    const open = () => [...new Set([...scriptsHere(F), ...more])].filter((n) => out(n) && !removed.includes(n) && !known.has(n)), unread = [];
     for (const [i, r] of list.slice(1).entries()) {
-      if (i && (!extra().length || r.n <= (saved ? numberOf(saved.version) : 0))) break;
+      if (i && (!open().length || (!back && saved && saved.checked && r.n <= older))) break;
       const m = await listOf(r);
       if (m) m.scripts.forEach((n) => known.add(n));
-      else if (!i || extra().length) unread.push(r.version);
+      else if (!i || open().length) unread.push(r.version);
     }
-    const open = extra();
-    if (unread.length && (open.length || unread[0] === list[1].version)) {
-      throw nothing(`Couldn't check that ${rel.version} is complete: release.json for ${unread.join(", ")} couldn't be read${open.length ? `, so it isn't known whether ${open.join(", ")} belong${open.length === 1 ? "s" : ""} to a release. Your own script? Give it a name that doesn't start with "TDW"` : ""}`);
+    const l = open(), lost = !back && !src && VERSION_OK.test(String(at));        // the recorded release can't be found at all
+    if ((unread.length && (l.length || unread[0] === list[1].version)) || (lost && l.length)) {
+      throw nothing(`Couldn't check that ${rel.version} is complete: ${unread.length ? `release.json for ${unread.join(", ")} couldn't be read` : `${at}, the version recorded here, isn't on GitHub any more`}${l.length ? `, so it isn't known whether ${l.join(", ")} belong${l.length === 1 ? "s" : ""} to a release. Your own script? Give it a name that doesn't start with "TDW"` : ""}`);
     }
+    if (back) added = l;
   }
-  // (back: a newer release was withdrawn; the older one can't name the scripts that one had added)
-  const back = rel.n < numberOf(st.installed);
-  const left = [...known].filter(out), missing = back ? [] : left.filter((n) => !removed.includes(n));
+  const gone = [...known].filter(out), missing = gone.filter((n) => !removed.includes(n));
   if (missing.length) throw nothing(`${rel.version} leaves out ${missing.join(", ")}, and doesn't say that ${missing.length === 1 ? "it was" : "they were"} removed: not installed`);
+  // Still on this device, but no longer the release's (policy D3): left alone, said on every run
+  const left = [...new Set([...gone, ...removed, ...added])].filter((n) => F.fm.fileExists(F.script(n)));
   // What's installed now (a script still syncing from iCloud stops here, nothing changed)
   const inst = await installed(F, [...manifest.scripts, ...left]);
   const hashes = Object.fromEntries(manifest.scripts.map((n) => [n, manifest.files[n].sha256]));
   const differ = manifest.scripts.filter((n) => !inst[n] || !matches(inst[n].body, manifest.files[n]));
-  const res = { version: rel.version, notes, updated: [], added: [], same: manifest.scripts.filter((n) => !differ.includes(n)), mixed: false, left: left.filter((n) => inst[n]), kept: null };
+  const res = { version: rel.version, notes, updated: [], added: [], same: manifest.scripts.filter((n) => !differ.includes(n)), mixed: false, left, kept: null, lost: [], back: back ? at : null };
   // With no record to go by, undo can still offer the saved previous version (it checks out whole)
   const undoTo = st.phase ? {} : { canUndo: !!saved && saved.version !== rel.version, added: saved ? manifest.scripts.filter((n) => !saved.files[n]) : [] };
   if (!differ.length) {
-    if (st.installed !== rel.version || !st.hashes || st.updater) writeState(F, { canUndo: !!st.canUndo, added: st.added || [], from: st.from || null, ...undoTo, phase: "done", installed: rel.version, tag: rel.tag, sha: rel.sha, at: new Date().toISOString(), scripts: manifest.scripts, hashes });
+    if (st.installed !== rel.version || !st.hashes || st.updater || !sameNames(st.retained || [], left)) writeState(F, { canUndo: !!st.canUndo, added: st.added || [], from: st.from || null, ...undoTo, phase: "done", installed: rel.version, tag: rel.tag, sha: rel.sha, at: new Date().toISOString(), scripts: manifest.scripts, hashes, retained: left });
     return res;
   }
   waiting();
@@ -502,7 +514,6 @@ async function update1(F, lock, notes) {
   // (or a repair of this version that was cut short)
   const redo = !!was && was.phase === "installing" && !!was.repair && was.to === rel.version;
   res.mixed = st.installed === rel.version || redo;
-  const canUndo = res.mixed ? !!(redo ? was : st).canUndo : true;
   // Every changed script downloaded and checked before anything is replaced
   const stage = F.p(F.work, "staging");
   const bodies = {}, failed = [];
@@ -529,6 +540,11 @@ async function update1(F, lock, notes) {
   const checked = !res.mixed && !!own && !notAs(inst, Object.fromEntries(own.scripts.map((n) => [n, own.files[n].sha256]))).length;
   const keep = !!saved && (res.mixed || (!checked && saved.checked !== false));
   if (keep && !res.mixed && saved.version !== st.installed) res.kept = saved.version;   // (after an undo they are the same)
+  // Undo is offered unless the saved version is the one now installed (going back to it)
+  const canUndo = res.mixed ? !!(redo ? was : st).canUndo : !(keep && saved.version === rel.version);
+  // Copies changed on this device that are replaced without being saved are named (policy D1). The updater
+  // that an undo left newer isn't one of them.
+  if (keep && own) res.lost = notAs(inst, Object.fromEntries(own.scripts.map((n) => [n, own.files[n].sha256]))).filter((n) => inst[n] && differ.includes(n) && !(n === SELF && st.updater && hashOf(inst[n]) === st.updater.sha256));
   try {
     lock.beat();
     prevNames = keep ? Object.keys(saved.files) : saveBackup(F, inst, checked ? st.installed : `the scripts before ${rel.version}`, checked);
@@ -556,7 +572,7 @@ async function update1(F, lock, notes) {
   try { wrong = notAs(await installed(F, manifest.scripts), hashes); } catch (e) { throw partial(`The scripts were replaced, but couldn't be checked (${e.message || e}). Run Update TDW Widgets again: it finishes the update.`); }
   if (wrong.length) throw partial(`${wrong.join(", ")} changed while updating to ${rel.version}, ${MIX}. Run Update TDW Widgets again: it finishes the update.`);
   writeState(F, { phase: "done", installed: rel.version, tag: rel.tag, sha: rel.sha, from: st.installed || null, at: new Date().toISOString(),
-    canUndo, scripts: manifest.scripts, hashes, added: manifest.scripts.filter((n) => !prevNames.includes(n)) });
+    canUndo, scripts: manifest.scripts, hashes, retained: left, added: manifest.scripts.filter((n) => !prevNames.includes(n)) });
   try { F.fm.remove(stage); } catch (e) { /* next run */ }
   for (const n of differ) (inst[n] ? res.updated : res.added).push(n);
   return res;
@@ -626,8 +642,10 @@ try {
     if (r.mixed) lines.push("Some scripts didn't match this version (iCloud still syncing, or changed): replaced.");
     if (r.updated.length) lines.push(`Updated: ${r.updated.join(", ")}`);
     if (r.added.length) lines.push(`New: ${r.added.join(", ")}`);
-    if (r.left.length) lines.push(`No longer in the release: ${r.left.join(", ")} (left as it is; delete it in Scriptable if you don't use it).`);
+    if (r.left.length) lines.push(`No longer in the release: ${r.left.join(", ")} (left as it is, not updated any more; delete it in Scriptable if you don't use it).`);
+    if (r.back) lines.push(`Went back from ${r.back} to ${r.version}: ${r.back} is no longer an approved release.`);
     if (r.kept) lines.push(`The scripts that were here couldn't be confirmed as a whole release, so the saved previous version is still ${r.kept}.`);
+    if (r.lost.length) lines.push(`Changed on this device and not saved before being replaced: ${r.lost.join(", ")}.`);
     if (r.updated.length || r.added.length) {
       lines.push("Every script was checked against the release before anything was replaced.");
       lines.push(F.icloud ? "Your other devices get these through iCloud (it may take a few minutes; until then they can show a mix)." : "iCloud is off for Scriptable: run this on your other devices too.");

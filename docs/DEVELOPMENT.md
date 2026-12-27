@@ -91,11 +91,23 @@ Full form (changes to shared code, behaviour changes, releases):
 - A release that leaves out a script installed before is refused, before anything is written, unless
   it names it in `removed` (UPDATE-001). To drop a script: take it out of `scripts` in `manifest.json`
   and add it to `"removed": ["TDW ..."]` there, for good (a device can skip releases). The updater
-  leaves the old script on the device and says so. What was installed is known from the journal and
-  the list of the release it names. Without a sound journal, the saved previous version isn't enough
-  (it can be older): the release before is read too, and every TDW-named script on the device is
-  looked up in the releases since the saved one. A list that can't be read: refused, not let through.
-  Going back after a tag was deleted is allowed.
+  leaves the old script on the device and says so on every run. What is required is the list
+  (`release.json` on GitHub) of the release installed here; the journal only adds names, its checksum
+  doesn't show that it is complete (S4-F05). That list can't be read: refused. Without a journal that
+  names a release, the saved previous version isn't enough (it can be older): the release before is
+  read too, and every TDW-named script on the device is looked up in the earlier releases.
+- The build refuses a manifest.json without a script that was ever released (`EVER_RELEASED` in
+  `src/build.mjs`), unless it is in `removed`. A new script is added to that list.
+- **Owner's policies for the updater (Matt, 27 Dec 2026):**
+  - **D1:** a checked whole backup is never replaced by a mixed, damaged, hand-changed or unchecked
+    set. A copy changed on the device that isn't saved is named in the alert.
+  - **D2:** undo keeps the newer Update TDW Widgets; the alert and the journal say so.
+  - **D3:** a script removed on purpose stays on the device; every run names it (`retained` in the
+    journal), it is never deleted.
+  - **D4:** removals are named for good, checked by the build and by the updater.
+  - **D5:** going back to an older release after a newer one was withdrawn (its tag deleted) is
+    allowed and said, with the same checks and protection. An older release that lacks a script of an
+    earlier one, or that can't be checked, is refused.
 - Every changed script is downloaded into "TDW Update/staging" and checked (size and SHA-256 from
   `release.json`, again after saving) before anything is replaced. Any failure: nothing changed.
 - The installed scripts (with their icon and color lines) are saved complete to
