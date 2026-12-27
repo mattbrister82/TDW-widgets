@@ -20,7 +20,7 @@ case perf-small-kapa-decl-toda-under-tora: TDW Perf, small, Parameter "KAPA", at
     <spacer>
     "85%"  {boldSystemFont 14; #FBBF77; lines 1}
   <spacer 3>
-  "⚠️ NO RUNWAY · TW > 10 kt (AFM limit) · declared distance error · too short"  {semiboldSystemFont 10; #F87171; lines 2}
+  "⚠️ NO RUNWAY · TW > 10 kt (AFM limit) · too short · other ends: declared distance error"  {semiboldSystemFont 10; #F87171; lines 2}
   <spacer>
   "7:43 PM (17m) · 3,600 lb asm · A⁠/⁠C on · TO 50′ · × 1.25 · ice-free"  {systemFont 9; #94A3B8; lines 2}
 requests:

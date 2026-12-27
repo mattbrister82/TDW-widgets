@@ -40,7 +40,7 @@ case perf-medium-kapa-decl-toda-under-tora: TDW Perf, medium, Parameter "KAPA", 
       <spacer>
       "1,430′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
-    "⚠️ NO RUNWAY · TW > 10 kt (AFM limit) · declared distance error · too short · TW 23 · XW 6L G9"  {semiboldSystemFont 10; #F87171; lines 2}
+    "⚠️ NO RUNWAY · TW > 10 kt (AFM limit) · too short · TW 23 · XW 6L G9 · other ends: declared distance error"  {semiboldSystemFont 10; #F87171; lines 2}
   <spacer>
 requests:
   GET https://aviationweather.gov/api/data/metar?bbox=38.570,-106.212,40.570,-103.488&format=json

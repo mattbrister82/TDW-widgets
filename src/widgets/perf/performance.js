@@ -130,7 +130,7 @@ function takeoff(pa, t, weight, end, w) {
 }
 
 // ROLL mode (takeoff judged on ground roll) never hides the 50 ft distance: obsWarn = the factored
-// 50 ft distance exceeds TODA (red, named on every size); obsTight = it's at or above CAUTION_PCT
+// 50 ft distance exceeds TORA (red, named on every size); obsTight = it's at or above CAUTION_PCT
 // (never green, named on every size). Neither can be removed by choosing ROLL.
 const obsWarn = (to) => to.basis === "roll" && !(to.obsPct <= 100);
 const obsTight = (to) => to.basis === "roll" && !(to.obsPct < CAUTION_PCT);
@@ -154,12 +154,16 @@ function landing(pa, t, end, w, table) {
 // reference. With none usable, the fallback shown (red, "no runway") is the best-aligned end that
 // has valid numbers: an end with no AFM data or an invalid calculation is never ranked or shown as best.
 // Ranked by the selected landing flap setting (ldg), through fits and worst.
+// ROLL mode (PERF-003; owner, 26 Dec 2026, D3): among the usable ends, those where the 50 ft takeoff
+// distance fits too come first; an end that fits on the ground roll only is used when there is no other,
+// and is then labelled "ground roll only". (Outside ROLL mode a fit always includes the 50 ft distance.)
 // comp(e): the sustained wind on an end, { hw, xw }; null when calm or variable (no end is into the wind)
 function rankEnds(ends, outside, comp = null) {
   const anyPaved = ends.some((e) => e.paved);
   const withData = ends.filter((e) => !e.noData);  // dirt/gravel: never picked, never shown with numbers
   const pickable = AVOID_UNPAVED && anyPaved ? ends.filter((e) => e.paved) : withData;
-  const usable = outside ? [] : pickable.filter((e) => e.fits && e.xwOk && e.twOk && !e.wetRef);
+  const eligible = outside ? [] : pickable.filter((e) => e.fits && e.xwOk && e.twOk && !e.wetRef);
+  const full = eligible.filter((e) => e.obsFits !== false), usable = full.length ? full : eligible;
   const pool = usable.length ? usable : pickable.filter((e) => !e.noData && !e.invalid && Number.isFinite(e.worst));
   const score = (e) => (e.w.tw > 0 ? -e.w.tw * 3 : e.w.hw);
   const top = pool.length ? Math.max(...pool.map(score)) : 0;
@@ -204,9 +208,11 @@ function evaluate(m, elevFt, magVar, weight) {
     const invalid = !noData && (!!(e.distErr || to.invalid || ldg.invalid) || ![e.tora, e.toda, e.lda, to.roll, to.total, to.need, to.pct, to.obsPct,
       ldg.roll, ldg.total, ldg.need, ldg.pct].every(okN));
     const fits = !noData && !invalid && to.pct <= 100 && ldg.pct <= 100;
+    // The two takeoff distances, each on its own (fits uses the one or both the takeoff is judged on)
+    const rollFits = !noData && !invalid && to.rollPct <= 100, obsFits = !noData && !invalid && to.obsPct <= 100;
     // WET on pavement: the POH has no wet-pavement data, so these dry numbers are reference only
     const wetRef = WET && e.paved;
-    return { ...e, w, to, ldg, ldgAlt, toRef, xwOk, twOk, noData, invalid, wetRef, fits, worst: Math.max(to.pct, ldg.pct),
+    return { ...e, w, to, ldg, ldgAlt, toRef, xwOk, twOk, noData, invalid, wetRef, fits, rollFits, obsFits, worst: Math.max(to.pct, ldg.pct),
       obsTight: !invalid && obsTight(to),
       creditCapped: !!(to.capped || ldg.capped) };
   });
@@ -243,6 +249,8 @@ function evaluate(m, elevFt, magVar, weight) {
         differs = { text: `Most into wind: ${rwyName(w)} — tailwind over ${TW_LIMIT_KT} kt`, warn: true };
       } else if (!w.xwOk) {
         differs = { text: `Most into wind: ${rwyName(w)} — gust crosswind over ${XW_LIMIT_KT} kt`, warn: true };
+      } else if (!w.obsFits && best.obsFits) {   // ROLL mode: passed over for an end that fits completely
+        differs = { text: `Most into wind: ${rwyName(w)} — 50′ takeoff doesn't fit (${Math.ceil(w.to.obsPct - 1e-9)}%)`, warn: true };
       } else {
         // Rounded as TDW Runway shows them (headwind down, crosswind up), so the difference named here
         // matches the two numbers on that widget (HW 3 vs HW 2: "1 kt more", never "2 kt")

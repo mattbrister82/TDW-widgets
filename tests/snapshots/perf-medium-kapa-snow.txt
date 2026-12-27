@@ -8,16 +8,16 @@ case perf-medium-kapa-snow: TDW Perf, medium, Parameter "KAPA", at 2026-12-04T02
     <spacer 5>
     "METAR 7:43 PM (17m)"  {systemFont 10; #FFFFFF@0.82; lines 1}
   <spacer 8>
-  [stack]  {bg #34C759@0.14; layoutVertically() setPadding(8,10,8,10)}
+  [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · over 50′ · A/C on"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "39%"  {boldSystemFont 12; #B9F5C9; lines 1}
+      "39%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 290x8}
-      [stack]  {bg #34C759; size 70.63x8}
-      [stack]  {bg #34C759@0.55; size 18.93x8}
-      [stack]  {bg #34C759@0.25; size 22.39x8}
+      [stack]  {bg #F59E0B; size 70.63x8}
+      [stack]  {bg #F59E0B@0.55; size 18.93x8}
+      [stack]  {bg #F59E0B@0.25; size 22.39x8}
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}
@@ -28,12 +28,12 @@ case perf-medium-kapa-snow: TDW Perf, medium, Parameter "KAPA", at 2026-12-04T02
     [stack]  {centerAlignContent()}
       "🛬 Landing · flaps 100% · ice-free · advisory"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "31%"  {boldSystemFont 12; #B9F5C9; lines 1}
+      "31%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 290x8}
-      [stack]  {bg #34C759; size 32.68x8}
-      [stack]  {bg #34C759@0.55; size 38.02x8}
-      [stack]  {bg #34C759@0.25; size 17.67x8}
+      [stack]  {bg #F59E0B; size 32.68x8}
+      [stack]  {bg #F59E0B@0.55; size 38.02x8}
+      [stack]  {bg #F59E0B@0.25; size 17.67x8}
       <spacer>
     <spacer 1>
     [stack]  {size 290x0}

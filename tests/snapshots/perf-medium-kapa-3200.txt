@@ -26,7 +26,7 @@ case perf-medium-kapa-3200: TDW Perf, medium, Parameter "KAPA 3200", at 2026-12-
       "7,331′ left"  {semiboldSystemFont 10; #E2E8F0; lines 1}
     <spacer 3>
     [stack]  {centerAlignContent()}
-      "🛬 Landing · flaps 100% · ice-free · advisory"  {semiboldSystemFont 11; #FFFFFF; lines 1}
+      "🛬 LDG 3,600 lb · flaps 100% · ice-free · advisory"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
       "31%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>

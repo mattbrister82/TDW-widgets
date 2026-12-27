@@ -62,11 +62,11 @@ for (const f of SIZES) {
     assert.doesNotMatch(show(f, "KAPA").all, / nm\)|dist\?/);
   });
   test(`${f}, PERF-003: ROLL mode shows the runway that fits completely`, () => {
-    const r = show(f, "KAPA ROLL", { world: wind(170, 8), knownPatch: runway("[4200, 9000]") });
+    const r = show(f, "KAPA ROLL", { world: wind(170, 8), knownPatch: runway("[2800, 9000]") });
     assert.match(r.all, /Rwy 35/); assert.doesNotMatch(r.all, /ground roll only/);
   });
   test(`${f}, PERF-003: no complete fit: "ground roll only", the 50 ft percentage in red, never "best for wind"`, () => {
-    const r = show(f, "KAPA ROLL", { world: wind(170, 8), knownPatch: runway("[4200, 4200]") });
+    const r = show(f, "KAPA ROLL", { world: wind(170, 8), knownPatch: runway("[2800, 2800]") });
     assert.match(r.all, /Rwy 17/); assert.match(r.all, /ground roll only/i); assert.doesNotMatch(r.all, /best for wind|best usable|most margin/);
     assert.equal(r.t.find((x) => /ground roll only/i.test(x.s)).c, RED);
   });

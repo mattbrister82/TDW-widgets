@@ -31,7 +31,7 @@ case perf-large-kapa-snow: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:0
         "DA"  {systemFont 10; #94A3B8; lines 1}
         "5,120′"  {semiboldSystemFont 12; #FFFFFF; lines 1}
   <spacer 8>
-  [stack]  {bg #34C759@0.14; layoutVertically() setPadding(8,10,8,10)}
+  [stack]  {bg #F59E0B@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
       "Rwy 17L"  {heavySystemFont 17; #FFFFFF; lines 1}
       "  best for wind"  {systemFont 10; #B9F5C9; lines 1}
@@ -42,11 +42,11 @@ case perf-large-kapa-snow: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:0
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · ground roll"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "31%"  {boldSystemFont 12; #B9F5C9; lines 1}
+      "31%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 316x10}
-      [stack]  {bg #34C759; size 76.96x10}
-      [stack]  {bg #34C759@0.25; size 19.24x10}
+      [stack]  {bg #F59E0B; size 76.96x10}
+      [stack]  {bg #F59E0B@0.25; size 19.24x10}
       <spacer>
     <spacer 2>
     [stack]  {size 316x0}
@@ -57,12 +57,12 @@ case perf-large-kapa-snow: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:0
     [stack]  {centerAlignContent()}
       "🛫 Takeoff · over 50′"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
-      "39%"  {boldSystemFont 12; #B9F5C9; lines 1}
+      "39%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 316x10}
-      [stack]  {bg #34C759; size 76.96x10}
-      [stack]  {bg #34C759@0.55; size 20.62x10}
-      [stack]  {bg #34C759@0.25; size 24.4x10}
+      [stack]  {bg #F59E0B; size 76.96x10}
+      [stack]  {bg #F59E0B@0.55; size 20.62x10}
+      [stack]  {bg #F59E0B@0.25; size 24.4x10}
       <spacer>
     <spacer 2>
     [stack]  {size 316x0}
@@ -74,12 +74,12 @@ case perf-large-kapa-snow: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:0
       "🛬 Landing · 50′ · flaps 100%"  {semiboldSystemFont 11; #FFFFFF; lines 1}
       <spacer>
       "F50 34%   "  {systemFont 11; #94A3B8; lines 1}
-      "31%"  {boldSystemFont 12; #B9F5C9; lines 1}
+      "31%"  {boldSystemFont 12; #FBBF77; lines 1}
     <spacer 2>
     [stack]  {bg #FFFFFF@0.08; size 316x10}
-      [stack]  {bg #34C759; size 35.61x10}
-      [stack]  {bg #34C759@0.55; size 41.42x10}
-      [stack]  {bg #34C759@0.25; size 19.26x10}
+      [stack]  {bg #F59E0B; size 35.61x10}
+      [stack]  {bg #F59E0B@0.55; size 41.42x10}
+      [stack]  {bg #F59E0B@0.25; size 19.26x10}
       <spacer>
     <spacer 2>
     [stack]  {size 316x0}
@@ -97,9 +97,9 @@ case perf-large-kapa-snow: TDW Perf, large, Parameter "KAPA", at 2026-12-04T02:0
     "17R RP · 7,001′"  {systemFont 11; #E2E8F0; lines 1}
     <spacer>
     "HW 12 · XW 6R G9   "  {systemFont 10; #94A3B8; lines 1}
-    "56%"  {semiboldSystemFont 11; #B9F5C9; lines 1}
+    "56%"  {semiboldSystemFont 11; #FBBF77; lines 1}
     " · "  {systemFont 11; #94A3B8; lines 1}
-    "44%"  {semiboldSystemFont 11; #B9F5C9; lines 1}
+    "44%"  {semiboldSystemFont 11; #FBBF77; lines 1}
   <spacer 2>
   [stack]
     "35R RP · 10,001′"  {systemFont 11; #E2E8F0; lines 1}

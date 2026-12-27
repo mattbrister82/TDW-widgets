@@ -9,8 +9,8 @@
 // paved, slopeKnown. Declared distances (optional tora/toda arrays in a record, like lda) are used
 // when published; none of the built-in airports publishes any (FAA Chart Supplement, checked Dec
 // 2026), so, as AIM 4-3-6 says, TORA = TODA = runway length and LDA = length less a displaced
-// threshold. Ground roll is compared with TORA, the 50 ft takeoff distance with TODA, landing with
-// LDA. ASDA isn't used: the AFM has no accelerate-stop data.
+// threshold. Ground roll and the 50 ft takeoff distance are both compared with TORA (PERF-002: TODA is
+// read, checked and shown, never counted), landing with LDA. ASDA isn't used: the AFM has no accelerate-stop data.
 // Declared distances are never repaired: a TODA shorter than TORA, or any declared value that is
 // missing from its pair, zero, negative, not a finite number or out of range, makes that runway's
 // ends invalid (distErr, shown as a declared-distance error and listed in the footer). A record

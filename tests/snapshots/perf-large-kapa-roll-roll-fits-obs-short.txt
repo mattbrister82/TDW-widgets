@@ -34,7 +34,7 @@ case perf-large-kapa-roll-roll-fits-obs-short: TDW Perf, large, Parameter "KAPA 
   [stack]  {bg #EF4444@0.14; layoutVertically() setPadding(8,10,8,10)}
     [stack]  {centerAlignContent()}
       "Rwy 17"  {heavySystemFont 17; #FFFFFF; lines 1}
-      "  best for wind · tight"  {systemFont 10; #FBBF77; lines 1}
+      "  ground roll only · tight"  {systemFont 10; #F87171; lines 1}
       <spacer>
     <spacer 2>
     "TORA 2,600′ · LDA 9,000′ · HW 12 · XW 6R G9"  {systemFont 11; #E2E8F0; lines 1}

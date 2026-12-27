@@ -128,6 +128,12 @@ function precipIn(m) {
   }
   return out;
 }
+// A report over METAR_OLD_MINUTES old (3,600 s; at exactly that it isn't yet)
+const reportOld = (m) => reportAgeMin(m) > METAR_OLD_MINUTES;
+// The weather used carries a reservation, so no number is green: a saved report, another airport's, one
+// with a newer report skipped as incomplete, one over an hour old, or one with rain or snow (owner, 26
+// Dec 2026, D1: the distances are for a dry runway and don't change; it doesn't say the runway is wet)
+const wxCaution = (met) => !!(met.stale || met.newer) || met.m._source !== STATION || reportOld(met.m) || precipIn(met.m).length > 0;
 // Report age at this refresh, e.g. "12m", "1h 5m" (iOS decides when the widget refreshes)
 function ageText(m) {
   const a = Math.max(0, Math.round(reportAgeMin(m)));

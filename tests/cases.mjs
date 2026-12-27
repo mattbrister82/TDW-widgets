@@ -148,6 +148,12 @@ export const CASES = [
   // Small with a tight runway: the dry-runway note comes before the tight notes
   ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA", { suffix: "snow", world: { temp: -2, wx: { KAPA: "-SN BR" } } })),
   c("TDW Perf", "small", "KAPA", { suffix: "tight-rain", world: { wx: { KAPA: "RA" } }, knownPatch: kapaDecl("[3400, 3400]", "[3400, 3400]") }),
+  // Step 2 of the audit corrections (Dec 2026). A report 61 min old: amber and ⚠️ on every size (PERF-011)
+  ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA", { suffix: "metar-61min", world: { metarAge: { KAPA: 61 } } })),
+  // ROLL mode, 8 kt down 17 (PERF-003): 35 fits completely and 17 on the ground roll only: 35 is picked;
+  // neither fits completely: 17, "ground roll only"
+  ...["small", "medium", "large"].map((f) => c("TDW Perf", f, "KAPA ROLL", { suffix: "full-fit-first", world: { wind: { dir: 170, spd: 8, gst: 0 } }, knownPatch: kapaDecl("[2800, 9000]", "[2800, 9000]") })),
+  ...["small", "medium"].map((f) => c("TDW Perf", f, "KAPA ROLL", { suffix: "roll-only", world: { wind: { dir: 170, spd: 8, gst: 0 } }, knownPatch: kapaDecl("[2800, 2800]", "[2800, 2800]") })),
   // Forecast gusts with none reported (as TDW, 23 Dec 2026): "fcst now", never just "now"
   c("TDW Large", "large", "KAMA", { suffix: "gust-fcst-only", world: { tafQuiet: true, tafGustNow: 25, wind: { dir: 340, spd: 10, gst: 0 } } }),
   c("TDW TAF", "small", "KAMA", { suffix: "gust-fcst-only", world: { tafQuiet: true, tafGustNow: 25, wind: { dir: 340, spd: 10, gst: 0 } } }),
