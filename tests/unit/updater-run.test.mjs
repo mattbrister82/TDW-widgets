@@ -46,7 +46,7 @@ async function run(root, gh, opts = {}) {
     isFileStoredIniCloud: (p) => !!(opts.cloudOnly && opts.cloudOnly.has(p)), isFileDownloaded: (p) => !(opts.cloudOnly && opts.cloudOnly.has(p)),
     downloadFileFromiCloud: async (p) => { if (opts.cloudOnly && opts.cloudOnly.has(p)) throw new Error("offline"); },
   };
-  const alerts = [];
+  const alerts = [], asked = alerts.asked = [];
   const G = {
     FileManager: { iCloud: () => fsm, local: () => fsm },
     Request: class { constructor(u) { this.url = u; } async loadString() {
@@ -64,7 +64,11 @@ async function run(root, gh, opts = {}) {
       this.response = { statusCode: t === undefined ? 404 : 200 };
       return t === undefined ? "Not Found" : t;
     } },
+    // The question before changed copies are replaced (policy D1, the only alert with a red button) goes in
+    // alerts.asked. Answered "Replace" unless opts.confirm says otherwise: "cancel", or a function
     Alert: class { constructor() { this.actions = []; } addAction(a) { this.actions.push(a); }
+      addCancelAction(a) { this.cancel = a; } addDestructiveAction(a) { this.red = a; this.actions.push(a); }
+      async presentAlert() { asked.push({ title: this.title, message: this.message, cancel: this.cancel, go: this.red }); const c = opts.confirm; return c === undefined ? 0 : c === "cancel" ? -1 : c(); }
       async present() { alerts.push({ title: this.title, message: this.message, actions: this.actions }); return alerts.length === 1 ? (opts.tap || 0) : 0; } },
     Script: { complete() {} },
   };
@@ -1020,5 +1024,161 @@ test("D5: going back is protected like an update: closed at every file step, alw
     const died = n >= k; fs.rmSync(path.join(U(root), "lock.json"), { force: true });
     const a = await run(root, { releases: [r0, r1] }); assert.ok(isWhole(root, r1), `step ${k}: ${a[0].message}`); assert.ok(backupIs(root, r1) || backupIs(root, r2), `step ${k}`);
     fs.rmSync(root, { recursive: true }); if (!died) break;
+  }
+});
+
+// ---------- Final follow-up on #200 (27 Dec 2026): S4-F06 to S4-F08 ----------
+// "protection": right on ae87124 too. The rest fail there.
+test("S4-F06: a script only a withdrawn release had stays, and is said on every run until it is deleted by hand", async () => {
+  for (const how of ["again", "undo", "newer"]) {
+    const root = tmp(), r0 = release(100), r1 = release(101), r2 = release(102, { scripts: SKY }), r3 = release(103), base = [r0, r1];
+    await run(root, { releases: [r0] }); await run(root, { releases: base }); await run(root, { releases: [...base, r2] });
+    await run(root, { releases: base }); const sky = read(root, "TDW Sky"); assert.ok(isWhole(root, r1));
+    if (how !== "again") await run(root, { releases: [...base, r3] }); if (how === "undo") await run(root, { releases: [...base, r3] }, { tap: 1 });
+    const now = how === "newer" ? [...base, r3] : how === "undo" ? base : base;
+    for (let k = 0; k < 3; k++) {
+      const a = await run(root, { releases: now }), why = `${how}, run ${k}: ${a[0].message}`; assert.match(a[0].message, /No longer in the release: TDW Sky \(left as it is, not updated any more/, why);
+      assert.equal(read(root, "TDW Sky"), sky, why); assert.deepEqual(state(root).retained, ["TDW Sky"], why); assert.ok(!state(root).scripts.includes("TDW Sky"), why); assert.ok(!Object.keys(state(root).hashes).includes("TDW Sky"));
+    }
+    fs.rmSync(path.join(root, "TDW Sky.js")); const a = await run(root, { releases: now }); assert.doesNotMatch(a[0].message, /TDW Sky/); assert.deepEqual(state(root).retained, []);
+    fs.rmSync(root, { recursive: true });
+  }
+});
+test("S4-F06: kept by a finished interrupted update, and dropped once a release has the script again", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102, { scripts: SKY }), r3 = release(103), r4 = release(104, { scripts: SKY });
+  await run(root, { releases: [r1] }); await run(root, { releases: [r1, r2] }); await run(root, { releases: [r1] });
+  let n = 0; await run(root, { releases: [r1, r3] }, { failWrite: (p) => isScript(root)(p) && ++n > 1 }); assert.equal(state(root).phase, "installing");
+  await run(root, { down: true }); assert.equal(state(root).phase, "done"); assert.deepEqual(state(root).retained, ["TDW Sky"]);
+  const a = await run(root, { releases: [r1, r3, r4] }); assert.ok(isWhole(root, r4, SKY), a[0].message); assert.doesNotMatch(a[0].message, /No longer/); assert.deepEqual(state(root).retained, []);
+  fs.rmSync(root, { recursive: true });
+});
+test("S4-F08: going back to a release that lacks a script of several releases ago, which nothing here names any more: refused; an unreadable old list too", async () => {
+  for (const how of ["missing", "unread", "removed", "unread, removed"]) {
+    const root = tmp(), r97 = release(97, { scripts: SKY }), r98 = release(98), r99 = release(99), r100 = release(100), un = how.startsWith("unread"), rm = how.endsWith("removed");
+    const r101 = release(101, rm ? { patch: (r) => ({ ...r, removed: ["TDW Sky"] }) } : {}), r102 = release(102), old = [r97, r98, r99, r100, r101];
+    await run(root, { releases: [r102] }); if (un) delete r98.files["release.json"];
+    const s = scripts(root), a = await run(root, { releases: un && !rm ? [r98, r99, r100, r101] : old });
+    if (how === "removed") assert.ok(isWhole(root, r101), a[0].message);
+    else { assert.equal(a[0].title, "Update failed", `${how}: ${a[0].message}`); assert.match(a[0].message, un ? /Couldn't check that 2026-12-18 #101 is complete: release\.json for 2026-12-15 #98/ : /leaves out TDW Sky/, how); assert.deepEqual(scripts(root), s); }
+    fs.rmSync(root, { recursive: true });
+  }
+});
+
+// ---------- Policy D1, amended (owner, 27 Dec 2026): asked before a changed copy is replaced unsaved ----------
+const edit = (root, n, t = "// mine\n") => fs.appendFileSync(path.join(root, `${n}.js`), t);
+const all4 = (root) => ({ s: scripts(root), b: dirText(PREV(root)), j: fs.existsSync(JOURNAL(root)) ? fs.readFileSync(JOURNAL(root), "utf8") : null });
+test("D1: one or more changed scripts: asked first, by name, cancel the safe choice; cancelled or dismissed: nothing changed", async () => {
+  for (const names of [["TDW Perf"], ["TDW Perf", "TDW Runway", "Airport Directory"]]) for (const confirm of ["cancel", () => undefined, () => null, () => 1, () => { throw new Error("can't show"); }]) {
+    const { root, all } = await twoUp(); names.forEach((n) => edit(root, n)); const was = all4(root), a = await run(root, { releases: all }, { confirm });
+    assert.equal(a.asked.length, 1); const q = a.asked[0]; assert.equal(q.title, "Locally Modified Scripts"); assert.equal(q.cancel, "Cancel Update"); assert.equal(q.go, "Replace and Continue");
+    for (const n of NAMES) assert.equal(q.message.includes(n), names.includes(n), n);
+    assert.match(q.message, /have been modified on this device/); assert.match(q.message, /cannot be included in your verified previous-release backup/); assert.match(q.message, /Your verified backup will remain protected/);
+    assert.equal(a[0].title, "Update cancelled"); assert.match(a[0].message, /weren't changed/); assert.deepEqual(all4(root), was); fs.rmSync(root, { recursive: true });
+  }
+});
+test("D1: confirmed: replaced, named after, the verified backup byte for byte as it was; undo goes back to it", async () => {
+  const { root, r0, r2, all } = await twoUp(); edit(root, "TDW Perf"); edit(root, "TDW Runway"); const was = dirText(PREV(root)), a = await run(root, { releases: all });
+  assert.equal(a.asked.length, 1); assert.ok(isWhole(root, r2)); assert.deepEqual(dirText(PREV(root)), was); assert.match(a[0].message, /not saved before being replaced: TDW Runway, TDW Perf\./);
+  const u = await run(root, { releases: all }, { tap: 1 }); assert.equal(u.asked.length, 0); assert.ok(isWhole(root, r0, NAMES.slice(0, 3))); fs.rmSync(root, { recursive: true });
+});
+test("D1: never asked without need: a normal update, a copy that is in the backup, a changed copy that is saved, up to date, after an undo, going back, older records", async () => {
+  let x = await twoUp(); let a = await run(x.root, { releases: x.all }); assert.equal(a.asked.length, 0); a = await run(x.root, { releases: x.all }); assert.equal(a.asked.length, 0);
+  a = await run(x.root, { releases: x.all }, { tap: 1 }); assert.equal(a.asked.length, 0); a = await run(x.root, { releases: x.all }); assert.equal(a.asked.length, 0); assert.ok(isWhole(x.root, x.r2));
+  a = await run(x.root, { releases: [x.r0, x.r1] }); assert.equal(a.asked.length, 0, "going back"); fs.rmSync(x.root, { recursive: true });
+  x = await twoUp(); fs.writeFileSync(path.join(x.root, "TDW Perf.js"), x.r0.files["scripts/TDW Perf.js"]); a = await run(x.root, { releases: x.all }); assert.equal(a.asked.length, 0, "in the backup"); fs.rmSync(x.root, { recursive: true });
+  x = await twoUp(); legacy(x.root); a = await run(x.root, { releases: x.all }); assert.equal(a.asked.length, 0, "older record"); fs.rmSync(x.root, { recursive: true });
+  const root = tmp(), r1 = release(101), r2 = release(102); await run(root, { releases: [r1] }); edit(root, "TDW Perf"); a = await run(root, { releases: [r1, r2] }); assert.equal(a.asked.length, 0, "no backup yet: saved");
+  assert.match(dirText(PREV(root))["TDW Perf.js"], /mine/); fs.rmSync(root, { recursive: true });
+  x = await twoUp(); fs.writeFileSync(path.join(x.root, "TDW Perf.js"), META("red") + read(x.root, "TDW Perf")); a = await run(x.root, { releases: x.all }); assert.equal(a.asked.length, 0, "only its icon"); fs.rmSync(x.root, { recursive: true });
+});
+test("D1: a repair of the same version asks too, and a file of yours with a new script's name is asked about when it can't be saved", async () => {
+  let x = await twoUp(); edit(x.root, "TDW Perf"); let was = all4(x.root), a = await run(x.root, { releases: [x.r0, x.r1] }, { confirm: "cancel" }); assert.equal(a.asked.length, 1); assert.deepEqual(all4(x.root), was); fs.rmSync(x.root, { recursive: true });
+  const own = "// my own sky\n", r2 = release(102, { scripts: SKY });
+  x = await twoUp(); fs.writeFileSync(path.join(x.root, "TDW Sky.js"), own); edit(x.root, "TDW Perf"); was = all4(x.root); a = await run(x.root, { releases: [x.r0, x.r1, r2] }, { confirm: "cancel" });
+  assert.match(a.asked[0].message, /TDW Perf\nTDW Sky|TDW Sky\nTDW Perf/); assert.deepEqual(all4(x.root), was); fs.rmSync(x.root, { recursive: true });
+  // Beside a whole release it is saved with that release: no question. Undo brings it back, not as part of
+  // that release: a later release without it isn't refused, and it is left alone
+  x = await twoUp(); fs.writeFileSync(path.join(x.root, "TDW Sky.js"), own); a = await run(x.root, { releases: [x.r0, x.r1, r2] }); assert.equal(a.asked.length, 0); assert.deepEqual(info(x.root).extra, ["TDW Sky"]); assert.equal(info(x.root).checked, true);
+  await run(x.root, { releases: [x.r0, x.r1, r2] }, { tap: 1 }); assert.equal(read(x.root, "TDW Sky"), own); assert.ok(!state(x.root).scripts.includes("TDW Sky"));
+  const r3 = release(103); a = await run(x.root, { releases: [x.r0, x.r1, r3] }); assert.ok(isWhole(x.root, r3), a[0].message); assert.equal(read(x.root, "TDW Sky"), own); fs.rmSync(x.root, { recursive: true });
+});
+test("D1: damaged or missing record: published copies are recognised from the releases' lists; others are said to be unconfirmed, never unmodified", async () => {
+  for (const text of ["{ not", null]) for (const changed of [false, true]) {
+    const { root, all } = await twoUp(); if (text === null) fs.rmSync(JOURNAL(root)); else fs.writeFileSync(JOURNAL(root), text); if (changed) edit(root, "TDW Perf");
+    const was = all4(root), a = await run(root, { releases: all }, { confirm: "cancel" });
+    if (!changed) assert.equal(a.asked.length, 0, a[0].message);
+    else { assert.equal(a.asked[0].title, "Scripts Not Confirmed"); assert.match(a.asked[0].message, /couldn't be confirmed as published copies.*may have been modified/s); assert.match(a.asked[0].message, /TDW Perf/); assert.doesNotMatch(a.asked[0].message, /TDW Runway/); assert.deepEqual(all4(root), was); }
+    fs.rmSync(root, { recursive: true });
+  }
+});
+test("D1: the installed release's list can't be read: refused as before, without a question; a list missing with the record damaged: unconfirmed", async () => {
+  let x = await twoUp(); edit(x.root, "TDW Perf"); delete x.r1.files["release.json"]; let was = all4(x.root), a = await run(x.root, { releases: x.all });
+  assert.equal(a.asked.length, 0); assert.match(a[0].message, /Couldn't check/); assert.deepEqual(all4(x.root), was); fs.rmSync(x.root, { recursive: true });
+  // #101's list unreadable, but not the release just before; the record damaged: nothing says what #101's scripts are
+  x = await twoUp(); fs.writeFileSync(JOURNAL(x.root), "{"); delete x.r1.files["release.json"]; was = all4(x.root); a = await run(x.root, { releases: [...x.all, release(103)] }, { confirm: "cancel" });
+  assert.equal(a.asked[0].title, "Scripts Not Confirmed"); for (const n of NAMES) assert.ok(a.asked[0].message.includes(n)); assert.deepEqual(all4(x.root), was); fs.rmSync(x.root, { recursive: true });
+});
+test("D1: a file that changes while the question is open, or while downloading: nothing replaced, nothing saved over", async () => {
+  for (const how of ["the asked one", "another one", "a new file", "deleted"]) {
+    const { root, all } = await twoUp(); edit(root, "TDW Perf"); let was;
+    const rel = how === "a new file" ? [...all, release(103, { scripts: SKY })] : all;
+    const a = await run(root, { releases: rel }, { confirm: () => { if (how === "deleted") fs.rmSync(path.join(root, "TDW Runway.js")); else if (how === "a new file") fs.writeFileSync(path.join(root, "TDW Sky.js"), "// new\n"); else edit(root, how === "another one" ? "TDW Runway" : "TDW Perf", "// later\n"); was = all4(root); return 0; } });
+    assert.equal(a[0].title, "Update failed", how); assert.match(a[0].message, /changed (in the meantime|while)/); assert.deepEqual(all4(root), was, how); fs.rmSync(root, { recursive: true });
+  }
+  const { root, all } = await twoUp(); let on = false, was = null;                      // no question; edited during the downloads
+  const a = await run(root, { releases: all }, { afterWrite: (p) => { if (/staging/.test(p) && !on) { on = true; edit(root, "TDW Perf"); was = all4(root); } } }); assert.match(a[0].message, /TDW Perf changed/); assert.deepEqual(all4(root), was); fs.rmSync(root, { recursive: true });
+});
+test("D1: another device takes over while the question is open: this run stops, nothing changed", async () => {
+  const { root, all } = await twoUp(); edit(root, "TDW Perf"); const was = all4(root);
+  const a = await run(root, { releases: all }, { confirm: () => { fs.writeFileSync(lockFile(root), JSON.stringify({ started: new Date().toISOString(), beat: new Date().toISOString(), id: "ipad" })); return 0; } });
+  assert.match(a[0].message, /Another device took over/); assert.deepEqual(all4(root), was); fs.rmSync(root, { recursive: true });
+});
+test("D1: confirmed, then cut short: the next run finishes without asking again; an edit made in between is asked about first", async () => {
+  for (const [stage, later] of [[true, false], [true, true], [false, false], [false, true]]) {
+    const { root, r0, r2, all } = await twoUp(); edit(root, "TDW Perf"); const was = dirText(PREV(root)); let n = 0;
+    await run(root, { releases: all }, { failWrite: (p) => isScript(root)(p) && ++n > 1 }); assert.equal(state(root).phase, "installing"); if (!stage) fs.rmSync(path.join(U(root), "staging"), { recursive: true });
+    if (later) edit(root, "Airport Directory", "// later\n"); const s = all4(root), why = `copies ${stage}, edited ${later}`;
+    if (later) { const a = await run(root, { down: true }, { confirm: "cancel" }); assert.equal(a.asked.length, 1, why); assert.match(a.asked[0].message, /Airport Directory/); assert.doesNotMatch(a.asked[0].message, /TDW Perf/); assert.equal(a[0].title, "Update cancelled"); assert.deepEqual(all4(root), s, why); }
+    const a = await run(root, { down: true }); assert.equal(a.asked.length, later ? 1 : 0, why); assert.ok(isWhole(root, stage ? r2 : r0), `${why}: ${a[0].message}`); assert.deepEqual(dirText(PREV(root)), was, why);
+    await run(root, { releases: all }); assert.ok(isWhole(root, r2));
+    const at = (d) => ({ ...d, "info.json": { ...JSON.parse(d["info.json"]), saved: "" } }); assert.deepEqual(at(dirText(PREV(root))), at(was), why); fs.rmSync(root, { recursive: true });   // (the same set can be saved again, with a new time)
+  }
+});
+test("S4-F06, D3: a kept script is never saved, put back or changed: edited after the update, undo leaves the edit", async () => {
+  const root = tmp(), r1 = release(101), r2 = release(102, { scripts: SKY }), r3 = release(103); await run(root, { releases: [r1] }); await run(root, { releases: [r1, r2] }); await run(root, { releases: [r1] });
+  await run(root, { releases: [r1, r3] }); assert.ok(!info(root).files["TDW Sky"]); edit(root, "TDW Sky"); const sky = read(root, "TDW Sky");
+  const a = await run(root, { releases: [r1, r3] }, { tap: 1 }); assert.equal(a.asked.length, 0); assert.equal(a[1].title, "Last update undone"); assert.equal(read(root, "TDW Sky"), sky); assert.deepEqual(state(root).retained, ["TDW Sky"]);
+  const b = await run(root, { releases: [r1, r3] }); assert.ok(isWhole(root, r3), b[0].message); assert.match(b[0].message, /No longer in the release: TDW Sky/); fs.rmSync(root, { recursive: true });
+});
+test("D1: an interrupted undo is finished without asking; a copy changed in between is asked about first", async () => {
+  for (const later of [false, true]) {
+    const { root, r1, all } = await twoUp(); await run(root, { releases: all }); let n = 0, on = false;
+    await run(root, { releases: all }, { get tap() { on = true; return 1; }, failWrite: (p) => on && isScript(root)(p) && ++n > 1 }); assert.equal(state(root).phase, "undoing");
+    if (later) { edit(root, "Airport Directory"); const was = all4(root), c = await run(root, { down: true }, { confirm: "cancel" }); assert.match(c.asked[0].message, /Airport Directory/); assert.equal(c.asked[0].message.split("\n\n")[1], "Airport Directory"); assert.match(c[0].message, /undo is still unfinished/); assert.deepEqual(all4(root), was); }
+    const a = await run(root, { down: true }); assert.equal(a.asked.length, later ? 1 : 0); assert.ok(isWhole(root, r1, NAMES.slice(0, 3)), a[0].message); fs.rmSync(root, { recursive: true });
+  }
+});
+test("D1: a normal run, start to finish, over several releases: never a question", async () => {
+  const root = tmp(), rs = [97, 98, 99, 100, 101].map((n) => release(n)); let q = 0;
+  for (let i = 1; i <= 5; i++) q += (await run(root, { releases: rs.slice(0, i) })).asked.length; q += (await run(root, { releases: rs }, { tap: 1 })).asked.length; q += (await run(root, { releases: rs })).asked.length;
+  assert.equal(q, 0); assert.ok(isWhole(root, rs[4])); fs.rmSync(root, { recursive: true });
+});
+test("D1: a skipped release and a damaged record: the installed copies are looked up in older lists, down to the saved version", async () => {
+  const { root, r0, r1 } = await twoUp(), r2 = release(102), r3 = release(103); fs.writeFileSync(JOURNAL(root), "{");
+  let a = await run(root, { releases: [r0, r1, r2, r3] }); assert.equal(a.asked.length, 0, a[0].message); assert.ok(isWhole(root, r3)); fs.rmSync(root, { recursive: true });
+});
+test("D1: a script cut off while it was written isn't taken for a change of yours", async () => {
+  const { root, r2, all } = await twoUp(); let n = 0;
+  await run(root, { releases: all }, { failWrite: (p) => { if (!isScript(root)(p) || ++n < 2) return false; if (n === 2) fs.writeFileSync(p, r2.files[`scripts/${path.basename(p)}`].slice(0, 200)); return true; } });
+  const a = await run(root, { releases: all }); assert.equal(a.asked.length, 0); assert.ok(isWhole(root, r2)); fs.rmSync(root, { recursive: true });
+});
+test("D1: undo asks before it replaces a script changed since the update; cancelled: nothing changed", async () => {
+  // Changed while the first alert is open: the update has just checked everything
+  for (const go of [false, true]) {
+    const { root, r1, all } = await twoUp(); await run(root, { releases: all }); let was;
+    const a = await run(root, { releases: all }, { get tap() { edit(root, "TDW Perf"); was = all4(root); return 1; }, confirm: go ? undefined : "cancel" });
+    assert.equal(a.asked.length, 1); assert.equal(a.asked[0].cancel, "Cancel Undo"); assert.match(a.asked[0].message, /TDW Perf/);
+    if (go) { assert.equal(a[1].title, "Last update undone"); assert.ok(isWhole(root, r1, NAMES.slice(0, 3))); } else { assert.equal(a[1].title, "Undo cancelled"); assert.deepEqual(all4(root), was); }
+    fs.rmSync(root, { recursive: true });
   }
 });
