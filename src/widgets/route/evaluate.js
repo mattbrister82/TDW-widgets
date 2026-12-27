@@ -287,10 +287,11 @@ function stationCat(st, ms) {
   const nowMs = Date.now();
   if (st.obs && Math.abs(ms - nowMs) <= 75 * 60000 && st.obs.cat !== "UNK") return { cat: st.obs.cat, src: "obs" };
   if (st.taf) {
-    // The newest TAF that has started by then (st.tafs: newest first; an older one counts only until a
-    // newer one starts, newestTafs), and only while it is valid
-    const t = ms / 1000, taf = (st.tafs || [st.taf]).find((x) => t >= x.validTimeFrom);
-    const p = taf && t < taf.validTimeTo ? prevailingAt(taf, t) : null;
+    // The newest TAF in effect then (st.tafs: newest first). An older one counts only until a newer one
+    // starts, or when it starts after that one ends (the next period): never one a newer one had replaced
+    const t = ms / 1000, tafs = st.tafs || [st.taf];
+    const taf = tafs.find((x, k) => t >= x.validTimeFrom && t < x.validTimeTo && !tafs.slice(0, k).some((n) => t >= n.validTimeFrom && x.validTimeFrom < n.validTimeTo));
+    const p = taf ? prevailingAt(taf, t) : null;
     if (p) {
       let tempo = null;
       for (const g of taf.fcsts.filter(isTemp)) {

@@ -204,7 +204,7 @@ function drawRoute(ctx) {
     const x1 = k === stations.length - 1 ? SX1 : (X(st.s) + X(stations[k + 1].s)) / 2;
     dc.setFillColor(new Color(CATCOL[st.cat.cat] || CATCOL.UNK)); dc.fillRect(new Rect(x0 + 1, STRIP_Y, x1 - x0 - 2, STRIP_H));
     if (st.cat.tempo) { dc.setFillColor(new Color(CATCOL[st.cat.tempo])); dc.fillRect(new Rect(x0 + 1, STRIP_Y + STRIP_H * 0.62, x1 - x0 - 2, STRIP_H * 0.38)); }
-    const txt = st.cat.cat === "UNK" ? (st.none ? "no wx" : st.m && !st.taf ? "no TAF" : "N/A") : `${st.cat.cat}${st.via ? ` ${disp(st.via)}` : ""}`;
+    const txt = st.cat.cat === "UNK" ? (st.none ? "no wx" : st.m && !st.taf && !st.tafBad ? "no TAF" : "N/A") : `${st.cat.cat}${st.via ? ` ${disp(st.via)}` : ""}`;
     if (x1 - x0 > 52) label(dc, txt, (x0 + x1) / 2, STRIP_Y + 5, txt.length > 7 ? 12 : 14, R.white, "center", x1 - x0);
   }
   // IFR AIRMET: purple line under the strip

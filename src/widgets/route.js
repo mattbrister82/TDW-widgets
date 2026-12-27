@@ -153,7 +153,9 @@ try {
       const c = cleanGroups(t);
       if (!tafUsable(c)) continue;
       const o = byId[t.icaoId] = byId[t.icaoId] || { id: t.icaoId, lat: num(t.lat), lon: num(t.lon) };
-      o.tafs = [...(o.tafs || []), c].sort((x, y) => (Date.parse(y.issueTime) || 0) - (Date.parse(x.issueTime) || 0));   // newest first
+      // An issue time that can't be read, or is in the future, can't say which TAF is newest: not used (N/A)
+      if (!Number.isFinite(issuedAt(c))) { o.tafBad = true; continue; }
+      o.tafs = [...(o.tafs || []), c].sort((x, y) => issuedAt(y) - issuedAt(x));   // newest first
       o.taf = o.tafs[0];
     }
     const cand = Object.values(byId).map((o) => {

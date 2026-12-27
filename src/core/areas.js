@@ -20,19 +20,24 @@ function areaRing(pts) {
   if (r.length > 1 && r[0].lat === r[r.length - 1].lat && r[0].lon === r[r.length - 1].lon) r.pop();   // closed: drop the repeat
   return new Set(r.map((p) => `${p.lat},${p.lon}`)).size >= 3 ? r : null;   // three different points at least
 }
-const lonLat = (a) => (Array.isArray(a) ? a.map((c) => (Array.isArray(c) && c.length >= 2 ? { lon: c[0], lat: c[1] } : { lon: NaN, lat: NaN })) : null);
+const lonLat = (a) => (Array.isArray(a) ? a.map((c) => (Array.isArray(c) && (c.length === 2 || c.length === 3) ? { lon: c[0], lat: c[1] } : { lon: NaN, lat: NaN })) : null);
 function areaPolygon(rings) {
   if (!Array.isArray(rings) || !rings.length) return null;
   const rs = rings.map(areaRing);
   if (!rs[0] || rs.some((r) => !r)) return null;
   return { outer: rs[0], holes: rs.slice(1) };
 }
-// WKT: POLYGON ((x y, ...), (hole)) or MULTIPOLYGON (((...)), ((...)))
+// WKT: POLYGON ((x y, ...), (hole)) or MULTIPOLYGON (((...)), ((...))). The whole text must have that
+// form, 2 numbers a point (3 with a height): a stray bracket, a missing comma or extra text had dropped
+// corners without a word (review of #197, Dec 2026)
+const WKT_RING = "\\( *[^ ,()]+ [^ ,()]+( [-+.0-9]+)? *(, *[^ ,()]+ [^ ,()]+( [-+.0-9]+)? *)*\\)";
+const WKT_POLY = `\\( *${WKT_RING} *(, *${WKT_RING} *)*\\)`;
 function wktPolys(text) {
-  const t = String(text).trim().toUpperCase();
+  const t = String(text).trim().replace(/\s+/g, " ").toUpperCase();
   const multi = /^MULTIPOLYGON/.test(t);
   if (!multi && !/^POLYGON/.test(t)) return null;
   const body = t.replace(/^[A-Z ]+/, "");
+  if (!new RegExp(multi ? `^\\( *${WKT_POLY} *(, *${WKT_POLY} *)*\\)$` : `^${WKT_POLY}$`).test(body)) return null;
   const polys = [];
   let depth = 0, ring = "", rings = [];
   for (const ch of body) {

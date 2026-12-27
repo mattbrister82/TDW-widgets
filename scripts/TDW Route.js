@@ -2172,24 +2172,51 @@ function altimFor(metars, ap) {
   const m = own || ok.map((x) => ({ x, d: distNm({ lat: num(x.lat), lon: num(x.lon) }, ap) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d).map((o) => o.x)[0];
   return m ? { id: m.icaoId, hpa: num(m.altim) } : null;
 }
-// The newest TAF seen for each station, kept in one file for every route (owner, 26 Dec 2026: the same
-// protection as TDW TAF and Large, TAF-003): when the download has an older issue for a station than
-// one saved before that is still valid (a lagging server), the saved one is added to the list, marked
-// with when it was saved (_savedAt). Only for a station the download has a TAF for, and only an issue
-// time that can be compared (issuedAt). The download stays in the list: it is used until a newer one
-// still to start does (stationCat).
+// The newest TAF seen for each station, and the one in effect until it starts, kept in one file for every
+// route (owner, 26 Dec 2026: the same protection as TDW TAF and Large, TAF-003). When a download has an
+// older issue than a saved one that is still valid (a lagging server), the saved one is added to the list,
+// marked with when it was saved (_savedAt). Only for a station the download has a record for.
+// - Only a TAF that can be used, with an issue time that can be compared (issuedAt), counts: a damaged one
+//   never beats a saved one (review of #197). A later cancellation (CNL) does end the older ones.
+// - A saved TAF is dropped once a newer issue covers all that is left of it: normally the one in effect and
+//   the next one stay. Which of them counts at a time is stationCat's to say.
+// got: [{ t: when it was downloaded (ms), d: TAF }]
 const TAF_NEWEST_MAX = 200;
-function newestTafs(list) {
-  if (!list.length) return list;
-  const fm = FileManager.local(), path = cachePath("taf-newest"), file = readJson(fm, path);
-  const ok = (t) => !!t && typeof t === "object" && /^[A-Z0-9]{3,4}$/.test(String(t.icaoId || "")) && posOk(t.lat, t.lon) && tafUsable(cleanGroups({ ...t })) && Number.isFinite(issuedAt(t));
-  const saved = (file && Array.isArray(file.list) ? file.list : []).filter((s) => s && num(s.t) !== null && ok(s.d));
-  const newer = saved.filter((s) => { const dl = list.filter((t) => t.icaoId === s.d.icaoId); return dl.length > 0 && dl.every((t) => issuedAt(s.d) > issuedAt(t)); });
-  const best = new Map(saved.map((s) => [s.d.icaoId, s])), now = Date.now();
-  let changed = saved.length !== (file && Array.isArray(file.list) ? file.list.length : 0);
-  for (const t of list) if (ok(t) && !(best.has(t.icaoId) && issuedAt(best.get(t.icaoId).d) >= issuedAt(t))) { best.set(t.icaoId, { t: now, d: t }); changed = true; }
-  if (changed && !RUN_DONE) writeJson(fm, path, { list: [...best.values()].sort((a, b) => issuedAt(b.d) - issuedAt(a.d)).slice(0, TAF_NEWEST_MAX) });
-  return [...list, ...newer.map((s) => ({ ...s.d, _savedAt: num(s.t) }))];
+function newestTafs(got) {
+  if (!got.length) return [];
+  const fm = FileManager.local(), path = cachePath("taf-newest"), now = Date.now(), nowS = now / 1000;
+  const entry = (s, dl) => {
+    try {
+      const d = s.d, c = cleanGroups({ ...d }), iss = issuedAt(c), use = tafUsable(c), cnl = !use && /\bCNL\b/.test(String(c.rawTAF || ""));
+      if (!/^[A-Z0-9]{3,4}$/.test(String(d.icaoId || "")) || !posOk(d.lat, d.lon) || !Number.isFinite(iss) || !(use || cnl)) return null;
+      // A saved time that can't be right (after now, or before the issue): counted from the issue, never as newer
+      const t = num(s.t), okT = t !== null && t <= now && t >= iss - 3600000;
+      return { id: d.icaoId, d, dl, cnl, iss, from: c.validTimeFrom, to: c.validTimeTo, t: okT ? t : Math.min(iss, now) };
+    } catch (e) { return null; }                                  // a damaged record in the file
+  };
+  const covers = (n, s) => n.cnl || (n.from <= Math.max(nowS, s.from) && s.to <= n.to);
+  const read = () => { try { return fm.fileExists(path) ? fm.readString(path) : null; } catch (e) { return null; } };
+  const dls = got.map((g) => entry(g, true)).filter(Boolean), here = new Set(got.map((g) => g.d.icaoId));
+  let kept = [];
+  // Read again just before saving: if another run saved meanwhile, merged with that instead
+  for (let i = 0; i < 3; i++) {
+    const text = read(); let file = null;
+    try { file = JSON.parse(text); } catch (e) { /* damaged: replaced below */ }
+    const all = [...dls, ...(file && Array.isArray(file.list) ? file.list : []).map((s) => entry(s, false)).filter(Boolean)];
+    // The same issue twice: the copy downloaded last
+    kept = all.filter((s, k) => !s.cnl && !all.some((n, m) => m !== k && n.id === s.id && covers(n, s) && (n.iss > s.iss || (n.iss === s.iss && (n.cnl || n.t > s.t || (n.t === s.t && m < k))))));
+    const by = new Map(), out = [];
+    for (const s of [...kept].sort((a, b) => here.has(b.id) - here.has(a.id) || b.iss - a.iss)) by.set(s.id, [...(by.get(s.id) || []), s]);
+    for (const l of by.values()) if (out.length + l.length <= TAF_NEWEST_MAX) out.push(...l.map((s) => ({ t: s.t, d: s.d })));   // a station whole, or not at all
+    const next = JSON.stringify({ list: out });
+    if (RUN_DONE || next === text) break;
+    if (read() !== text) continue;
+    writeJson(fm, path, { list: out });
+    break;
+  }
+  const gone = (id, iss) => dls.some((n) => n.cnl && n.id === id && n.iss >= iss);
+  return [...got.map((g) => g.d).filter((d) => !gone(d.icaoId, issuedAt(d))),
+    ...kept.filter((s) => !s.dl && here.has(s.id) && !dls.some((n) => n.id === s.id && n.iss === s.iss && covers(n, s))).map((s) => ({ ...s.d, _savedAt: s.t }))];
 }
 async function loadStations(pts, key, extraIds = []) {
   // Boxes about METAR_BOX_NM of route long, by distance along the route (review of #126, Dec 2026:
@@ -2235,7 +2262,10 @@ async function loadStations(pts, key, extraIds = []) {
     ...chunks.map((c, i) => withCache(`taf-${i}`, `${key}-${c}`, ROUTE_CACHE_HOURS, () => once("taf", null, c), Array.isArray, FRESH_H.taf)),
     ...boxes.map((b, i) => (m[i] === null ? withCache(`taf-b${i}`, `${key}-${b}`, ROUTE_CACHE_HOURS, () => once("taf", b), Array.isArray, FRESH_H.taf) : [])),
   ]);
-  return { metars: m.flat().filter(Boolean), tafs: newestTafs(t.flat().filter(Boolean)), partial: [...m, ...t].some((x) => x === null) };
+  // Each TAF with when it was downloaded: a saved answer used again keeps its own time
+  const names = [...chunks.map((c, i) => `taf-${i}`), ...boxes.map((b, i) => `taf-b${i}`)], now = Date.now();
+  const got = t.flatMap((l, i) => (l || []).filter(Boolean).map((d) => ({ t: SOURCES[names[i]] === "live" ? now : now - (num(SOURCE_AGE[names[i]]) || 0), d })));
+  return { metars: m.flat().filter(Boolean), tafs: newestTafs(got), partial: [...m, ...t].some((x) => x === null) };
 }
 
 
@@ -2601,19 +2631,24 @@ function areaRing(pts) {
   if (r.length > 1 && r[0].lat === r[r.length - 1].lat && r[0].lon === r[r.length - 1].lon) r.pop();   // closed: drop the repeat
   return new Set(r.map((p) => `${p.lat},${p.lon}`)).size >= 3 ? r : null;   // three different points at least
 }
-const lonLat = (a) => (Array.isArray(a) ? a.map((c) => (Array.isArray(c) && c.length >= 2 ? { lon: c[0], lat: c[1] } : { lon: NaN, lat: NaN })) : null);
+const lonLat = (a) => (Array.isArray(a) ? a.map((c) => (Array.isArray(c) && (c.length === 2 || c.length === 3) ? { lon: c[0], lat: c[1] } : { lon: NaN, lat: NaN })) : null);
 function areaPolygon(rings) {
   if (!Array.isArray(rings) || !rings.length) return null;
   const rs = rings.map(areaRing);
   if (!rs[0] || rs.some((r) => !r)) return null;
   return { outer: rs[0], holes: rs.slice(1) };
 }
-// WKT: POLYGON ((x y, ...), (hole)) or MULTIPOLYGON (((...)), ((...)))
+// WKT: POLYGON ((x y, ...), (hole)) or MULTIPOLYGON (((...)), ((...))). The whole text must have that
+// form, 2 numbers a point (3 with a height): a stray bracket, a missing comma or extra text had dropped
+// corners without a word (review of #197, Dec 2026)
+const WKT_RING = "\\( *[^ ,()]+ [^ ,()]+( [-+.0-9]+)? *(, *[^ ,()]+ [^ ,()]+( [-+.0-9]+)? *)*\\)";
+const WKT_POLY = `\\( *${WKT_RING} *(, *${WKT_RING} *)*\\)`;
 function wktPolys(text) {
-  const t = String(text).trim().toUpperCase();
+  const t = String(text).trim().replace(/\s+/g, " ").toUpperCase();
   const multi = /^MULTIPOLYGON/.test(t);
   if (!multi && !/^POLYGON/.test(t)) return null;
   const body = t.replace(/^[A-Z ]+/, "");
+  if (!new RegExp(multi ? `^\\( *${WKT_POLY} *(, *${WKT_POLY} *)*\\)$` : `^${WKT_POLY}$`).test(body)) return null;
   const polys = [];
   let depth = 0, ring = "", rings = [];
   for (const ch of body) {
@@ -2837,10 +2872,11 @@ function stationCat(st, ms) {
   const nowMs = Date.now();
   if (st.obs && Math.abs(ms - nowMs) <= 75 * 60000 && st.obs.cat !== "UNK") return { cat: st.obs.cat, src: "obs" };
   if (st.taf) {
-    // The newest TAF that has started by then (st.tafs: newest first; an older one counts only until a
-    // newer one starts, newestTafs), and only while it is valid
-    const t = ms / 1000, taf = (st.tafs || [st.taf]).find((x) => t >= x.validTimeFrom);
-    const p = taf && t < taf.validTimeTo ? prevailingAt(taf, t) : null;
+    // The newest TAF in effect then (st.tafs: newest first). An older one counts only until a newer one
+    // starts, or when it starts after that one ends (the next period): never one a newer one had replaced
+    const t = ms / 1000, tafs = st.tafs || [st.taf];
+    const taf = tafs.find((x, k) => t >= x.validTimeFrom && t < x.validTimeTo && !tafs.slice(0, k).some((n) => t >= n.validTimeFrom && x.validTimeFrom < n.validTimeTo));
+    const p = taf ? prevailingAt(taf, t) : null;
     if (p) {
       let tempo = null;
       for (const g of taf.fcsts.filter(isTemp)) {
@@ -3062,7 +3098,7 @@ function drawRoute(ctx) {
     const x1 = k === stations.length - 1 ? SX1 : (X(st.s) + X(stations[k + 1].s)) / 2;
     dc.setFillColor(new Color(CATCOL[st.cat.cat] || CATCOL.UNK)); dc.fillRect(new Rect(x0 + 1, STRIP_Y, x1 - x0 - 2, STRIP_H));
     if (st.cat.tempo) { dc.setFillColor(new Color(CATCOL[st.cat.tempo])); dc.fillRect(new Rect(x0 + 1, STRIP_Y + STRIP_H * 0.62, x1 - x0 - 2, STRIP_H * 0.38)); }
-    const txt = st.cat.cat === "UNK" ? (st.none ? "no wx" : st.m && !st.taf ? "no TAF" : "N/A") : `${st.cat.cat}${st.via ? ` ${disp(st.via)}` : ""}`;
+    const txt = st.cat.cat === "UNK" ? (st.none ? "no wx" : st.m && !st.taf && !st.tafBad ? "no TAF" : "N/A") : `${st.cat.cat}${st.via ? ` ${disp(st.via)}` : ""}`;
     if (x1 - x0 > 52) label(dc, txt, (x0 + x1) / 2, STRIP_Y + 5, txt.length > 7 ? 12 : 14, R.white, "center", x1 - x0);
   }
   // IFR AIRMET: purple line under the strip
@@ -3569,7 +3605,9 @@ try {
       const c = cleanGroups(t);
       if (!tafUsable(c)) continue;
       const o = byId[t.icaoId] = byId[t.icaoId] || { id: t.icaoId, lat: num(t.lat), lon: num(t.lon) };
-      o.tafs = [...(o.tafs || []), c].sort((x, y) => (Date.parse(y.issueTime) || 0) - (Date.parse(x.issueTime) || 0));   // newest first
+      // An issue time that can't be read, or is in the future, can't say which TAF is newest: not used (N/A)
+      if (!Number.isFinite(issuedAt(c))) { o.tafBad = true; continue; }
+      o.tafs = [...(o.tafs || []), c].sort((x, y) => issuedAt(y) - issuedAt(x));   // newest first
       o.taf = o.tafs[0];
     }
     const cand = Object.values(byId).map((o) => {

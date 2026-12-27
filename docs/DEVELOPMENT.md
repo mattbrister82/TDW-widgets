@@ -251,7 +251,9 @@ without an independent source.
   a route segment crossing an area between two samples counts). Unreadable records and altitudes are
   counted and shown; an unreadable altitude band is taken from the surface up. One damaged point (null,
   missing, not a number, outside ±90/±180) makes its whole outline unreadable, for SIGMETs, CWAs and
-  G-AIRMETs alike: never drawn without that point (ROUTE-002).
+  G-AIRMETs alike: never drawn without that point (ROUTE-002). WKT text must have the exact form (no
+  stray bracket or missing comma, which had dropped corners). An outline cut short but well formed can't
+  be told from a whole one.
 - G-AIRMET snapshots: each route point uses the answered snapshot nearest its time, within 90 min;
   a snapshot with no area for a hazard means none then (never filled from an earlier one).
   Coverage is kept for each hazard (Dec 2026 review): a later snapshot counts for a hazard only when
@@ -312,10 +314,16 @@ without an independent source.
   "live", and not a warning (the credit line says guidance runs are reused up to 3 h); a saved copy
   used after a failed download says its age; a download never overwrites a newer copy another run
   saved meanwhile; late NWS answers don't change a finished widget.
-- TAFs (TAF-003, owner 26 Dec 2026): the newest TAF seen for each station is kept in one file
-  (`taf-newest`, every route, at most 200). A download with an older issue doesn't replace a newer
-  one that is still valid: that one is used and said as a saved copy. The older one counts only until
-  the newer starts. A station with no TAF in the download shows none, as before.
+- TAFs (TAF-003, owner 26 Dec 2026; review of #197): the newest TAF seen for each station, and the one
+  in effect until it starts, are kept in one file (`taf-newest`, every route, at most 200 TAFs, a station
+  whole or not at all, this route's first). A download with an older issue doesn't replace a newer one
+  that is still valid: that one is used and said as a saved copy. At a given time the newest issue in
+  effect counts; an older one only until a newer one starts, or from a newer one's end on when it starts
+  then. A gap is unknown. Only a TAF that can be used, with a readable issue time not over 1 h ahead,
+  counts: with nothing else the strip says N/A. A later cancellation (CNL in the text) ends the saved
+  ones. A station with no record in the download shows none, as before.
+- Two runs at once (widget and app): the file is read again just before it is saved and merged if it
+  changed. Scriptable has no file lock, so two saves in the same instant can still lose one.
 
 ### Combined corrections: basis and limits
 - The combination is a planning estimate, not a manufacturer-approved method.
