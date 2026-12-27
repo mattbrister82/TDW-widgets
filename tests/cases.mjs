@@ -323,6 +323,10 @@ export const CASES = [
   c("TDW Route", "large", "TDW SNL 10500 11PM", { suffix: "current-and-next-taf", runs: 2, gapMin: 40,
     world: { tafEdit: IFR_AT(["KCSM", "KOJA", "KRQO"], 10), tafAdd: ["KCSM", "KOJA", "KRQO"].map((id) => ({ id, issueMin: 30, shiftH: 6 })) }, worldSecondRun: { tafEdit: {} } }),
 
+  // Third review of #197: OJA's TAF is cancelled (CNL, issued later); 40 min later the cancelled one is sent again: "no TAF"
+  c("TDW Route", "large", "TDW SNL 10500 11PM", { suffix: "cancelled-taf-sent-again", runs: 2, gapMin: 40,
+    world: { tafAdd: [{ id: "KOJA", issueMin: 30, set: { fcsts: [], rawTAF: "TAF AMD KOJA CNL" } }] }, worldSecondRun: { tafAdd: [] } }),
+
   // Combined warnings (second review of #197, 27 Dec 2026). Text only: whether it all fits is for a phone to show
   // All five at once: incomplete coverage, an advisory and oxygen at the faster altitude, no temperatures, terrain samples missing
   c("TDW Route", "large", "TDW CDS SNL 9500", { suffix: "combined-faster-altitude", world: { sigmets: [FAR_BAD_SIGMET], modelNoTemp: true } }),

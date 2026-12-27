@@ -435,18 +435,20 @@ function altimFor(metars, ap) {
 // older issue than a saved one that is still valid (a lagging server), the saved one is added to the list,
 // marked with when it was saved (_savedAt). Only for a station the download has a record for.
 // - Only a TAF that can be used, with an issue time that can be compared (issuedAt), counts: a damaged one
-//   never beats a saved one (review of #197). A later cancellation (CNL) does end the older ones.
+//   never beats a saved one (review of #197). A later cancellation (CNL) does end the older ones, and is
+//   kept too: a lagging server that sends the cancelled TAF again must not bring it back.
 // - A saved TAF is dropped once a newer issue covers all that is left of it: normally the one in effect and
 //   the next one stay. Which of them counts at a time is stationCat's to say.
 // got: [{ t: when it was downloaded (ms), d: TAF }]
 const TAF_NEWEST_MAX = 200;
+const CNL_KEEP_MS = 36 * 3600000;    // longer than any TAF issued before it is valid (30 h at most, starting soon after its issue)
 function newestTafs(got) {
   if (!got.length) return [];
   const fm = FileManager.local(), path = cachePath("taf-newest"), now = Date.now(), nowS = now / 1000;
   const entry = (s, dl) => {
     try {
       const d = s.d, c = cleanGroups({ ...d }), iss = issuedAt(c), use = tafUsable(c), cnl = !use && /\bCNL\b/.test(String(c.rawTAF || ""));
-      if (!/^[A-Z0-9]{3,4}$/.test(String(d.icaoId || "")) || !posOk(d.lat, d.lon) || !Number.isFinite(iss) || !(use || cnl)) return null;
+      if (!/^[A-Z0-9]{3,4}$/.test(String(d.icaoId || "")) || (!cnl && !posOk(d.lat, d.lon)) || !Number.isFinite(iss) || !(use || cnl)) return null;
       // A saved time that can't be right (after now, or before the issue): counted from the issue, never as newer
       const t = num(s.t), okT = t !== null && t <= now && t >= iss - 3600000;
       return { id: d.icaoId, d, dl, cnl, iss, from: c.validTimeFrom, to: c.validTimeTo, t: okT ? t : Math.min(iss, now) };
@@ -459,12 +461,13 @@ function newestTafs(got) {
   const parse = (text) => { try { return JSON.parse(text); } catch (e) { /* below */ } try { return JSON.parse(`${text.slice(0, text.lastIndexOf(',{"t":'))}]}`); } catch (e) { return null; } };
   const dls = got.map((g) => entry(g, true)).filter(Boolean), here = new Set(got.map((g) => g.d.icaoId));
   let kept = [];
-  // Read again just before saving: if another run saved meanwhile, merged with that instead
-  for (let i = 0; i < 3; i++) {
+  // Read again just before saving, and once more after it: if another run saved meanwhile, merged with that.
+  // Scriptable has no file lock: this makes a lost save unlikely, not impossible
+  for (let i = 0; i < 4; i++) {
     const text = read(), file = text ? parse(text) : null;
     const all = [...dls, ...(file && Array.isArray(file.list) ? file.list : []).map((s) => entry(s, false)).filter(Boolean)];
-    // The same issue twice: the copy downloaded last
-    kept = all.filter((s, k) => !s.cnl && !all.some((n, m) => m !== k && n.id === s.id && covers(n, s) && (n.iss > s.iss || (n.iss === s.iss && (n.cnl || n.t > s.t || (n.t === s.t && m < k))))));
+    // The same issue twice: the copy downloaded last. Of the cancellations, a station's newest
+    kept = all.filter((s, k) => (!s.cnl || now < s.iss + CNL_KEEP_MS) && !all.some((n, m) => m !== k && n.id === s.id && (s.cnl ? n.cnl : covers(n, s)) && (n.iss > s.iss || (n.iss === s.iss && ((n.cnl && !s.cnl) || n.t > s.t || (n.t === s.t && m < k))))));
     const by = new Map(), out = [];
     for (const s of [...kept].sort((a, b) => here.has(b.id) - here.has(a.id) || b.iss - a.iss)) by.set(s.id, [...(by.get(s.id) || []), s]);
     for (const l of by.values()) if (out.length + l.length <= TAF_NEWEST_MAX) out.push(...l.map((s) => ({ t: s.t, d: s.d })));   // a station whole, or not at all
@@ -472,11 +475,10 @@ function newestTafs(got) {
     if (RUN_DONE || text === undefined || next === text) break;
     if (read() !== text) continue;
     writeJson(fm, path, { list: out });
-    break;
   }
-  const gone = (id, iss) => dls.some((n) => n.cnl && n.id === id && n.iss >= iss);
+  const gone = (id, iss) => kept.some((n) => n.cnl && n.id === id && n.iss >= iss);
   return [...got.map((g) => g.d).filter((d) => !gone(d.icaoId, issuedAt(d))),
-    ...kept.filter((s) => !s.dl && here.has(s.id) && !dls.some((n) => n.id === s.id && n.iss === s.iss && covers(n, s))).map((s) => ({ ...s.d, _savedAt: s.t }))];
+    ...kept.filter((s) => !s.dl && !s.cnl && here.has(s.id) && !dls.some((n) => n.id === s.id && n.iss === s.iss && covers(n, s))).map((s) => ({ ...s.d, _savedAt: s.t }))];
 }
 async function loadStations(pts, key, extraIds = []) {
   // Boxes about METAR_BOX_NM of route long, by distance along the route (review of #126, Dec 2026:

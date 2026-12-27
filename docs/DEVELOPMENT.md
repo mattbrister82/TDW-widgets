@@ -320,10 +320,10 @@ without an independent source.
   that is still valid: that one is used and said as a saved copy. At a given time the newest issue in
   effect counts; an older one only until a newer one starts, or from a newer one's end on when it starts
   then. A gap is unknown. Only a TAF that can be used, with a readable issue time not over 1 h ahead,
-  counts: with nothing else the strip says N/A. A later cancellation (CNL in the text) ends the saved
-  ones. A station with no record in the download shows none, as before.
-- Two runs at once (widget and app): the file is read again just before it is saved and merged if it
-  changed. Scriptable has no file lock, so two saves in the same instant can still lose one.
+  counts: with nothing else the strip says N/A. A later cancellation (CNL in the text) ends the older
+  ones and is kept 36 h, so a lagging server can't bring a cancelled TAF back. A station with no record in the download shows none, as before.
+- Two runs at once (widget and app): the file is read again just before it is saved and once after,
+  and merged if it changed. Scriptable has no file lock, so two saves in the same instant can still lose one.
   A file that can't be read is not saved over; one cut off during a save keeps its whole records.
 
 ### Combined corrections: basis and limits

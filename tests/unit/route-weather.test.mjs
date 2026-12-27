@@ -1335,3 +1335,64 @@ test("Route TAFs: a file cut off while it was being saved: the whole records bef
     assert.ok([cats(have(whole)).join(), cats(have(some)).join()].includes(got), `cut at ${cut}: ${got}`);
   }
 });
+
+// ---------- Third review of #197 (27 Dec 2026): a cancellation is remembered. "protection": right on 9bb3f6f too ----------
+const CNL = (issue, o = {}) => T(issue, "VFR", -1, 24, { fcsts: [], rawTAF: "TAF AMD KAMA CNL", ...o });
+const H = (h) => TNOW + h * 3600000, steps = async (list, files = {}) => { let r; for (const [h, dl, key] of list) r = await tafPath(files, dl, H(h))(key || `run ${h}`); return { r, files }; };
+test("Route TAFs: a cancelled TAF sent again by a lagging server stays cancelled, run after run, to the end of its validity", async () => {
+  for (const [why, c] of Object.entries({ "a CNL record": CNL(0.5), "without a position": CNL(0.5, { lat: null, lon: null }), "without validity times": CNL(0.5, { validTimeFrom: null, validTimeTo: null }) }))
+    for (const saved of [[[0, [T(-0.5, "VFR")]]], []]) {
+      const { files } = await steps([...saved, [0.6, [c]]]);
+      for (const h of [1.2, 2, 6, 12, 20, 23.9]) {                    // each run starts afresh, with only the files: as after a restart
+        const { r } = await steps([[h, [T(-0.5, "VFR")]]], files);
+        assert.equal(r.at(h + 0.05).cat, "none", `${why}, ${saved.length ? "saved before" : "never seen before"}, +${h} h`);
+      }
+    }
+});
+test("Route TAFs: a cancellation seen on one route holds on another, and for a route's own offline copy", async () => {
+  const { files } = await steps([[0, [T(-0.5, "VFR")], "A"], [0.6, [CNL(0.5)], "B"]]);
+  assert.equal((await steps([[1, [T(-0.5, "VFR")], "C"]], files)).r.at(1.1).cat, "none");
+  assert.equal((await tafPath(files, null, H(1.2))("A")).at(1.3).cat, "none", "offline: the copy saved before the cancellation");
+});
+test("Route TAFs: after a cancellation a newer TAF is used; the cancelled one still isn't", async () => {
+  const { files } = await steps([[0, [T(-0.5, "VFR")]], [0.6, [CNL(0.5)]], [1.2, [T(1.1, "IFR", 3, 24)]]]);
+  const { r } = await steps([[1.9, [T(-0.5, "VFR")]]], files);
+  assert.deepEqual([2, 3 - 1 / 3600, 3, 10].map((h) => r.at(h).cat), ["UNK", "UNK", "IFR", "IFR"]);
+  assert.equal((await steps([[2.6, [T(-0.5, "VFR"), T(2.5, "VFR")]]], files)).r.at(3).cat, "VFR", "and a still newer one");
+});
+test("Route TAFs: a cancellation is kept 36 h from its issue, only the newest for a station, then dropped", async () => {
+  const cnls = (f) => inFile(f).filter((x) => /CNL/.test(x.d.rawTAF)).map((x) => x.d.issueTime), late = (h) => T(h - 0.2, "IFR", h - 1, h + 20);
+  const { files } = await steps([[0, [CNL(-1)]], [0.6, [CNL(0.5)]]]); assert.deepEqual(cnls(files), [CNL(0.5).issueTime]);
+  await steps([[36.4, [late(36.4)]]], files); assert.deepEqual(cnls(files), [CNL(0.5).issueTime]);
+  const { r } = await steps([[36.6, [late(36.6)]]], files); assert.deepEqual(cnls(files), []); assert.equal(r.at(37).cat, "IFR");
+});
+test("Route TAFs: a cancellation is for its own station only", async () => {
+  const far = (t) => ({ ...t, icaoId: "KLBB", lat: 33.66, lon: -101.82 });
+  const { r } = await steps([[0, [NOW_IFR, far(OLD_VFR)]], [0.6, [far(CNL(0.5))]], [1.2, [OLD_VFR, far(OLD_VFR)]]]);
+  assert.equal(r.at(2).cat, "IFR");
+});
+test("Route TAFs: the size limit never drops a cancellation and keeps what it cancelled", async () => {
+  const id = (i) => `Q${String(i).padStart(3, "0")}`, files = { [NEWEST]: JSON.stringify({ list: Array.from({ length: 120 }, (_, i) => [T(-0.25, "VFR", 4, 30), CNL(-0.5)].map((d) => ({ t: TNOW, d: { ...d, icaoId: id(i) } }))).flat() }) };
+  await steps([[0.6, [CNL(0.5)]]], files);
+  const l = inFile(files), n = {}; for (const x of l) n[x.d.icaoId] = (n[x.d.icaoId] || 0) + 1;
+  assert.ok(l.length <= 200); assert.equal(n.KAMA, 1); delete n.KAMA; assert.ok(Object.keys(n).length > 90 && Object.values(n).every((k) => k === 2));
+  assert.equal((await steps([[1.2, [T(-0.5, "VFR")]]], files)).r.at(1.3).cat, "none");
+});
+test("Route TAFs protection: a cancellation with no readable issue time, or a future one, cancels nothing", async () => {
+  for (const issue of ["yesterday", undefined, 9]) assert.equal((await steps([[0, [NOW_IFR]], [0.6, [CNL(issue), OLD_VFR]]])).r.at(1).cat, "IFR");
+});
+test("Route TAFs: another run writing over this one's save: read back, and merged again", async () => {
+  for (const [why, mine, theirs, want] of [["a newer TAF", NOW_IFR, OLD_VFR, "IFR"], ["a cancellation", CNL(-0.4), T(-0.5, "VFR"), "none"]]) {
+    const files = {}, other = {}; await tafPath(other, [theirs])("other");
+    const fm = memFm(files), write = fm.writeString; let n = 0;
+    fm.writeString = (p, t) => { write(p, t); if (p === NEWEST && ++n === 1) files[NEWEST] = other[NEWEST]; };
+    await tafPath(files, [mine], TNOW, { fm })("k");
+    assert.equal((await tafPath(files, [T(-0.6, "VFR")], LATER)("later")).at(1).cat, want, why);
+  }
+});
+test("Route TAFs protection: a file another run keeps changing: this run ends, and its strip is right", async () => {
+  const files = {}, fm = memFm(files), read = fm.readString; let n = 0;
+  await tafPath(files, [NOW_IFR])("x");
+  fm.readString = (p) => { const t = read(p); if (p === NEWEST) { n++; const l = JSON.parse(t); l.n = n; files[NEWEST] = JSON.stringify(l); } return t; };
+  assert.equal((await tafPath(files, [OLD_VFR], LATER, { fm })("k")).at(1).cat, "IFR"); assert.ok(n < 12, String(n));
+});
