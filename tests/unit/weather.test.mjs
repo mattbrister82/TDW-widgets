@@ -218,6 +218,26 @@ test("WX-001 protection: no sky and no category, or a category nobody knows: nev
   assert.equal(C.obsOf(metar({ fltCat: "XYZ" })).cat, "VFR");              // complete: worked out as before
 });
 
+// ChatGPT's review of #195: the feed's own clear-sky field, or a clear layer in its cloud list, while the
+// raw report has a clear-sky code only in its remarks or trend, or none at all
+const STRUCT = [["cover", { cover: "CLR" }], ["layer", { clouds: [L("CLR", null)] }], ["cover CAVOK", { cover: "CAVOK" }]];
+test("WX-001: a structured clear sky the raw observation doesn't bear out is no clear sky", () => {
+  for (const [what, o] of STRUCT) for (const tail of [...TAILS, "RMK AO2"]) {
+    const v = noSky(rawM("", tail), "VFR", o), n = noSky(rawM("", tail), null, o), i = noSky(rawM("", tail), "IFR", o);
+    assert.deepEqual([v.cat, v.sky, v.rptdCat], ["UNK", false, "VFR"], `${what}, ${tail}, VFR`);
+    assert.equal(n.cat, "UNK", `${what}, ${tail}, none`);
+    assert.deepEqual([i.cat, i.rptdCat], ["IFR", "IFR"], `${what}, ${tail}, IFR`);
+  }
+});
+test("WX-001 protection: a structured clear sky with the same in the raw observation, or with no raw report: clear", () => {
+  for (const [what, o] of STRUCT) for (const raw of [rawM("CLR ", "RMK AO2"), rawM("CAVOK ", "NOSIG"), "", null])
+    assert.equal(noSky(raw, "VFR", o).cat, "VFR", `${what}, ${raw}`);
+});
+test("WX-001 protection: cloud layers count whatever the remarks say", () => {
+  assert.equal(noSky(rawM("OVC006 ", "RMK CLR BLO 120"), "VFR", { cover: "CLR", clouds: [L("OVC", 600)] }).cat, "IFR");
+  assert.equal(noSky(rawM("FEW060 ", "RMK AO2"), "VFR", { cover: "FEW", clouds: [L("FEW", 6000)] }).cat, "VFR");
+});
+
 // A TAF that starts in 30 minutes, and a temporary group around that start
 const VF = NOW + H / 2;
 const soon = (p, o = {}) => taf([g({ timeFrom: VF }), g({ fcstChange: "TEMPO", visib: 2, clouds: [L("OVC", 800)], wxString: "TSRA", wspd: 20, wgst: 35, ...p })], { validTimeFrom: VF, ...o });
@@ -332,6 +352,61 @@ test("TAF-003: the same with the TAF backup's in effect until the newer saved on
   const r = await s.P.fetchTaf(), kept = JSON.parse(s.files[path]);
   assert.deepEqual([r.taf._source, r.taf._next._source, hm(r.taf._next), r.stale], ["KAMA", "KLBB", "17:45", true]);
   assert.deepEqual([kept._source, hm(kept._nextSaved)], ["KAMA", "17:45"]);
+});
+// ChatGPT's review of #195: a next TAF that the save would refuse must not count in the comparison
+const later = (h, m, o = {}) => iss(h, m, { validTimeFrom: NOW + H / 2, ...o });
+const REFUSED = {
+  "expired": later(17, 55, { validTimeFrom: NOW - 5 * H, validTimeTo: NOW - 60 }),
+  "unreadable issue time": later(17, 55, { issueTime: "x" }),
+  "no issue time": later(17, 55, { issueTime: undefined }),
+  "an impossible future issue time": later(17, 55, { issueTime: "2027-12-04T17:55:00.000Z" }),
+  "another station's under this name": later(17, 55, { icaoId: "KLBB", _source: "KAMA" }),
+  "no usable group": later(17, 55, { fcsts: [] }),
+  "not after the current one": iss(17, 55),
+};
+for (const [why, next] of Object.entries(REFUSED)) test(`TAF-003: a refused next TAF (${why}) never costs a newer saved one`, () => {
+  // In effect, and waiting for its start behind an older one
+  for (const [file, cur, nxt] of [[iss(17, 45), "17:45", null], [{ ...iss(11, 30), _nextSaved: later(17, 45) }, "11:30", "17:45"]]) {
+    const s = tafStore({ file });
+    s.save(iss(11, 30), next);
+    assert.deepEqual([hm(s.saved()), hm(s.saved()._nextSaved)], [cur, nxt]);
+  }
+});
+test("TAF-003: a later TAF that hasn't started never costs the newest one in effect", () => {
+  const s = tafStore({ file: iss(17, 45) });
+  s.save(iss(17, 0), later(17, 55));
+  assert.equal(hm(s.saved()), "17:45");
+});
+test("TAF-003: a download with an unreadable or impossible issue time never costs a saved one", async () => {
+  for (const issueTime of ["x", "2027-12-04T17:55:00.000Z"]) for (const [o, file, cur, nxt] of [
+    [{}, iss(17, 45), "17:45", null],
+    [{ validTimeFrom: NOW + H / 2 }, { ...iss(11, 30), _nextSaved: later(17, 45) }, "11:30", "17:45"]]) {
+    const s = tafStore({ file, answers: { KAMA: iss(17, 55, { ...o, issueTime }) } });
+    await s.P.fetchTaf();
+    assert.deepEqual([hm(s.saved()), hm(s.saved()._nextSaved)], [cur, nxt], issueTime);
+  }
+});
+test("TAF-003 protection: valid pairs are saved: amendments of either one, and a next one from another station", () => {
+  for (const [file, cur, next, want] of [
+    [iss(11, 30), iss(11, 30), later(17, 45), ["11:30", "17:45"]],
+    [{ ...iss(11, 30), _nextSaved: later(17, 45) }, iss(11, 30), later(17, 55), ["11:30", "17:55"]],
+    [{ ...iss(11, 30), _nextSaved: later(17, 45) }, iss(14, 0), later(17, 45), ["14:00", "17:45"]],
+    [{ ...iss(11, 30), _nextSaved: later(17, 45) }, iss(17, 50), null, ["17:50", null]],
+    [later(17, 0), later(17, 45, { validTimeFrom: NOW + H }), null, ["17:45", null]],
+    [iss(17, 45, { icaoId: "KLBB" }), iss(11, 30), later(17, 45), ["11:30", "17:45"]],
+  ]) {
+    const s = tafStore({ file });
+    s.save(cur, next);
+    assert.deepEqual([hm(s.saved()), hm(s.saved()._nextSaved)], want);
+  }
+});
+test("TAF-003: at the newer saved one's start it takes over, while the older one still downloads", async () => {
+  const start = NOW + H / 2, file = { ...iss(11, 30), _nextSaved: later(17, 45) };
+  for (const [at, shown, next] of [[start - 1, "11:30", "17:45"], [start, "17:45", null], [start + 60, "17:45", null]]) {
+    const s = tafStore({ at, file, answers: { KAMA: iss(11, 30) } });
+    const r = await s.P.fetchTaf();
+    assert.deepEqual([hm(r.taf), hm(r.taf._next), r.stale, hm(s.saved()), hm(s.saved()._nextSaved)], [shown, next, true, shown, next], `${at - start} s`);
+  }
 });
 test("TAF-003 protection: a later amendment, and the same issue downloaded again, replace the saved one", async () => {
   for (const m of [45, 50]) {

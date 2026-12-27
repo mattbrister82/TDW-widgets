@@ -274,8 +274,8 @@ export const CASES = [
   c("TDW Large", "large", "KAMA", { suffix: "remarks-clr", world: RMK_CLR("KAMA") }),
   c("TDW Route", "large", "TDW SNL 10500", { suffix: "remarks-clr", world: RMK_CLR("KAMA") }),
   // A TAF issued 45 min earlier than the saved one arrives 10 min later (TAF-003): the saved one stays, cached
-  c("TDW TAF", "medium", "KAMA", { suffix: "older-download", runs: 2, gapMin: 10,
-    world: { tafEdit: { KAMA: { opening: { visib: 2, clouds: [{ cover: "OVC", base: 800 }] } } } }, worldSecondRun: { tafEdit: { KAMA: { issueMin: -45 } } } }),
+  ...["TDW TAF medium", "TDW Large large"].map((x) => { const [w1, w2, size] = x.split(" "); return c(`${w1} ${w2}`, size, "KAMA", { suffix: "older-download", runs: 2, gapMin: 10,
+    world: { tafEdit: { KAMA: { opening: { visib: 2, clouds: [{ cover: "OVC", base: 800 }] } } } }, worldSecondRun: { tafEdit: { KAMA: { issueMin: -45 } } } }); }),
 
   // TDW Ranch (WeatherLink, made-up stations and readings): the station picked in the app, every size;
   // a station named in the Parameter; Vantage field names; old, offline, saved, and refused-key runs

@@ -46,8 +46,9 @@ export function makeWorld(nowMs, o = {}) {
   //   opts.tafGap: the opening group ends at +6 h and the FM change starts at +9 h (no forecast between)
   //   opts.tafBad: one more group that can't be read (it ends before it starts)
   //   opts.noTaf: [ids]: stations with no TAF at all (besides NO_TAF)
-  //   opts.tafEdit: { id: { issueMin, opening } }: that station's TAF issued so many minutes later (less
-  //   than 0: earlier), and these fields in its opening group
+  //   opts.tafEdit: { id: { issueMin, opening, shiftH, set } }: that station's TAF issued so many minutes
+  //   later (less than 0: earlier), these fields in its opening group, its validity and groups moved so
+  //   many hours, and these fields of the TAF itself (e.g. an unreadable issueTime)
   const taf = ([id, la, lo]) => {
     const later = o.tafLater === "all" || (o.tafLater || []).includes(id);   // "all": every station's
     const vf = Math.floor(NOW / 3600) * 3600 + (later ? 2 * 3600 : -2 * 3600), vt = vf + 30 * 3600, c = catOf(la, o);
@@ -163,7 +164,9 @@ export function makeWorld(nowMs, o = {}) {
       if (p.endsWith("/metar")) return listOr204(pick(metar).map(noDir).flatMap((m) => (o.newerIncomplete
         ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));
       const tafEdit = (t) => { const e = (o.tafEdit || {})[t.icaoId]; return !e ? t : { ...t, issueTime: iso(Date.parse(t.issueTime) / 1000 + (e.issueMin || 0) * 60),
-        fcsts: t.fcsts.map((f, i) => (i ? f : { ...f, ...(e.opening || {}) })) }; };
+        validTimeFrom: t.validTimeFrom + (e.shiftH || 0) * 3600, validTimeTo: t.validTimeTo + (e.shiftH || 0) * 3600,
+        fcsts: t.fcsts.map((f, i) => { const g = i ? { ...f } : { ...f, ...(e.opening || {}) };
+          for (const k of ["timeFrom", "timeTo", "timeBec"]) if (g[k] !== undefined) g[k] += (e.shiftH || 0) * 3600; return g; }), ...(e.set || {}) }; };
       if (p.endsWith("/taf")) return listOr204(pick(taf, [...NO_TAF, ...(o.noTaf || [])]).map(tafEdit));
       if (p.endsWith("/airport")) return json(ids.map(find).filter(Boolean).map(airport));
       // No hazard filter: every hazard's areas in one answer (as the real feed does: checked on the
