@@ -13,7 +13,8 @@
 //   and checked first; if any fails, nothing is replaced.
 // - The installed set is copied to "TDW Update/previous" before anything is replaced, so "Undo last
 //   update" can put it back. A journal ("TDW Update/state.json") lets an interrupted install be
-//   finished, or undone, on the next run. A script still downloading from iCloud stops the update
+//   finished, or undone, on the next run; one that can't be trusted is never acted on, and a whole
+//   saved version is only ever replaced by another whole one. A script still downloading from iCloud stops the update
 //   (nothing changed) rather than leave a mix of versions.
 
 const OWNER = "mattbrister82";
@@ -104,14 +105,14 @@ function parseTag(ref) {
   return m ? { tag: `${TAG_PREFIX}${m[1]}-${m[2]}`, version: `${m[1]} #${m[2]}`, n: Number(m[2]), date: m[1] } : null;
 }
 // The newest approved release from GitHub's tag list: highest release number (then date)
-function pickRelease(refs) {
-  if (!Array.isArray(refs)) return null;
-  const list = refs.map((r) => {
+function pickRelease(refs) { return releaseList(refs)[0] || null; }
+function releaseList(refs) {                       // every approved release, newest first
+  if (!Array.isArray(refs)) return [];
+  return refs.map((r) => {
     const t = r && parseTag(r.ref);
     const sha = r && r.object && r.object.type === "commit" && /^[0-9a-f]{40}$/.test(String(r.object.sha)) ? r.object.sha : null;
     return t && sha ? { ...t, sha } : null;
   }).filter(Boolean).sort((a, b) => b.n - a.n || (a.date < b.date ? 1 : -1));
-  return list[0] || null;
 }
 // release.json checked: the tag's version, a script list, a size and SHA-256 for each
 function checkRelease(rel, want) {
@@ -130,6 +131,12 @@ function checkRelease(rel, want) {
   for (const n of rel.scripts) {
     const f = rel.files[n];
     if (!f || f.path !== `scripts/${n}.js` || !Number.isInteger(f.bytes) || f.bytes < 500 || !hex64(f.sha256)) return `release.json: ${n} has no size or SHA-256`;
+  }
+  // removed (optional): scripts of earlier releases that are left out on purpose
+  if (rel.removed !== undefined) {
+    if (!namesOk(rel.removed) || rel.removed.includes(SELF)) return "release.json: its list of removed scripts isn't valid";
+    const both = rel.removed.filter((n) => seen.has(n.toLowerCase()));
+    if (both.length) return `release.json: ${both.join(", ")} both listed and removed`;
   }
   return null;
 }
@@ -178,11 +185,44 @@ function files() {
 const nothing = (msg, extra = {}) => Object.assign(new Error(msg), { nothing: true }, extra);   // no script changed
 const partial = (msg) => Object.assign(new Error(msg), { partial: true });                       // some changed: msg says which
 
-// The journal ("TDW Update/state.json"), read only once it's on this device
+// The journal ("TDW Update/state.json"), read only once it's on this device: { st }, or { st: null }
+// (there is none: nothing was ever installed here), or { st: null, bad: true } when it's there but can't
+// be trusted: not readable, changed since it was written (its seal), or its parts are missing or
+// contradict each other (stateBad). phase: "installing", "undoing", "done", or "unsure" (put back or
+// given up on without knowing what is there). Even a good one only says what was meant to be there:
+// that the scripts are a whole release is only ever taken from that release's own list on GitHub.
 async function readState(F) {
   const f = F.p(F.work, "state.json");
   if (!(await F.ready(f))) throw nothing("The update record is still arriving from iCloud. Try again in a minute");
-  return F.readJ(f);
+  if (!F.fm.fileExists(f)) return { st: null };
+  const st = F.readJ(f);
+  return stateBad(st) ? { st: null, bad: true } : { st };
+}
+// seal: the SHA-256 of the rest of the record, so that accidental damage that still reads well shows.
+// Records from #167 and earlier have no seal and no hashes: they still work, but prove less.
+function writeState(F, o) { F.writeJ(F.p(F.work, "state.json"), { ...o, seal: sha256Hex(JSON.stringify(o)) }); }
+function sealOk(st) { const { seal, ...o } = st; return seal === sha256Hex(JSON.stringify(o)); }
+const VERSION_OK = /^\d{4}-\d{2}-\d{2} #\d+$/;
+const numberOf = (v) => (VERSION_OK.test(String(v)) ? Number(String(v).split("#")[1]) : 0);
+const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
+// A list of TDW script names, each once
+const namesOk = (l) => Array.isArray(l) && l.every((n) => typeof n === "string" && NAME_OK.test(n)) && new Set(l.map((n) => n.toLowerCase())).size === l.length;
+const sameNames = (a, b) => a.length === b.length && a.every((n) => b.includes(n));
+const within = (a, b) => a.every((n) => b.includes(n));
+const has = (v) => v !== undefined && v !== null;
+// scripts, hashes: every script of the release and its SHA-256. retained: scripts it no longer has, left
+// on this device (never in scripts). replaces: the SHA-256 of each copy that an update or undo set out to replace
+function stateBad(st) {
+  if (!isObj(st) || (has(st.scripts) && (!namesOk(st.scripts) || !st.scripts.length)) || (has(st.added) && !namesOk(st.added)) || (has(st.retained) && !namesOk(st.retained))) return true;
+  if (has(st.replaces) && (!isObj(st.replaces) || !namesOk(Object.keys(st.replaces)) || !Object.values(st.replaces).every(hex64))) return true;
+  if (has(st.hashes) && (!isObj(st.hashes) || !has(st.scripts) || !sameNames(Object.keys(st.hashes), st.scripts) || !Object.values(st.hashes).every(hex64) || !sealOk(st))) return true;
+  const t = parseTag(st.tag), release = (v) => !!t && t.version === v && /^[0-9a-f]{40}$/.test(String(st.sha)) && (!has(st.scripts) || st.scripts.includes(SELF));
+  if (st.phase === "unsure") return false;
+  if (st.phase === "done") return has(st.installed) && (typeof st.installed !== "string" || !st.installed || ((has(st.tag) || has(st.sha)) && !release(st.installed)));
+  if (st.phase === "undoing") return typeof st.to !== "string" || !st.to || !namesOk(st.restore) || !namesOk(st.remove) || [...st.restore, ...st.remove].includes(SELF) || st.restore.some((n) => st.remove.includes(n));
+  if (st.phase !== "installing" || !release(st.to) || !namesOk(st.names) || !st.names.length || !isObj(st.files) || !sameNames(Object.keys(st.files), st.names)) return true;
+  return !st.names.every((n) => isObj(st.files[n]) && Number.isInteger(st.files[n].bytes) && hex64(st.files[n].sha256) && (!has(st.hashes) || st.hashes[n] === st.files[n].sha256)) ||
+    (has(st.scripts) && !within([...st.names, ...(st.added || [])], st.scripts));
 }
 
 // The installed scripts of a release: { name: { text, body } } ; missing ones absent. Throws (nothing
@@ -199,6 +239,46 @@ async function installed(F, names) {
   if (waiting.length) throw nothing(`${waiting.join(", ")} still downloading from iCloud. Try again in a minute`);
   return out;
 }
+
+// An installed script's SHA-256 (without the icon lines), worked out once
+const hashOf = (s) => s.hash || (s.hash = sha256Hex(s.body));
+// The scripts of a release that aren't there, or aren't that release's
+const notAs = (inst, hashes) => Object.keys(hashes).filter((n) => !inst[n] || hashOf(inst[n]) !== hashes[n]);
+const hashesOf = (inst, names) => Object.fromEntries(names.filter((n) => inst[n]).map((n) => [n, hashOf(inst[n])]));
+
+// ---------- Copies changed on this device (policy D1, amended by the owner 27 Dec 2026) ----------
+// The question before copies are replaced that aren't saved anywhere. Only "Replace and Continue" goes
+// on: the cancel button, any other answer or a failure to ask all cancel, with nothing changed.
+// o: sure (known to be changed, not just unconfirmed), backup (the saved version, or null), by (what
+// replaces them), undo, open (what cancelling leaves unfinished)
+async function askFirst(names, o) {
+  const q = new Alert(), whole = o.backup && o.backup.checked === true, what = o.sure ? "modified copies" : "copies";
+  q.title = o.sure ? "Locally Modified Scripts" : "Scripts Not Confirmed";
+  q.message = [o.sure ? "The following scripts have been modified on this device:" : "The following scripts couldn't be confirmed as published copies, so they may have been modified on this device:", names.join("\n"),
+    `${o.backup ? `These ${what} cannot be included in your ${whole ? "verified previous-release backup" : "saved previous version"}.` : `These ${what} aren't saved anywhere else.`} Continuing will replace them with ${o.by}.`,
+    o.backup ? `Your ${whole ? "verified backup" : "saved previous version"} will remain protected.` : ""].filter(Boolean).join("\n\n");
+  q.addDestructiveAction("Replace and Continue");
+  q.addCancelAction(o.undo ? "Cancel Undo" : "Cancel Update");
+  let i = -1;
+  try { i = await q.presentAlert(); } catch (e) { /* not asked: not agreed */ }
+  if (i !== 0) throw nothing(`Nothing was replaced: ${names.join(", ")} ${names.length === 1 ? "is" : "are"} as you left ${names.length === 1 ? "it" : "them"}.${o.open ? ` ${o.open}` : ""}`, { cancelled: true });
+}
+// Read again just before anything is saved or replaced: every script still as it was when it was judged
+async function unchanged(F, names, before) {
+  const now = await installed(F, names), text = (o, n) => (o[n] ? o[n].text : null), ch = names.filter((n) => text(now, n) !== text(before, n));
+  if (ch.length) throw nothing(`${ch.join(", ")} changed while this was running (edited, or iCloud just brought another copy), so nothing was replaced. Run Update TDW Widgets again`);
+}
+// Before an undo, or before a cut-short update or undo is finished: asks about each copy that ok(name,
+// copy) doesn't know. Returns the copies read
+async function guard(F, lock, names, ok, o) {
+  const now = await installed(F, names), l = names.filter((n) => now[n] && !ok(n, now[n]));
+  if (!l.length) return now;
+  await askFirst(l, o);
+  try { lock.beat(); } catch (e) { throw nothing(e.message); }
+  await unchanged(F, names, now);
+  return now;
+}
+const BACKUP_ARRIVING = "The saved previous version is still arriving from iCloud. Try again in a minute";
 
 // Is the backup folder whole? true: info.json lists scripts and each is there with its SHA-256;
 // false: missing or damaged; null: can't be told yet (a file still on its way from iCloud).
@@ -241,17 +321,19 @@ function recoverBackup(F) {
 // even that fails, by recoverBackup on the next run). info: its version and each script's SHA-256
 // (body, without the icon lines); the scripts it lists are the whole previous installation (one the
 // update adds isn't in it).
-function saveBackup(F, inst, version) {
+// checked: the set was compared with that release's own list on GitHub, and is all of it. A backup is
+// then only ever replaced by another such one (update). extra: saved with it, but not that release's.
+function saveBackup(F, inst, version, checked, extra) {
   const tmp = F.p(F.work, "previous-new"), prev = F.p(F.work, "previous"), old = F.p(F.work, "previous-old");
   // An earlier swap still undecided (iCloud): no new swap, and the backup set aside stays where it is
   if (recoverBackup(F) === "pending") throw new Error("the saved previous version is still arriving from iCloud: try again in a minute");
   if (F.fm.fileExists(tmp)) F.fm.remove(tmp);
   F.ensure(tmp);
-  const info = { version, saved: new Date().toISOString(), files: {} };
+  const info = { version, saved: new Date().toISOString(), checked, extra, files: {} };
   for (const [n, s] of Object.entries(inst)) {
     F.fm.writeString(F.p(tmp, `${n}.js`), s.text);
     if (F.fm.readString(F.p(tmp, `${n}.js`)) !== s.text) throw new Error(`backup of ${n} not written`);
-    info.files[n] = sha256Hex(s.body);
+    info.files[n] = hashOf(s);
   }
   F.writeJ(F.p(tmp, "info.json"), info);
   if (F.fm.fileExists(old)) F.fm.remove(old);          // only a leftover beside a whole "previous" can still be here
@@ -269,22 +351,26 @@ function saveBackup(F, inst, version) {
   if (had) { try { F.fm.remove(old); } catch (e) { /* next run */ } }
   return Object.keys(info.files);
 }
-// The backup, checked: { version, files: { name: text } } or null (missing, damaged, or not yet on
-// this device)
+// The backup, its files as saved: { version, files: { name: text }, hashes, checked } or null (missing or
+// damaged), or { pending: true } (not yet on this device: neither used nor replaced). Matching its own
+// list isn't the same as being the release it is named after: checked true (compared with that release's
+// list when it was saved), false (known not to be one), undefined (saved by #167 or earlier, which could
+// save a mix under a release's name: not known)
 async function readBackup(F) {
   const prev = F.p(F.work, "previous"), inf = F.p(prev, "info.json");
-  if (!(await F.ready(inf))) return null;
+  if (!(await F.ready(inf))) return { pending: true };
   const info = F.readJ(inf);
-  if (!info || !info.files || typeof info.files !== "object" || !Object.keys(info.files).length) return null;
+  if (!info || !isObj(info.files) || !Object.keys(info.files).length || typeof info.version !== "string") return null;
   const files = {};
   for (const [n, h] of Object.entries(info.files)) {
     const f = F.p(prev, `${n}.js`);
-    if (!NAME_OK.test(n) || !F.fm.fileExists(f) || !(await F.ready(f))) return null;
+    if (!NAME_OK.test(n) || !F.fm.fileExists(f)) return null;
+    if (!(await F.ready(f))) return { pending: true };
     const text = F.fm.readString(f);
     if (sha256Hex(bodyOf(text)) !== h) return null;
     files[n] = text;
   }
-  return { version: info.version, files };
+  return { version: info.version, files, hashes: { ...info.files }, checked: info.checked, extra: namesOk(info.extra) ? info.extra : [] };
 }
 
 // One script written (icon lines of the installed copy kept) and read back
@@ -363,89 +449,217 @@ async function takeLock(F) {
 }
 
 // ---------- Install ----------
+// The backup put back: every script of it that differs on this device, and the ones in `remove`
+// (added by the update) taken away. Done only when, read again, every script has the backup's SHA-256
+// and none of `remove` is left. keepSelf (undo): the updater itself stays as it is.
+// Returns { done, failed } (failed: names not as they should be; none = all of it is back).
+async function backTo(F, b, remove, beat, keepSelf) {
+  const names = Object.keys(b.files).filter((n) => !(keepSelf && n === SELF)), gone = remove.filter((n) => NAME_OK.test(n) && n !== SELF && !names.includes(n));
+  const wrong = async () => { const now = await installed(F, [...names, ...gone]); return [...names.filter((n) => !now[n] || hashOf(now[n]) !== b.hashes[n]), ...gone.filter((n) => now[n])]; };
+  const r = putBack(F, b.files, await wrong(), beat);
+  let still;
+  try { still = await wrong(); } catch (e) { throw partial(`The scripts were put back, but couldn't be checked (${e.message || e}). Run Update TDW Widgets again to finish it.`); }
+  return { done: r.done, failed: [...new Set([...r.failed, ...still])] };
+}
+// What to call a backup: its version only when it was checked to be that release
+const nameOf = (b) => (b.checked === undefined && VERSION_OK.test(b.version) ? `the set saved as ${b.version}` : b.version);
+// The record of a set put back from the backup: its own scripts, and what stays here beside them (D3)
+const setOf = (b, retained) => {
+  const scripts = Object.keys(b.hashes).filter((n) => !b.extra.includes(n));
+  return { scripts, hashes: Object.fromEntries(scripts.map((n) => [n, b.hashes[n]])), retained: [...new Set([...(retained || []), ...b.extra])].filter((n) => !scripts.includes(n)) };
+};
+const NOT_CHECKED = "That set was saved by an earlier updater: each script matches its saved copy, but the set wasn't checked against that release.";
+// The record after an undo, and what to say about it. The updater itself isn't put back, so the scripts
+// aren't all of that version: the record holds its real SHA-256, and `updater` names the exception. confirmed: was the
+// backup checked to be the release it is named after?
+async function undone(F, b, from, retained) {
+  const self = (await installed(F, [SELF]))[SELF], set = setOf(b, retained), hashes = set.hashes, o = {};
+  if (self && hashOf(self) !== b.hashes[SELF]) { hashes[SELF] = hashOf(self); o.updater = { version: from || null, sha256: hashes[SELF] }; }
+  writeState(F, { phase: "done", installed: b.version, undoneFrom: from || null, confirmed: b.checked === true, at: new Date().toISOString(), canUndo: false, scripts: Object.keys(hashes), hashes, retained: set.retained, added: [], ...o });
+  return [o.updater ? `Update TDW Widgets itself stays ${VERSION_OK.test(String(from)) ? `at ${from}` : "as it is"}.` : "", nameOf(b) === b.version ? "" : NOT_CHECKED].filter(Boolean);
+}
+const MIX = "so the scripts may be a mix of versions";
 // What the journal says was cut short, put right first (under the lock). Returns { note, stop } or null.
 // - An install: finished from the checked copies in staging; else (not a repair) undone from the
 //   backup, scripts it added removed; a repair is simply redone by this run; with neither copy, this
 //   run installs the newest release over whatever is there.
 // - An undo: finished from the backup; then this run stops (it doesn't reinstall what was undone).
+// - A journal that can't be trusted (UPDATE-002, Dec 2026: read as "none", so the mix it described was
+//   saved over the good backup): nothing is finished or undone from it. This run checks every script
+//   against the newest release, and the saved previous version stays as it is.
+// The journal says "done" only once every script of that version was read again and matches. Until
+// then it stays as it is, unresolved, and each run says so (review of #200): the update that follows
+// in this run settles it, or, without internet, a later one.
 async function recover(F, lock) {
-  const sf = F.p(F.work, "state.json"), st = await readState(F);
-  if (!st || (st.phase !== "installing" && st.phase !== "undoing")) return null;
+  const { st, bad } = await readState(F);
+  if (bad) return { note: `The update record was damaged, ${MIX}. Nothing was restored from it, and the saved previous version was left alone.` };
+  if (!st || st.phase === "done") return null;
+  if (st.phase === "unsure") return { note: `An earlier update wasn't settled, ${MIX}. The saved previous version was left alone.` };
   const b = await readBackup(F);
+  if (b && b.pending) throw nothing(BACKUP_ARRIVING);
   if (st.phase === "undoing") {
-    const names = [...(st.restore || []), ...(st.remove || [])].filter((n) => NAME_OK.test(n) && n !== SELF);
-    if (!b) {
-      F.writeJ(sf, { phase: "done", installed: null, at: new Date().toISOString(), canUndo: false });
-      return { note: `An interrupted undo couldn't be finished (the saved version can't be read): installing the newest release instead.` };
-    }
-    const r = putBack(F, b.files, names, lock.beat);
-    if (r.failed.length) throw partial(`An interrupted undo is still unfinished: ${r.failed.join(", ")} couldn't be put back (${r.done.length} of ${names.length} done). Run Update TDW Widgets again to finish it.`);
-    F.writeJ(sf, { phase: "done", installed: b.version, undoneFrom: st.from || null, at: new Date().toISOString(), canUndo: false, scripts: Object.keys(b.files), added: [] });
-    return { note: `An interrupted undo was finished: ${b.version} is back. Run Update TDW Widgets again for the newest release.`, stop: true };
+    if (!b) return { note: `An interrupted undo couldn't be finished (the saved version can't be read), ${MIX}: the newest release is installed instead.` };
+    if (b.version !== st.to || !st.restore.every((n) => b.files[n]) || st.remove.some((n) => b.files[n])) return { note: `The record of an interrupted undo doesn't fit the saved previous version, ${MIX}. Nothing was restored from it.` };
+    const part = (n, s) => b.files[n] && b.files[n].startsWith(s.text);            // cut off while it was put back
+    await guard(F, lock, [...Object.keys(b.files).filter((n) => n !== SELF), ...st.remove], (n, s) => [b.hashes[n], (st.replaces || {})[n]].includes(hashOf(s)) || part(n, s),
+      { sure: !!st.replaces, backup: b, by: `the saved previous version${st.remove.length ? ", or remove them if they were new in the undone update" : ""}`, open: `An interrupted undo is still unfinished, ${MIX}.` });
+    const r = await backTo(F, b, st.remove, lock.beat, true);
+    if (r.failed.length) throw partial(`An interrupted undo is still unfinished: ${r.failed.join(", ")} couldn't be put back. Run Update TDW Widgets again to finish it.`);
+    const more = await undone(F, b, st.from, st.retained);
+    return { note: [`An interrupted undo was finished: ${nameOf(b)} is back.`, ...more, "Run Update TDW Widgets again for the newest release."].join(" "), stop: true };
   }
   // An install
-  const stage = F.p(F.work, "staging"), bodies = {};
-  const names = Array.isArray(st.names) ? st.names.filter((n) => NAME_OK.test(n)) : [];
-  let whole = names.length > 0 && names.length === (st.names || []).length && st.files && typeof st.files === "object";
-  for (const n of whole ? names : []) {
+  const stage = F.p(F.work, "staging"), bodies = {}, what = `An interrupted ${st.repair ? "repair of" : "update to"} ${st.to}`;
+  let whole = true;
+  for (const n of st.names) {
     const f = F.p(stage, `${n}.js`);
     const t = F.fm.fileExists(f) && (await F.ready(f)) ? F.fm.readString(f) : null;
-    if (!t || !st.files[n] || !matches(t, st.files[n])) { whole = false; break; }
+    if (!t || !matches(t, st.files[n])) { whole = false; break; }
     bodies[n] = t;
   }
+  // The copies it was about: the new ones, the saved ones, and those it set out to replace (asked about then)
+  const ours = (n, s) => [(st.files[n] || {}).sha256, (st.hashes || {})[n], b && b.hashes[n], (st.replaces || {})[n]].includes(hashOf(s));
+  const o = { sure: !!st.replaces, backup: b, open: `${what} is still unfinished, ${MIX}.` };
   if (whole) {
+    await guard(F, lock, st.names, (n, s) => ours(n, s) || bodyOf(bodies[n]).startsWith(s.body), { ...o, by: "the published versions" });
     try { writeScripts(F, bodies, lock.beat); }
-    catch (e) { throw partial(`An interrupted update to ${st.to} is still unfinished (${e.message || e}). Run Update TDW Widgets again to finish it.`); }
-    F.writeJ(sf, { phase: "done", installed: st.to, tag: st.tag, sha: st.sha, at: new Date().toISOString(), from: st.from,
-      canUndo: st.repair ? !!st.canUndo : true, scripts: st.scripts || null, added: st.added || [] });
-    return { note: `An interrupted update to ${st.to} was finished.` };
+    catch (e) { throw partial(`${what} is still unfinished (${e.message || e}). Run Update TDW Widgets again to finish it.`); }
+    if (!st.hashes) return { note: `${what} was continued, but its record (from an older updater) can't show that the other scripts are right, ${MIX} until they are checked against the release.` };
+    let wrong;
+    try { wrong = notAs(await installed(F, Object.keys(st.hashes)), st.hashes); } catch (e) { throw partial(`${what} was continued, but couldn't be checked (${e.message || e}). Run Update TDW Widgets again to finish it.`); }
+    if (wrong.length) return { note: `${what} was continued, but ${wrong.join(", ")} still ${wrong.length === 1 ? "isn't" : "aren't"} right, ${MIX} until that is repaired.` };
+    writeState(F, { phase: "done", installed: st.to, tag: st.tag, sha: st.sha, at: new Date().toISOString(), from: st.from || null,
+      canUndo: st.repair ? !!st.canUndo : true, scripts: st.scripts, hashes: st.hashes, added: st.added || [], retained: st.retained || [] });
+    return { note: `${what} was finished.` };
   }
-  if (st.repair) {
-    F.writeJ(sf, { phase: "done", installed: st.to, at: new Date().toISOString(), canUndo: !!st.canUndo, scripts: st.scripts || null, added: st.added || [] });
-    return { note: `An interrupted repair of ${st.to} is being redone.` };
-  }
-  if (!b) {
-    F.writeJ(sf, { phase: "done", installed: null, at: new Date().toISOString(), canUndo: false });
-    return { note: `An interrupted update to ${st.to} couldn't be finished or undone from the saved copies: installing the newest release over it.` };
-  }
-  const r = putBack(F, b.files, names, lock.beat);
-  if (r.failed.length) throw partial(`An interrupted update to ${st.to} couldn't be undone: ${r.failed.join(", ")} couldn't be put back. Run Update TDW Widgets again.`);
-  F.writeJ(sf, { phase: "done", installed: b.version, at: new Date().toISOString(), restored: true, canUndo: false, scripts: Object.keys(b.files), added: [] });
-  return { note: `An interrupted update to ${st.to} was undone: ${b.version} is back.` };
+  if (st.repair) return { note: `${what} is being redone; until then the scripts may be a mix of versions.` };
+  if (!b) return { note: `${what} couldn't be finished or undone from the saved copies, ${MIX}: the newest release is installed over it.` };
+  await guard(F, lock, [...new Set([...Object.keys(b.files), ...st.names, ...(st.added || [])])], ours, { ...o, by: "the saved previous version, or remove them if they are new in that update" });
+  const r = await backTo(F, b, [...st.names, ...(st.added || [])], lock.beat, false);
+  if (r.failed.length) throw partial(`${what} couldn't be undone: ${r.failed.join(", ")} couldn't be put back. Run Update TDW Widgets again.`);
+  writeState(F, { phase: "done", installed: b.version, at: new Date().toISOString(), restored: true, confirmed: b.checked === true, canUndo: false, ...setOf(b, st.retained), added: [] });
+  return { note: [`${what} was undone: ${nameOf(b)} is back.`, nameOf(b) === b.version ? "" : NOT_CHECKED].filter(Boolean).join(" ") };
 }
 
 async function update(F, lock) {
   const notes = [];
+  // What was put right first is said even when the rest then fails
+  try { return await update1(F, lock, notes); } catch (e) { throw Object.assign(e instanceof Error ? e : new Error(String(e)), { notes }); }
+}
+async function update1(F, lock, notes) {
   // A backup swap cut short on an earlier run is put right first, under the lock ("pending": iCloud
   // is still bringing it; left alone, and saveBackup below then refuses to start another swap)
   try { recoverBackup(F); } catch (e) { /* the backup is read as it stands */ }
   const r0 = await recover(F, lock);
   if (r0) notes.push(r0.note);
   if (r0 && r0.stop) return { stopped: true, notes };
-  const sf = F.p(F.work, "state.json");
-  const st = (await readState(F)) || {};
-  // The approved release
-  let rel;
+  // was: the record; st: the same when it is of a finished install or undo, else empty (unresolved, damaged, none)
+  const { st: was, bad: damaged } = await readState(F), st = was && was.phase === "done" ? was : {};
+  // The approved release, and every earlier one
+  let rel, list;
   try {
     lock.beat();
-    const refs = JSON.parse(await getText(`https://api.github.com/repos/${OWNER}/${REPO}/git/matching-refs/tags/${TAG_PREFIX}`, { Accept: "application/vnd.github+json" }));
-    rel = pickRelease(refs);
+    list = releaseList(JSON.parse(await getText(`https://api.github.com/repos/${OWNER}/${REPO}/git/matching-refs/tags/${TAG_PREFIX}`, { Accept: "application/vnd.github+json" })));
+    rel = list[0];
   } catch (e) { if (e.lost) throw nothing(e.message); throw nothing(`Couldn't reach GitHub (${e.message || e})`, { net: true }); }
   if (!rel) throw nothing("No approved release found on GitHub");
+  // A release's own list (checked release.json), or null when it can't be had
+  // (tried: the releases asked for; published: each script's SHA-256 in the lists that were read)
+  const tried = new Set(), published = {}, publish = (m) => { for (const n of m.scripts) (published[n] = published[n] || new Set()).add(m.files[n].sha256); return m; };
+  const listOf = async (r) => {
+    tried.add(r.version);
+    try { lock.beat(); const m = JSON.parse(await fileAt(r.sha, "release.json")); return checkRelease(m, r) ? null : publish(m); } catch (e) { if (e.lost) throw nothing(e.message); return null; }
+  };
   let manifest;
   try { lock.beat(); manifest = JSON.parse(await fileAt(rel.sha, "release.json")); } catch (e) { throw nothing(e.lost ? e.message : `release.json for ${rel.version} couldn't be read (${e.message || e})`); }
   const bad = checkRelease(manifest, rel);
   if (bad) throw nothing(`${bad}: not installed`);
+  publish(manifest);
+  // The saved previous version, before anything is decided (its files may still be on their way)
+  const saved = await readBackup(F);
+  const waiting = () => { if (saved && saved.pending) throw nothing("Couldn't save the current scripts before updating (the saved previous version is still arriving from iCloud: try again in a minute)"); };
+  // Which scripts must be in the release, or named in it as removed (UPDATE-001). The list of the release
+  // installed here says; the record alone never does, however sound it looks (S4-F05, review of #200:
+  // its checksum shows that it wasn't damaged, not that it is complete). It only adds names.
+  // - rec: the record, also of an update cut short. at: the release it is about. back: that release is
+  //   newer than this one, so it was withdrawn (its tag deleted), and this run goes back (policy D5)
+  const rec = was || {}, at = rec.phase === "done" ? rec.installed : rec.to, back = rel.n < numberOf(at), sha40 = /^[0-9a-f]{40}$/.test(String(rec.sha));
+  const tagged = list.find((r) => r.version === at), src = tagged || (VERSION_OK.test(String(at)) && sha40 ? { version: at, sha: rec.sha } : null);   // withdrawn: still there by its commit
+  const inv = !src ? null : src.sha === rel.sha ? manifest : await listOf(src);
+  if (src && !inv && !back) throw nothing(`Couldn't check that ${rel.version} is complete: the script list (release.json) of ${at}, the version recorded here, couldn't be read. Not installed; try again later`);
+  // own: that list as proof that the set here is that release: only of a finished install, from its tag
+  const own = inv && tagged && st.phase && (!has(st.sha) || st.sha === tagged.sha) ? inv : null;
+  const removed = manifest.removed || [], out = (n) => !manifest.scripts.includes(n), known = new Set(back ? [] : [...(rec.scripts || []), ...(inv ? inv.scripts : [])]);
+  let added = [];                                 // back: scripts that only the withdrawn release had
+  if (!own) {
+    waiting();
+    // Without that proof more is needed. The saved previous version says some, but it can be older than what
+    // is installed. So also the release before this one, and every other TDW script here is looked up in
+    // the earlier releases. One in none of them is your own (or, going back, the withdrawn release's).
+    const older = !saved ? 0 : numberOf(saved.version);
+    if (saved && (!back || (older && older <= rel.n))) for (const n of Object.keys(saved.files)) known.add(n);
+    const more = back ? [...(rec.scripts || []), ...(inv ? inv.scripts : []), ...(saved ? Object.keys(saved.files) : [])] : [];
+    const open = () => [...new Set([...scriptsHere(F), ...more])].filter((n) => out(n) && !removed.includes(n) && !known.has(n)), unread = [];
+    // Going back, every earlier release is read, and has to be (S4-F08, review of #200): a script can have been
+    // left out several releases ago, with nothing on this device that still names it.
+    for (const [i, r] of list.slice(1).entries()) {
+      if (!back && i && (!open().length || (saved && saved.checked && r.n <= older))) break;
+      const m = await listOf(r);
+      if (m) m.scripts.forEach((n) => known.add(n));
+      else if (back || !i || open().length) unread.push(r.version);
+    }
+    const l = open(), lost = !back && !src && VERSION_OK.test(String(at));        // the recorded release can't be found at all
+    if ((unread.length && (back || l.length || unread[0] === list[1].version)) || (lost && l.length)) {
+      throw nothing(`Couldn't check that ${rel.version} is complete: ${unread.length ? `release.json for ${unread.join(", ")} couldn't be read` : `${at}, the version recorded here, isn't on GitHub any more`}${l.length ? `, so it isn't known whether ${l.join(", ")} belong${l.length === 1 ? "s" : ""} to a release. Your own script? Give it a name that doesn't start with "TDW"` : ""}`);
+    }
+    // (one that no list or record names is your own: not said to be the withdrawn release's)
+    if (back) added = rec.scripts || inv ? l.filter((n) => more.includes(n)) : l;
+  }
+  const gone = [...known].filter(out), missing = gone.filter((n) => !removed.includes(n));
+  if (missing.length) throw nothing(`${rel.version} leaves out ${missing.join(", ")}, and doesn't say that ${missing.length === 1 ? "it was" : "they were"} removed: not installed`);
+  // Still on this device, but no longer the release's (policy D3): left alone, said on every run. The record
+  // carries them on (S4-F06): one that only a withdrawn release had is in no list any more. Naming them there
+  // doesn't make them part of a release: they are never required of one, nor saved or put back with it.
+  const left = [...new Set([...gone, ...removed, ...added, ...(rec.retained || [])])].filter((n) => out(n) && F.fm.fileExists(F.script(n)));
   // What's installed now (a script still syncing from iCloud stops here, nothing changed)
-  const inst = await installed(F, manifest.scripts);
+  const inst = await installed(F, [...manifest.scripts, ...left]);
+  const hashes = Object.fromEntries(manifest.scripts.map((n) => [n, manifest.files[n].sha256]));
   const differ = manifest.scripts.filter((n) => !inst[n] || !matches(inst[n].body, manifest.files[n]));
-  const res = { version: rel.version, notes, updated: [], added: [], same: manifest.scripts.filter((n) => !differ.includes(n)), mixed: false };
+  const res = { version: rel.version, notes, updated: [], added: [], same: manifest.scripts.filter((n) => !differ.includes(n)), mixed: false, left, kept: null, lost: [], lostSure: true, back: back ? at : null };
+  // With no record to go by, undo can still offer the saved previous version (it checks out whole)
+  const undoTo = st.phase ? {} : { canUndo: !!saved && saved.version !== rel.version, added: saved ? manifest.scripts.filter((n) => !saved.files[n]) : [] };
   if (!differ.length) {
-    if (st.installed !== rel.version || st.phase !== "done") F.writeJ(sf, { ...st, phase: "done", installed: rel.version, tag: rel.tag, sha: rel.sha, at: new Date().toISOString(), scripts: manifest.scripts });
+    if (st.installed !== rel.version || !st.hashes || st.updater || !sameNames(st.retained || [], left)) writeState(F, { canUndo: !!st.canUndo, added: st.added || [], from: st.from || null, ...undoTo, phase: "done", installed: rel.version, tag: rel.tag, sha: rel.sha, at: new Date().toISOString(), scripts: manifest.scripts, hashes, retained: left });
     return res;
   }
+  waiting();
   // Installed release says this version, yet some scripts differ: iCloud behind, or changed by hand
-  res.mixed = st.installed === rel.version;
+  // (or a repair of this version that was cut short)
+  const redo = !!was && was.phase === "installing" && !!was.repair && was.to === rel.version;
+  res.mixed = st.installed === rel.version || redo;
+  // Is the set here that whole release, by its own list? If not, the saved previous version stays (UPDATE-002)
+  const ownHashes = own && Object.fromEntries(own.scripts.map((n) => [n, own.files[n].sha256]));
+  const checked = !res.mixed && !!own && !notAs(inst, ownHashes).length;
+  const keep = !!saved && (res.mixed || (!checked && saved.checked !== false));
+  // Then copies changed on this device would be lost: asked about first, before anything is downloaded,
+  // saved or written (policy D1). Not the ones in the saved version, and not the updater an undo left newer.
+  // ref: the list of the release installed here. Without it a copy is only taken for a published one when
+  // the record or a list that could be read has its SHA-256; else it's said to be unconfirmed.
+  if (keep) {
+    const ref = own || (inv && st.phase && st.sha === src.sha ? inv : null), noted = rec.confirmed === false ? {} : rec.hashes || {};
+    const fine = (n) => { const h = hashOf(inst[n]); return h === saved.hashes[n] || (n === SELF && st.updater && h === st.updater.sha256) || (ref ? ref.scripts.includes(n) && h === ref.files[n].sha256 : h === noted[n] || (!!published[n] && published[n].has(h))); };
+    const risk = () => differ.filter((n) => inst[n] && !fine(n));
+    if (!ref) for (const r of list.slice(1)) {
+      if (!risk().length || (saved.checked && r.n <= numberOf(saved.version))) break;
+      if (!tried.has(r.version)) await listOf(r);
+    }
+    res.lost = risk(); res.lostSure = !!ref;
+    if (res.lost.length) {
+      await askFirst(res.lost, { sure: !!ref, backup: saved, by: "the published versions", open: was && was.phase !== "done" ? `An earlier update is still unfinished, ${MIX}.` : "" });
+      try { lock.beat(); } catch (e) { throw nothing(e.message); }
+      await unchanged(F, [...manifest.scripts, ...left], inst);
+    }
+  }
   // Every changed script downloaded and checked before anything is replaced
   const stage = F.p(F.work, "staging");
   const bodies = {}, failed = [];
@@ -464,16 +678,25 @@ async function update(F, lock) {
     }
   } catch (e) { throw nothing(e.lost ? e.message : `Couldn't prepare the update (${e.message || e})`); }
   if (failed.length) throw nothing(`Not all scripts of ${rel.version} could be downloaded and checked: ${failed.join("; ")}`);
-  // The installed set kept whole first, then the journal, then the scripts. A repair keeps the
-  // existing backup: it's the last whole version. "added": scripts the previous installation hadn't.
+  // The installed set kept whole first, then the journal, then the scripts. The existing backup is
+  // replaced only by a set that is a whole release by that release's own list (UPDATE-002). On a repair,
+  // or when the set isn't that or it can't be told (a mix, changed by hand, no list), it stays, unless it
+  // is itself known not to be a release. "added": scripts the previous installation hadn't.
   let prevNames;
+  if (keep && !res.mixed && saved.version !== st.installed) res.kept = saved.version;   // (after an undo they are the same)
+  // Undo is offered unless the saved version is the one now installed (going back to it)
+  const canUndo = res.mixed ? !!(redo ? was : st).canUndo : !(keep && saved.version === rel.version);
+  // Saved: what was the installed set, and whatever this update replaces. A script left here from before
+  // (retained) isn't replaced, so it isn't saved: an undo must leave it alone too
+  const mine = (n) => (own ? own.scripts.includes(n) : !(rec.retained || []).includes(n)), toSave = Object.fromEntries(Object.entries(inst).filter(([n]) => mine(n) || !out(n)));
+  // Nothing may have changed since it was read, asked about or not (from here to the last script: no waiting)
+  await unchanged(F, [...manifest.scripts, ...left], inst);
   try {
     lock.beat();
-    const kept = res.mixed ? await readBackup(F) : null;
-    prevNames = kept ? Object.keys(kept.files) : saveBackup(F, inst, st.installed || `the scripts before ${rel.version}`);
-    F.writeJ(sf, { phase: "installing", to: rel.version, tag: rel.tag, sha: rel.sha, from: st.installed || null, names: differ,
+    prevNames = keep ? Object.keys(saved.files) : saveBackup(F, toSave, checked ? st.installed : `the scripts before ${rel.version}`, checked, Object.keys(toSave).filter((n) => !mine(n)));
+    writeState(F, { phase: "installing", to: rel.version, tag: rel.tag, sha: rel.sha, from: st.installed || null, names: differ,
       files: Object.fromEntries(differ.map((n) => [n, manifest.files[n]])), started: new Date().toISOString(),
-      repair: res.mixed, canUndo: res.mixed ? !!st.canUndo : true, scripts: manifest.scripts,
+      repair: res.mixed, canUndo, scripts: manifest.scripts, hashes, retained: left, replaces: hashesOf(inst, differ),
       added: manifest.scripts.filter((n) => !prevNames.includes(n)) });
   } catch (e) { throw nothing(e.lost ? e.message : `Couldn't save the current scripts before updating (${e.message || e})`); }
   try { writeScripts(F, bodies, lock.beat); }
@@ -481,49 +704,64 @@ async function update(F, lock) {
     const done = e.done || [];
     if (e.lost) throw partial(`Another device took over during the update (${done.length} of ${differ.length} scripts replaced). Its update finishes or undoes this one; until then the scripts may be mixed. Run Update TDW Widgets again later.`);
     // Put back exactly what was there (in memory); a script that wasn't there is removed again
-    const before = Object.fromEntries(Object.entries(inst).map(([n, s]) => [n, s.text]));
+    const texts = Object.fromEntries(Object.entries(inst).map(([n, s]) => [n, s.text]));
     let r;
-    try { r = putBack(F, before, done, lock.beat); } catch (e2) { r = { done: [], failed: done }; }
+    try { r = putBack(F, texts, done, lock.beat); } catch (e2) { r = { done: [], failed: done }; }
     if (r.failed.length) throw partial(`Writing the scripts failed (${e.message || e}) after ${done.length} of ${differ.length}, and ${r.failed.join(", ")} couldn't be put back: they may be the new version. Run Update TDW Widgets again: it finishes the update.`);
-    try { F.writeJ(sf, { ...st, phase: "done", at: new Date().toISOString() }); }
+    // The record as it was: unresolved stays unresolved
+    try { const { seal, ...o } = st; writeState(F, st.phase ? { ...o, at: new Date().toISOString() } : { phase: was || damaged ? "unsure" : "done", retained: rec.retained || [], at: new Date().toISOString() }); }
     catch (e3) { throw partial(`Writing the scripts failed (${e.message || e}); the scripts were put back, but the update record wasn't. Run Update TDW Widgets again: it finishes the update.`); }
     throw nothing(`Writing the scripts failed (${e.message || e}); the ${done.length} already replaced ${done.length === 1 ? "was" : "were"} put back`);
   }
-  F.writeJ(sf, { phase: "done", installed: rel.version, tag: rel.tag, sha: rel.sha, from: st.installed || null, at: new Date().toISOString(),
-    canUndo: res.mixed ? !!st.canUndo : true, scripts: manifest.scripts, added: manifest.scripts.filter((n) => !prevNames.includes(n)) });
+  // Every script of the release read once more before the record says so
+  let wrong;
+  try { wrong = notAs(await installed(F, manifest.scripts), hashes); } catch (e) { throw partial(`The scripts were replaced, but couldn't be checked (${e.message || e}). Run Update TDW Widgets again: it finishes the update.`); }
+  if (wrong.length) throw partial(`${wrong.join(", ")} changed while updating to ${rel.version}, ${MIX}. Run Update TDW Widgets again: it finishes the update.`);
+  writeState(F, { phase: "done", installed: rel.version, tag: rel.tag, sha: rel.sha, from: st.installed || null, at: new Date().toISOString(),
+    canUndo, scripts: manifest.scripts, hashes, retained: left, added: manifest.scripts.filter((n) => !prevNames.includes(n)) });
   try { F.fm.remove(stage); } catch (e) { /* next run */ }
   for (const n of differ) (inst[n] ? res.updated : res.added).push(n);
   return res;
 }
 
+// The TDW-named scripts in Scriptable's folder (also ones iCloud hasn't brought yet: ".Name.js.icloud")
+function scriptsHere(F) {
+  let l; try { l = F.fm.listContents(F.dir); } catch (e) { throw nothing(`Couldn't list the scripts (${e.message || e})`); }
+  return [...new Set(l.map((f) => (/^\.?(.+)\.js(?:\.icloud)?$/.exec(String(f)) || [])[1]).filter((n) => n && NAME_OK.test(n)))];
+}
+
 // Undo: the saved previous set back (checked first), scripts the update added removed; the updater
 // itself stays as it is. Journalled, so an interrupted undo is finished by the next run.
 async function undo(F, lock) {
-  const sf = F.p(F.work, "state.json"), st = await readState(F);
+  const { st } = await readState(F);
   if (!st || st.phase !== "done" || !st.canUndo) throw nothing("Nothing to undo (another update or undo may have run meanwhile)");
   try { recoverBackup(F); } catch (e) { /* the backup is read as it stands */ }
   const b = await readBackup(F);
+  if (b && b.pending) throw nothing(BACKUP_ARRIVING);
   if (!b) throw nothing("No complete previous version saved");
   const keep = Object.keys(b.files).filter((n) => n !== SELF);
   const extra = (Array.isArray(st.added) ? st.added : []).filter((n) => NAME_OK.test(n) && n !== SELF && !keep.includes(n));
-  const now = await installed(F, [...keep, ...extra]);
+  // Copies changed since the update aren't saved anywhere: asked about first (policy D1)
+  const now = await guard(F, lock, [...keep, ...extra], (n, s) => [b.hashes[n], (st.hashes || {})[n]].includes(hashOf(s)),
+    { sure: !!st.hashes, backup: b, by: `the saved previous version${extra.length ? ", or remove them if they were new in the update" : ""}`, undo: true });
   const restore = keep.filter((n) => !now[n] || now[n].body !== bodyOf(b.files[n]));
   const remove = extra.filter((n) => now[n]);
   lock.beat();
-  F.writeJ(sf, { phase: "undoing", to: b.version, from: st.installed || null, restore, remove, started: new Date().toISOString() });
+  writeState(F, { phase: "undoing", to: b.version, from: st.installed || null, restore, remove, scripts: Object.keys(b.hashes), hashes: b.hashes, retained: st.retained || [], replaces: hashesOf(now, [...restore, ...remove]), started: new Date().toISOString() });
   let r;
-  try { r = putBack(F, b.files, [...restore, ...remove], lock.beat); }
-  catch (e) { throw partial(`Another device took over during the undo. Run Update TDW Widgets again later: it finishes the undo.`); }
+  try { r = await backTo(F, b, remove, lock.beat, true); }
+  catch (e) { throw partial(e && e.partial ? e.message : e && e.nothing ? `Undo stopped partway: ${e.message}. Run Update TDW Widgets again: it finishes the undo first.` : `Another device took over during the undo. Run Update TDW Widgets again later: it finishes the undo.`); }
   if (r.failed.length) throw partial(`Undo stopped partway: ${r.failed.join(", ")} couldn't be put back (${r.done.length} of ${restore.length + remove.length} done). Run Update TDW Widgets again: it finishes the undo first.`);
-  F.writeJ(sf, { phase: "done", installed: b.version, undoneFrom: st.installed || null, at: new Date().toISOString(), canUndo: false, scripts: Object.keys(b.files), added: [] });
-  return { version: b.version, from: st.installed || null, restored: restore.length, removed: remove };
+  let more;
+  try { more = await undone(F, b, st.installed, st.retained); } catch (e) { throw partial(`The scripts were put back, but not recorded (${e.message || e}). Run Update TDW Widgets again: it finishes the undo first.`); }
+  return { version: nameOf(b), from: st.installed || null, restored: restore.length, removed: remove, more };
 }
 
 // "Undo last update" is offered after an update until it's used (and while the backup is whole)
 async function undoable(F) {
   try {
-    const st = await readState(F);
-    return !!(st && st.phase === "done" && st.canUndo && (await readBackup(F)));
+    const { st } = await readState(F), b = st && st.phase === "done" && st.canUndo ? await readBackup(F) : null;
+    return !!(b && !b.pending);
   } catch (e) { return false; }
 }
 // Runs fn under the lock (taken before anything else, released after)
@@ -533,7 +771,7 @@ async function locked(F, fn) {
   try { return await fn(lock); } finally { lock.release(); }
 }
 // The last line of a failure: what state the scripts are in
-const after = (e) => e.nothing ? "Your scripts weren't changed." : e.partial ? "" :
+const after = (e) => e.nothing ? (e.notes && e.notes.length ? "Nothing else was changed." : "Your scripts weren't changed.") : e.partial ? "" :
   "Some scripts may have been replaced. Run Update TDW Widgets again: it checks every script and finishes or undoes the update.";
 
 // ---------- Run ----------
@@ -552,6 +790,10 @@ try {
     if (r.mixed) lines.push("Some scripts didn't match this version (iCloud still syncing, or changed): replaced.");
     if (r.updated.length) lines.push(`Updated: ${r.updated.join(", ")}`);
     if (r.added.length) lines.push(`New: ${r.added.join(", ")}`);
+    if (r.left.length) lines.push(`No longer in the release: ${r.left.join(", ")} (left as it is, not updated any more; delete it in Scriptable if you don't use it).`);
+    if (r.back) lines.push(`Went back from ${r.back} to ${r.version}: ${r.back} is no longer an approved release.`);
+    if (r.kept) lines.push(`The scripts that were here couldn't be confirmed as a whole release, so the saved previous version is still ${r.kept}.`);
+    if (r.lost.length) lines.push(`${r.lostSure ? "Changed on this device" : "Not confirmed as published copies"} and not saved before being replaced: ${r.lost.join(", ")}.`);
     if (r.updated.length || r.added.length) {
       lines.push("Every script was checked against the release before anything was replaced.");
       lines.push(F.icloud ? "Your other devices get these through iCloud (it may take a few minutes; until then they can show a mix)." : "iCloud is off for Scriptable: run this on your other devices too.");
@@ -559,8 +801,8 @@ try {
     al.message = lines.join("\n");
   }
 } catch (e) {
-  al.title = "Update failed";
-  al.message = [e.message || String(e), after(e), e.net ? "Check the internet connection and try again." : ""].filter(Boolean).join("\n");
+  al.title = e.cancelled ? "Update cancelled" : "Update failed";
+  al.message = [...(e.notes || []), e.message || String(e), after(e), e.net ? "Check the internet connection and try again." : ""].filter(Boolean).join("\n");
   canUndo = await undoable(F);
 }
 al.addAction("OK");
@@ -571,9 +813,9 @@ if (canUndo && choice === 1) {
   try {
     const u = await locked(F, (lock) => undo(F, lock));
     a2.title = "Last update undone";
-    a2.message = `Back to ${u.version} (${u.restored} script${u.restored === 1 ? "" : "s"} restored${u.removed.length ? `; removed, new in the undone update: ${u.removed.join(", ")}` : ""}${u.from ? `; replacing ${u.from}` : ""}).\nRunning Update TDW Widgets again installs the newest release.`;
+    a2.message = `Back to ${u.version} (${u.restored} script${u.restored === 1 ? "" : "s"} restored${u.removed.length ? `; removed, new in the undone update: ${u.removed.join(", ")}` : ""}${u.from ? `; replacing ${u.from}` : ""}).${u.more.map((m) => `\n${m}`).join("")}\nRunning Update TDW Widgets again installs the newest release.`;
   } catch (e) {
-    a2.title = "Undo failed";
+    a2.title = e.cancelled ? "Undo cancelled" : "Undo failed";
     a2.message = [e.message || String(e), after(e)].filter(Boolean).join("\n");
   }
   a2.addAction("OK");

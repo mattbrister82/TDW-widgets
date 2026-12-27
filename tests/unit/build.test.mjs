@@ -79,6 +79,23 @@ test("release.json: every listed script with its UTF-8 size and SHA-256; the tag
   fs.rmSync(root, { recursive: true });
 });
 
+test("UPDATE-001: manifest.json's removed list goes into release.json, checked; without one release.json is as before", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-rem-")), text = "x".repeat(600);
+  fs.mkdirSync(path.join(root, "scripts")); for (const n of ["TDW A", "Update TDW Widgets"]) fs.writeFileSync(path.join(root, "scripts", `${n}.js`), text);
+  const rel = (o) => { fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify({ version: "2026-12-10 #102", scripts: ["TDW A", "Update TDW Widgets"], ...o })); return JSON.parse(B.releaseJson(root)); };
+  assert.deepEqual(rel({ removed: ["TDW Old"] }).removed, ["TDW Old"]); assert.equal("removed" in rel({}), false);
+  for (const removed of ["TDW Old", null, ["TDW A"], ["tdw a"], ["Update TDW Widgets"], ["Daily Shots"], [5], ["TDW Old", "TDW OLD"]]) assert.throws(() => rel({ removed }), /removed/, JSON.stringify(removed));
+  fs.rmSync(root, { recursive: true });
+});
+
+test("D4: a script ever released stays in manifest.json, listed or removed; the real one does", () => {
+  const ever = ["TDW A", "TDW Old", "Update TDW Widgets"], ok = (m) => B.checkHistory(m, ever);
+  ok({ scripts: ever }); ok({ scripts: ["TDW A", "Update TDW Widgets"], removed: ["TDW Old"] });
+  assert.throws(() => ok({ scripts: ["TDW A", "Update TDW Widgets"] }), /TDW Old was released before/);
+  assert.throws(() => ok({ scripts: [...ever, "TDW New"] }), /TDW New isn't in EVER_RELEASED/); assert.throws(() => ok({ scripts: ever, removed: ["TDW Typo"] }), /TDW Typo isn't in EVER_RELEASED/);
+  B.checkHistory(JSON.parse(fs.readFileSync(new URL("../../manifest.json", import.meta.url), "utf8")));
+});
+
 // The build as a whole (node src/build.mjs) in a throwaway source folder and repository root
 // (review, Dec 2026): nothing written unless every script and release.json check out, and WIDGETS
 // and manifest.json must agree
@@ -210,4 +227,17 @@ test("shared code a script never uses is left out; used code, headings and odd s
   put("widgets/own/part.js", "function MINE2() {}\n");
   const own = B.buildTemplate(tpl("prune2", '//@include {"file": "widgets/own/part.js"}\n'));
   assert.ok(own.includes("function MINE2() {}"), "a widget's own unused code is deleted in src/, not by the build");
+});
+
+// S4-F07 (review of #200): a name taken out of EVER_RELEASED and manifest.json together went unnoticed
+test("S4-F07: the nine released scripts, written out here too, are in EVER_RELEASED and in manifest.json (or removed)", () => {
+  // A script released later is added here as well; none is ever taken out
+  const ever = ["TDW Runway", "TDW TAF", "TDW Large", "TDW Perf", "TDW Route", "TDW NOTAM", "TDW Ranch", "Airport Directory", "Update TDW Widgets"];
+  const m = JSON.parse(fs.readFileSync(new URL("../../manifest.json", import.meta.url), "utf8")), r = JSON.parse(fs.readFileSync(new URL("../../release.json", import.meta.url), "utf8"));
+  for (const n of ever) { assert.ok(B.EVER_RELEASED.includes(n), n); for (const l of [m, r]) assert.ok([...l.scripts, ...(l.removed || [])].includes(n), n); }
+});
+test("S4-F07: the build refuses to drop a name that the release.json already here has", () => {
+  const j = (scripts, removed) => JSON.stringify({ scripts, ...(removed ? { removed } : {}) }), was = j(["TDW A", "TDW B"], ["TDW Old"]);
+  B.checkKept(was, was); B.checkKept(was, j(["TDW A", "TDW New"], ["TDW Old", "TDW B"])); B.checkKept(null, was);
+  assert.throws(() => B.checkKept(was, j(["TDW A"], ["TDW Old"])), /already names TDW B/); assert.throws(() => B.checkKept(was, j(["TDW A", "TDW B"])), /already names TDW Old/);
 });

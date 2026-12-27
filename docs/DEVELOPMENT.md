@@ -88,12 +88,56 @@ Full form (changes to shared code, behaviour changes, releases):
   isn't exactly `scripts/<name>.js`, or `files` has an entry the list doesn't. The build checks the
   same names (`SCRIPT_NAME` in `src/build.mjs`, `NAME_OK` in the updater; a test keeps them equal).
   The owner's other scripts are never written or removed.
+- A release that leaves out a script installed before is refused, before anything is written, unless
+  it names it in `removed` (UPDATE-001). To drop a script: take it out of `scripts` in `manifest.json`
+  and add it to `"removed": ["TDW ..."]` there, for good (a device can skip releases). The updater
+  leaves the old script on the device and says so on every run. What is required is the list
+  (`release.json` on GitHub) of the release installed here; the journal only adds names, its checksum
+  doesn't show that it is complete (S4-F05). That list can't be read: refused. Without a journal that
+  names a release, the saved previous version isn't enough (it can be older): the release before is
+  read too, and every TDW-named script on the device is looked up in the earlier releases.
+- The build refuses a manifest.json without a script that was ever released (`EVER_RELEASED` in
+  `src/build.mjs`), unless it is in `removed`. A new script is added to that list. Taking a name out of
+  both is caught too (S4-F07): the build compares with the `release.json` already there before it
+  overwrites it, and a unit test holds the released names written out. A script added on a branch and
+  dropped before it was ever released: restore `release.json` from `main` first, then build.
+- **Owner's policies for the updater (Matt, 27 Dec 2026):**
+  - **D1:** a checked whole backup is never replaced by a mixed, damaged, hand-changed or unchecked
+    set. **Amended the same day:** before a copy changed on the device is replaced unsaved, the updater
+    asks, by name ("Locally Modified Scripts": Cancel Update / Replace and Continue). Anything but
+    "Replace and Continue" cancels with nothing changed. It asks before downloading, and reads every
+    script again just before the first write: one that changed meanwhile stops the update. A copy
+    that is already in the saved version, or will be saved, needs no question. A copy counts as
+    published only when its SHA-256 is in the installed release's list, or, when that can't be used
+    (damaged record), in the record or another release's list that could be read; else it is said to
+    be unconfirmed ("Scripts Not Confirmed"), never unmodified. Undo, and finishing an update or undo
+    that was cut short, ask the same way about copies changed since (`replaces` in the journal: the
+    SHA-256 of each copy it set out to replace, so what was agreed isn't asked again).
+  - **D2:** undo keeps the newer Update TDW Widgets; the alert and the journal say so.
+  - **D3:** a script removed on purpose stays on the device; every run names it (`retained` in the
+    journal, carried through every update, undo and repair: S4-F06), it is never deleted, changed,
+    saved with a release or put back. Deleted by hand, it is no longer named. A lost journal loses the
+    names of scripts that only a withdrawn release had.
+  - **D4:** removals are named for good, checked by the build and by the updater.
+  - **D5:** going back to an older release after a newer one was withdrawn (its tag deleted) is
+    allowed and said, with the same checks and protection. An older release that lacks a script of an
+    earlier one, or that can't be checked, is refused: every earlier release's list is read, and has to
+    be readable (S4-F08).
 - Every changed script is downloaded into "TDW Update/staging" and checked (size and SHA-256 from
   `release.json`, again after saving) before anything is replaced. Any failure: nothing changed.
 - The installed scripts (with their icon and color lines) are saved complete to
   "TDW Update/previous" first, written to a new folder and swapped in only when whole. A journal
   ("TDW Update/state.json") records the install; the scripts are replaced one by one, the updater
-  last, each read back. The journal also records which scripts the previous installation had.
+  last, each read back. The journal also records which scripts the previous installation had, and
+  the SHA-256 of every script of the release.
+- **A whole saved version is only ever replaced by another whole one** (UPDATE-002): the installed
+  scripts must match the list (`release.json` on GitHub) of the release the journal names; the
+  journal's own hashes are never proof of that. When they don't, or the list can't be had (a mix, a
+  script changed by hand, no answer), the saved version stays, and the alert says so; a hand-made
+  change isn't saved then. `info.json` says `checked: true` only for a set compared that way. One saved
+  by #167 or earlier has no such mark: it could be a mix under a release's name, so the alerts call it
+  "the set saved as ...". Its files
+  still arriving from iCloud: nothing is changed.
 - A write that fails: the scripts already written are put back exactly as they were (from memory),
   and any the update added are removed; the alert says "weren't changed" only when that all
   worked, and otherwise names the scripts that may be the new version.
@@ -101,6 +145,15 @@ Full form (changes to shared code, behaviour changes, releases):
   app closed) is finished from the checked copies in staging; without them it's undone from the
   backup (added scripts removed); a repair is simply redone; with neither copy, the newest release
   is installed over whatever is there. An undo cut short is finished, and that run stops there.
+  "Is back" is only said when every script, read again, has the backup's SHA-256.
+- The journal says `done` only once every script of that version was read again and matches. Until
+  then it stays unresolved, and every run says so: also when the other scripts aren't right, when a
+  journal from #167 or earlier can't show that they are, or (`unsure`) after a failed update that
+  began from an unresolved one. After an undo, `updater` names the exception: Update TDW Widgets
+  itself stays newer, and the alert says so.
+- A journal that is there but can't be trusted (not readable, changed since it was written (`seal`,
+  its SHA-256), or its parts are missing or contradict each other, `stateBad`) is not the same as none: nothing is finished or undone from it, the saved
+  version isn't touched, and that run checks every script against the newest release.
 - Scriptable keeps a script's icon and color in its first three comment lines. The updater hashes
   the rest and keeps those lines when replacing a script.
 - Lock ("TDW Update/lock.json"): taken before recovery, an update or an undo, renewed before every
