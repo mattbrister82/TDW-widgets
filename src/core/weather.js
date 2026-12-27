@@ -221,9 +221,10 @@ function prevailingAt(taf, t) {
   }
   if (!cur) return null;
   if (t >= coveredTo) return null;        // a gap the forecast doesn't explain
-  // An unreadable main group since the last full (FM/opening) forecast: unknown until the next one
-  // (a BECMG after it would only change part of conditions nobody can read)
-  if ((taf._badStarts || []).some((b) => b <= t && b > lastReset)) return null;
+  // An unreadable main group since the last full (FM/opening) forecast, or starting at the same time as
+  // it (TAF-002: which of the two applies can't be told, whatever their order): unknown until the next
+  // one (a BECMG after it would only change part of conditions nobody can read)
+  if ((taf._badStarts || []).some((b) => b <= t && b >= lastReset)) return null;
   cur.becUncertain = becUncertain;
   const ceil = ceilingOf(cur);
   const vis = parseVis(cur.visib);
@@ -233,20 +234,21 @@ function prevailingAt(taf, t) {
 
 // Worst TEMPO/PROB group that is in effect now or starts within
 // TEMPO_LOOKAHEAD_HRS, if it is worse than the prevailing conditions
-// at the time it starts. Ties go to the one that starts first.
+// at the time it starts. Ties go to the one that starts first. Only the part of a group inside the
+// TAF's validity counts (tafStart to its end; TAF-001), as in gustAhead and collectWarnings.
 // until (optional): look no further than this (a held TAF stops where the new one takes over)
 function temporaryAhead(taf, now, until = Infinity) {
   const end = Math.min(now + TEMPO_LOOKAHEAD_HRS * 3600, num(taf.validTimeTo) ?? Infinity, until); // never past the TAF's end
   let worst = null;
   for (const p of taf.fcsts.filter(isTemp)) {
-    if (p.timeTo <= now) continue;                                 // already over
-    if (p.timeFrom > now && p.timeFrom >= end) continue;           // too far ahead
+    const from = Math.max(p.timeFrom, tafStart(taf, now));
+    if (p.timeTo <= from) continue;                                // already over, or over before the TAF starts
+    if (from >= end) continue;                                     // too far ahead, or the TAF has ended
     // Checked at its start and at every main-forecast change while it lasts: the main
     // forecast can improve partway through, which makes the TEMPO the worse one then.
-    const from = Math.max(p.timeFrom, now);
     let t = null, cat = null;
     for (const at of [from, ...changeTimes(taf, from, Math.min(p.timeTo, end))]) {
-      if (at >= end && at > now) break;
+      if (at >= end) break;
       // Main forecast unknown (gap, unreadable group): the TEMPO judged on what it gives itself
       const prevailing = prevailingAt(taf, at) || { cat: "UNK", ceil: null, vis: null, sky: false };
       // A TEMPO that lists clouds replaces the clouds; only borrow the main
@@ -370,10 +372,11 @@ function gustAhead(taf, now, until = Infinity) {
     if (g >= GUST_ALERT_KT) hits.push({ t, g, wind: pw, tag: "" });
   }
   for (const p of taf.fcsts.filter(isTemp)) {
-    if (p.timeTo <= now || p.timeFrom >= end) continue;
+    const t = Math.max(p.timeFrom, t0);                    // never before the TAF starts
+    if (p.timeTo <= t || t >= end) continue;
     // The TEMPO/PROB group's own wind (its direction may differ from the main forecast's)
     const gw = { ...p, ...groupWind(p) };                  // checked like every other wind
-    if (gustOf(gw) >= GUST_ALERT_KT) hits.push({ t: Math.max(p.timeFrom, now, num(taf.validTimeFrom) || 0), g: gustOf(gw), wind: gw, tag: groupTag(p, taf) });
+    if (gustOf(gw) >= GUST_ALERT_KT) hits.push({ t, g: gustOf(gw), wind: gw, tag: groupTag(p, taf) });
   }
   if (!hits.length) return null;
   hits.sort((a, b) => a.t - b.t || b.g - a.g);
@@ -483,8 +486,8 @@ function collectWarnings(taf, now, obs, until = Infinity) {
     for (const h of wxHazards((prevailingAt(taf, t) || {}).wx)) add(h.code, h.rank, t, `${h.icon} ${h.code} ${whenText(t, now)}`);
   }
   for (const p of taf.fcsts.filter(isTemp)) {
-    if (p.timeTo <= now || p.timeFrom >= end) continue;
-    const t = Math.max(p.timeFrom, now, num(taf.validTimeFrom) || 0);   // never "now" before the TAF starts
+    const t = Math.max(p.timeFrom, t0);   // never "now" before the TAF starts
+    if (p.timeTo <= t || t >= end) continue;
     for (const h of wxHazards(p.wxString)) add(h.code, h.rank, t, `${h.icon} ${groupTag(p, taf)}${h.code} ${whenText(t, now, groupTag(p, taf))}`);
   }
 

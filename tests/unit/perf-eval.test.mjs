@@ -222,6 +222,22 @@ test("perfWx: category, ceiling and visibility of the report; missing data never
 });
 
 // Review of #160: the same rule in Perf's category box (shared code)
+// Step 1 of the audit corrections (Dec 2026)
+test("WX-001 perfWx: a clear sky only in the remarks or trend is no clear sky; a worse reported category stands", () => {
+  const { perfWx } = load("");
+  const w = (o) => ({ ...perfWx({ ...METAR, visib: 10, clouds: [], ...o }) });
+  for (const tail of ["RMK AO2 CLR BLO 120", "BECMG NSC", "TEMPO SKC", "NOSIG SKC"]) {
+    const rawOb = `KAMA 041753Z 20012KT 10SM 20/00 A2992 ${tail}`;
+    assert.deepEqual(w({ rawOb, fltCat: "IFR" }), { cat: "IFR", sky: "sky ?", vis: "6+ SM" }, tail);
+    assert.deepEqual(w({ rawOb, fltCat: "VFR" }), { cat: "UNK", sky: "sky ?", vis: "6+ SM" }, tail);
+  }
+  assert.equal(w({ clouds: [{ cover: "SCT", base: 8000 }], fltCat: "IFR" }).cat, "IFR");
+});
+test("WX-001 protection, perfWx: a clear sky in the observation is still clear", () => {
+  const { perfWx } = load("");
+  assert.deepEqual({ ...perfWx({ ...METAR, visib: 10, clouds: [], fltCat: "VFR", rawOb: "KAMA 041753Z 20012KT 10SM CLR 20/00 A2992 RMK AO2" }) },
+    { cat: "VFR", sky: "SKC", vis: "6+ SM" });
+});
 test("perfWx: lowercase cover codes read the same as capitals", () => {
   const { perfWx } = load("");
   const m = (o) => ({ temp: 15, altim: 1016, wspd: 0, wdir: 0, visib: 10, ...o });

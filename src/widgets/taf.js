@@ -53,7 +53,8 @@ function buildWidget(taf, stale, obs) {
   // A saved TAF shown because no live one came in this run: why (the first TAF request that failed)
   if (taf && stale) {
     const f = Object.keys(WX_FAIL).filter((k) => k.startsWith("taf:")).map((k) => WX_FAIL[k])[0];
-    notes.push(`saved TAF: ${f ? FAIL_TEXT[f] : remainingS() <= 4 ? "out of time" : "no live TAF"}`);
+    // A live one did come in, but an older issue than the saved one (TAF-003): said so
+    notes.push(`saved TAF: ${taf._olderDl ? "download is older" : f ? FAIL_TEXT[f] : remainingS() <= 4 ? "out of time" : "no live TAF"}`);
   }
   if (NEAREST && LOCATION_ROUGH) notes.push(`location ±${(LOCATION_ROUGH / 1000).toFixed(1)} km`);
   if (obs && obs.ownIncomplete) notes.push(`${LABEL} METAR incomplete`);
@@ -130,7 +131,7 @@ function buildSmall(w, ctx) {
   top.centerAlignContent();
   addLine(top, style.label, Font.heavySystemFont(28), WHITE);
   if (fromFcst) addLine(top, " fcst", Font.semiboldSystemFont(9), SOFT);
-  else if (obs && obs.catGiven) addLine(top, " ⚠️rptd", Font.semiboldSystemFont(9), WARN);   // the report's own category (sky or vis incomplete)
+  else if (obs && obs.catGiven) addLine(top, " ⚠️rptd", Font.semiboldSystemFont(9), WARN);   // the report's own category (sky or vis incomplete, or worse than they show)
   else if (obs && obs.rptdCat) addLine(top, " ⚠️rptd VFR", Font.semiboldSystemFont(9), WARN);   // reported VFR, not confirmed
   top.addSpacer();
   if (shown) {

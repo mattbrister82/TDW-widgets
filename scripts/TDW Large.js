@@ -1339,12 +1339,20 @@ async function fetchTaf(pre) {
     for (const x of more) if (!taf) taf = await loadTaf(x.id);
     if (taf) taf._fallback = true;
   }
+  // The download is older than a TAF already saved from the same station (a lagging server, TAF-003):
+  // the saved one is used in its place, marked as cached
+  const dl = taf, newer = taf ? newerSaved(fm, cache, taf) : null;
+  if (newer) taf = newer;
+  const older = (t) => { if (newer) t._olderDl = true; return { taf: t, stale: !!newer }; };
   if (taf) {
     // A newly issued TAF can start up to an hour from now. Until it does, keep
     // the one in effect (saved last time, from this airport or its TAF backup;
     // the widget shows which) rather than show the new one's first period as now.
     const nowS = Date.now() / 1000;
-    const prev = taf.validTimeFrom && taf.validTimeFrom > nowS ? readJson(fm, cache) : null;
+    let prev = taf.validTimeFrom && taf.validTimeFrom > nowS ? readJson(fm, cache) : null;
+    // The older download in effect meanwhile, unless the saved one in effect is a later issue still
+    if (newer && dl.validTimeFrom <= nowS && !(prev && prev._source === dl._source && num(prev.validTimeFrom) <= nowS && num(prev.validTimeTo) > nowS &&
+        Date.parse(prev.issueTime) > Date.parse(dl.issueTime))) prev = taf.validTimeFrom > nowS ? dl : null;
     if (prev) {
       cleanGroups(prev);
       if (tafUsable(prev) && tafSourceOk(prev) && prev.validTimeFrom <= nowS) {
@@ -1354,7 +1362,7 @@ async function fetchTaf(pre) {
         prev._next = taf;
         prev._held = true;
         saveTafs(fm, cache, prev, taf);
-        return { taf: prev, stale: false };
+        return older(prev);
       }
     }
     // No saved TAF in effect: the TAF backup's, if it's in effect now, until this one starts
@@ -1364,11 +1372,11 @@ async function fetchTaf(pre) {
         bk._newFrom = taf.validTimeFrom;
         bk._next = taf;
         saveTafs(fm, cache, bk, taf);        // the in-effect one and the new one, kept for next time
-        return { taf: bk, stale: false };
+        return older(bk);
       }
     }
     saveTafs(fm, cache, taf, null);
-    return { taf, stale: false };
+    return older(taf);
   }
   const c = cachedTaf();
   if (c) return c;
@@ -1390,14 +1398,39 @@ function cachedTaf() {
     return cur ? { taf: cur, stale: true } : null;
   } catch (e) { return null; }
 }
+// A TAF's issue time (ms), or NaN when it can't be compared: unreadable, or more than 1 h ahead of the
+// clock (an impossible future date would otherwise pass for the newest until it expired)
+const issuedAt = (t) => { const ms = Date.parse(t.issueTime); return ms <= Date.now() + 3600000 ? ms : NaN; };
+// The saved TAFs (in effect, and still to start) that could themselves be shown: from a station this
+// airport uses, not expired, with an issue time that can be compared
+function savedTafs(fm, path) {
+  const raw = readJson(fm, path);
+  return [raw, raw && raw._nextSaved].map((s) => (s && typeof s === "object" ? cleanGroups(s) : null))
+    .filter((s) => s && tafUsable(s) && tafSourceOk(s) && Number.isFinite(issuedAt(s)));
+}
+// The newest saved TAF that is a later issue than this one from the same station, or null
+function newerSaved(fm, path, taf) {
+  return savedTafs(fm, path).filter((s) => s._source === taf._source && issuedAt(s) > issuedAt(taf)).sort((a, b) => issuedAt(b) - issuedAt(a))[0] || null;
+}
 // Saved: the TAF in effect, and (next) a newer one that hasn't started yet, each checked first. Not
-// after the run has finished (a late answer never overwrites what a newer run saved).
+// after the run has finished (a late answer never overwrites what a newer run saved), and never in
+// place of a later issue from the same station that is still valid (TAF-003).
 function saveTafs(fm, path, cur, next) {
   if (typeof RUN_DONE !== "undefined" && RUN_DONE) return;
-  const plain = (t) => { const { _next, _newFrom, _held, _nextSaved, _groups, ...rest } = t; return rest; };
+  const plain = (t) => { const { _next, _newFrom, _held, _nextSaved, _groups, _olderDl, ...rest } = t; return rest; };
   const ok = (t) => t && String(t.icaoId || "").toUpperCase() === t._source && tafUsable(t) && Number.isFinite(Date.parse(t.issueTime));
   if (!ok(cur)) return;
-  writeJson(fm, path, { ...plain(cur), _nextSaved: next && ok(next) && next.validTimeFrom > cur.validTimeFrom ? plain(next) : undefined });
+  // Only what would really be saved is compared: a next TAF refused here can't stand in for a newer saved
+  // one, nor can one with an impossible issue time, or one still to start for the newest in effect
+  const nxt = next && ok(next) && next.validTimeFrom > cur.validTimeFrom ? next : null, set = nxt ? [cur, nxt] : [cur], nowS = Date.now() / 1000;
+  const have = savedTafs(fm, path);
+  const lost = have.some((s) => set.some((t) => t._source === s._source) &&
+    !set.some((t) => t._source === s._source && issuedAt(t) >= issuedAt(s) && (s.validTimeFrom > nowS || t.validTimeFrom <= nowS)));
+  if (lost) return;
+  // Only another station's TAF (the backup's) came in: this airport's own, saved and still to start, is
+  // kept behind it (owner, 26 Dec 2026), so it's there from its start if the airport's still doesn't answer
+  const own = nxt || cur._source === STATION ? null : have.find((s) => s._source === STATION && s.validTimeFrom > nowS && s.validTimeFrom > cur.validTimeFrom);
+  writeJson(fm, path, { ...plain(cur), _nextSaved: nxt || own ? plain(nxt || own) : undefined });
 }
 
 // Latest METAR (the airport, else its backup), or null if neither has a recent report.
@@ -1431,7 +1464,7 @@ function missingWhy(kind) {
 
 // METAR -> the observation the widget shows (clouds and wind checked like forecast groups)
 function obsOf(m) {
-  const o = { clouds: cloudsOf(m), visib: m.visib, vertVis: m.vertVis,
+  const o = { clouds: metarClouds(m), visib: m.visib, vertVis: m.vertVis,
     ...groupWind(m), wx: m.wxString, source: m._source };
   o.skyClear = metarClear(m);
   o.sky = skyKnown(o);
@@ -1441,12 +1474,15 @@ function obsOf(m) {
   o.visQ = visQual(o.visib);
   o.lat = num(m.lat); o.lon = num(m.lon);
   o.cat = obsCategory(o, m.fltCat) || "UNK";
-  const incomplete = !(o.vis !== null && o.sky);
-  // Category from the report's own flight category (ceiling or visibility missing), not worked out
-  o.catGiven = incomplete && o.cat !== "UNK" && o.cat === String(m.fltCat || "").toUpperCase();
-  // The report says VFR but its ceiling or visibility is missing: not confirmed, so the widget shows N/A
-  // (never green) with "rptd VFR" beside it
-  o.rptdCat = incomplete && o.cat === "UNK" && String(m.fltCat || "").toUpperCase() === "VFR" ? "VFR" : null;
+  const incomplete = !(o.vis !== null && o.sky), given = String(m.fltCat || "").toUpperCase();
+  // The report's own category is worse than the one worked out from its ceiling and visibility: it's the
+  // one shown, and said to be the report's (owner, 26 Dec 2026)
+  const worse = o.cat !== "UNK" && o.cat === given && RANK[given] > RANK[category(o.ceil, o.vis, o.sky)];
+  // Category from the report's own flight category (worse, or ceiling or visibility missing), not worked out
+  o.catGiven = worse || (incomplete && o.cat !== "UNK" && o.cat === given);
+  // The reported category named on the widget ("rptd IFR"): the worse one shown; or VFR when the ceiling or
+  // visibility is missing: not confirmed, so the widget shows N/A (never green) with "rptd VFR" beside it
+  o.rptdCat = worse ? given : incomplete && o.cat === "UNK" && given === "VFR" ? "VFR" : null;
   // Kept even when the category can't be worked out, if it has wind or weather (e.g. TS) or a reported
   // category: the warnings still come from it
   const useful = o.cat !== "UNK" || !!o.rptdCat || num(o.wspd) !== null || !!o.wx;
@@ -1456,26 +1492,33 @@ function obsOf(m) {
 // Sky and flight category of a METAR: the category rule for an observation (obsCategory), clear-sky
 // codes, the cloud cover codes and whether the sky is known. Used with core/weather.js (ceilingOf,
 // category, parseVis). Included inside core/weather-data.js (TAF, Large, Route) and by TDW Perf.
-// Flight category of an observation. With a visibility, from ceiling and visibility
-// (no cloud layers = no ceiling). Without one, the worse of the category the report
-// itself gives and what the ceiling alone allows, so a missing value never looks better.
+// Flight category of an observation: the worse of the category the report itself gives and what its
+// ceiling and visibility allow (no cloud layers = no ceiling), also when both are known (owner,
+// 26 Dec 2026, D4: a report saying IFR never shows as VFR). A better reported category never counts.
 // Missing sky or visibility: the worse of the report's own category and what the known
 // part shows, but only as a restriction (MVFR or worse). VFR needs both ceiling and visibility
 // known: a report's own "VFR" with either missing is unconfirmed (null, shown as N/A).
 // null = nothing usable.
 function obsCategory(o, fltCat) {
   const own = category(o.ceil, o.vis, o.sky);
-  if (o.vis !== null && o.sky) return own;
   const f = String(fltCat || "").toUpperCase();
   const given = ["MVFR", "IFR", "LIFR"].includes(f) ? f : null;   // a reported restriction stands
   const cat = given && RANK[given] > RANK[own] ? given : own;
+  if (o.vis !== null && o.sky) return cat;
   return cat === "UNK" || cat === "VFR" ? null : cat;
 }
 
-// METAR reported a clear sky. The feed gives no cloud layers then, with the clear code
-// in "cover" (CLR, SKC ...); the raw report is checked too.
+// METAR reported a clear sky. With the raw report there, its current observation decides: the text from
+// the remarks (RMK) or the trend (TEMPO, BECMG, NOSIG) on says nothing about the sky now (WX-001, Dec
+// 2026: "RMK ... CLR BLO 120" and "BECMG NSC" had counted as a clear sky). The feed's own clear code, in
+// "cover" or as a cloud layer (CLR, SKC ...), counts only when the observation has one too: the feed
+// doesn't say which part of the report it comes from. Without a raw report the feed's code is all there is.
 const CLEAR_SKY = /\b(SKC|CLR|NSC|NCD|CAVOK)\b/;
-const metarClear = (m) => CLEAR_SKY.test(String((m && m.cover) || "").toUpperCase()) || CLEAR_SKY.test(String((m && m.rawOb) || ""));
+const obsPart = (raw) => String(raw || "").split(/\b(?:RMK|TEMPO|BECMG|NOSIG)\b/i)[0];
+const noRaw = (m) => !String((m && m.rawOb) || "").trim();
+const metarClear = (m) => CLEAR_SKY.test((noRaw(m) ? String((m && m.cover) || "") : obsPart(m.rawOb)).toUpperCase());
+// A METAR's cloud layers, without a clear-sky layer that its raw observation doesn't bear out
+const metarClouds = (m) => cloudsOf(m).filter((c) => noRaw(m) || metarClear(m) || !(c && CLEAR_SKY.test(c.cover)));
 
 // The sky is known: cloud layers (an SKC/CLR entry counts), vertical visibility, or a
 // reported clear sky. An empty layer list alone means "not stated", never "clear".
@@ -1724,9 +1767,10 @@ function prevailingAt(taf, t) {
   }
   if (!cur) return null;
   if (t >= coveredTo) return null;        // a gap the forecast doesn't explain
-  // An unreadable main group since the last full (FM/opening) forecast: unknown until the next one
-  // (a BECMG after it would only change part of conditions nobody can read)
-  if ((taf._badStarts || []).some((b) => b <= t && b > lastReset)) return null;
+  // An unreadable main group since the last full (FM/opening) forecast, or starting at the same time as
+  // it (TAF-002: which of the two applies can't be told, whatever their order): unknown until the next
+  // one (a BECMG after it would only change part of conditions nobody can read)
+  if ((taf._badStarts || []).some((b) => b <= t && b >= lastReset)) return null;
   cur.becUncertain = becUncertain;
   const ceil = ceilingOf(cur);
   const vis = parseVis(cur.visib);
@@ -1736,20 +1780,21 @@ function prevailingAt(taf, t) {
 
 // Worst TEMPO/PROB group that is in effect now or starts within
 // TEMPO_LOOKAHEAD_HRS, if it is worse than the prevailing conditions
-// at the time it starts. Ties go to the one that starts first.
+// at the time it starts. Ties go to the one that starts first. Only the part of a group inside the
+// TAF's validity counts (tafStart to its end; TAF-001), as in gustAhead and collectWarnings.
 // until (optional): look no further than this (a held TAF stops where the new one takes over)
 function temporaryAhead(taf, now, until = Infinity) {
   const end = Math.min(now + TEMPO_LOOKAHEAD_HRS * 3600, num(taf.validTimeTo) ?? Infinity, until); // never past the TAF's end
   let worst = null;
   for (const p of taf.fcsts.filter(isTemp)) {
-    if (p.timeTo <= now) continue;                                 // already over
-    if (p.timeFrom > now && p.timeFrom >= end) continue;           // too far ahead
+    const from = Math.max(p.timeFrom, tafStart(taf, now));
+    if (p.timeTo <= from) continue;                                // already over, or over before the TAF starts
+    if (from >= end) continue;                                     // too far ahead, or the TAF has ended
     // Checked at its start and at every main-forecast change while it lasts: the main
     // forecast can improve partway through, which makes the TEMPO the worse one then.
-    const from = Math.max(p.timeFrom, now);
     let t = null, cat = null;
     for (const at of [from, ...changeTimes(taf, from, Math.min(p.timeTo, end))]) {
-      if (at >= end && at > now) break;
+      if (at >= end) break;
       // Main forecast unknown (gap, unreadable group): the TEMPO judged on what it gives itself
       const prevailing = prevailingAt(taf, at) || { cat: "UNK", ceil: null, vis: null, sky: false };
       // A TEMPO that lists clouds replaces the clouds; only borrow the main
@@ -1873,10 +1918,11 @@ function gustAhead(taf, now, until = Infinity) {
     if (g >= GUST_ALERT_KT) hits.push({ t, g, wind: pw, tag: "" });
   }
   for (const p of taf.fcsts.filter(isTemp)) {
-    if (p.timeTo <= now || p.timeFrom >= end) continue;
+    const t = Math.max(p.timeFrom, t0);                    // never before the TAF starts
+    if (p.timeTo <= t || t >= end) continue;
     // The TEMPO/PROB group's own wind (its direction may differ from the main forecast's)
     const gw = { ...p, ...groupWind(p) };                  // checked like every other wind
-    if (gustOf(gw) >= GUST_ALERT_KT) hits.push({ t: Math.max(p.timeFrom, now, num(taf.validTimeFrom) || 0), g: gustOf(gw), wind: gw, tag: groupTag(p, taf) });
+    if (gustOf(gw) >= GUST_ALERT_KT) hits.push({ t, g: gustOf(gw), wind: gw, tag: groupTag(p, taf) });
   }
   if (!hits.length) return null;
   hits.sort((a, b) => a.t - b.t || b.g - a.g);
@@ -1986,8 +2032,8 @@ function collectWarnings(taf, now, obs, until = Infinity) {
     for (const h of wxHazards((prevailingAt(taf, t) || {}).wx)) add(h.code, h.rank, t, `${h.icon} ${h.code} ${whenText(t, now)}`);
   }
   for (const p of taf.fcsts.filter(isTemp)) {
-    if (p.timeTo <= now || p.timeFrom >= end) continue;
-    const t = Math.max(p.timeFrom, now, num(taf.validTimeFrom) || 0);   // never "now" before the TAF starts
+    const t = Math.max(p.timeFrom, t0);   // never "now" before the TAF starts
+    if (p.timeTo <= t || t >= end) continue;
     for (const h of wxHazards(p.wxString)) add(h.code, h.rank, t, `${h.icon} ${groupTag(p, taf)}${h.code} ${whenText(t, now, groupTag(p, taf))}`);
   }
 
@@ -2801,9 +2847,10 @@ function buildLarge(taf, tafStale, wx) {
   badge.cornerRadius = 10;
   badge.backgroundColor = new Color(CAT[catKey].top);
   const b1 = badge.addStack(); b1.addSpacer(); txt(b1, CAT[catKey].label, 26, "heavy", WHITE); b1.addSpacer();
-  // "rptd VFR": the METAR says VFR but its sky or visibility is missing, so it isn't confirmed (N/A)
+  // "rptd VFR": the METAR says VFR but its sky or visibility is missing, so it isn't confirmed (N/A).
+  // "rptd IFR" (MVFR, LIFR): the METAR's own category, worse than its sky and visibility show
   const b2 = badge.addStack(); b2.addSpacer();
-  txt(b2, obs ? (obs.rptdCat ? "rptd VFR" : "Observed") : shown ? "Forecast" : "no obs", 11, "semi", obs && obs.rptdCat ? WARN_ON_COLOR : SOFT); b2.addSpacer();
+  txt(b2, obs ? (obs.rptdCat ? `rptd ${obs.rptdCat}` : "Observed") : shown ? "Forecast" : "no obs", 11, "semi", obs && obs.rptdCat ? WARN_ON_COLOR : SOFT); b2.addSpacer();
   // The observation's age right under "Observed" (review, 14 Dec 2026), amber past METAR_OLD_MINUTES;
   // the METAR line at the bottom still gives its time
   if (obs && obs.time) {

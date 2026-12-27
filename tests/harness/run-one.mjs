@@ -245,6 +245,9 @@ if (C.app) out.push("alerts:", ...alerts.map((x) => `  ${x}`), "keychain:", ...O
   // App runs (setup): how many requests in all, repeats included (review of #125: a repeated station list)
   `request count: ${requests.length}`);
 out.push("requests:", ...[...new Set(requests.map(norm))].sort().map((r) => `  ${r}`));
+// C.savedTaf: name of a saved TAF file: the station and issue time of the TAF in it, and of the next one
+if (C.savedTaf) { const f = path.join(tmp, C.savedTaf), t = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : null, one = (x) => (x ? `${x._source} ${x.issueTime}` : "none");
+  out.push(`saved TAF: ${one(t)}; next: ${one(t && t._nextSaved)}`); }
 if (unanswered.length) out.push("unanswered:", ...[...new Set(unanswered.map(norm))].sort().map((r) => `  ${r}`));
 if (broken.size) out.push("service rules broken:", ...[...broken].sort().map((r) => `  ${r}`));
 fs.rmSync(tmp, { recursive: true, force: true });
