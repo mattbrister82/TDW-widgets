@@ -746,12 +746,181 @@ test("UPDATE-001 protection: a bad release withdrawn (its tag deleted): going ba
   assert.equal(a[0].title, "TDW widgets updated", a[0].message); assert.ok(isWhole(root, r1)); assert.ok(exists(root, "TDW Sky"));
   fs.rmSync(root, { recursive: true });
 });
-test("UPDATE-002: an update cut short by the #167 updater (its record has no hashes of the whole release) is finished, or undone", async () => {
+test("UPDATE-002: an update cut short by the #167 updater (its record has no hashes of the whole release) is continued (finished once online), or undone", async () => {
   for (const stage of [true, false]) {
     const { root, r1, r2, all } = await cutShort(); const s = state(root); delete s.hashes; fs.writeFileSync(JOURNAL(root), JSON.stringify(s));
     if (!stage) fs.rmSync(path.join(U(root), "staging"), { recursive: true });
     const a = await run(root, { down: true });
-    assert.match(a[0].message, stage ? /was finished/ : /was undone: 2026-12-18 #101 is back/); assert.ok(isWhole(root, stage ? r2 : r1));
+    assert.match(a[0].message, stage ? /was continued, but its record/ : /was undone: 2026-12-18 #101 is back/); assert.ok(isWhole(root, stage ? r2 : r1)); assert.equal(state(root).phase, stage ? "installing" : "done");
     await run(root, { releases: all }); assert.ok(isWhole(root, r2)); assert.ok(backupIs(root, r1)); fs.rmSync(root, { recursive: true });
   }
+});
+
+// ---------- Review of #200 (27 Dec 2026): S4-F01 to S4-F04 ----------
+// "protection": right on f6523f0 too. The rest fail there.
+// A record changed field by field and sealed again, as if it had been written that way (a seal only
+// catches accidental damage; the fields must hold on their own)
+const reseal = (s) => { const { seal, ...o } = s; return JSON.stringify({ ...o, seal: sha(JSON.stringify(o)) }); };
+const editState = (root, f) => { const s = state(root); fs.writeFileSync(JOURNAL(root), reseal(f(s) || s)); };
+const legacy = (root) => { const s = state(root); delete s.hashes; delete s.seal; fs.writeFileSync(JOURNAL(root), JSON.stringify(s)); };
+const twoUp = async () => { const root = tmp(), r0 = release(100), r1 = release(101), r2 = release(102); await run(root, { releases: [r0] }); await run(root, { releases: [r0, r1] }); return { root, r0, r1, r2, all: [r0, r1, r2] }; };
+const info = (root) => JSON.parse(dirText(PREV(root))["info.json"]);
+const pick = (o, ks) => Object.fromEntries(Object.entries(o).filter(([k]) => ks.includes(k)));
+
+test("S4-F01: a record of a finished install that proves nothing: a mix isn't taken for a whole release, the good backup stays", async () => {
+  const ED = {
+    "empty script list and hashes": (s) => ({ ...s, scripts: [], hashes: {} }), "empty hashes": (s) => ({ ...s, hashes: {} }), "empty script list": (s) => ({ ...s, scripts: [] }), "no script list": (s) => ({ ...s, scripts: null }), "no hashes": (s) => ({ ...s, hashes: null }), "neither": (s) => ({ ...s, scripts: null, hashes: null }),
+    "short, but matching each other": (s) => ({ ...s, scripts: ["TDW Runway", "Update TDW Widgets"], hashes: pick(s.hashes, ["TDW Runway", "Update TDW Widgets"]) }), "without the updater": (s) => ({ ...s, scripts: ["TDW Runway"], hashes: pick(s.hashes, ["TDW Runway"]) }),
+    "tag of another version": (s) => ({ ...s, tag: "scripts-2026-12-17-100" }), "commit of another release": (s) => ({ ...s, sha: release(100).commit }), "commit unreadable": (s) => ({ ...s, sha: "x" }), "version of another release": (s) => ({ ...s, installed: "2026-12-17 #100" }), "version unreadable": (s) => ({ ...s, installed: 5 }) };
+  for (const [why, ed] of Object.entries(ED)) for (const old of [false, true]) {
+    const { root, r0, r2, all } = await twoUp(), was = dirText(PREV(root));
+    fs.writeFileSync(path.join(root, "TDW Perf.js"), r0.files["scripts/TDW Perf.js"]);                  // a mix: #101 with one script of #100
+    if (old) { const s = ed(state(root)); delete s.hashes; delete s.seal; fs.writeFileSync(JOURNAL(root), JSON.stringify(s)); } else editState(root, ed);
+    const a = await run(root, { releases: all });
+    assert.ok(isWhole(root, r2), `${why}: ${a[0].message}`); assert.deepEqual(dirText(PREV(root)), was, `${why}, older record: ${old}`);
+    fs.rmSync(root, { recursive: true });
+  }
+});
+test("S4-F01: an install record whose parts contradict each other is not acted on", async () => {
+  const ED = {
+    "staged hash differs from the release's": (s) => { s.hashes[s.names[0]] = "0".repeat(64); }, "script list short": (s) => { s.scripts = s.scripts.slice(1); }, "hashes short": (s) => { delete s.hashes[s.scripts[0]]; }, "no script list": (s) => { s.scripts = null; }, "empty lists": (s) => { s.scripts = []; s.hashes = {}; },
+    "short, but matching each other, a changed script left out": (s) => { const n = s.names.slice(1); s.names = n; s.files = pick(s.files, n); s.scripts = ["TDW Runway"]; s.hashes = pick(s.hashes, ["TDW Runway"]); }, "added script not in the release": (s) => { s.added = ["TDW Moon"]; }, "commit unreadable": (s) => { s.sha = "x"; } };
+  for (const [why, ed] of Object.entries(ED)) {
+    const { root, r1, r2, all } = await cutShort(), was = dirText(PREV(root)); editState(root, (s) => { ed(s); return s; });
+    const a = await run(root, { down: true });
+    assert.notEqual(state(root).phase, "done", why); assert.doesNotMatch(a[0].message, /was finished|is back/, why); assert.match(a[0].message, /may be a mix/, why);
+    await run(root, { releases: all }); assert.ok(isWhole(root, r2), why); assert.deepEqual(dirText(PREV(root)), was, why); assert.ok(backupIs(root, r1));
+    fs.rmSync(root, { recursive: true });
+  }
+});
+test("S4-F01: a record changed by accident into something that still reads well is recognised (its seal)", async () => {
+  const { root, all } = await cutShort(), s = state(root); s.names = s.names.slice(1); s.files = pick(s.files, s.names); fs.writeFileSync(JOURNAL(root), JSON.stringify(s));
+  const a = await run(root, { down: true }); assert.match(a[0].message, /record was damaged/); assert.notEqual(state(root).phase, "done");
+  await run(root, { releases: all }); fs.rmSync(root, { recursive: true });
+});
+test("S4-F01: an undo record with an impossible list is not acted on", async () => {
+  const ED = { "the updater in it": (s) => { s.restore = [...s.restore, "Update TDW Widgets"]; }, "restored and removed": (s) => { s.remove = [s.restore[0]]; }, "removes a script the backup has": (s) => { s.remove = ["TDW Runway"]; s.restore = []; }, "twice": (s) => { s.restore = [s.restore[0], s.restore[0]]; }, "no version": (s) => { s.to = ""; } };
+  for (const [why, ed] of Object.entries(ED)) {
+    const { root, r1, r2 } = await twoUp(), all = [release(100), r1, r2]; await run(root, { releases: all });
+    let n = 0; await run(root, { releases: all }, { tap: 1, failWrite: (p) => isScript(root)(p) && ++n > 1 }); assert.equal(state(root).phase, "undoing");
+    const was = dirText(PREV(root)), s0 = scripts(root); editState(root, (s) => { ed(s); return s; });
+    const a = await run(root, { down: true }); assert.doesNotMatch(a[0].message, /is back/, why); assert.notEqual(state(root).phase, "done", why); assert.deepEqual(scripts(root), s0, why); assert.deepEqual(dirText(PREV(root)), was, why);
+    fs.rmSync(root, { recursive: true });
+  }
+});
+test("S4-F01 protection: older records (no hashes, no seal) still work: finished install, whole set saved", async () => {
+  const { root, r1, r2, all } = await twoUp(); legacy(root);
+  await run(root, { releases: all }); assert.ok(isWhole(root, r2)); assert.ok(backupIs(root, r1)); fs.rmSync(root, { recursive: true });
+});
+
+const SKY = [...NAMES.slice(0, 3), "TDW Sky", "Update TDW Widgets"];
+test("S4-F02: A, then B with a new script; the record lost; C leaves that script out: refused before anything is replaced", async () => {
+  for (const text of [null, "{ not json", "legacy-short"]) for (const skipped of [false, true]) {
+    const root = tmp(), A = release(100), B = release(101, { scripts: SKY }), X = release(102), C = release(103), all = [A, B, ...(skipped ? [X] : []), C];
+    await run(root, { releases: [A] }); await run(root, { releases: [A, B] }); assert.ok(backupIs(root, A));
+    if (text === null) fs.rmSync(JOURNAL(root)); else if (text === "legacy-short") { const s = state(root); delete s.hashes; delete s.seal; s.scripts = NAMES; fs.writeFileSync(JOURNAL(root), JSON.stringify(s)); } else fs.writeFileSync(JOURNAL(root), text);
+    const s = scripts(root), was = dirText(PREV(root)), a = await run(root, { releases: all });
+    assert.equal(a[0].title, "Update failed", `${text}, a release skipped: ${skipped}: ${a[0].message}`); assert.match(a[0].message, /leaves out TDW Sky, and doesn't say that it was removed/);
+    assert.deepEqual(scripts(root), s); assert.deepEqual(dirText(PREV(root)), was);
+    fs.rmSync(root, { recursive: true });
+  }
+});
+test("S4-F02: the same with that release's list not to be had: refused as not checkable, never let through", async () => {
+  const root = tmp(), A = release(100), B = release(101, { scripts: SKY }), C = release(103);
+  await run(root, { releases: [A] }); await run(root, { releases: [A, B] }); fs.rmSync(JOURNAL(root)); delete B.files["release.json"];
+  const s = scripts(root), a = await run(root, { releases: [A, B, C] });
+  assert.equal(a[0].title, "Update failed", a[0].message); assert.match(a[0].message, /TDW Sky/); assert.match(a[0].message, /couldn't be (read|checked)/); assert.deepEqual(scripts(root), s);
+  fs.rmSync(root, { recursive: true });
+});
+test("S4-F02: the same with the backup damaged or gone too", async () => {
+  for (const how of ["gone", "damaged"]) {
+    const root = tmp(), A = release(100), B = release(101, { scripts: SKY }), X = release(102), C = release(103);
+    await run(root, { releases: [A] }); await run(root, { releases: [A, B] }); fs.rmSync(JOURNAL(root));
+    if (how === "gone") fs.rmSync(PREV(root), { recursive: true }); else fs.rmSync(path.join(PREV(root), "TDW Perf.js"));
+    const s = scripts(root), a = await run(root, { releases: [A, B, X, C] }); assert.match(a[0].message, /leaves out TDW Sky/, how); assert.deepEqual(scripts(root), s); fs.rmSync(root, { recursive: true });
+  }
+});
+test("S4-F02 protection: removed on purpose, or your own script with a TDW name: installs with the record lost too", async () => {
+  const root = tmp(), A = release(100), B = release(101, { scripts: SKY }), C = release(103, { patch: (r) => ({ ...r, removed: ["TDW Sky"] }) });
+  await run(root, { releases: [A] }); await run(root, { releases: [A, B] }); fs.rmSync(JOURNAL(root)); fs.writeFileSync(path.join(root, "TDW My Test.js"), "// mine\n");
+  const a = await run(root, { releases: [A, B, C] }); assert.ok(isWhole(root, C), a[0].message); assert.ok(exists(root, "TDW Sky")); assert.equal(read(root, "TDW My Test"), "// mine\n");
+  fs.rmSync(root, { recursive: true });
+});
+
+test("S4-F03: an interrupted update whose other scripts aren't right, and no internet: never recorded as finished", async () => {
+  for (const repair of [false, true]) for (const old of [false, true]) for (const [how, harm] of Object.entries({ missing: (f) => fs.rmSync(f), damaged: (f) => fs.writeFileSync(f, "// damaged\n"), "of another release": (f, r0) => fs.writeFileSync(f, r0.files["scripts/TDW Runway.js"]) })) {
+    // TDW Runway is outside the change list: the same in #101 and #102; or (repair) right when the repair began
+    const root = tmp(), r0 = release(100), r1 = release(101), r2 = release(102), rel = JSON.parse(r2.files["release.json"]), all = [r0, r1, r2];
+    r2.files["scripts/TDW Runway.js"] = r1.files["scripts/TDW Runway.js"]; rel.files["TDW Runway"] = JSON.parse(r1.files["release.json"]).files["TDW Runway"]; r2.files["release.json"] = JSON.stringify(rel);
+    await run(root, { releases: [r0] }); await run(root, { releases: [r0, r1] });
+    if (repair) { await run(root, { releases: all }); for (const x of ["TDW Perf", "Airport Directory"]) fs.writeFileSync(path.join(root, `${x}.js`), r1.files[`scripts/${x}.js`]); }
+    let n = 0; await run(root, { releases: all }, { failWrite: (p) => isScript(root)(p) && ++n > 1 });
+    assert.equal(state(root).phase, "installing"); assert.ok(!state(root).names.includes("TDW Runway")); assert.equal(!!state(root).repair, repair);
+    if (old) legacy(root); harm(path.join(root, "TDW Runway.js"), r0); const was = dirText(PREV(root)), why = `${how}, repair ${repair}, older record ${old}`;
+    for (let k = 0; k < 2; k++) {                                       // twice: it stays unresolved
+      const a = await run(root, { down: true }); assert.notEqual(state(root).phase, "done", why); assert.doesNotMatch(a[0].message, /was finished|is back/, why); assert.match(a[0].message, /interrupted (update|repair)/, why);
+    }
+    const a = await run(root, { releases: all }); assert.ok(isWhole(root, r2), `${why}: ${a[0].message}`); assert.equal(state(root).phase, "done"); assert.equal(state(root).installed, r2.v); assert.deepEqual(dirText(PREV(root)), was, why);
+    fs.rmSync(root, { recursive: true });
+  }
+});
+test("S4-F03: closed at every file step, then no internet: \"done\" is only ever recorded for scripts that are that release", async () => {
+  for (let k = 1; ; k++) {
+    const { root, r1, r2, all } = await twoUp(); let n = 0; const step = () => ++n >= k;
+    await run(root, { releases: all }, { failWrite: (p) => { if (!step()) return false; if (n === k) fs.writeFileSync(p, "// half"); return true; }, failMove: step, failRemove: step });
+    const died = n >= k; fs.rmSync(path.join(U(root), "lock.json"), { force: true });
+    const a = await run(root, { down: true }), s = (() => { try { return state(root); } catch (e) { return {}; } })();
+    if (s.phase === "done") assert.ok(isWhole(root, s.installed === r2.v ? r2 : r1), `step ${k}: says ${s.installed}: ${a[0].message}`); else assert.match(a[0].message, /interrupted|damaged|mix/, `step ${k}: unresolved, and said`);
+    await run(root, { releases: all }); assert.ok(isWhole(root, r2), `step ${k}`); fs.rmSync(root, { recursive: true }); if (!died) break;
+  }
+});
+test("S4-F03: a record that can't be used stays unresolved when the next update fails and is put back", async () => {
+  const { root, all } = await cutShort(); fs.writeFileSync(JOURNAL(root), "{ not json");
+  let n = 0; await run(root, { releases: all }, { failWrite: (p) => isScript(root)(p) && ++n === 1 });           // one write fails, put back
+  assert.notEqual(state(root).phase, "done"); const a = await run(root, { down: true }); assert.match(a[0].message, /may be a mix/);
+  fs.rmSync(root, { recursive: true });
+});
+
+test("S4-F04: undo says that the updater stays newer, and so does the record", async () => {
+  const { root, r1, r2, all } = await twoUp(); await run(root, { releases: all });
+  const a = await run(root, { releases: all }, { tap: 1 }); assert.equal(a[1].title, "Last update undone");
+  assert.match(a[1].message, /Update TDW Widgets itself stays at 2026-12-19 #102/);
+  const s = state(root); assert.equal(s.installed, r1.v); assert.deepEqual(s.updater, { version: r2.v, sha256: sha(r2.files["scripts/Update TDW Widgets.js"]) }); assert.equal(s.hashes["Update TDW Widgets"], s.updater.sha256);
+  // The next update: the #101 backup stays (this set isn't a whole #101), byte for byte
+  const was = dirText(PREV(root)), r3 = release(103); await run(root, { releases: [...all, r3] }); assert.ok(isWhole(root, r3)); assert.deepEqual(dirText(PREV(root)), was); assert.equal(state(root).updater, undefined);
+  fs.rmSync(root, { recursive: true });
+});
+test("S4-F04: an interrupted undo finished later, offline: the same said and recorded, the backup untouched", async () => {
+  const { root, r1, r2, all } = await twoUp(); await run(root, { releases: all }); const was = dirText(PREV(root));
+  let n = 0; await run(root, { releases: all }, { tap: 1, failWrite: (p) => isScript(root)(p) && ++n > 1 });
+  const a = await run(root, { down: true }); assert.match(a[0].message, /is back/); assert.match(a[0].message, /Update TDW Widgets itself stays at 2026-12-19 #102/); assert.equal(state(root).updater.version, r2.v);
+  assert.ok(isWhole(root, r1, NAMES.slice(0, 3))); assert.deepEqual(dirText(PREV(root)), was); fs.rmSync(root, { recursive: true });
+});
+test("Backup evidence: a mix saved by an older updater under a release's name is never called that release", async () => {
+  // As #167 could leave it: files match their own list, labelled #101, one script is #100's
+  const { root, r0, r1, r2, all } = await twoUp(); await run(root, { releases: all });
+  const i = info(root); delete i.checked; const f = r0.files["scripts/TDW Perf.js"]; fs.writeFileSync(path.join(PREV(root), "TDW Perf.js"), f); i.files["TDW Perf"] = sha(f); fs.writeFileSync(path.join(PREV(root), "info.json"), JSON.stringify(i));
+  const a = await run(root, { releases: all }, { tap: 1 }); assert.equal(a[1].title, "Last update undone");
+  assert.match(a[1].message, /wasn't checked against that release/); assert.doesNotMatch(a[1].message, /^Back to 2026-12-18 #101 \(/);
+  assert.equal(info(root).checked, undefined, "not marked as checked"); assert.equal(state(root).confirmed, false); void r1; void r2; fs.rmSync(root, { recursive: true });
+});
+test("Backup evidence: \"checked\" only when the set was compared with the release's own list on GitHub", async () => {
+  const { root, r1, all } = await twoUp(); await run(root, { releases: all }); assert.equal(info(root).checked, true); assert.equal(info(root).version, r1.v); fs.rmSync(root, { recursive: true });
+  const b = await twoUp(), was = dirText(PREV(b.root)); delete b.r1.files["release.json"];
+  const a = await run(b.root, { releases: b.all }); assert.equal(a[0].title, "TDW widgets updated", a[0].message); assert.deepEqual(dirText(PREV(b.root)), was, "not to be had: the saved version stays"); fs.rmSync(b.root, { recursive: true });
+});
+test("S4-F01: 160 records damaged at random (cut, changed, or a piece missing): never a false \"done\", never a lost backup", async () => {
+  let seed = 11; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const A = await cutShort(), B = await twoUp(); fs.writeFileSync(path.join(B.root, "TDW Perf.js"), B.r0.files["scripts/TDW Perf.js"]);   // cut short; finished, then a script changed
+  for (let k = 0; k < 160; k++) {
+    const x = k % 2 ? A : B, root = tmp(); fs.cpSync(x.root, root, { recursive: true });
+    let t = fs.readFileSync(JOURNAL(root), "utf8"); const i = rnd(t.length), j = i + 1 + rnd(40), how = k % 3;
+    t = how === 0 ? t.slice(0, i) : how === 1 ? t.slice(0, i) + "0123456789abcdef\"{}[],"[rnd(22)] + t.slice(i + 1) : t.slice(0, i) + t.slice(j);
+    fs.writeFileSync(JOURNAL(root), t); const was = dirText(PREV(root)), why = `${k}: ${t.slice(Math.max(0, i - 30), i + 30)}`;
+    await run(root, { down: true }); let s = {}; try { s = state(root); } catch (e) { /* still damaged */ }
+    if (x === A && s.phase === "done") assert.ok(isWhole(root, x.r2) || isWhole(root, x.r1), why);
+    const a = await run(root, { releases: x.all }); assert.ok(isWhole(root, x.r2), `${why}: ${a[0].message}`); assert.deepEqual(dirText(PREV(root)), was, why);
+    fs.rmSync(root, { recursive: true });
+  }
+  for (const x of [A, B]) fs.rmSync(x.root, { recursive: true });
 });
