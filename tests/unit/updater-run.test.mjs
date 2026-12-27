@@ -734,7 +734,7 @@ test("UPDATE-002: a failed update with a failed put-back, then the record damage
   fs.writeFileSync(JOURNAL(root), "{"); await run(root, { releases: all }); assert.ok(isWhole(root, r2)); assert.deepEqual(dirText(PREV(root)), was); assert.ok(backupIs(root, r1));
   fs.rmSync(root, { recursive: true });
 });
-test("UPDATE-002: a changed file in the backup, or a backup of a mix, is never called a version that is back", async () => {
+test("UPDATE-002 protection: a changed file in the backup is never called a version that is back", async () => {
   const { root, r2, all } = await cutShort(); fs.rmSync(path.join(U(root), "staging"), { recursive: true });
   fs.appendFileSync(path.join(PREV(root), "TDW Perf.js"), "// changed\n");
   const a = await run(root, { releases: all }); assert.doesNotMatch(a[0].message, /is back/); assert.ok(isWhole(root, r2)); fs.rmSync(root, { recursive: true });
@@ -746,7 +746,7 @@ test("UPDATE-001 protection: a bad release withdrawn (its tag deleted): going ba
   assert.equal(a[0].title, "TDW widgets updated", a[0].message); assert.ok(isWhole(root, r1)); assert.ok(exists(root, "TDW Sky"));
   fs.rmSync(root, { recursive: true });
 });
-test("UPDATE-002 protection: an update cut short by the #167 updater (its record has no hashes of the whole release) is finished, or undone", async () => {
+test("UPDATE-002: an update cut short by the #167 updater (its record has no hashes of the whole release) is finished, or undone", async () => {
   for (const stage of [true, false]) {
     const { root, r1, r2, all } = await cutShort(); const s = state(root); delete s.hashes; fs.writeFileSync(JOURNAL(root), JSON.stringify(s));
     if (!stage) fs.rmSync(path.join(U(root), "staging"), { recursive: true });
