@@ -68,5 +68,6 @@ test("LARGE-001: no dewpoint: still used, and said; no connection: the saved rep
   r = show(P, { report: { KLBB: { temp: 99 }, KAMA: BK } }, off); assert.equal(r.line, "DA unavailable", "a saved impossible temperature isn't used");
 });
 test("LARGE-001: an automatic backup found only this run: asked once, only when the airport's report can't be used", () => {
-  const need = show("KLBB", { report: { KLBB: { temp: null } } }), fine = show("KLBB"); assert.match(need.line, /^DA≈.*\| \w{3} \d+m old, \d+ nm$/); assert.deepEqual([need.metar.filter((x) => x === "KLBB").length, need.metar.length - fine.metar.length], [1, 1]);
+  const need = show("KAPA", { report: { KAPA: { temp: null }, KBKF: BK } }), fine = show("KAPA"); assert.match(need.line, /^DA≈[\d,]+′ \| Alt 29\.53 \| 21° \/ 5°C \| BKF 17m old, \d+ nm$/); assert.deepEqual([need.metar.sort(), fine.metar], [["KAPA", "KBKF"], ["KAPA"]]);
+  const alone = show("KCDS", { report: { KCDS: { temp: null } } }); assert.match(alone.line, /^DA unavailable \| Alt 30\.11$/, "no backup within 60 nm"); assert.deepEqual(alone.metar, ["KCDS"]);
 });

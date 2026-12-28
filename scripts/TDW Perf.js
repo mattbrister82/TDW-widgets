@@ -1889,12 +1889,9 @@ function pressureAltitude(m, elevFt) {
 // 850-1100 hPa is rejected). Dewpoint missing: no humidity correction; present but
 // impossible (above the temperature): null.
 function densityAltitude(m) {
-  const t = num(m.temp), alt = num(m.altim), dRaw = num(m.dewp);
-  const dGiven = m.dewp !== null && m.dewp !== undefined && String(m.dewp).trim() !== "";
-  if (dGiven && dRaw === null) return null;                 // dewpoint present but unreadable: no DA
-  if (t === null || t < -60 || t > 60 || alt === null || alt < 850 || alt > 1100) return null;
+  const t = num(m.temp), alt = num(m.altim);
+  if (!daInputsOk(m)) return null;
   if (typeof SITE.elevFt !== "number" || !Number.isFinite(SITE.elevFt) || SITE.elevFt < -1500 || SITE.elevFt > 15000) return null;
-  if (dRaw !== null && (dRaw > t + 0.5 || dRaw < -80)) return null;
   const elevM = SITE.elevFt * 0.3048;
   const p = alt * Math.pow((288 - 0.0065 * elevM) / 288, 5.2561); // station pressure, hPa
   let T = t + 273.15;                                  // kelvin
@@ -1909,6 +1906,16 @@ function densityAltitude(m) {
   // Very cold, high-pressure days near sea level reach -5,000 ft and below: allowed down to -10,000
   return isFinite(da) && da > -10000 && da < 25000 ? Math.round(da / 10) * 10 : null;
 }
+// Can a report's values be used for density altitude: a believable temperature and altimeter setting, and a
+// dewpoint that isn't given, or is believable (present but unreadable: no)
+const tempOk = (m) => { const t = num(m.temp); return t !== null && t >= -60 && t <= 60; };
+const altimOk = (m) => { const a = num(m.altim); return a !== null && a >= 850 && a <= 1100; };
+function dewpOk(m) {
+  if (m.dewp === null || m.dewp === undefined || String(m.dewp).trim() === "") return true;
+  const d = num(m.dewp);
+  return d !== null && d <= num(m.temp) + 0.5 && d >= -80;
+}
+function daInputsOk(m) { return tempOk(m) && altimOk(m) && dewpOk(m); }
 
 // ---------- Performance ----------
 function windOn(m, hdg, magVar, hdgApprox = false) {

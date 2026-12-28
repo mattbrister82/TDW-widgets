@@ -10,8 +10,9 @@ const R = loadCore([{ file: "widgets/ranch.js", from: "const SAVED_MAX_HOURS", t
   { file: "widgets/ranch.js", from: "const num =", to: "const fm =" },
   { file: "widgets/ranch.js", from: "// ---------- Reading ----------", to: "// Feels like" },
   { file: "widgets/ranch.js", from: "// Saved readings (offline", to: "// ---------- Getting the reading" }],
-  ["readingFrom", "usable", "savedOk",
-    // On code from before Step 6: the saved reading as it was used then
+  ["readingFrom", "usable",
+    // savedOk (before Step 6) is now savedReading, which gives the checked reading or null
+    "savedOk: typeof savedReading === 'function' ? (sv, n) => savedReading(sv, n) !== null : savedOk",
     "savedReading: typeof savedReading === 'function' ? savedReading : (sv, n) => (savedOk(sv, n) ? sv.reading : null)"], { FileManager: {} });
 const ans = (...recs) => ({ sensors: [{ data: recs }] });
 

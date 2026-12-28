@@ -84,10 +84,19 @@ function cachedLargeMetar() {
 //   windM: the report the runway grid uses (as TDW Runway): complete wind from this airport, else
 //          from the backup, else a saved complete report (windStale, with any newer incomplete
 //          live report named: newer), else a report with incomplete wind (shown as such)
-//   perfM: density altitude, altimeter and temperature: the first live report that has them
-//          (this airport's, else the backup's), else the saved one (perfStale)
+//   perfM: density altitude, altimeter and temperature, all from one report (LARGE-001, Dec 2026): the first
+//          with believable values, at most OBS_MAX_AGE_MINUTES old: this airport's newest, its older one from
+//          the same answer, the backup's; else the saved one when the winds use it too (perfStale); else null
 // A backup already known is asked at the same time when this airport hasn't answered within 3 s;
 // each request waits on its own, so a backup that times out never loses this airport's report.
+// got: the station's newest report (loadMetar), first in the list; then its older ones from the same answer
+async function reportsOf(id, got) {
+  if (!got) return [];
+  const p = AWC_RUN[`metar:${id}`], r = p ? await withTimeout(p, 1).catch(() => null) : null;
+  const rest = (r && Array.isArray(r.list) ? r.list : []).filter((m) => m && typeof m === "object" && m !== got && String(m.icaoId || "").toUpperCase() === id && usableAge(m, OBS_MAX_AGE_MINUTES))
+    .sort((a, b) => reportAgeMin(a) - reportAgeMin(b)).map((m) => ({ ...m, _source: id }));
+  return [got, ...rest];
+}
 async function fetchLargeMetar(ownP) {
   const fm = FileManager.local();
   let qt = null;
@@ -97,8 +106,9 @@ async function fetchLargeMetar(ownP) {
   const own = await ownP;
   const o1 = own ? obsOf(own) : null;
   if (o1) o1._m = own;
-  let bk = null;
+  let bk = null, bkAsked = false;
   if ((!own || windQuality(own) < 3 || !o1 || o1.cat === "UNK") && BACKUP_STATION) {
+    bkAsked = true;
     bk = await withTimeout(early || loadMetar(BACKUP_STATION), Math.max(1, remainingS() - 1)).catch(() => null);
     if (bk && bk._source !== BACKUP_STATION) bk = null;
     // An automatic backup that answered with no current report: forgotten at once; one whose wind is
@@ -129,15 +139,21 @@ async function fetchLargeMetar(ownP) {
     if (c) { windM = c.m; windStale = true; newer = partial && reportAgeMin(partial) < reportAgeMin(c.m) ? partial : null; }
     else windM = partial;
   }
-  const hasPerf = (m) => !!m && num(m.temp) !== null && num(m.altim) !== null;
-  let perfM = [own, bk].find(hasPerf) || null, perfStale = false;
-  if (!perfM && windStale && hasPerf(windM)) { perfM = windM; perfStale = true; }
+  let perfM = (await reportsOf(STATION, own)).find(daInputsOk) || null, perfStale = false;
+  if (!perfM && BACKUP_STATION) {
+    // Normally already here, in this airport's own answer; asked for only when it isn't (a backup found this
+    // run). For this line only: the winds and the weather now don't change
+    let b = bk;
+    if (!bkAsked) b = await withTimeout(loadMetar(BACKUP_STATION), Math.max(1, remainingS() - 1)).catch(() => null);
+    perfM = (await reportsOf(BACKUP_STATION, b && b._source === BACKUP_STATION ? b : null)).find(daInputsOk) || null;
+  }
+  if (!perfM && windStale && daInputsOk(windM)) { perfM = windM; perfStale = true; }
   return { own, bk, now, windM, windStale, newer, perfM, perfStale };
 }
 // No answer in time at all: the saved report only (runway winds and performance, marked cached)
 function offlineLargeMetar() {
   const c = cachedLargeMetar();
-  return { own: null, bk: null, now: null, windM: c ? c.m : null, windStale: !!c, newer: null, perfM: c ? c.m : null, perfStale: !!c };
+  return { own: null, bk: null, now: null, windM: c ? c.m : null, windStale: !!c, newer: null, perfM: c && daInputsOk(c.m) ? c.m : null, perfStale: !!c && daInputsOk(c.m) };
 }
 
 // Distance from this airport to another report's station, or null when either position is unknown
@@ -363,30 +379,35 @@ function buildLarge(taf, tafStale, wx) {
   }
 
   // ── Performance: density altitude (always an estimate: "≈"), altimeter, temperature / dewpoint,
-  // and where they come from when it isn't this airport's live report
+  // and where they come from, with its age, when it isn't this airport's newest report or that's over
+  // METAR_OLD_MINUTES old (then all amber). None that can be used: "DA unavailable", with this airport's own
+  // altimeter and temperature when they're readable
   const pm = wx ? wx.perfM : null;
-  if (pm) {
+  {
     w.addSpacer(6);
     const perf = w.addStack();
     perf.centerAlignContent();
-    const da = densityAltitude(pm);
-    const other = pm._source && pm._source !== STATION;
-    const tags = [other ? `${shortId(pm._source)} wx` : "", wx.perfStale ? `cached ${df.string(obsDate(pm))}` : "",
-      SITE.elevApprox ? "elev≈" : "", da !== null && num(pm.dewp) === null ? "no dewpt" : "", SITE.elevSet ? "set elev" : ""].filter(Boolean);
+    const m = pm || (wx && wx.own) || {}, da = pm ? densityAltitude(pm) : null, stale = !!(pm && wx.perfStale);
+    const other = !!(pm && pm._source && pm._source !== STATION), ageM = pm ? Math.max(0, Math.round(reportAgeMin(pm))) : 0;
+    const doubt = other || stale || !!(pm && pm !== wx.own) || ageM > METAR_OLD_MINUTES, nm = other ? stationNm(pm) : null;
+    const from = !doubt ? "" : stale ? `${other ? `${shortId(pm._source)} ` : ""}cached ${df.string(obsDate(pm))} (${ageShort(ageM)})`
+      : `${shortId(pm._source)} ${ageShort(ageM)} old${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""}`;
+    const tags = [from,
+      SITE.elevApprox ? "elev≈" : "", da !== null && num(m.dewp) === null ? "no dewpt" : "", SITE.elevSet ? "set elev" : ""].filter(Boolean);
     const parts = [];
-    parts.push(da !== null ? { s: `DA≈${da.toLocaleString("en-US")}′`, c: da >= DA_ALERT_FT || other || wx.perfStale ? C.warn : C.text } : { s: "DA —", c: C.label });
-    const alt = altText(pm);
-    if (alt) parts.push({ s: `Alt ${alt}`, c: other || wx.perfStale ? C.warn : C.text });
-    const t = degText(pm.temp), d = degText(pm.dewp);
+    parts.push(da !== null ? { s: `DA≈${da.toLocaleString("en-US")}′`, c: da >= DA_ALERT_FT || doubt ? C.warn : C.text } : pm ? { s: "DA —", c: C.label } : { s: "DA unavailable", c: C.warn });
+    const alt = altimOk(m) ? altText(m) : null;
+    if (alt) parts.push({ s: `Alt ${alt}`, c: doubt ? C.warn : C.text });
+    const t = tempOk(m) && dewpOk(m) ? degText(m.temp) : null, d = degText(m.dewp);
     if (t && d) {
-      const spread = Number(pm.temp) - Number(pm.dewp);
-      parts.push({ s: `${t} / ${d}C`, c: spread <= FOG_SPREAD_C || other || wx.perfStale ? C.warn : C.text });
+      const spread = Number(m.temp) - Number(m.dewp);
+      parts.push({ s: `${t} / ${d}C`, c: spread <= FOG_SPREAD_C || doubt ? C.warn : C.text });
     }
     parts.forEach((p, i) => {
       if (i > 0) perf.addSpacer();
       txt(perf, p.s, 12, "semi", p.c);
     });
-    if (tags.length) { perf.addSpacer(); const tg = txt(perf, tags.join(", "), 9, "", other || wx.perfStale ? C.warn : C.label); tg.minimumScaleFactor = 0.6; }
+    if (tags.length) { perf.addSpacer(); const tg = txt(perf, tags.join(", "), 9, "", doubt ? C.warn : C.label); tg.minimumScaleFactor = 0.6; }
   }
 
   w.addSpacer(7);

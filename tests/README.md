@@ -45,6 +45,8 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
   inconsistent or invalid declared distances), with expected values worked from the AFM.
 - `knownPatch` (a case option) gives a built-in airport test-only runways, e.g. KAPA with declared
   distances for the `perf-*-kapa-decl-*` cases. Those runways are made up, not airport data.
+- `unit/large-run.test.mjs`: the whole built TDW Large: which report its density altitude line uses.
+  `unit/ranch.test.mjs` also runs the built TDW Ranch offline with damaged saved readings.
 - `unit/airport-data.test.mjs`: Airport Directory import (download checks, record validation,
   collisions, headings, surfaces, displaced thresholds), the reader (generations, partial iCloud
   sync, files changed after they were saved, a damaged pointer, schema 1, ambiguous codes) and the versioned install, on synthetic CSV and an

@@ -100,6 +100,9 @@ export const CASES = [
   c("TDW Runway", "small", "KLBB KAMA", { suffix: "own-no-dir", world: { noDir: ["KLBB"] } }),
   c("TDW Runway", "medium", "KLBB KAMA", { suffix: "own-no-dir", world: { noDir: ["KLBB"] } }),
   c("TDW Large", "large", "", { suffix: "offline", world: { offline: true } }),
+  // LARGE-001 (Step 6, Dec 2026): no temperature in the airport's report: the backup's; in neither: "DA unavailable"
+  c("TDW Large", "large", "KLBB KAMA", { suffix: "own-no-temp", world: { report: { KLBB: { temp: null } } } }),
+  c("TDW Large", "large", "KLBB KAMA", { suffix: "no-temp-anywhere", world: { report: { KLBB: { temp: null }, KAMA: { temp: null } } } }),
   c("TDW Large", "large", "", { suffix: "crosswind-gust", world: { wind: { dir: 270, spd: 20, gst: 35 } } }),
   c("TDW Large", "large", "NEAREST", { location: [35.2, -101.7] }),
   c("TDW Perf", "small", ""), c("TDW Perf", "medium", "3400"), c("TDW Perf", "large", "H81 NIGHT"), c("TDW Perf", "large", "F21 3200"),

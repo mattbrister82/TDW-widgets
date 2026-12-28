@@ -232,13 +232,25 @@ const ageText = (m) => (m < 48 * 60 ? ageShort(m) : `${Math.round(m / 1440)}d`);
 // per-value times (no version) could mix values of different ages under one time, so it's never shown;
 // a current one is checked again: its own time not in the future, every value's time within
 // FIELD_MAX_LAG_MIN of it, at most SAVED_MAX_HOURS old.
+// Each value has the live value's limits too (FIELDS; RANCH-001, Dec 2026: a saved 999 °F was shown, and a
+// pressure that wasn't a number stopped the widget): one that fails is left out ("—") and named in old, the
+// others stay. The reading as it may be shown, its time the newest value's left; null: none.
 const SAVED_V = 2;
-function savedOk(sv, nowS = Date.now() / 1000) {
-  const r = sv && sv.reading;
-  if (!sv || sv.v !== SAVED_V || !usable(r) || !r.at || typeof r.at !== "object" || !Array.isArray(r.old)) return false;
-  const ts = num(r.ts);
-  if (ts > nowS + CLOCK_SKEW_S || nowS - ts > SAVED_MAX_HOURS * 3600) return false;
-  return Object.keys(FIELDS).every((k) => r[k] === null || r[k] === undefined || (num(r.at[k]) !== null && ts - num(r.at[k]) <= FIELD_MAX_LAG_MIN * 60 && num(r.at[k]) <= ts));
+function savedReading(sv, nowS = Date.now() / 1000) {
+  const s = sv && sv.v === SAVED_V ? sv.reading : null, ts = s ? num(s.ts) : null;
+  if (ts === null || !s.at || typeof s.at !== "object" || !Array.isArray(s.old)) return null;
+  if (ts > nowS + CLOCK_SKEW_S || nowS - ts > SAVED_MAX_HOURS * 3600) return null;
+  const r = { ts: null, at: {}, old: s.old.filter((x) => Object.values(FIELD_NAMES).includes(x)) };
+  for (const [k, [, lo, hi]] of Object.entries(FIELDS)) {
+    r[k] = r.at[k] = null;
+    if (s[k] === null || s[k] === undefined) continue;                       // not reported then
+    const v = num(s[k]), t = num(s.at[k]);
+    if (v === null || v < lo || v > hi) { if (!r.old.includes(FIELD_NAMES[k])) r.old.push(FIELD_NAMES[k]); continue; }
+    if (t === null || t > ts || ts - t > FIELD_MAX_LAG_MIN * 60) return null;   // its time can't be trusted, nor the copy
+    r[k] = v; r.at[k] = t;
+    if (r.ts === null || t > r.ts) r.ts = t;
+  }
+  return usable(r) ? r : null;
 }
 
 // ---------- Getting the reading ----------
@@ -270,14 +282,15 @@ async function getReading() {
     // one. Compared by the readings' own validated times; an equal time replaces it (the same observation).
     // A saved copy that fails its checks (old version, too old, bad times) is always replaced.
     const prev = readJson(savedFile(station.id));
-    if (!(savedOk(prev) && num(prev.reading.ts) > num(live.ts))) writeJson(savedFile(station.id), { v: SAVED_V, station, reading: live, t: Date.now() });
+    const pr = savedReading(prev);
+    if (!(pr && pr.ts > num(live.ts))) writeJson(savedFile(station.id), { v: SAVED_V, station, reading: live, t: Date.now() });
     return { station, reading: live, saved: false, hilo: hiLo(station.id, live) };
   }
   const why = c.fail ? FAIL_TEXT[c.fail] : "WeatherLink returned no current reading for this station";
   // Key refused or no access: said, never covered by an old reading
   if (c.fail === "auth" || c.fail === "access" || c.fail === "nostation") return { error: why, station };
-  const sv = readJson(savedFile(station.id));
-  if (savedOk(sv)) return { station, reading: sv.reading, saved: true, why, hilo: hiLo(station.id, null) };
+  const sr = savedReading(readJson(savedFile(station.id)));
+  if (sr) return { station, reading: sr, saved: true, why, hilo: hiLo(station.id, null) };
   return { error: why, station };
 }
 
@@ -292,7 +305,10 @@ const dayKey = (sec) => { const d = new Date(sec * 1000); return `${d.getFullYea
 function hiLo(id, r) {
   const name = `tdw-ranch-hilo-${id}.json`, today = dayKey(Date.now() / 1000);
   let h = readJson(name);
-  if (!h || h.day !== today || !Number.isFinite(num(h.hi)) || !Number.isFinite(num(h.lo)) || !Array.isArray(h.seen)) h = null;
+  // The day's saved values have a live temperature's limits (RANCH-001); in doubt the day starts over
+  const [, lowest, highest] = FIELDS.temp, okT = (v) => num(v) !== null && num(v) >= lowest && num(v) <= highest;
+  h = h && h.day === today && okT(h.hi) && okT(h.lo) && num(h.lo) <= num(h.hi) && num(h.first) !== null && Array.isArray(h.seen) && h.seen.length && h.seen.every((t) => num(t) !== null)
+    ? { day: today, hi: num(h.hi), lo: num(h.lo), seen: h.seen.map(num), first: num(h.first) } : null;
   const tt = r && r.at && num(r.at.temp) !== null ? num(r.at.temp) : r ? num(r.ts) : null;   // the temperature's own time
   if (r && r.temp !== null && tt !== null && dayKey(tt) === today && !(h && h.seen.includes(tt))) {
     h = h ? { ...h, hi: Math.max(h.hi, r.temp), lo: Math.min(h.lo, r.temp), seen: [...h.seen, tt].slice(-200), first: Math.min(h.first, tt) }
