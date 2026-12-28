@@ -10,7 +10,9 @@ const R = loadCore([{ file: "widgets/ranch.js", from: "const SAVED_MAX_HOURS", t
   { file: "widgets/ranch.js", from: "const num =", to: "const fm =" },
   { file: "widgets/ranch.js", from: "// ---------- Reading ----------", to: "// Feels like" },
   { file: "widgets/ranch.js", from: "// Saved readings (offline", to: "// ---------- Getting the reading" }],
-  ["readingFrom", "usable", "savedOk"], { FileManager: {} });
+  ["readingFrom", "usable", "savedOk",
+    // On code from before Step 6: the saved reading as it was used then
+    "savedReading: typeof savedReading === 'function' ? savedReading : (sv, n) => (savedOk(sv, n) ? sv.reading : null)"], { FileManager: {} });
 const ans = (...recs) => ({ sensors: [{ data: recs }] });
 
 test("a 24-hour-old wind is left out next to a current temperature, and named", () => {
@@ -124,4 +126,55 @@ test("wind wording: medium spells out the gust, small keeps G, missing data stay
 test("short ages: minutes, whole hours, hours and minutes", () => {
   const { ageShort } = loadCore(["core/age-text.js"], ["ageShort"]);
   assert.deepEqual([0, 37, 59, 60, 65, 125, 600].map(ageShort), ["0m", "37m", "59m", "1h", "1h 5m", "2h 5m", "10h"]);
+});
+
+// ---------- Step 6 of the audit corrections (27 Dec 2026): RANCH-001 ----------
+// A saved reading, or the day's saved high and low, is checked like a live one: the same limits, value by value
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { spawnSync } from "child_process";
+import { fileURLToPath } from "url";
+const DIR = path.dirname(fileURLToPath(import.meta.url)), SCRIPT_DIR = process.env.TDW_TEST_SCRIPTS || path.join(DIR, "..", "..", "scripts");
+const T0 = Date.parse("2026-12-04T02:00:30Z") / 1000, FULL = { temp: 46, hum: 60, dew: 33, thw_index: 41, heat_index: 46, wind_chill: 41, wind_speed_last: 8, wind_dir_last: 180, wind_speed_avg_last_10_min: 7, wind_speed_hi_last_10_min: 12,
+  rainfall_daily_in: 0.1, rainfall_last_24_hr_in: 0.2, rain_rate_last_in: 0, rainfall_monthly_in: 1, rainfall_year_in: 20, bar_sea_level: 30.03, bar_trend: -0.03, solar_rad: 100, uv_index: 1 };
+const saved = (f = () => {}, at = T0 - 600) => { const r = JSON.parse(JSON.stringify(R.readingFrom(ans({ ts: at, ...FULL }), at + 60))); f(r); return { v: 2, station: { id: 101, name: "Made-up Ranch", place: "" }, reading: r, t: at * 1000 }; };
+const offline = (family, sv, extra = {}) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-ranchrun-")), cases = path.join(tmp, "cases.mjs");
+  const files = { "tdw-ranch-station.json": JSON.stringify({ id: 101, name: "Made-up Ranch", place: "Testville, TX" }), "tdw-ranch-101.json": JSON.stringify(sv), ...extra };
+  fs.writeFileSync(cases, `export const CASES = ${JSON.stringify([{ name: "x", widget: "TDW Ranch", family, param: "", now: "2026-12-04T02:00:30Z", world: { offline: true }, keychain: KEYS, files }])};`);
+  const r = spawnSync(process.execPath, [path.join(DIR, "..", "harness", "run-one.mjs"), path.join(SCRIPT_DIR, "TDW Ranch.js"), "x"], { encoding: "utf8", env: { ...process.env, TZ: "America/Chicago", TDW_TEST_CASES: cases } });
+  fs.rmSync(tmp, { recursive: true }); assert.equal(r.status, 0, r.stderr); return [...r.stdout.matchAll(/^ *"(.*)"  \{/gm)].map((m) => m[1]).join("\n") + (/^CRASH /m.test(r.stdout) ? "\nCRASH" : "");
+};
+const KEYS = JSON.parse(/const RANCH_KEY = (\{.*?\});/.exec(fs.readFileSync(path.join(DIR, "..", "cases.mjs"), "utf8"))[1].replace(/([{,]\s*)([\w]+):/g, '$1"$2":').replace(/'/g, '"'));
+const SIZES = ["small", "medium", "large"], BROKEN = /NaN|undefined|null|\[object|Script error|CRASH|toFixed/;
+test("RANCH-001 protection: a good saved reading: shown as it was, on every size", () => {
+  for (const f of SIZES) { const t = offline(f, saved()); assert.match(t, /46°F/); assert.match(t, /Saved/); assert.doesNotMatch(t, BROKEN); }
+  assert.match(offline("large", saved()), /30\.03 inHg/);
+});
+test("RANCH-001: one bad saved value, of any kind: a dash, the others kept, no exception", () => {
+  for (const f of SIZES) for (const bad of [999, -999, "abc", "", true, {}, [46], "NaN"]) {
+    const t = offline(f, saved((r) => { r.temp = bad; })), why = `${f} temp ${JSON.stringify(bad)}`; assert.doesNotMatch(t, BROKEN, why); assert.doesNotMatch(t, /999|46°F/, why); assert.match(t, /—/, why); assert.match(t, /8 mph/, why); assert.match(t, /no current temperature/, why);
+  }
+  for (const f of ["medium", "large"]) for (const bad of ["high", 99, 0, {}, true]) { const t = offline(f, saved((r) => { r.bar = bad; })); assert.doesNotMatch(t, BROKEN, `${f} ${JSON.stringify(bad)}`); assert.match(t, /46°F/); assert.match(t, /Pressure\n—/); }
+});
+test("RANCH-001: every saved value has the live value's limits", () => {
+  for (const [k, bads] of Object.entries({ temp: [151, -81], hum: [101, -1], dew: [121], thw: [171], heat: [171], chill: [151], wspd: [201, -1], wdir: [361, -1], wavg10: [201], gust: [251], rainDay: [51, -1], rain24: [51], rainRate: [51], rainMonth: [201], rainYear: [501], bar: [24.9, 32.6], barTrend: [101], solar: [2001], uv: [26] }))
+    for (const b of [...bads, "x", {}]) { const r = R.savedReading(saved((x) => { x[k] = b; }), T0); assert.ok(r, k); assert.equal(r[k], null, `${k} ${JSON.stringify(b)}`); for (const o of ["temp", "wspd", "bar"].filter((x) => x !== k)) assert.notEqual(r[o], null, `${o} kept`); assert.ok(r.old.length >= 1); }
+  const r = R.savedReading(saved((x) => { x.bar = "30.03"; }), T0); assert.equal(r.bar, 30.03, "a number written as text, as a live one");
+  const m = R.savedReading(saved((x) => { delete x.bar; delete x.uv; delete x.hum; }), T0); assert.deepEqual([m.bar, m.uv, m.hum, m.temp], [null, null, null, 46]);
+});
+test("RANCH-001: nothing usable left, or times that can't be trusted: no reading, and said", () => {
+  for (const f of SIZES) { const t = offline(f, saved((r) => { r.temp = 999; r.wspd = "x"; })); assert.match(t, /⚠️/); assert.doesNotMatch(t, BROKEN); assert.doesNotMatch(t, /30\.03|Saved/); }
+  for (const f of [(r) => { r.at.temp = "x"; }, (r) => { delete r.at.wspd; }, (r) => { r.at.temp = r.ts + 60; }, (r) => { r.at = []; }, (r) => { r.ts = "x"; }, (r) => { r.old = "x"; }]) assert.equal(R.savedReading(saved(f), T0), null, String(f));
+  for (const sv of [null, 5, "x", [], {}, { v: 2 }, { v: 2, reading: 5 }, { v: 2, reading: [] }]) assert.equal(R.savedReading(sv, T0), null);
+});
+test("RANCH-001: the newest value dropped: the time shown is the newest one left; odd names in the saved list aren't shown", () => {
+  const sv = saved((r) => { r.at.wspd = r.ts - 1200; for (const k of Object.keys(r.at)) if (k !== "temp") r.at[k] = r.ts - 1200; r.temp = 999; r.old = ["pressure", 5, "<junk>"]; }), r = R.savedReading(sv, T0);
+  assert.equal(r.ts, T0 - 1800); assert.equal(r.wspd, 8); assert.deepEqual([...r.old].sort(), ["pressure", "temperature"]);
+});
+test("RANCH-001: the day's saved high and low: impossible or unreadable ones are never shown; good ones are", () => {
+  const h = (o) => ({ "tdw-ranch-hilo-101.json": JSON.stringify({ day: "2026-12-3", hi: 52, lo: 40, seen: [T0 - 600], first: T0 - 600, ...o }) });
+  assert.match(offline("medium", saved(), h({})), /52° \/ 40°/);
+  for (const o of [{ hi: 999 }, { lo: -999 }, { hi: 30, lo: 40 }, { hi: "x" }, { hi: null }, { first: "x" }, { first: undefined }, { seen: ["x"] }, { seen: [] }, { hi: {} }]) { const t = offline("medium", saved(), h(o)); assert.doesNotMatch(t, BROKEN, JSON.stringify(o)); assert.match(t, /Today hi \/ lo\n—/, JSON.stringify(o)); assert.match(t, /46°F/); }
 });
