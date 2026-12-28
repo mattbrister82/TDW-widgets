@@ -14,7 +14,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-largerun-")), CASES = pat
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const AMBER = "#FBBF77";
 const show = (param, world = {}, o = {}) => {
-  fs.writeFileSync(CASES, `export const CASES = ${JSON.stringify([{ name: "x", widget: "TDW Large", family: "large", param, now: "2026-12-04T02:00:30Z", world, ...o }])};`);
+  fs.writeFileSync(CASES, `export const CASES = ${JSON.stringify([{ name: "x", widget: "TDW Large", family: "large", param, now: "2026-12-04T02:00:30Z", fixedClock: true, world, ...o }])};`);
   const r = spawnSync(process.execPath, [path.join(HERE, "..", "harness", "run-one.mjs"), path.join(SCRIPTS, "TDW Large.js"), "x"], { encoding: "utf8", env: { ...process.env, TZ: "America/Chicago", TDW_TEST_CASES: CASES } });
   assert.equal(r.status, 0, r.stderr); assert.ok(!/^CRASH /m.test(r.stdout), r.stdout.slice(0, 300));
   const t = [...r.stdout.matchAll(/^ *"(.*)"  \{\w+ [\d.]+; (#[0-9A-F]{6})/gm)].map((m) => ({ s: m[1].replace(/\u2060/g, ""), c: m[2] }));
@@ -73,18 +73,20 @@ test("LARGE-001: an automatic backup found only this run: asked once, only when 
 });
 
 // ---------- Step 6 review (27 Dec 2026): S6-F01, D6 disclosure ----------
-// Seconds, not rounded minutes. (The simulated clock runs on while the script does: exact limits are in the next test)
+// Seconds, not rounded minutes, with the simulated clock standing still
 const BADGE_AMBER = "#FFD9A8", ageS = (id, s) => ({ metarAge: { [id]: s / 60 } });
 test("S6-F01: over 60 min by its actual age, a second is enough: the density altitude line, the badge and the METAR line all amber; the age shown is still rounded", () => {
-  for (const [s, old] of [[3570, false], [3595, false], [3601, true], [3615, true], [3629, true], [3630, true], [3660, true]]) {
+  for (const [s, old] of [[3570, false], [3599, false], [3600, false], [3601, true], [3615, true], [3629, true], [3630, true], [3660, true]]) {
     const r = show(P, ageS("KLBB", s)), badge = r.t.find((x) => / old$/.test(x.s) && !/LBB|AMA/.test(x.s)), bottom = r.t.find((x) => /METAR \d/.test(x.s));
     assert.equal(r.c.every((c) => c === AMBER), old, `${s} s`); assert.equal(/LBB 1h( 1m)? old$/.test(r.line), old, `${s} s: ${r.line}`); assert.equal(badge.c === BADGE_AMBER, old, `${s} s, badge`); if (bottom) assert.equal(/⚠️/.test(bottom.s), old, `${s} s, ${bottom.s}`);
   }
+  // 60 min and 0.4 s
+  assert.match(show(P, ageS("KLBB", 3600), { now: "2026-12-04T02:00:30.400Z" }).line, /LBB 1h old$/);
 });
 test("S6-F01: 90 min, by the actual age: not used a second later; the same for an older report and the backup's", () => {
-  assert.match(show(P, { report: { KAMA: BK }, ...ageS("KLBB", 5395) }).line, /LBB 1h 30m old$/); assert.match(show(P, { report: { KAMA: BK }, ...ageS("KLBB", 5401) }).line, /AMA 17m old/);
-  const older = (s) => show(P, { ...bkOnly({ temp: null }), metarMore: [{ id: "KLBB", ageMin: s / 60, ...OLD }] }).line; assert.match(older(5395), /LBB 1h 30m old$/); assert.match(older(5401), /AMA 17m old/);
-  assert.match(show(P, { ...bkOnly({ temp: null }), ...ageS("KAMA", 5395) }).line, /AMA 1h 30m old/); assert.match(show(P, { ...bkOnly({ temp: null }), ...ageS("KAMA", 5401) }).line, /^DA unavailable/);
+  assert.match(show(P, { report: { KAMA: BK }, ...ageS("KLBB", 5400) }).line, /LBB 1h 30m old$/); assert.match(show(P, { report: { KAMA: BK }, ...ageS("KLBB", 5401) }).line, /AMA 17m old/); assert.match(show(P, { report: { KAMA: BK }, ...ageS("KLBB", 5400) }, { now: "2026-12-04T02:00:30.400Z" }).line, /AMA 17m old/);
+  const older = (s) => show(P, { ...bkOnly({ temp: null }), metarMore: [{ id: "KLBB", ageMin: s / 60, ...OLD }] }).line; assert.match(older(5400), /LBB 1h 30m old$/); assert.match(older(5401), /AMA 17m old/);
+  assert.match(show(P, { ...bkOnly({ temp: null }), ...ageS("KAMA", 5400) }).line, /AMA 1h 30m old/); assert.match(show(P, { ...bkOnly({ temp: null }), ...ageS("KAMA", 5401) }).line, /^DA unavailable/);
 });
 test("D6: a backup's density altitude always names its station, age and distance, first among the notes, all amber, near or far", () => {
   for (const [p, own, id, nm] of [["KLBB KAMA", "KLBB", "AMA", 94], ["KLBB KAPA", "KLBB", "APA", null], ["KAMA KBGD", "KAMA", "BGD", 33]]) {

@@ -248,7 +248,8 @@ function savedReading(sv, nowS = Date.now() / 1000) {
     r[k] = v; r.at[k] = t;
     if (r.ts === null || t > r.ts) r.ts = t;
   }
-  return usable(r) ? r : null;
+  // The time left can be older than the one it was saved with: the limit holds for it too (S6-F02)
+  return usable(r) && nowS - r.ts <= SAVED_MAX_HOURS * 3600 ? r : null;
 }
 
 // ---------- Getting the reading ----------
@@ -303,9 +304,13 @@ const dayKey = (sec) => { const d = new Date(sec * 1000); return `${d.getFullYea
 function hiLo(id, r) {
   const name = `tdw-ranch-hilo-${id}.json`, today = dayKey(Date.now() / 1000);
   let h = readJson(name);
-  // The day's saved values have a live temperature's limits (RANCH-001); in doubt the day starts over
+  // The day's saved values have a live temperature's limits (RANCH-001), and their times must be possible: all
+  // today, none ahead (CLOCK_SKEW_S), none twice, at most the 200 kept, the first the earliest of them (or
+  // earlier, once older ones have been let go) (S6-F03). In doubt the day starts over
+  const isToday = (t) => num(t) !== null && num(t) <= Date.now() / 1000 + CLOCK_SKEW_S && dayKey(num(t)) === today;
   const [, lowest, highest] = FIELDS.temp, okT = (v) => num(v) !== null && num(v) >= lowest && num(v) <= highest;
-  h = h && h.day === today && okT(h.hi) && okT(h.lo) && num(h.lo) <= num(h.hi) && num(h.first) !== null && Array.isArray(h.seen) && h.seen.length && h.seen.every((t) => num(t) !== null)
+  h = h && h.day === today && okT(h.hi) && okT(h.lo) && num(h.lo) <= num(h.hi) && isToday(h.first) && Array.isArray(h.seen) && h.seen.length > 0 && h.seen.length <= 200 && h.seen.every(isToday) &&
+    new Set(h.seen.map(num)).size === h.seen.length && (h.seen.length < 200 ? num(h.first) === Math.min(...h.seen.map(num)) : num(h.first) <= Math.min(...h.seen.map(num)))
     ? { day: today, hi: num(h.hi), lo: num(h.lo), seen: h.seen.map(num), first: num(h.first) } : null;
   const tt = r && r.at && num(r.at.temp) !== null ? num(r.at.temp) : r ? num(r.ts) : null;   // the temperature's own time
   if (r && r.temp !== null && tt !== null && dayKey(tt) === today && !(h && h.seen.includes(tt))) {

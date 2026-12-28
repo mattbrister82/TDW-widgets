@@ -103,8 +103,8 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
     const why = missingWhy("metar");   // the service had no recent report, or couldn't be reached
     return addLine(stack, why ? `⚠️ METAR not received · ${why}` : "⚠️ No recent METAR", Font.semiboldSystemFont(size), WARN);
   }
-  const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
-  const old = ageM > METAR_OLD_MINUTES;
+  // Old by its actual age; rounded only to show it (S6-F01, Dec 2026: 60 min 20 s hadn't been old)
+  const exactM = (Date.now() - obs.time.getTime()) / 60000, ageM = Math.max(0, Math.round(exactM)), old = exactM > METAR_OLD_MINUTES;
   const other = obs.source && obs.source !== STATION;
   // Another airport's report: its distance from this one, when both positions are known
   const nm = other && posValid(obs.lat, obs.lon) && posValid(SITE.lat, SITE.lon)

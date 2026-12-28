@@ -308,9 +308,9 @@ function buildLarge(taf, tafStale, wx) {
   // The observation's age right under "Observed" (review, 14 Dec 2026), amber past METAR_OLD_MINUTES;
   // the METAR line at the bottom still gives its time
   if (obs && obs.time) {
-    const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
+    const exactM = (Date.now() - obs.time.getTime()) / 60000, ageM = Math.max(0, Math.round(exactM));   // old by the actual age (S6-F01)
     const b3 = badge.addStack(); b3.addSpacer();
-    txt(b3, `${ageShort(ageM)} old`, 11, "semi", ageM > METAR_OLD_MINUTES ? WARN_ON_COLOR : SOFT); b3.addSpacer();
+    txt(b3, `${ageShort(ageM)} old`, 11, "semi", exactM > METAR_OLD_MINUTES ? WARN_ON_COLOR : SOFT); b3.addSpacer();
   }
   const info = top.addStack();
   info.layoutVertically();
@@ -388,8 +388,8 @@ function buildLarge(taf, tafStale, wx) {
     const perf = w.addStack();
     perf.centerAlignContent();
     const m = pm || (wx && wx.own) || {}, da = pm ? densityAltitude(pm) : null, stale = !!(pm && wx.perfStale);
-    const other = !!(pm && pm._source && pm._source !== STATION), ageM = pm ? Math.max(0, Math.round(reportAgeMin(pm))) : 0;
-    const doubt = other || stale || !!(pm && pm !== wx.own) || ageM > METAR_OLD_MINUTES, nm = other ? stationNm(pm) : null;
+    const other = !!(pm && pm._source && pm._source !== STATION), exactM = pm ? reportAgeMin(pm) : 0, ageM = Math.max(0, Math.round(exactM));
+    const doubt = other || stale || !!(pm && pm !== wx.own) || exactM > METAR_OLD_MINUTES, nm = other ? stationNm(pm) : null;
     const from = !doubt ? "" : stale ? `${other ? `${shortId(pm._source)} ` : ""}cached ${df.string(obsDate(pm))} (${ageShort(ageM)})`
       : `${shortId(pm._source)} ${ageShort(ageM)} old${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""}`;
     const tags = [from,

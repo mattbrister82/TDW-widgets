@@ -2476,8 +2476,8 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
     const why = missingWhy("metar");   // the service had no recent report, or couldn't be reached
     return addLine(stack, why ? `⚠️ METAR not received · ${why}` : "⚠️ No recent METAR", Font.semiboldSystemFont(size), WARN);
   }
-  const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
-  const old = ageM > METAR_OLD_MINUTES;
+  // Old by its actual age; rounded only to show it (S6-F01, Dec 2026: 60 min 20 s hadn't been old)
+  const exactM = (Date.now() - obs.time.getTime()) / 60000, ageM = Math.max(0, Math.round(exactM)), old = exactM > METAR_OLD_MINUTES;
   const other = obs.source && obs.source !== STATION;
   // Another airport's report: its distance from this one, when both positions are known
   const nm = other && posValid(obs.lat, obs.lon) && posValid(SITE.lat, SITE.lon)
@@ -3039,9 +3039,9 @@ function buildLarge(taf, tafStale, wx) {
   // The observation's age right under "Observed" (review, 14 Dec 2026), amber past METAR_OLD_MINUTES;
   // the METAR line at the bottom still gives its time
   if (obs && obs.time) {
-    const ageM = Math.max(0, Math.round((Date.now() - obs.time.getTime()) / 60000));
+    const exactM = (Date.now() - obs.time.getTime()) / 60000, ageM = Math.max(0, Math.round(exactM));   // old by the actual age (S6-F01)
     const b3 = badge.addStack(); b3.addSpacer();
-    txt(b3, `${ageShort(ageM)} old`, 11, "semi", ageM > METAR_OLD_MINUTES ? WARN_ON_COLOR : SOFT); b3.addSpacer();
+    txt(b3, `${ageShort(ageM)} old`, 11, "semi", exactM > METAR_OLD_MINUTES ? WARN_ON_COLOR : SOFT); b3.addSpacer();
   }
   const info = top.addStack();
   info.layoutVertically();
@@ -3119,8 +3119,8 @@ function buildLarge(taf, tafStale, wx) {
     const perf = w.addStack();
     perf.centerAlignContent();
     const m = pm || (wx && wx.own) || {}, da = pm ? densityAltitude(pm) : null, stale = !!(pm && wx.perfStale);
-    const other = !!(pm && pm._source && pm._source !== STATION), ageM = pm ? Math.max(0, Math.round(reportAgeMin(pm))) : 0;
-    const doubt = other || stale || !!(pm && pm !== wx.own) || ageM > METAR_OLD_MINUTES, nm = other ? stationNm(pm) : null;
+    const other = !!(pm && pm._source && pm._source !== STATION), exactM = pm ? reportAgeMin(pm) : 0, ageM = Math.max(0, Math.round(exactM));
+    const doubt = other || stale || !!(pm && pm !== wx.own) || exactM > METAR_OLD_MINUTES, nm = other ? stationNm(pm) : null;
     const from = !doubt ? "" : stale ? `${other ? `${shortId(pm._source)} ` : ""}cached ${df.string(obsDate(pm))} (${ageShort(ageM)})`
       : `${shortId(pm._source)} ${ageShort(ageM)} old${other ? `, ${nm !== null ? `${nm} nm` : "dist?"}` : ""}`;
     const tags = [from,
