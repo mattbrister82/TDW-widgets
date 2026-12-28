@@ -124,3 +124,23 @@ test("large, PERF-003: a ground-roll-only \"More margin\" says so, names its 50 
   assert.match(r.t[i].s, /ground roll only/); assert.match(r.t[i + 1].s, /50′ TO 1\d\d%/);
   assert.equal(r.t[i + 2].c, RED, JSON.stringify(r.t.slice(i, i + 3)));
 });
+
+// ---------- Step 5 of the audit corrections (27 Dec 2026): airport data on all three sizes ----------
+// KLBB from Airport Directory data (made up): FAA records with this cycle, downloaded the day before
+const RWY = (a, b, h, len = 8000, d = [len, len, len, len], src = "len") => [a, b, h, h + 180, len, d[3], len, 3270, 3260, null, 0, 0, 0, "faa", d, [len, len, len, len], src, "len", "ASPH"];
+const lbb = (cycle, rwys = [RWY("17", "35", 180), RWY("08", "26", 90)]) => { const g = "20261203T000000Z", B = JSON.stringify({ KLBB: [33.66, -101.82, 3282, rwys, "LBB", 8, "faa", cycle] }); return { files: { "Airport Data/current.json": JSON.stringify({ schema: 3, gen: g, previous: null }), [`Airport Data/gen-${g}/manifest.json`]: JSON.stringify({ schema: 3, gen: g, downloaded: "2026-12-03T00:00:00Z", airports: 1, files: { B: 1 } }), [`Airport Data/gen-${g}/B.json`]: B } }; };
+for (const f of SIZES) {
+  test(`${f}, PERF-012 (D9): an old or unknown FAA cycle is said, never green; a current one isn't`, () => {
+    let r = show(f, "KLBB", lbb("2020-01-02")); assert.match(r.all, /FAA data old \(2020-01-02\)/); assert.ok(r.pct.length >= 2 && r.pct.every((x) => x.c !== GREEN)); assert.equal(r.t.find((x) => /FAA data old/.test(x.s)).c, AMBER);
+    r = show(f, "KLBB", lbb("junk")); assert.match(r.all, /FAA data undated/); r = show(f, "KLBB", lbb("2026-11-26")); assert.doesNotMatch(r.all, /FAA data (old|undated)/); assert.doesNotMatch(r.all, /unusable/);
+  });
+  test(`${f}, PERF-013: one unusable saved runway: said, the others kept; also when no runway fits, and in ROLL mode`, () => {
+    const bad = [RWY("17", "35", 180), RWY("08", "99", 90)];
+    let r = show(f, "KLBB", lbb("2026-11-26", bad)); assert.match(r.all, /some rwy records unusable/); assert.match(r.all, /Rwy 17/); assert.ok(r.pct.length >= 2);
+    r = show(f, "KLBB", lbb("2020-01-02", [RWY("17", "35", 180, 2000), bad[1]])); assert.match(r.all, /NO RUNWAY/); assert.match(r.all, /unusable/); assert.match(r.all, /FAA data old/);
+    r = show(f, "KLBB ROLL", { ...lbb("2020-01-02", [RWY("17", "35", 180, 2900), bad[1]]), world: { wind: { dir: 180, spd: 5, gst: 0 } } }); assert.match(r.all, /unusable/); assert.match(r.all, /FAA data old/);
+  });
+  test(`${f}, DIR-002: a takeoff run longer than the runway: the runway's length used, and the conflict said`, () => {
+    const r = show(f, "KLBB", lbb("2026-11-26", [RWY("17", "35", 180, 5000, [6000, 6000, 5000, 5000], "pub")])); assert.match(r.all, /FAA (data|decl\. dist) conflict/); assert.doesNotMatch(r.all, /6,000/); assert.match(r.all, /Rwy 17/);
+  });
+}

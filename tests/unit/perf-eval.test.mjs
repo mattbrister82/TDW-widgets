@@ -374,3 +374,24 @@ test("PERF-007 protection: precipitation only in the remarks or trend, recent, i
   assert.deepEqual(pr({ wxString: "", rawOb: "METAR SNRA 041753Z 20012KT 9999 FEW020 25/20 Q1013" }), []);
   assert.deepEqual(pr({ wxString: "", rawOb: "SNRA 20012KT 9999 FEW020 25/20 Q1013" }), []);
 });
+
+// ---------- Step 5 of the audit corrections (27 Dec 2026): PERF-010, PERF-013 ----------
+test("PERF-010: declared distances that aren't a list of two: no exception, that runway invalid, the others as they were", () => {
+  const P = load(""), other = { ids: ["09", "27"], hdg: [90, 270], elev: [0, 0], paved: true, len: 6000, lda: [6000, 6000] };
+  const go = (o) => { const r = record({ len: 5000, lda: [5000, 5000], ...o }); r.runways.push(other); P.applyRecord(r); return P.evaluate(METAR, 0, 0, 3600).ends; };
+  for (const k of ["tora", "toda"]) for (const v of ["5000", 5000, {}, true, null, [], [5000], [5000, 5000, 5000], ["x", 5000], [5000, null]]) {
+    const e = go({ [k]: v }), bad = e.filter((x) => x.distErr), why = `${k} ${JSON.stringify(v)}`;
+    assert.deepEqual(bad.map((x) => x.id), ["18", "36"], why); assert.ok(bad.every((x) => x.invalid && !x.fits), why); assert.ok(e.filter((x) => ["09", "27"].includes(x.id)).every((x) => x.fits && !x.invalid), why);
+  }
+  for (const v of ["5000", 5000, {}, null]) { const e = go({ lda: v }); assert.deepEqual(e.map((x) => x.id), ["09", "27"], JSON.stringify(v)); }
+});
+test("PERF-013: a runway left out for its length or landing distance is counted as unusable; the others stay", () => {
+  const X = loadCore(["core/airport.js", ...["settings", "afm-tables", "runway"].map((f) => `${W}/${f}.js`)], ["runwayEnds", "applyRecord", "getSite: () => SITE"], { DateFormatter, Color, args: { widgetParameter: "" }, config: { runsInWidget: false } });
+  const two = (o) => { const r = record({ len: 5000, lda: [5000, 5000] }); r.runways.push({ ids: ["09", "27"], hdg: [90, 270], elev: [0, 0], paved: true, len: 6000, lda: [6000, 6000], ...o }); X.applyRecord(r); return [X.runwayEnds().map((e) => e.id).join(), !!X.getSite().rwyPartial]; };
+  assert.deepEqual(two({}), ["18,36,09,27", false]);
+  for (const o of [{ len: -5000 }, { len: null }, { lda: [7000, 6000] }, { lda: [0, 6000] }, { lda: "6000" }]) assert.deepEqual(two(o), ["18,36", true], JSON.stringify(o));
+  assert.deepEqual(two({ hdgMag: true }), ["18,36", false], "a magnetic-only heading is named on its own");
+  // The online feed: a runway with no length
+  X.setSite({ raw: { runways: [{ id: "18/36", dimension: "5000x75", surface: "ASPH" }, { id: "09/27", surface: "ASPH" }, { id: "04/22", surface: "WATER" }, { id: "H1", dimension: "50x50" }] } }); assert.equal(X.runwayEnds().map((e) => e.id).join(), "18,36"); assert.equal(X.getSite().rwyPartial, true);
+  X.setSite({ raw: { runways: [{ id: "18/36", dimension: "5000x75", surface: "ASPH" }, { id: "04/22", surface: "WATER" }, { id: "09/27", closed: true }, { id: "H1", dimension: "50x50" }] } }); X.runwayEnds(); assert.ok(!X.getSite().rwyPartial, "water, closed and helipads aren't damage");
+});

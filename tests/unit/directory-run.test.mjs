@@ -166,3 +166,17 @@ test("Airport Directory: an FAA cycle published early is not used before 0901Z o
   assert.equal(fs.readFileSync(path.join(root2, "Airport Data", "current.json"), "utf8"), before);
   fs.rmSync(root, { recursive: true }); fs.rmSync(root2, { recursive: true });
 });
+
+// ---------- Step 5 of the audit corrections (27 Dec 2026) ----------
+test("DIR-003 (D8): a new FAA set with one damaged airport: refused, the data in use unchanged, the message says why", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-dir-")), base = path.join(root, "Airport Data"), OA = { "airports.csv": AIRPORTS, "runways.csv": RUNWAYS };
+  await runOnce(root, { ...OA, ...faaRelease() }, Date.UTC(2026, 11, 9)); const all = () => Object.fromEntries(fs.readdirSync(base, { recursive: true }).filter((f) => fs.statSync(path.join(base, f)).isFile()).map((f) => [f, fs.readFileSync(path.join(base, f), "utf8")])), was = all();
+  const bad = faaRelease("2026-12-24"), set = JSON.parse(bad["airport-data.json"]); set.records.F5[0] = 999; const t = JSON.stringify(set), man = JSON.parse(bad["airport-data-manifest.json"]);
+  bad["airport-data.json"] = t; bad["airport-data-manifest.json"] = JSON.stringify({ ...man, bytes: Buffer.byteLength(t), sha256: crypto.createHash("sha256").update(t).digest("hex") });
+  const r = await runOnce(root, { ...OA, ...bad }, Date.UTC(2026, 11, 26)); assert.equal(r.title, "Update failed"); assert.match(r.message, /1 damaged record \(F5: position\)/); assert.match(r.message, /Nothing in use was changed/); assert.deepEqual(all(), was);
+  const ok = await runOnce(root, { ...OA, ...faaRelease("2026-12-24") }, Date.UTC(2026, 11, 26)); assert.equal(ok.title, "Airport Directory updated", ok.message);
+  // Every file's SHA-256 is in the manifest, for the widgets
+  const p = JSON.parse(fs.readFileSync(path.join(base, "current.json"), "utf8")), m = JSON.parse(fs.readFileSync(path.join(base, `gen-${p.gen}`, "manifest.json"), "utf8"));
+  assert.deepEqual(Object.keys(m.sha256).sort(), [...Object.keys(m.files), "index"].sort()); for (const [c, h] of Object.entries(m.sha256)) assert.equal(crypto.createHash("sha256").update(fs.readFileSync(path.join(base, `gen-${p.gen}`, `${c}.json`))).digest("hex"), h, c);
+  fs.rmSync(root, { recursive: true, force: true });
+});

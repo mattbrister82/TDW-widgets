@@ -5,12 +5,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "crypto";
-import { loadCore } from "./load-core.mjs";
+import { loadCore, fixedDate } from "./load-core.mjs";
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const same = (a, b, m) => assert.deepEqual(plain(a), plain(b), m);
 
 const F = loadCore(["core/airport-data.js", "core/airport-import.js", "core/sha256.js", "core/airport-faa.js"],
-  ["sha256Hex", "utf8Bytes", "pickFaaRelease", "checkFaaSet", "mergeAirportData"], { NET_OK: () => true });
+  ["sha256Hex", "utf8Bytes", "pickFaaRelease", "checkFaaSet", "mergeAirportData", "faaEffectiveMs"], { NET_OK: () => true });
 // The shared airport code, with a way to read the SITE that applyRecord sets
 const A = loadCore(["core/airport.js"], ["applyRecord", "rwyRecordOk", "offlineRecord", "faaDeclared", "compassPairOk", "getSite: () => SITE"],
   { FileManager: { local: () => ({}) }, args: { widgetParameter: "" }, Request: class {}, Date });
@@ -182,4 +182,63 @@ test("parallels: merged when their patterns agree, kept apart when they differ (
   same(A.getSite().runways.map((x) => [x.id, x.rp]), [["17L/R", true], ["35L/R", false]]);
   A.applyRecord(F.offlineRecord(rec([0, 1], [1, 0]), SRC));
   same(A.getSite().runways.map((x) => [x.id, x.rp]), [["17L", false], ["35R", true], ["17R", true], ["35L", false]]);
+});
+
+// ---------- Step 5 of the audit corrections (27 Dec 2026): DIR-002, DIR-003, DIR-004, PERF-012 ----------
+// "protection": right before the corrections too. The rest fail there.
+const R19 = (o) => F.offlineRecord(faaRec(rw19(o)), SRC).runways[0];
+test("DIR-002 (D7): a distance longer than the runway, not marked in the data: the shorter one, marked as a conflict", () => {
+  for (const s0 of ["pub", "part", "len"]) { const r = R19({ d0: [6000, 6000, 5000, 5000], s0 }); same(r.tora, [5000, 5000], s0); same(r.toda, [5000, 5000]); assert.equal(r.declSrc[0], "fix"); assert.equal(r.distErr, undefined); }
+  let r = R19({ d0: [5000, 5000, 5000, 5000], dthr: [400, null], s0: "pub" }); same(r.lda, [4600, 5000]); assert.equal(r.declSrc[0], "fix");      // less the displaced threshold
+  r = R19({ d0: [5000, 4200, 5000, 5000], s0: "pub" }); same(r.tora, [4200, 5000]); assert.equal(r.declSrc[0], "fix");                            // TODA under TORA
+});
+test("DIR-002 (D7): a contradicting end with a published shorter stop end: the landing distance keeps that too, never the length alone", () => {
+  // M54 19 as published for 24 Dec 2026: 5,000 ft, threshold 500, ASDA 4,847: 4,500 would run past the ASDA
+  same([...F.faaDeclared([5000, 5000, 4847, 4500], "fix", 5000, 500)], [5000, 5000, 4847, 4347]);
+  const r = R19({ d0: [5000, 5000, 4847, 4527], dthr: [500, null], s0: "pub" }); assert.equal(r.lda[0], 4347); assert.equal(r.declSrc[0], "fix");
+});
+test("DIR-002 (D7): no value that can be defended: no numbers, and said", () => {
+  for (const [dthr, d0] of [["abc", [5000, 5000, 5000, 5000]], [-100, [5000, 5000, 5000, 5000]], [5000, [5000, 5000, 5000, 5000]], [900, [5000, 5000, 800, 5000]]]) {
+    const r = R19({ dthr: [dthr, null], d0, s0: "pub" }); assert.match(r.distErr || "", /FAA declared distances/, String(dthr)); assert.equal(r.tora, undefined); }
+});
+test("DIR-002, protection: consistent figures are never touched: clearway, stopway, shortened stop end, displaced threshold", () => {
+  for (const [d0, dthr] of [[[5000, 6500, 5200, 4700], 300], [[4408, 4408, 4258, 4308], 0], [[4000, 5000, 4100, 4000], 0]]) { const r = R19({ d0, dthr: [dthr, null], s0: "pub" }); assert.equal(r.declSrc[0], "pub", String(d0)); assert.equal(r.tora[0], d0[0]); assert.equal(r.toda[0], d0[1]); assert.equal(r.lda[0], d0[3]); }
+});
+// The set of setOf(), one record changed, with its manifest right again (damage made before publishing)
+const changed = (f, extra = {}) => { const { text, man } = setOf(), set = JSON.parse(text); f(set); const t = JSON.stringify(set); return F.checkFaaSet(t, { ...man, ...extra, bytes: Buffer.byteLength(t), sha256: crypto.createHash("sha256").update(t).digest("hex") }); };
+test("DIR-003 (D8): one damaged record: the whole set refused, with how many and which", () => {
+  const rwy = (k, v) => (s) => { s.records.F7[3][0][k] = v; };
+  for (const [what, f] of [["latitude 999", (s) => { s.records.F7[0] = 999; }], ["longitude text", (s) => { s.records.F7[1] = "x"; }], ["position 0,0", (s) => { s.records.F7[0] = 0; s.records.F7[1] = 0; }], ["elevation", (s) => { s.records.F7[2] = 99999; }],
+    ["another airport's id", (s) => { s.records.F7[4] = "F8"; }], ["variation", (s) => { s.records.F7[5] = 999; }], ["length -5000", rwy(4, -5000)], ["length text", rwy(4, "5000")], ["runway name", rwy(0, "99")], ["not opposite", rwy(1, "36")], ["heading 720", rwy(2, 720)],
+    ["threshold -1", rwy(11, -1)], ["end elevation", rwy(7, 99999)], ["surface", rwy(9, "lava")], ["declared: text", rwy(14, "5000")], ["declared: three", rwy(14, [5000, 5000, 5000])], ["declared: negative", rwy(15, [5000, 5000, -5, 5000])], ["source", rwy(16, "?")],
+    ["alias to nothing", (s) => { s.aliases.KF1 = "NOPE"; }]]) {
+    const r = changed(f); assert.equal(r.ok, false, what); assert.match(r.problems.join("; "), /1 damaged record \((F7|KF1)/, what);
+  }
+  const many = changed((s) => { for (let i = 0; i < 9; i++) s.records[`F${i}`][0] = 999; }); assert.match(many.problems.join("; "), /9 damaged records \(F0[^)]*, …\)/);
+});
+test("DIR-003, protection: what the real FAA data holds is no damage: unknown elevation and variation, no runways, a conflict, headings that don't match", () => {
+  const r = changed((s) => { s.records.F1[2] = null; s.records.F1[5] = null; s.records.F2[3][0][14] = [5000, 6500, 5200, 5000]; s.records.F3[3][0].splice(0, 4, "N", "S", null, null); s.records.F3[3][0][13] = "none"; s.records.F4[3][0][2] = 57; s.records.F4[3][0][3] = 257; s.records.F5[3][0][4] = 300; });
+  assert.equal(r.ok, true, r.problems.join("; "));
+});
+test("DIR-004: a date that doesn't exist is refused, never moved to another day", () => {
+  for (const d of ["2026-02-31", "2026-13-01", "2026-00-10", "2026-04-31", "2027-02-29", "2026-11-00", "2026-1-1", "", null]) assert.ok(Number.isNaN(F.faaEffectiveMs(d)), String(d));
+  assert.equal(F.faaEffectiveMs("2028-02-29"), Date.UTC(2028, 1, 29, 9, 1)); assert.equal(F.faaEffectiveMs("2026-12-24"), Date.UTC(2026, 11, 24, 9, 1));
+  const s = setOf(13400, "2026-02-31"); assert.equal(F.checkFaaSet(s.text, s.man).ok, false); assert.match(F.checkFaaSet(s.text, s.man).problems.join(), /2026-02-31 isn't a real date/);
+  const rel = (tag) => ({ tag_name: tag, draft: false, prerelease: false, assets: [{ name: "airport-data.json", browser_download_url: "u/s" }, { name: "airport-data-manifest.json", browser_download_url: "u/m" }] });
+  const p = F.pickFaaRelease([rel("airport-data-2026-11-26"), rel("airport-data-2027-02-31")], Date.UTC(2026, 11, 1)); assert.equal(p.release.cycle, "2026-11-26"); assert.equal(p.pending, null);
+});
+test("PERF-012 (D9): old by the FAA cycle: over 28 days past its end, or not known; the download date proves nothing", () => {
+  const D = 86400000, eff = Date.UTC(2026, 10, 26, 9, 1), old = (cycle, now, downloaded = now) => {
+    const X = loadCore(["core/airport.js"], ["applyRecord", "offlineRecord", "getSite: () => SITE"], { FileManager: { local: () => ({}) }, args: { widgetParameter: "" }, Request: class {}, Date: fixedDate(now) });
+    const rec = [35, -101, 3600, [rw19()], "TST", 8, "faa", cycle]; X.applyRecord(X.offlineRecord(rec, { gen: "g", schema: 3, meta: { downloaded: new Date(downloaded).toISOString() } })); return X.getSite().dataOld; };
+  // In effect 28 days, then 28 more: day 56 at 0901Z exactly is not yet old
+  for (const [days, want] of [[1, false], [28, false], [55, false], [56, false], [56 + 1 / 86400, true], [400, true]]) assert.equal(old("2026-11-26", eff + days * D), want, `${days} days`);
+  assert.equal(old("2020-01-02", eff + 3 * D, eff), true, "January 2020, downloaded three days ago");
+  for (const c of [undefined, "", "2026-02-31", "x", "2027-06-10"]) assert.equal(old(c, eff + D), true, String(c));     // unknown, impossible, or not in effect yet
+  assert.equal(old("2026-11-26", eff + 5 * D, eff - 900 * D), false, "a current cycle isn't old");
+});
+test("PERF-012, protection: OurAirports records have no FAA cycle: judged by their download, as before", () => {
+  const now = Date.UTC(2026, 11, 20), site = (downloaded) => { const X = loadCore(["core/airport.js"], ["applyRecord", "offlineRecord", "getSite: () => SITE"], { FileManager: { local: () => ({}) }, args: { widgetParameter: "" }, Request: class {}, Date: fixedDate(now) });
+    X.applyRecord(X.offlineRecord([35, -101, 3600, [rw19().slice(0, 14)], "KTST", null, "oa"], { gen: "g", schema: 3, meta: { downloaded } })); return X.getSite().dataOld; };
+  assert.equal(site("2026-10-01T00:00:00Z"), false); assert.equal(site("2025-10-01T00:00:00Z"), true); assert.equal(site("junk"), true);
 });

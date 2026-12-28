@@ -356,3 +356,55 @@ test("position index: written at install, used by the widgets, rebuilt when miss
   put(fm, "/docs/Airport Data/gen-20261201T000000Z/index.json", { v: 2, gen: "20261101T000000Z", a: [["KZZZ", 1, 1], ["KYYY", 2, 2]] });
   same((await ix(fm).airportIndex()).map((e) => e[0]).sort(), ["KAAA", "KBBB"]);
 });
+
+// ---------- Step 5 of the audit corrections (27 Dec 2026): DIR-001, and which generation may be used ----------
+// "protection": right before the corrections too. The rest fail there.
+const BASE = "/docs/Airport Data", at = (g, f) => `${BASE}/gen-${g}/${f}`, G1 = "20261201T000000Z", G2 = "20261208T000000Z", G3 = "20261215T000000Z";
+const look = (fm, id = "KAAA", local = memFS()) => loadCore(["core/airport.js"], ["loadOffline"], { FileManager: { iCloud: () => fm, local: () => local }, args: { widgetParameter: "" }, Request: class {}, Date }).loadOffline(id);
+const setElev = (g, elev) => { const b = built(g); b.shards.A.KAAA[2] = elev; return b; };
+const snap = (fm, g) => [...fm.files].filter(([k]) => k.startsWith(`${BASE}/gen-${g}/`) || k.endsWith("/current.json"));
+test("DIR-001: a file changed while it was saved, still good JSON with the same number of entries: refused, the data in use as it was", async () => {
+  for (const [file, from, to] of [["A.json", "3000", "9000"], ["B.json", "4800", "5800"], ["B.json", "KBBB", "KBBC"], ["manifest.json", '"airports":2', '"airports":3']]) {
+    const fm = memFS(); await D(fm).install(fm, built(G1), null); const was = snap(fm, G1), w = fm.writeString;
+    fm.writeString = (p, t) => w(p, p.endsWith(`gen-${G2}/${file}`) ? t.replace(from, to) : t);
+    await assert.rejects(D(fm).install(fm, built(G2), G1), (e) => e.stage === "write", `${file} ${to}`);
+    assert.deepEqual(snap(fm, G1), was, file); assert.ok(!fm.dirs.has(`${BASE}/gen-${G2}`)); assert.equal((await look(fm)).elevFt, 3000);
+  }
+});
+test("DIR-001: a file that changes after the install is never used: the previous data, or none, instead; the position index too", async () => {
+  const fm = memFS(); await D(fm).install(fm, setElev(G1, 3000), null); await D(fm).install(fm, setElev(G2, 3100), G1);
+  assert.equal((await look(fm)).elevFt, 3100);
+  const good = fm.files.get(at(G2, "A.json")); fm.files.set(at(G2, "A.json"), good.replace("3100", "9100")); assert.equal((await look(fm)).elevFt, 3000);
+  fm.files.set(at(G2, "A.json"), good.replace('"KAAA":', '"KAAB":')); assert.equal((await look(fm)).elevFt, 3000, "its code damaged: not 'no such airport'");
+  fm.files.set(at(G1, "A.json"), fm.files.get(at(G1, "A.json")).replace("3000", "9000")); assert.equal(await look(fm), null, "both damaged: none");
+  assert.equal((await look(fm, "KBBB")).gen, G2, "the other files stay in use");
+  const ix = () => loadCore(["core/airport.js"], ["airportIndex"], { FileManager: { iCloud: () => fm, local: () => memFS() }, args: { widgetParameter: "" }, Request: class {}, Date }, { remainingS: () => 20 }).airportIndex();
+  fm.files.set(at(G2, "A.json"), good); fm.files.set(at(G2, "index.json"), fm.files.get(at(G2, "index.json")).replace("35,", "55,")); same((await ix()).map((e) => [...e]).sort(), [["KAAA", 35, -100], ["KBBB", 36, -100]]);
+});
+test("DIR-001, protection: data installed by an older Airport Directory (no SHA-256 in its manifest) is still read", async () => {
+  const fm = memFS(); gen(fm, G1, { KAAA: [35, -100, 3000, RW(), "KAAA"] }); put(fm, `${BASE}/current.json`, { schema: 2, gen: G1, previous: null }); assert.equal((await look(fm)).lat, 35);
+});
+test("a damaged or missing pointer: only data this device has seen in use, never a folder that was never switched to", async () => {
+  for (const bad of ["{", null, '{"gen":5}']) {
+    const fm = memFS(), local = memFS(); await D(fm).install(fm, setElev(G1, 3000), null); await D(fm).install(fm, setElev(G2, 3100), G1);
+    // A complete folder of an update that stopped before the switch
+    const other = memFS(); await D(other).install(other, setElev(G3, 5000), null); for (const [k, v] of other.files) if (k.includes(G3)) fm.files.set(k, v); fm.dirs.add(`${BASE}/gen-${G3}`);
+    const lose = () => (bad === null ? fm.files.delete(`${BASE}/current.json`) : fm.files.set(`${BASE}/current.json`, bad));
+    const ptr = fm.files.get(`${BASE}/current.json`); lose(); assert.equal(await look(fm, "KAAA", memFS()), null, `${bad}: never seen on this device`);
+    fm.files.set(`${BASE}/current.json`, ptr); assert.equal((await look(fm, "KBBB", local)).gen, G2); lose(); assert.equal((await look(fm, "KAAA", local)).elevFt, 3100, String(bad));
+    fm.files.set(at(G2, "A.json"), "{"); assert.equal((await look(fm, "KAAA", local)).elevFt, 3000, "then the previous one");
+  }
+});
+test("a pointer that can't be written: the old one is put back, the new folder dropped, nothing in use changed", async () => {
+  const fm = memFS(); await D(fm).install(fm, built(G1), null); const was = snap(fm, G1), w = fm.writeString; let n = 0;
+  fm.writeString = (p, t) => (p.endsWith("/current.json") && !n++ ? w(p, t.slice(0, 20)) : w(p, t));
+  await assert.rejects(D(fm).install(fm, built(G2), G1), (e) => e.stage === "write"); assert.deepEqual(snap(fm, G1), was); assert.ok(!fm.dirs.has(`${BASE}/gen-${G2}`));
+  fm.writeString = (p, t) => { if (p.endsWith("/current.json")) { w(p, "{"); throw new Error("disk full"); } w(p, t); };
+  await assert.rejects(D(fm).install(fm, built(G2), G1), (e) => e.stage === "switch");      // couldn't be put back either: said
+  assert.ok(fm.files.has(at(G1, "A.json")) && fm.files.has(at(G2, "A.json")));
+});
+test("the previous data kept beside a new install is a whole one: not the damaged one just replaced", async () => {
+  const fm = memFS(); await D(fm).install(fm, setElev(G1, 3000), null); await D(fm).install(fm, setElev(G2, 3100), G1); fm.files.set(at(G2, "B.json"), fm.files.get(at(G2, "B.json")).replace("36", "46"));
+  await D(fm).install(fm, setElev(G3, 3200), G2); assert.equal(JSON.parse(fm.files.get(`${BASE}/current.json`)).previous, G1); assert.ok(fm.files.has(at(G1, "A.json")) && !fm.files.has(at(G2, "A.json")));
+  const ok = memFS(); await D(ok).install(ok, built(G1), null); await D(ok).install(ok, built(G2), G1); await D(ok).install(ok, built(G3), G2); assert.equal(JSON.parse(ok.files.get(`${BASE}/current.json`)).previous, G2);
+});
