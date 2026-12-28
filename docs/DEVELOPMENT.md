@@ -458,6 +458,9 @@ without an independent source.
   the LDA in the US and Bermuda AIPs. It only lowers: 8 of 30,612 ends in the 24 Dec 2026 set.
   A conflicting end's distances are planning distances: TDW Perf says "plan TORA", "plan LDA" (large:
   "Planning"), never as the FAA's. The FAA set holds the corrected figures only, so the published one isn't shown.
+  Later improvement (not started, needs the owner's go-ahead): keep the FAA's own figures beside the planning
+  ones, from the converter (`tools/nasr/`) to the widgets, so both can be shown. Still open: checking the eight
+  ends against the current Chart Supplement (TXKF: the Bermuda AIP).
   Figures that agree are never changed, so a TODA longer than the runway (clearway) stays.
 - Age (D9, owner, 26 Dec 2026; `dataIsOld`): an FAA record goes by its cycle alone: old when over 28
   days past its end, unknown, or not in effect yet; the download date proves nothing. OurAirports has no
@@ -508,7 +511,11 @@ without an independent source.
   at every read since 27 Dec 2026), else schema 1. New data is marked in three places (`current.json`
   "manifests", the manifest's "sha256" and "integrity", this device's own list): any one of them makes the
   whole list required, so a new generation that lost it is refused, not read as older data. Data with none of
-  them is older and read as it was.
+  them is older and read as it was; as the previous generation, `current.json` names it under "older". A
+  previous generation named under neither is refused, unless this device remembers it (S5-F05).
+  The device's own copies carry a SHA-256 too: each airport's, and the NEAREST position list
+  ("notam-airport-index.json", tied to the manifest it was made from). Missing or different: read again from
+  the checked data; nothing to read from: no list, and NEAREST goes by the nearest weather report (S5-F06).
   `current.json` damaged or missing: only the generations this device has seen it name
   ("airport-data-used.json", kept on the device), in the same storage place (iCloud or this device) and with
   the same manifest; never just the newest folder. A complete generation that

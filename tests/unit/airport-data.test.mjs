@@ -527,3 +527,10 @@ test("S5-F05: this device's own copy of an airport: its SHA-256 removed with a c
   const [fm, local] = await twoGens(); await see(fm, local); const k = [...local.files.keys()].find((x) => /KAAA/.test(x)); assert.ok(k);
   for (const f of [(j) => { delete j.sum; }, (j) => { j.sum = null; }, () => {}]) { edit(local, k, (j) => { j.rec[2] = 9100; f(j); }); assert.equal((await see(fm, local)).elevFt, 3100); }
 });
+test("S5-F05: a new install never vouches for a previous generation that's already damaged", async () => {
+  for (const f of [strip, (m) => { m.sha256 = null; }, (m) => { m.sha256.A = "0".repeat(64); }]) {
+    const fm = memFS(); await put2(fm, memFS(), fm, setElev(G2, 3100), null); fm.files.set(at(G2, "A.json"), fm.files.get(at(G2, "A.json")).replace("3100", "9100")); edit(fm, at(G2, "manifest.json"), f);
+    await put2(fm, memFS(), fm, setElev(G3, 3200), G2); const p = JSON.parse(fm.files.get(PTR)); assert.ok(!(G2 in p.manifests) && !(G2 in p.older)); assert.equal((await see(fm, memFS())).elevFt, 3200);
+    GONE["its file missing"](fm, G3); assert.equal(await see(fm, memFS()), null);
+  }
+});

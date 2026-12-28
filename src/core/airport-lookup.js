@@ -134,15 +134,18 @@ async function airportIndex() {
         const stamp = src.gen || src.meta.updated;
         const lf = FileManager.local(), idxP = lf.joinPath(lf.documentsDirectory(), "notam-airport-index.json");
         const idx = readJson(lf, idxP);
-        if (idx && idx.v === AIRPORT_INDEX_V && idx.updated === stamp && indexOk(idx.a)) return idx.a;
+        // Saved with a SHA-256 of the list and of the data it was made from (S5-F06, Dec 2026: a changed
+        // coordinate had NEAREST choose another airport). Missing or different: built again below
+        const sum = (a) => sha256Hex(JSON.stringify([AIRPORT_INDEX_V, stamp, src.manifest || null, a]));
+        const keep = (a) => { writeJson(lf, idxP, { v: AIRPORT_INDEX_V, updated: stamp, a, sum: sum(a) }); return a; };
+        if (idx && idx.v === AIRPORT_INDEX_V && idx.updated === stamp && indexOk(idx.a) && idx.sum === sum(idx.a)) return idx.a;
         // The index Airport Directory wrote with this generation (one small file instead of every
         // shard): used when it's for this generation and complete; else built below, as before
         if (src.schema >= 2 && src.gen) {
           let gi = null;
           try { gi = JSON.parse(await shardText(fm, src, "index")); } catch (e) { /* built below */ }
           if (gi && gi.v === AIRPORT_INDEX_V && gi.gen === src.gen && indexOk(gi.a, num(src.meta.airports))) {
-            writeJson(lf, idxP, { v: AIRPORT_INDEX_V, updated: stamp, a: gi.a });
-            return gi.a;
+            return keep(gi.a);
           }
         }
         const files = src.schema >= 2 ? Object.keys(src.meta.files).map((c) => `${c}.json`)
@@ -161,8 +164,7 @@ async function airportIndex() {
         // Complete only if it covers about all the airports the directory says it saved
         const want = num(src.meta.airports);
         if (want && a.length < want * 0.95) { console.log(`Airport index: ${a.length} of ${want}`); continue; }
-        writeJson(lf, idxP, { v: AIRPORT_INDEX_V, updated: stamp, a });
-        return a;
+        return keep(a);
       } catch (e) { console.log(`Airport index: ${e}`); }
     }
   }
@@ -345,7 +347,7 @@ async function loadOffline(id) {
   // without a download)
   const copy = readJson(FileManager.local(), offlineCopyPath(key));
   if (copy && copy.key === key && copy.rec && (copy.gen === null || genOk(copy.gen)) &&
-      (copy.sum === undefined || copy.sum === sha256Hex(JSON.stringify(copy.rec)))) {   // changed since it was saved: not used (before Dec 2026: no sum)
+      copy.sum === sha256Hex(JSON.stringify(copy.rec))) {   // changed since it was saved, or saved without one (before Dec 2026): read again
     const cur = currentGenNow();
     if (cur === undefined || cur === copy.gen) {
       const src = { dir: null, gen: copy.gen, schema: copy.schema, meta: copy.meta };

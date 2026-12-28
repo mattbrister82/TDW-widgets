@@ -104,16 +104,18 @@ async function install(fm, built, startGen, beat = () => {}) {
   }
   // The fallback: the data just replaced, unless it's damaged and the one before it is whole (then that
   // one is kept). With no readable pointer: what was known to be in use
-  const good = await readPointer(fm, base), place = dataPlace(fm), used = usedGens(place), kept = (good && good.manifests) || {};
+  const good = await readPointer(fm, base), place = dataPlace(fm), used = usedGens(place);
   const before = (good ? [good.gen, good.previous] : (await airportDataSources(fm)).map((s) => s.gen)).filter((g) => genOk(g) && g !== gen);
-  const at = (g) => readGen(fm, base, g, kept[g], used.find((u) => u.gen === g), !good);
+  const at = (g) => readGen(fm, base, g, good, used.find((u) => u.gen === g));
   let previous = before[0] || null;
   if (before[1] && (await genWhole(fm, await at(before[0]))) === false && (await genWhole(fm, await at(before[1])))) previous = before[1];
-  // Its manifest's SHA-256 as already recorded, never worked out from the file as it is now
-  const known = used.find((u) => u.gen === previous), prevSum = previous && (kept[previous] || (known && known.sealed && known.manifest));
+  // What current.json says of it: new data or older, with its manifest's SHA-256. Only once it has passed the
+  // check (readGen); else it's named without one, and not used where nothing can confirm it
+  const prev = previous ? await at(previous) : null, named = prev ? { [prev.gen]: prev.manifest } : {};
   const text = (p) => { try { return fm.fileExists(p) ? fm.readString(p) : null; } catch (e) { return null; } }, was = text(ptrPath);
   try {
-    const s = JSON.stringify({ schema: AIRPORT_DATA_SCHEMA, gen, previous, switched: new Date().toISOString(), manifests: { [gen]: sealSum, ...(prevSum ? { [previous]: prevSum } : {}) }, integrity: 1 });
+    const s = JSON.stringify({ schema: AIRPORT_DATA_SCHEMA, gen, previous, switched: new Date().toISOString(), integrity: 1,
+      manifests: { [gen]: sealSum, ...(prev && prev.sealed ? named : {}) }, older: prev && !prev.sealed ? named : {} });
     fm.writeString(ptrPath, s);
     if (fm.readString(ptrPath) !== s) throw new Error("not confirmed");
   } catch (e) {

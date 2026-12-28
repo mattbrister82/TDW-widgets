@@ -135,7 +135,8 @@ const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o), own = (o
 const hex64 = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
 
 // Integrity (DIR-001, Dec 2026). A generation written since then can't pass for an older one:
-//   current.json  manifests: {<gen>: SHA-256 of its manifest.json}, integrity: 1
+//   current.json  manifests: {<gen>: SHA-256 of its manifest.json}, integrity: 1; older: {<gen>: the same}
+//                 when the previous generation is older data. In neither: that generation isn't used (S5-F05)
 //   manifest.json sha256: {<c>: SHA-256 of <c>.json, index: ...}, integrity: 1
 // and each device remembers both (usedGens). Any one of these marks it as new, and then its list must be
 // whole. Older data has none of them: read as before.
@@ -177,20 +178,24 @@ function usedGens(place, add = []) {
 async function readPointer(fm, base) {
   const p = await dataJson(fm, fm.joinPath(base, "current.json"));
   if (!isObj(p) || !genOk(p.gen)) return null;
-  if ((own(p, "manifests") || own(p, "integrity")) && !(isObj(p.manifests) && hex64(p.manifests[p.gen]) && Object.values(p.manifests).every(hex64))) return null;
+  if ((own(p, "manifests") || own(p, "integrity")) && !(isObj(p.manifests) && hex64(p.manifests[p.gen]))) return null;
   return p;
 }
 // One generation, checked: {dir, gen, schema, meta, manifest, sealed}, or null when it can't be trusted; undefined
-// when it isn't on this device yet. want: the SHA-256 current.json gives for its manifest. seen: what this device
-// remembers of it. strict: no pointer to go by, so it must be exactly the one remembered.
-async function readGen(fm, base, gen, want, seen, strict) {
+// when it isn't on this device yet. ptr: current.json (readPointer), or null: then it must be exactly the one
+// this device remembers. seen: what it remembers.
+async function readGen(fm, base, gen, ptr, seen) {
+  const strict = !ptr, told = (k) => (ptr && isObj(ptr[k]) && hex64(ptr[k][gen]) ? ptr[k][gen] : null), want = told("manifests"), older = told("older");
+  // A new current.json says what each generation is: one it doesn't name can't be told from damaged data,
+  // unless this device saw it as new data before
+  if (ptr && own(ptr, "integrity") && !want && !older && !(seen && seen.sealed)) { console.log(`Airport data: current.json doesn't confirm ${gen}: not used`); return null; }
   const dir = fm.joinPath(base, `gen-${gen}`), p = fm.joinPath(dir, "manifest.json");
   if (!fm.fileExists(p) || !(await dataFileReady(fm, p))) return undefined;
   let text, meta;
   try { text = fm.readString(p); meta = JSON.parse(text); } catch (e) { return null; }
   if (!isObj(meta) || !AIRPORT_DATA_SCHEMAS.includes(meta.schema) || meta.gen !== gen || !isObj(meta.files)) return null;
   const manifest = sha256Hex(text), sealed = !!want || !!(seen && seen.sealed) || own(meta, "integrity") || own(meta, "sha256");
-  const bad = (want && want !== manifest) || (seen && (seen.sealed || strict) && seen.manifest !== manifest) || (strict && !seen) ||
+  const bad = (want && want !== manifest) || (older && older !== manifest) || (seen && (seen.sealed || strict) && seen.manifest !== manifest) || (strict && !seen) ||
     (sealed && !(isObj(meta.sha256) && Object.keys(meta.files).every((c) => own(meta.sha256, c)) && Object.values(meta.sha256).every(hex64)));
   if (bad) { console.log(`Airport data: the manifest of ${gen} isn't as it was saved: not used`); return null; }
   return { dir, gen, schema: meta.schema, meta, manifest, sealed };
@@ -201,10 +206,10 @@ async function readGen(fm, base, gen, want, seen, strict) {
 // info.json: dates and counts; null when it couldn't be read).
 async function airportDataSources(fm) {
   const docs = fm.documentsDirectory(), base = fm.joinPath(docs, AIRPORT_DATA_DIR), out = [];
-  const ptr = await readPointer(fm, base), place = dataPlace(fm), used = usedGens(place), sums = (ptr && ptr.manifests) || {};
+  const ptr = await readPointer(fm, base), place = dataPlace(fm), used = usedGens(place);
   // No pointer (or unreadable): the ones known to have been in use here
   for (const g of ptr ? [ptr.gen, ...(genOk(ptr.previous) ? [ptr.previous] : [])] : used.map((u) => u.gen)) {
-    const s = await readGen(fm, base, g, sums[g], used.find((u) => u.gen === g), !ptr);
+    const s = await readGen(fm, base, g, ptr, used.find((u) => u.gen === g));
     if (s) out.push(s);
     if (out.length === 2) break;
   }
