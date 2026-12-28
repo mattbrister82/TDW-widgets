@@ -176,7 +176,7 @@ function applyRecord(k) {
     noHdg: magOnly.filter((r) => r.noHdg).map((r) => `${r.ids[0]}/${r.ids[1]}`),   // compass-named, no heading
     rwyPartial: (k.dropped || 0) > 0 || usable.length < all.length,   // some runway records unusable
     knownUnchecked: !k.offline && !(Date.now() - Date.parse(k.checked || "") < KNOWN_CHECK_MAX_DAYS * 86400000),
-    dataOld: k.offline ? !(Date.now() - k.updated >= 0 && Date.now() - k.updated < AIRPORT_DATA_MAX_DAYS * 86400000) : false };
+    dataOld: k.offline ? dataIsOld(k) : false };
 }
 // Note after the wind when components are estimates: unknown variation, or runway
 // headings worked out from the runway number (within about 5°).

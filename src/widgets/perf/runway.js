@@ -45,9 +45,13 @@ function runwayEnds() {
     // magnetic-only headings are not evaluated (listed in the footer)
     const lenOk = (v) => num(v) !== null && num(v) >= 500 && num(v) <= 20000;
     const pairOk = (a, max) => a === undefined || (Array.isArray(a) && a.length === 2 && a.every((v) => lenOk(v) && (max === null || num(v) <= max)));
-    SITE.known.runways.filter((r) => !r.hdgMag && !r.noHdg && rwyRecordOk(r) && lenOk(r.len) && Array.isArray(r.lda) &&
-      r.lda.every((v) => lenOk(v) && num(v) <= num(r.len)))
-      .forEach((r) => add({ ...r, len: num(r.len), lda: r.lda.map(num), tora: r.tora && r.tora.map(num), toda: r.toda && r.toda.map(num),
+    // One left out for its length or landing distance is counted: the footer says so (PERF-013). Declared
+    // distances that aren't a list are an error of that runway, never of the widget (PERF-010)
+    const list = (Array.isArray(SITE.known.runways) ? SITE.known.runways : []).filter((r) => !(r && (r.hdgMag || r.noHdg)));
+    const nums = (a) => (Array.isArray(a) ? a.map(num) : undefined);
+    const usable = list.filter((r) => rwyRecordOk(r) && lenOk(r.len) && Array.isArray(r.lda) && r.lda.length === 2 && r.lda.every((v) => lenOk(v) && num(v) <= num(r.len)));
+    if (usable.length < list.length) SITE.rwyPartial = true;
+    usable.forEach((r) => add({ ...r, len: num(r.len), lda: r.lda.map(num), tora: nums(r.tora), toda: nums(r.toda),
         distErr: r.distErr || (pairOk(r.tora, num(r.len)) && pairOk(r.toda, null) ? null : "declared distances invalid"),
         elev: Array.isArray(r.elev) ? r.elev.map((v) => (num(v) !== null && num(v) > -1500 && num(v) < 15000 ? num(v) : null)) : [null, null] }));
     return ends;
@@ -61,6 +65,9 @@ function runwayEnds() {
     const parts = String(r.id || "").split("/").map((p) => p.trim());
     const m = parts.map((p) => p.match(/^(\d{1,2})[LRC]?$/));
     const len = num((String(r.dimension || "").match(/(\d{3,5})\s*x/i) || [])[1]);
+    // No usable length: said, unless it isn't a runway for this airplane anyway (closed, water, a helipad)
+    if (parts.length === 2 && m[0] && m[1] && (!len || len < 500 || len > 20000) && !/WATER/i.test(String(r.surface || "")) && String(r.surface || "").trim().toUpperCase() !== "W" &&
+        !(r.closed === true || r.closed === 1 || /^(1|Y|YES|TRUE)$/i.test(String(r.closed || "")))) SITE.rwyPartial = true;
     if (parts.length !== 2 || !m[0] || !m[1] || !len || len < 500 || len > 20000 || m.some((x) => +x[1] < 1 || +x[1] > 36)) continue;
     // Reciprocal ends only: numbers 18 apart, L with R, C with C
     const sd = parts.map((q) => (q.match(/[LRC]$/) || [""])[0]);

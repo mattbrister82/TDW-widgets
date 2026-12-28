@@ -45,7 +45,7 @@ let WX_NM = null; // distance to the weather station when it's another airport
 const wxNm = () => (WX_NM !== null ? `${Math.round(WX_NM)} nm` : "dist?");
 let WEIGHT_USED = DEFAULT_WEIGHT_LB;
 const rwyVerified = () => !!SITE.known && !SITE.known.offline && !SITE.knownUnchecked;
-const capOf = (e) => CAP_ALL || (WET && e && e.paved) || !rwyVerified() || !!SITE.elevApprox ||
+const capOf = (e) => CAP_ALL || (WET && e && e.paved) || !rwyVerified() || !!SITE.dataOld || !!SITE.elevApprox ||
   WT_INTERP(WEIGHT_USED) || !!(SITE.notCompared && SITE.notCompared.length) ||
   (e && (e.hdgApprox || !e.slopeKnown)) ||   // runway geometry incomplete
   !!(e && e.obsTight);                       // ROLL: the 50 ft takeoff distance is tight or doesn't fit
@@ -215,8 +215,11 @@ function reasons(cands) {
 // (owner, 16 Dec 2026: the runway data's source and check are said on the footer's grey line, rwyNote;
 // only an FAA declared-distance conflict stays here)
 function rwyDoubt(e) {
-  return e && e.declSrc === "fix" ? "FAA decl. dist conflict: shorter used" : null;
+  return e && e.declSrc === "fix" ? "FAA decl. dist conflict: shorter planning distances used" : null;
 }
+// Such an end's distances are worked out here from figures that contradict each other: named as planning
+// distances, never as the FAA's (S5-F03, 27 Dec 2026)
+const planned = (e) => (e && e.declSrc === "fix" ? "plan " : "");
 // Where the runway data comes from when it isn't a checked built-in record, for the grey line
 function rwyNote() {
   if (!SITE.known) return "rwy data approx (no slope or displaced thresholds)";
@@ -252,8 +255,8 @@ function bestCard(w, ctx, compact) {
   top.addSpacer();
   const slope = e.slopeKnown && Math.abs(e.slope) >= 0.2 ? (e.slope > 0 ? " · uphill" : " · downhill") : "";
   // TORA / TODA / LDA named (TODA only when it differs from TORA); one figure only when all equal
-  const dist = e.lda !== e.tora || e.toda !== e.tora
-    ? `TORA ${ft(e.tora)}${e.toda !== e.tora ? ` · TODA ${ft(e.toda)}` : ""} · LDA ${ft(e.lda)}` : `TORA/LDA ${ft(e.tora)}`;
+  const dist = (planned(e) ? "Planning " : "") + (e.lda !== e.tora || e.toda !== e.tora
+    ? `TORA ${ft(e.tora)}${e.toda !== e.tora ? ` · TODA ${ft(e.toda)}` : ""} · LDA ${ft(e.lda)}` : `TORA/LDA ${ft(e.tora)}`);
   // On their own line under the runway name (review, 14 Dec 2026: beside it they were cut off), with
   // the doubts about them right below
   card.addSpacer(2);
@@ -316,12 +319,13 @@ function bestCard(w, ctx, compact) {
   const lim = to.limit === "obs";
   const toLen = e.tora;   // both takeoff distances against TORA (PERF-002)
   line("🛫", `${lim ? "Takeoff · over 50′" : "Takeoff · ground roll"} · A/C ${AC_ON ? "on" : "off"}`, { ...to, basis: lim ? "obs" : "roll" }, toLen,
-    `${lim ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} ×${SAFETY_FACTOR} = ${ft(to.need)} of TORA ${ft(toLen)}`, leftText(toLen, to.need));
+    `${lim ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} ×${SAFETY_FACTOR} = ${ft(to.need)} of ${planned(e)}TORA ${ft(toLen)}`, leftText(toLen, to.need));
   // The landing tables are for 3,600 lb only: said when a lower weight is entered (owner, 26 Dec 2026, D5)
   line("🛬", `${ctx.weight < 3600 ? "LDG 3,600 lb" : "Landing"} · flaps ${LDG_FLAPS}% · ice-free · advisory`, e.ldg, e.lda,
-    `From 50′ ${ft(e.ldg.total)} ×${SAFETY_FACTOR} = ${ft(e.ldg.need)} of LDA ${ft(e.lda)}`, leftText(e.lda, e.ldg.need));
+    `From 50′ ${ft(e.ldg.total)} ×${SAFETY_FACTOR} = ${ft(e.ldg.need)} of ${planned(e)}LDA ${ft(e.lda)}`, leftText(e.lda, e.ldg.need));
   // Note line: wind first (as the large card's top row gives it), then the most important note
   const slopeM = e.slopeKnown && Math.abs(e.slope) >= 0.2 ? (e.slope > 0 ? " · uphill" : " · downhill") : "";
+  const dn = dataNote();
   const wind = `${windText(e)}${surfNote(e)}${slopeM}`;
   const notes = keyNotes(ctx);
   if (!ctx.ev.anyUsable) txt(card, `⚠️ ${whyNone(ctx.ev, `${obsWarn(to) ? ` · 50′ TO ${pctText(to.obsPct)}` : ""} · ${wind}`)}`, 10, "semi", COL.redT).lineLimit = 2;   // never cut: room left by the top row
@@ -330,6 +334,8 @@ function bestCard(w, ctx, compact) {
   else if (notes.length) txt(card, `${wind} · ⚠️ ${notes.slice(0, 3).join(" · ")}${notes.length > 3 ? ` · +${notes.length - 3} more` : ""}`, 10, "semi", COL.orangeT);
   else if (ctx.ev.differs) txt(card, `${wind} · ${ctx.ev.differs.text}`, 10, "", ctx.ev.differs.warn ? COL.orangeT : COL.label);
   else txt(card, `${wind} · landing flaps ${LDG_FLAPS === 50 ? 100 : 50}%: ${pctText(e.ldgAlt.pct)}`, 10, "", COL.label);
+  // On its own line, so no other note can push it out
+  if (dn) txt(card, `⚠️ ${dn}`, 10, "semi", COL.orangeT);
 }
 
 // Short warnings for the small and medium widgets, most important first
@@ -363,6 +369,13 @@ function dryNote(ctx) {
   const p = WET ? [] : precipIn(ctx.m);
   return p.length ? `${p.join("/")}: dry-rwy data` : "";
 }
+// The airport data itself: an old or unknown FAA cycle (D9), and runways left out because their record can't
+// be used (PERF-013). Said on every size, whatever else the widget has to say (owner, 26 Dec 2026)
+function dataNote() {
+  const k = SITE.known;
+  const old = !SITE.dataOld ? "" : k && k.source === "faa" ? (Number.isFinite(faaEffectiveMs(k.faaCycle)) ? `FAA data old (${k.faaCycle})` : "FAA data undated") : "airport data old/undated";
+  return [old, SITE.rwyPartial ? "some rwy records unusable" : ""].filter(Boolean).join(" · ");
+}
 // ROLL mode: the runway most into the wind fits on the ground roll only, so one that fits completely was
 // picked, perhaps with a tailwind: "17: 50′ doesn't fit" (large says it in full)
 const passedOver = (ctx) => (ctx.ev.differs && ctx.ev.differs.short) || "";
@@ -386,7 +399,6 @@ function keyNotes(ctx) {
   if (!rwyVerified()) n.push("rwy data approx");
   if (SITE.notCompared && SITE.notCompared.length) n.push(`${SITE.notCompared.join(",")} not evaluated`);
   else if (b && !b.slopeKnown) n.push("slope unknown");
-  if (!SITE.known && SITE.rwyPartial) n.push("some rwy records unusable");
   if (SITE.known && SITE.known.note) n.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits" : SITE.known.note.replace(" (use NIGHT)", ""));
   if (b && b.creditCapped) n.push("credit capped");
   if (ctx.defaultWeight) n.push("wt assumed");
@@ -426,7 +438,7 @@ function otherEnds(w, ctx, max) {
   for (const e of others) {
     w.addSpacer(2);
     const r = w.addStack();
-    const lenNote = e.lda !== e.tora ? ` (LDA ${ft(e.lda)})` : "";
+    const lenNote = e.lda !== e.tora ? ` (${planned(e)}LDA ${ft(e.lda)})` : "";
     txt(r, `${rwyTagged(e)} · ${ft(e.tora)}${lenNote}`, 11, "", COL.text);
     r.addSpacer();
     const lim = !e.twOk ? ` TW>${TW_LIMIT_KT}` : !e.xwOk ? ` XW>${XW_LIMIT_KT}` : "";
@@ -462,8 +474,8 @@ function footer(w, ctx) {
   if (SITE.known && SITE.known.note) notes.push(NIGHT && /night/.test(SITE.known.note) ? "NIGHT limits applied" : SITE.known.note);
   // Whether the runway data is approximate or unchecked (and an FAA declared-distance conflict) is said
   // once, on the grey line below (rwyNote; owner, 16 Dec 2026), not as an alert
-  if (!SITE.known && SITE.rwyPartial) notes.push("some rwy records unusable");
-  else if (rwyVerified() && b && !b.slopeKnown) notes.push("slope unknown (level used)");
+  if (dataNote()) notes.unshift(dataNote());
+  if (rwyVerified() && b && !b.slopeKnown) notes.push("slope unknown (level used)");
   if (SITE.notCompared && SITE.notCompared.length) {
     const nh = SITE.noHdg || [], mag = SITE.notCompared.filter((x) => !nh.includes(x));
     if (mag.length) notes.push(`rwy ${mag.join(", ")} not evaluated (magnetic heading only)`);
@@ -544,6 +556,7 @@ function build(ctx) {
     const nd = ctx.ev.ends.length && ctx.ev.ends.every((e) => e.noData);
     txt(w, ctx.ev.allInvalid ? (ctx.ev.ends.some((e) => e.distErr) ? `DECLARED DISTANCE ERROR · no valid runway distances for ${LABEL}` : `CALCULATION ERROR · no valid performance numbers for ${LABEL}`)
       : nd ? `NO AFM DATA · ${LABEL} runways are dirt, gravel or unknown surface` : SITE_TIMED_OUT || OFFLINE_SLOW ? `Airport data for ${LABEL} not loaded in time${SITE_TIMED_OUT ? "" : " (iCloud)"}: try again` : `No runway data for ${LABEL}`, 13, "semi", ctx.ev.allInvalid ? COL.redT : COL.orangeT);
+    if (dataNote()) { w.addSpacer(4); txt(w, `⚠️ ${dataNote()}`, 10, "semi", COL.orangeT); }
     w.addSpacer();
     txt(w, "Advisory only · normal, ice-free AFM data · use the AFM and official airport data", 9, "", COL.label);
     return w;
@@ -588,8 +601,10 @@ function build(ctx) {
     // basis, margin. Two lines allowed so the end is never cut off
     // "A⁠/⁠C" with word joiners, so the line never breaks inside it (it had wrapped as "A/" and "C on")
     // The landing numbers are for 3,600 lb whatever lower weight is entered (D5)
-    const line = `${ctx.stale ? "⚠️ cached · " : ""}${wx}${wtSaid ? "" : `${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " asm" : ""} · `}${ctx.weight < 3600 ? "LDG 3,600 lb · " : ""}A\u2060/\u2060C ${AC_ON ? "on" : "off"} · ${ROLL_ONLY ? "ROLL" : "TO 50′"} · × ${SAFETY_FACTOR} · ice-free`;
-    const bl = txt(w, line, 9, "", ctx.weight > 3600 || ctx.stale || ctx.old || other ? COL.orangeT : COL.label);
+    // Old or partly unusable airport data first: this line is there whatever the caution line says
+    const dn = dataNote();
+    const line = `${dn ? `⚠️ ${dn} · ` : ""}${ctx.stale ? "⚠️ cached · " : ""}${wx}${wtSaid ? "" : `${ctx.weight.toLocaleString("en-US")} lb${ctx.defaultWeight ? " asm" : ""} · `}${ctx.weight < 3600 ? "LDG 3,600 lb · " : ""}A\u2060/\u2060C ${AC_ON ? "on" : "off"} · ${ROLL_ONLY ? "ROLL" : "TO 50′"} · × ${SAFETY_FACTOR} · ice-free`;
+    const bl = txt(w, line, 9, "", ctx.weight > 3600 || ctx.stale || ctx.old || other || dn ? COL.orangeT : COL.label);
     bl.lineLimit = [...line].length > 80 ? 3 : 2;   // the longest (backup and a lower weight) may take a third
     return w;
   }

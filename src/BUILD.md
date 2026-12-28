@@ -28,7 +28,7 @@ generated: `Airport Directory.js` from `src/widgets/directory.js`, `Update TDW W
 | `src/core/airport-data.js` | Airport Directory data: layout and record formats, `num`, surface classification, the reader that picks the current, previous or schema 1 data (included inside `core/airport-lookup.js`). Schemas read: 2 (OurAirports) and 3 (FAA NASR merged with OurAirports: FAA runway records add declared distances and their source), plus the older schema 1 files as a fallback (`AIRPORT_DATA_SCHEMAS`) | Runway, TAF, Large, Perf, Route, NOTAM, Airport Directory |
 | `src/core/airport-import.js` | Airport Directory importer: strict CSV reading, download and record validation, collisions, headings (pure functions) | Airport Directory |
 | `src/core/airport-faa.js` | FAA set on the phone: the release in effect, the set checked against its manifest and tag, the merge with OurAirports | Airport Directory |
-| `src/core/sha256.js` | SHA-256 and UTF-8 byte count (Scriptable has no crypto) | Airport Directory, Update TDW Widgets |
+| `src/core/sha256.js` | SHA-256 and UTF-8 byte count (Scriptable has no crypto; included inside `core/airport-data.js`, which checks every airport data file read) | Every script but TDW Ranch |
 | `src/core/wind-range.js` | METAR variable wind range and its worst case (included inside `core/airport-site.js`) | Runway, TAF, Large, Perf, Route |
 | `src/core/atmosphere.js` | Standard atmosphere: ISA temperature, pressure altitude from the altimeter, cold-temperature true altitude | Route |
 | `src/core/flight-profile.js` | Time-stepped climb, cruise and descent (aircraft-neutral; the SR22T numbers stay in `route.js`), the descent floor over terrain | Route |

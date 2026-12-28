@@ -11,7 +11,7 @@
 // Safe updates: the FAA set is checked against its manifest (size, SHA-256, counts, cycle); the
 // OurAirports files are checked completely (HTTP status, columns, complete records,
 // counts, airports and runways matching) before anything is written; the new data goes into its
-// own folder, every file is read back, and only then does "current.json" switch to it. The
+// own folder, every file is read back and compared, and only then does "current.json" switch to it. The
 // previous data is kept, so an interrupted or failed update never leaves the widgets without data.
 // One source failing: the other is installed alone only when the data in use doesn't have the failed
 // one (a first run); otherwise nothing changes, so FAA data is never replaced by OurAirports alone.
@@ -31,8 +31,6 @@ let NET_OK = () => true;           // used by the shared reader (no time limit h
 //@include {"file": "core/airport-data.js"}
 
 //@include {"file": "core/airport-import.js"}
-
-//@include {"file": "core/sha256.js"}
 
 //@include {"file": "core/airport-faa.js"}
 

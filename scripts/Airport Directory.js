@@ -12,7 +12,7 @@
 // Safe updates: the FAA set is checked against its manifest (size, SHA-256, counts, cycle); the
 // OurAirports files are checked completely (HTTP status, columns, complete records,
 // counts, airports and runways matching) before anything is written; the new data goes into its
-// own folder, every file is read back, and only then does "current.json" switch to it. The
+// own folder, every file is read back and compared, and only then does "current.json" switch to it. The
 // previous data is kept, so an interrupted or failed update never leaves the widgets without data.
 // One source failing: the other is installed alone only when the data in use doesn't have the failed
 // one (a first run); otherwise nothing changes, so FAA data is never replaced by OurAirports alone.
@@ -37,8 +37,10 @@ let NET_OK = () => true;           // used by the shared reader (no time limit h
 //
 // Layout (schema 2 and 3: the same folders), in Scriptable's documents folder (iCloud when on, else
 // this device):
-//   Airport Data/current.json         {schema, gen, previous}: the generation to read, written last
-//   Airport Data/gen-<gen>/manifest.json   what was built: dates, source, counts, validation
+//   Airport Data/current.json         {schema, gen, previous, manifests, integrity}: the generation to read,
+//                                     written last
+//   Airport Data/gen-<gen>/manifest.json   what was built: dates, source, counts, validation, and
+//                                     (since 27 Dec 2026) sha256: {<c>: hex, index: hex} and integrity: 1, checked at every read
 //   Airport Data/gen-<gen>/<c>.json   records by the last character of the code (A-Z, 0-9)
 // Schema 1 (before December 2026): the shards and info.json directly in "Airport Data" (or the
 // older "Airport Directory" folder). They are never deleted by schema 2, so a device that hasn't
@@ -102,6 +104,82 @@ function surfaceKind(s) {
   return "unknown";
 }
 
+// FAA NASR data takes effect at 0901 UTC on its cycle date and is replaced 28 days later. NaN for a date
+// that doesn't exist (DIR-004, Dec 2026: Date.UTC had made 3 March of 31 February).
+const FAA_CYCLE_DAYS = 28, FAA_LATE_DAYS = 28;
+const faaEffectiveMs = (cycle) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(cycle || ""));
+  const t = m ? Date.UTC(+m[1], +m[2] - 1, +m[3], 9, 1) : NaN;
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === m[0] ? t : NaN;
+};
+
+// ---------- SHA-256 (no crypto in Scriptable) ----------
+// Used by Airport Directory (the FAA data set) and Update TDW Widgets (each script of a release),
+// both checked against the SHA-256 and byte count published with them. Unit-tested against Node's
+// crypto (tests/unit/airport-faa.test.mjs).
+
+// SHA-256 of a string's UTF-8 bytes, as lowercase hex (no crypto in Scriptable)
+function sha256Hex(str) {
+  const bytes = [];
+  for (let i = 0; i < str.length; i++) {
+    let c = str.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+      const d = str.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; }
+    }
+    if (c >= 0xd800 && c <= 0xdfff) c = 0xfffd;           // a lone surrogate, as UTF-8 encoders do
+    if (c < 0x80) bytes.push(c);
+    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  const n = bytes.length, total = Math.ceil((n + 9) / 64) * 64;
+  const m = new Uint8Array(total);
+  m.set(bytes); m[n] = 0x80;
+  const bits = n * 8;
+  for (let i = 0; i < 8; i++) m[total - 1 - i] = Math.floor(bits / 2 ** (8 * i)) & 255;
+  const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const W = new Uint32Array(64);
+  const rotr = (x, r) => (x >>> r) | (x << (32 - r));
+  for (let o = 0; o < total; o += 64) {
+    for (let t = 0; t < 16; t++) W[t] = (m[o + 4 * t] << 24) | (m[o + 4 * t + 1] << 16) | (m[o + 4 * t + 2] << 8) | m[o + 4 * t + 3];
+    for (let t = 16; t < 64; t++) {
+      const s0 = rotr(W[t - 15], 7) ^ rotr(W[t - 15], 18) ^ (W[t - 15] >>> 3);
+      const s1 = rotr(W[t - 2], 17) ^ rotr(W[t - 2], 19) ^ (W[t - 2] >>> 10);
+      W[t] = (W[t - 16] + s0 + W[t - 7] + s1) | 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let t = 0; t < 64; t++) {
+      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[t] + W[t]) | 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+    H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+  }
+  return H.map((x) => (x >>> 0).toString(16).padStart(8, "0")).join("");
+}
+
+// UTF-8 byte count of a string (the manifest's "bytes")
+function utf8Bytes(str) {
+  let n = 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c < 0x80) n += 1; else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length && str.charCodeAt(i + 1) >= 0xdc00 && str.charCodeAt(i + 1) <= 0xdfff) { n += 4; i++; }
+    else n += 3;
+  }
+  return n;
+}
+
 // Coordinates and elevations a record may have
 const latLonOk = (la, lo) => la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
 const elevOk = (e) => e !== null && e >= -1500 && e <= 15000;
@@ -143,22 +221,89 @@ async function dataJson(fm, path) {
   try { return (await dataFileReady(fm, path)) ? JSON.parse(fm.readString(path)) : null; } catch (e) { return null; }
 }
 const genOk = (g) => typeof g === "string" && /^[0-9TZ]{8,20}$/.test(g);
+const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o), own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const hex64 = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
+
+// Integrity (DIR-001, Dec 2026). A generation written since then can't pass for an older one:
+//   current.json  manifests: {<gen>: SHA-256 of its manifest.json}, integrity: 1; older: {<gen>: the same}
+//                 when the previous generation is older data. In neither: that generation isn't used (S5-F05)
+//   manifest.json sha256: {<c>: SHA-256 of <c>.json, index: ...}, integrity: 1
+// and each device remembers both (usedGens). Any one of these marks it as new, and then its list must be
+// whole. Older data has none of them: read as before.
+
+// A file of a generation, as text: only when it still is what Airport Directory wrote. Not there yet, or not
+// the same: null.
+async function shardText(fm, src, name) {
+  const p = fm.joinPath(src.dir, `${name}.json`), m = src.meta;
+  if (!(await dataFileReady(fm, p))) return null;
+  const t = fm.readString(p);
+  if (!m || !own(m, "sha256") || (isObj(m.sha256) && own(m.sha256, name) && m.sha256[name] === sha256Hex(t))) return t;
+  console.log(`Airport data: ${name}.json of ${src.gen} isn't as it was saved: not used`);
+  return null;
+}
+
+// The generations that current.json has named, newest first, kept on this device (whatever iCloud does), each
+// with the storage place it was in ("icloud" or "local"), its manifest's SHA-256, and whether it was a new one
+// (sealed). With the pointer damaged or missing, only these may be used, only in that place and only with that
+// very manifest: a folder's name doesn't say that it was ever put in use (an update can stop just before the
+// switch), and the other place may have a folder with the same name.
+const usedPath = (lf) => lf.joinPath(lf.documentsDirectory(), "airport-data-used.json");
+function dataPlace(fm) { try { return fm.documentsDirectory() === FileManager.local().documentsDirectory() ? "local" : "icloud"; } catch (e) { return "icloud"; } }
+function usedGens(place, add = []) {
+  let lf, all = [];
+  try {
+    lf = FileManager.local();
+    const j = lf.fileExists(usedPath(lf)) ? JSON.parse(lf.readString(usedPath(lf))) : null;
+    if (j && Array.isArray(j.used)) all = j.used.filter((u) => u && genOk(u.gen) && hex64(u.manifest) && (u.place === "local" || u.place === "icloud"));
+  } catch (e) { /* none */ }
+  const mine = [...add.map((u) => ({ place, gen: u.gen, manifest: u.manifest, sealed: u.sealed ? 1 : 0 })), ...all.filter((u) => u.place === place && !add.some((a) => a.gen === u.gen))].slice(0, 6);
+  if (add.length) {
+    const next = [...mine, ...all.filter((u) => u.place !== place)];
+    if (JSON.stringify(next) !== JSON.stringify(all)) { try { lf.writeString(usedPath(lf), JSON.stringify({ used: next })); } catch (e) { /* next time */ } }
+  }
+  return mine;
+}
+
+// current.json, or null: also when it's a new one whose list of manifests is damaged
+async function readPointer(fm, base) {
+  const p = await dataJson(fm, fm.joinPath(base, "current.json"));
+  if (!isObj(p) || !genOk(p.gen)) return null;
+  if ((own(p, "manifests") || own(p, "integrity")) && !(isObj(p.manifests) && hex64(p.manifests[p.gen]))) return null;
+  return p;
+}
+// One generation, checked: {dir, gen, schema, meta, manifest, sealed}, or null when it can't be trusted; undefined
+// when it isn't on this device yet. ptr: current.json (readPointer), or null: then it must be exactly the one
+// this device remembers. seen: what it remembers.
+async function readGen(fm, base, gen, ptr, seen) {
+  const strict = !ptr, told = (k) => (ptr && isObj(ptr[k]) && hex64(ptr[k][gen]) ? ptr[k][gen] : null), want = told("manifests"), older = told("older");
+  // A new current.json says what each generation is: one it doesn't name can't be told from damaged data,
+  // unless this device saw it as new data before
+  if (ptr && own(ptr, "integrity") && !want && !older && !(seen && seen.sealed)) { console.log(`Airport data: current.json doesn't confirm ${gen}: not used`); return null; }
+  const dir = fm.joinPath(base, `gen-${gen}`), p = fm.joinPath(dir, "manifest.json");
+  if (!fm.fileExists(p) || !(await dataFileReady(fm, p))) return undefined;
+  let text, meta;
+  try { text = fm.readString(p); meta = JSON.parse(text); } catch (e) { return null; }
+  if (!isObj(meta) || !AIRPORT_DATA_SCHEMAS.includes(meta.schema) || meta.gen !== gen || !isObj(meta.files)) return null;
+  const manifest = sha256Hex(text), sealed = !!want || !!(seen && seen.sealed) || own(meta, "integrity") || own(meta, "sha256");
+  const bad = (want && want !== manifest) || (older && older !== manifest) || (seen && (seen.sealed || strict) && seen.manifest !== manifest) || (strict && !seen) ||
+    (sealed && !(isObj(meta.sha256) && Object.keys(meta.files).every((c) => own(meta.sha256, c)) && Object.values(meta.sha256).every(hex64)));
+  if (bad) { console.log(`Airport data: the manifest of ${gen} isn't as it was saved: not used`); return null; }
+  return { dir, gen, schema: meta.schema, meta, manifest, sealed };
+}
 
 // The places to read airport data from, for one FileManager, best first: the current generation,
 // the previous one, then the schema 1 files. Each: {dir, gen, schema, meta} (meta = its manifest or
 // info.json: dates and counts; null when it couldn't be read).
 async function airportDataSources(fm) {
   const docs = fm.documentsDirectory(), base = fm.joinPath(docs, AIRPORT_DATA_DIR), out = [];
-  const ptr = await dataJson(fm, fm.joinPath(base, "current.json"));
-  let gens = ptr && genOk(ptr.gen) ? [ptr.gen, ...(genOk(ptr.previous) ? [ptr.previous] : [])] : [];
-  if (!gens.length) {                                   // no pointer (or unreadable): the newest generations
-    try { gens = fm.listContents(base).filter((n) => /^gen-[0-9TZ]{8,20}$/.test(n)).map((n) => n.slice(4)).sort().reverse().slice(0, 2); } catch (e) { /* none */ }
+  const ptr = await readPointer(fm, base), place = dataPlace(fm), used = usedGens(place);
+  // No pointer (or unreadable): the ones known to have been in use here
+  for (const g of ptr ? [ptr.gen, ...(genOk(ptr.previous) ? [ptr.previous] : [])] : used.map((u) => u.gen)) {
+    const s = await readGen(fm, base, g, ptr, used.find((u) => u.gen === g));
+    if (s) out.push(s);
+    if (out.length === 2) break;
   }
-  for (const g of gens) {
-    const dir = fm.joinPath(base, `gen-${g}`);
-    const meta = await dataJson(fm, fm.joinPath(dir, "manifest.json"));
-    if (meta && AIRPORT_DATA_SCHEMAS.includes(meta.schema) && meta.gen === g && meta.files && typeof meta.files === "object") out.push({ dir, gen: g, schema: meta.schema, meta });
-  }
+  if (ptr && out.length) usedGens(place, out);
   for (const folder of [AIRPORT_DATA_DIR, "Airport Directory"]) {
     const dir = fm.joinPath(docs, folder);
     out.push({ dir, gen: null, schema: 1, meta: await dataJson(fm, fm.joinPath(dir, "info.json")) });
@@ -166,6 +311,12 @@ async function airportDataSources(fm) {
   return out;
 }
 
+// Compass-named runway ends (N/S, NE/SW, WNW/ESE): a reciprocal pair, else not a compass runway
+const COMPASS16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+function compassPairOk(a, b) {
+  const i = COMPASS16.indexOf(String(a || "").trim().toUpperCase()), j = COMPASS16.indexOf(String(b || "").trim().toUpperCase());
+  return i >= 0 && j >= 0 && (i + 8) % 16 === j;
+}
 
 
 // ---------- Airport data importer (Airport Directory script only) ----------
@@ -370,73 +521,6 @@ function buildAirportData(apText, rwText, opts) {
 }
 
 
-// ---------- SHA-256 (no crypto in Scriptable) ----------
-// Used by Airport Directory (the FAA data set) and Update TDW Widgets (each script of a release),
-// both checked against the SHA-256 and byte count published with them. Unit-tested against Node's
-// crypto (tests/unit/airport-faa.test.mjs).
-
-// SHA-256 of a string's UTF-8 bytes, as lowercase hex (no crypto in Scriptable)
-function sha256Hex(str) {
-  const bytes = [];
-  for (let i = 0; i < str.length; i++) {
-    let c = str.charCodeAt(i);
-    if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
-      const d = str.charCodeAt(i + 1);
-      if (d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; }
-    }
-    if (c >= 0xd800 && c <= 0xdfff) c = 0xfffd;           // a lone surrogate, as UTF-8 encoders do
-    if (c < 0x80) bytes.push(c);
-    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63));
-    else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-    else bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-  }
-  const n = bytes.length, total = Math.ceil((n + 9) / 64) * 64;
-  const m = new Uint8Array(total);
-  m.set(bytes); m[n] = 0x80;
-  const bits = n * 8;
-  for (let i = 0; i < 8; i++) m[total - 1 - i] = Math.floor(bits / 2 ** (8 * i)) & 255;
-  const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
-  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-  const W = new Uint32Array(64);
-  const rotr = (x, r) => (x >>> r) | (x << (32 - r));
-  for (let o = 0; o < total; o += 64) {
-    for (let t = 0; t < 16; t++) W[t] = (m[o + 4 * t] << 24) | (m[o + 4 * t + 1] << 16) | (m[o + 4 * t + 2] << 8) | m[o + 4 * t + 3];
-    for (let t = 16; t < 64; t++) {
-      const s0 = rotr(W[t - 15], 7) ^ rotr(W[t - 15], 18) ^ (W[t - 15] >>> 3);
-      const s1 = rotr(W[t - 2], 17) ^ rotr(W[t - 2], 19) ^ (W[t - 2] >>> 10);
-      W[t] = (W[t - 16] + s0 + W[t - 7] + s1) | 0;
-    }
-    let [a, b, c, d, e, f, g, h] = H;
-    for (let t = 0; t < 64; t++) {
-      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[t] + W[t]) | 0;
-      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
-      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
-    }
-    H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
-    H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
-  }
-  return H.map((x) => (x >>> 0).toString(16).padStart(8, "0")).join("");
-}
-
-// UTF-8 byte count of a string (the manifest's "bytes")
-function utf8Bytes(str) {
-  let n = 0;
-  for (let i = 0; i < str.length; i++) {
-    const c = str.charCodeAt(i);
-    if (c < 0x80) n += 1; else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length && str.charCodeAt(i + 1) >= 0xdc00 && str.charCodeAt(i + 1) <= 0xdfff) { n += 4; i++; }
-    else n += 3;
-  }
-  return n;
-}
-
 // ---------- FAA airport data (Airport Directory) ----------
 // The FAA's airport data (NASR), converted by this repo's GitHub job (tools/nasr/) and published as
 // a GitHub release "airport-data-<cycle>": airport-data.json (the set, schema 3) and
@@ -447,17 +531,12 @@ function utf8Bytes(str) {
 //     FAA data has (same code, or its K-code's FAA id, within 2 nm) gets the FAA record
 //   - non-US and FAA-missing airports stay OurAirports records, marked "oa"
 // Either source alone is still installed (the other's failure is recorded); neither: nothing changes.
-// Needs core/airport-data.js (num, latLonOk), core/airport-import.js (feetBetween) and core/sha256.js.
+// Needs core/airport-data.js (num, latLonOk, faaEffectiveMs, SHA-256) and core/airport-import.js (feetBetween, rwyIdsOk).
 
 const FAA_SET_SCHEMA = 3;
 const FAA_MIN = { airports: 11500, runways: 13300 };   // as tools/nasr/convert.mjs
 const FAA_MATCH_FT = 2 * 6076;                         // OurAirports and FAA positions: within 2 nm
 
-// FAA NASR data takes effect at 0901 UTC on its cycle date (28-day cycle).
-const faaEffectiveMs = (cycle) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(cycle || ""));
-  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], 9, 1) : NaN;
-};
 // "2026/11/26" (the FAA's EFF_DATE) or "2026-11-26" -> "2026-11-26"; else null
 const faaDate = (s) => { const m = /^(\d{4})[-/](\d{2})[-/](\d{2})$/.exec(String(s || "").trim()); return m ? `${m[1]}-${m[2]}-${m[3]}` : null; };
 
@@ -471,7 +550,7 @@ function faaReleases(list) {
       const set = a("airport-data.json"), man = a("airport-data-manifest.json");
       return set && man && set.browser_download_url && man.browser_download_url
         ? { tag: r.tag_name, cycle: r.tag_name.slice(13), setUrl: set.browser_download_url, manifestUrl: man.browser_download_url } : null;
-    }).filter(Boolean).sort((x, y) => (x.cycle < y.cycle ? 1 : x.cycle > y.cycle ? -1 : 0));
+    }).filter((r) => r && Number.isFinite(faaEffectiveMs(r.cycle))).sort((x, y) => (x.cycle < y.cycle ? 1 : x.cycle > y.cycle ? -1 : 0));
   return ok;
 }
 // The newest release in effect at now (ms): a cycle published early is never used before 0901Z on
@@ -485,6 +564,40 @@ function pickFaaRelease(list, now) {
   return { release: pick, pending: later.length ? later[0].cycle : null };
 }
 
+// What is damaged in one FAA record, or null. Damage is what can't be true of any airport (a type, a range,
+// a name). Not damage, since the real FAA data has it: an unknown elevation or variation, no runways,
+// distances that contradict each other (D7: faaDeclared), a heading pair that isn't opposite (three
+// Canadian runways in the 24 Dec 2026 set: the reader leaves those runways out, and the widgets say so).
+function faaRecordBad(id, r) {
+  const n = (v, lo, hi) => typeof v === "number" && v >= lo && v <= hi, orNull = (v, lo, hi) => v === null || n(v, lo, hi);
+  if (!/^[A-Z0-9]{2,7}$/.test(id) || !Array.isArray(r) || r[4] !== id) return "id";
+  if (!n(r[0], -90, 90) || !n(r[1], -180, 180) || !latLonOk(r[0], r[1])) return "position";
+  if (!orNull(r[2], -1500, 15000)) return "elevation";
+  if (!orNull(r[5], -180, 180)) return "variation";
+  if (!Array.isArray(r[3])) return "runways";
+  for (const w of r[3]) {
+    if (!Array.isArray(w) || w.length < 19 || !(rwyIdsOk(w[0], w[1]) || compassPairOk(w[0], w[1]))) return "runway names";
+    const at = ` of ${w[0]}/${w[1]}`;
+    // Both headings, unless there's nothing to go on; from the runway number: marked approximate
+    if (!["faa", "recip", "coords", "number", "none"].includes(w[13]) || ![2, 3].every((k) => (w[13] === "none" ? w[k] === null : n(w[k], 0, 360))) || w[10] !== (w[13] === "number" ? 1 : 0)) return `heading${at}`;
+    if (!n(w[4], 1, 30000)) return `length${at}`;
+    if (![5, 6].every((k) => n(w[k], 0, 60000)) || ![11, 12].every((k) => orNull(w[k], 0, 30000)) || ![14, 15].every((k) => Array.isArray(w[k]) && w[k].length === 4 && w[k].every((v) => n(v, 0, 60000))) ||
+      ![16, 17].every((k) => ["pub", "part", "len", "fix"].includes(w[k])) || w[5] !== w[14][3] || w[6] !== w[15][3]) return `distances${at}`;
+    if (!orNull(w[7], -1500, 15000) || !orNull(w[8], -1500, 15000)) return `end elevation${at}`;
+    if (![null, "grass", "dirt", "gravel", "unknown", "water"].includes(w[9]) || typeof w[18] !== "string") return `surface${at}`;
+    if (![19, 20].every((k) => w[k] === undefined || w[k] === null || w[k] === 0 || w[k] === 1)) return `pattern${at}`;
+  }
+  return null;
+}
+// An alias (an ICAO code): the FAA id of an airport in the set, or {amb: [ids]}, two or more different ones.
+// The converter never writes one that is itself an FAA id
+function faaAliasBad(k, v, records) {
+  const there = (id) => typeof id === "string" && Object.prototype.hasOwnProperty.call(records, id);
+  if (!/^[A-Z0-9]{2,7}$/.test(k) || there(k)) return "alias";
+  if (typeof v === "string") return there(v) ? null : "names no airport";
+  if (!v || !Array.isArray(v.amb) || v.amb.length < 2) return "alias";
+  return !v.amb.every(there) ? "names no airport" : new Set(v.amb).size < v.amb.length ? "alias" : null;
+}
 // Checks the downloaded set completely against its manifest. Returns {ok, problems, set}.
 // prevCycle: the FAA cycle in use (an older set is refused, the same one is fine). tag: the release
 // it came from ("airport-data-<cycle>"); the tag, the manifest and the set must name one cycle, and
@@ -508,6 +621,12 @@ function checkFaaSet(text, manifest, prevCycle, tag, now) {
   if (runways !== num(c.runways)) problems.push(`FAA set: ${runways} runways, manifest says ${c.runways}`);
   if (Object.keys(set.aliases).length !== num(c.aliases)) problems.push(`FAA set: ${Object.keys(set.aliases).length} aliases, manifest says ${c.aliases}`);
   if (recs.length < FAA_MIN.airports || runways < FAA_MIN.runways) problems.push(`FAA set: only ${recs.length} airports, ${runways} runways`);
+  // One damaged record: the whole set is refused (D8, 26 Dec 2026), so it's never installed with a hole
+  const bad = [];
+  for (const [id, r] of Object.entries(set.records)) { const w = faaRecordBad(id, r); if (w) bad.push(`${id}: ${w}`); }
+  for (const [k, v] of Object.entries(set.aliases)) { const w = faaAliasBad(k, v, set.records); if (w) bad.push(`${k}: ${w}`); }
+  if (bad.length) problems.push(`FAA set: ${bad.length} damaged record${bad.length === 1 ? "" : "s"} (${bad.slice(0, 5).join(", ")}${bad.length > 5 ? ", …" : ""})`);
+  if (!Number.isFinite(faaEffectiveMs(set.cycle))) problems.push(`FAA set: ${set.cycle} isn't a real date`);
   if (prevCycle && set.cycle < prevCycle) problems.push(`FAA set ${set.cycle} is older than the one in use (${prevCycle})`);
   if (tag !== undefined && tag !== `airport-data-${set.cycle}`) problems.push(`FAA set: release ${tag} holds cycle ${set.cycle}`);
   if (faaDate(set.effective) !== set.cycle || (m.effective !== undefined && faaDate(m.effective) !== set.cycle)) problems.push(`FAA set: effective date ${set.effective} isn't cycle ${set.cycle}`);
@@ -654,6 +773,19 @@ function genTime(g) {
   return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], +(m[7] || 0)) : NaN;
 }
 
+// Is a generation (readGen) whole: every file as saved (its SHA-256; before Dec 2026: its entry count)?
+// null: not all of it is on this device
+async function genWhole(fm, src) {
+  if (src === undefined) return null;
+  if (!src) return false;
+  for (const [c, n] of Object.entries(src.meta.files)) {
+    const p = fm.joinPath(src.dir, `${c}.json`);
+    if (fm.fileExists(p) && !(await dataFileReady(fm, p))) return null;
+    try { if (Object.keys(JSON.parse(await shardText(fm, src, c))).length !== n) return false; } catch (e) { return false; }
+  }
+  return true;
+}
+
 // Writes a generation, reads it back, then switches current.json to it, unless another update
 // switched it meanwhile (startGen: current.json's generation when this run began). Returns the size.
 async function install(fm, built, startGen, beat = () => {}) {
@@ -661,30 +793,38 @@ async function install(fm, built, startGen, beat = () => {}) {
   if (!fm.fileExists(base)) fm.createDirectory(base, true);
   const gen = built.manifest.gen, dir = fm.joinPath(base, `gen-${gen}`);
   let bytes = 0;
+  // Written and read back: exactly the same text, not only as many entries (DIR-001, Dec 2026: an elevation
+  // changed on its way to the file was installed). Returns its SHA-256, kept in the manifest: the widgets
+  // compare it at every read, so a file damaged later isn't used either
+  const save = (name, s) => {
+    const p = fm.joinPath(dir, `${name}.json`);
+    fm.writeString(p, s);
+    if (fm.readString(p) !== s) throw new Error(`${name}.json didn't read back as written`);
+    return sha256Hex(s);
+  };
+  const sums = {};
+  let sealSum = null;
   try {
     if (fm.fileExists(dir)) fm.remove(dir);
     fm.createDirectory(dir, true);
     for (const [c, shard] of Object.entries(built.shards)) {
       const s = JSON.stringify(shard);
       bytes += s.length;
-      fm.writeString(fm.joinPath(dir, `${c}.json`), s);
+      sums[c] = save(c, s);
     }
-    // Every file read back and complete before the manifest (which makes the folder usable)
+    // Every file listed is there and complete before the manifest (which makes the folder usable)
     for (const [c, n] of Object.entries(built.manifest.files)) {
-      const back = JSON.parse(fm.readString(fm.joinPath(dir, `${c}.json`)));
-      if (Object.keys(back).length !== n) throw new Error(`${c}.json: ${Object.keys(back).length} of ${n} entries written`);
+      const back = built.shards[c] || {};
+      if (!sums[c] || Object.keys(back).length !== n) throw new Error(`${c}.json: ${Object.keys(back).length} of ${n} entries written`);
     }
     // The airport position index for NEAREST, built from these shards and tied to this generation
     // (review of #126, Dec 2026). Optional: if it can't be written, the widgets build it as before.
     try {
       const seen = new Map();
       for (const shard of Object.values(built.shards)) indexAdd(seen, shard);
-      const ix = JSON.stringify({ v: AIRPORT_INDEX_V, gen, a: indexOf(seen) });
-      fm.writeString(fm.joinPath(dir, "index.json"), ix);
-      if (JSON.parse(fm.readString(fm.joinPath(dir, "index.json"))).gen !== gen) fm.remove(fm.joinPath(dir, "index.json"));
+      sums.index = save("index", JSON.stringify({ v: AIRPORT_INDEX_V, gen, a: indexOf(seen) }));
     } catch (e) { try { fm.remove(fm.joinPath(dir, "index.json")); } catch (e2) { /* the widgets build it */ } }
-    fm.writeString(fm.joinPath(dir, "manifest.json"), JSON.stringify(built.manifest));
-    if (JSON.parse(fm.readString(fm.joinPath(dir, "manifest.json"))).gen !== gen) throw new Error("manifest not written");
+    sealSum = save("manifest", JSON.stringify({ ...built.manifest, sha256: sums, integrity: 1 }));
   } catch (e) {
     try { if (fm.fileExists(dir)) fm.remove(dir); } catch (e2) { /* left for the next run to replace */ }
     throw Object.assign(new Error(`Couldn't save the new data (${e.message || e})`), { stage: "write" });
@@ -697,13 +837,33 @@ async function install(fm, built, startGen, beat = () => {}) {
     try { fm.remove(dir); } catch (e) { /* removed later */ }
     throw Object.assign(new Error("Another update finished while this one was running: its data is kept"), { stage: "conflict" });
   }
-  const previous = old && genOk(old.gen) && old.gen !== gen ? old.gen : null;
+  // The fallback: the data just replaced, unless it's damaged and the one before it is whole (then that
+  // one is kept). With no readable pointer: what was known to be in use
+  const good = await readPointer(fm, base), place = dataPlace(fm), used = usedGens(place);
+  const before = (good ? [good.gen, good.previous] : (await airportDataSources(fm)).map((s) => s.gen)).filter((g) => genOk(g) && g !== gen);
+  const at = (g) => readGen(fm, base, g, good, used.find((u) => u.gen === g));
+  let previous = before[0] || null;
+  if (before[1] && (await genWhole(fm, await at(before[0]))) === false && (await genWhole(fm, await at(before[1])))) previous = before[1];
+  // What current.json says of it: new data or older, with its manifest's SHA-256. Only once it has passed the
+  // check (readGen); else it's named without one, and not used where nothing can confirm it
+  const prev = previous ? await at(previous) : null, named = prev ? { [prev.gen]: prev.manifest } : {};
+  const text = (p) => { try { return fm.fileExists(p) ? fm.readString(p) : null; } catch (e) { return null; } }, was = text(ptrPath);
   try {
-    fm.writeString(ptrPath, JSON.stringify({ schema: AIRPORT_DATA_SCHEMA, gen, previous, switched: new Date().toISOString() }));
-    if (JSON.parse(fm.readString(ptrPath)).gen !== gen) throw new Error("not confirmed");
+    const s = JSON.stringify({ schema: AIRPORT_DATA_SCHEMA, gen, previous, switched: new Date().toISOString(), integrity: 1,
+      manifests: { [gen]: sealSum, ...(prev && prev.sealed ? named : {}) }, older: prev && !prev.sealed ? named : {} });
+    fm.writeString(ptrPath, s);
+    if (fm.readString(ptrPath) !== s) throw new Error("not confirmed");
   } catch (e) {
+    // The old pointer put back; then nothing has changed, and the new folder goes
+    let back = false;
+    try { if (text(ptrPath) !== was) { if (was === null) fm.remove(ptrPath); else fm.writeString(ptrPath, was); } back = text(ptrPath) === was; } catch (e2) { back = text(ptrPath) === was; }
+    if (back) {
+      try { fm.remove(dir); } catch (e2) { /* removed later */ }
+      throw Object.assign(new Error(`Couldn't switch to the new data (${e.message || e})`), { stage: "write" });
+    }
     throw Object.assign(new Error(`The new data was saved but the switch to it wasn't confirmed (${e.message || e})`), { stage: "switch" });
   }
+  usedGens(place, [{ gen, manifest: sealSum, sealed: true }]);
   // Older generations removed only now; the schema 1 files stay for scripts not yet updated
   try {
     for (const n of fm.listContents(base)) {
