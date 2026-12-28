@@ -430,6 +430,7 @@ without an independent source.
   winds use it too (3 h). Station and age are said, with a backup's distance, and the line is amber, unless
   it's the airport's newest report and at most 60 min old (by the actual age; only the text is rounded). None: "DA unavailable", with the airport's own
   altimeter or temperature when they're readable. The winds and the weather now are chosen separately.
+  A backup set by hand is used however far away it is, amber with its distance (owner, 27 Dec 2026, D6 as in Perf).
 - No extra request when the backup is in the airport's own answer (a backup from Settings or Parameter). An
   automatic backup, found during the run, is asked for once, only when the airport's reports can't be used.
 - Ranch: a saved reading has the live limits (`FIELDS`), value by value (`savedReading`, RANCH-001): a bad one
