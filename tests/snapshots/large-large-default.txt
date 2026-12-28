@@ -77,7 +77,7 @@ case large-large-default: TDW Large, large, Parameter "", at 2026-12-04T02:00:30
     <spacer>
     "4° / −3°C"  {semiboldSystemFont 12; #FBBF77; lines 1}
     <spacer>
-    "AMA wx"  {systemFont 9; #FBBF77; lines 1}
+    "AMA 17m old, 7 nm"  {systemFont 9; #FBBF77; lines 1}
   <spacer 7>
   [stack]  {bg #FFFFFF@0.18; size 0x1}
   <spacer 6>

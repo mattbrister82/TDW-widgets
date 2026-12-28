@@ -163,8 +163,10 @@ export function makeWorld(nowMs, o = {}) {
       // layers, a clear-sky code only in the raw text's remarks, another reported category)
       const report0 = (m) => ({ ...m, ...((o.report || {})[m.icaoId] || {}) });
       const noDir = (m) => report0(wx0(old0(lifr(noDir0((o.noAltim || []).includes(m.icaoId) ? { ...m, altim: null } : m)))));
+      // opts.metarMore: [{ id, ageMin, ...fields }]: one more report from that station in the same answer, so old, with those fields
+      const more = (m) => (o.metarMore || []).filter((e) => e.id === m.icaoId).map(({ id, ageMin, ...f }) => ({ ...m, obsTime: NOW - ageMin * 60, reportTime: iso(NOW - ageMin * 60), ...f }));
       if (p.endsWith("/metar")) return listOr204(pick(metar).map(noDir).flatMap((m) => (o.newerIncomplete
-        ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m])));
+        ? [{ ...m, obsTime: NOW - 300, reportTime: iso(NOW - 300), temp: null }, m] : [m, ...more(m)])));
       const tafEdit = (t) => tafEdit1(t, (o.tafEdit || {})[t.icaoId]);
       const tafEdit1 = (t, e) => { return !e ? t : { ...t, issueTime: iso(Date.parse(t.issueTime) / 1000 + (e.issueMin || 0) * 60),
         validTimeFrom: t.validTimeFrom + (e.shiftH || 0) * 3600, validTimeTo: t.validTimeTo + (e.shiftH || 0) * 3600,

@@ -422,6 +422,23 @@ without an independent source.
   its pair, zero, negative, not finite or out of range, makes those ends invalid (`distErr`): no
   numbers, named in the footer and warnings, never ranked. No tora/toda at all is the normal case.
 
+## TDW Large's density altitude line, and TDW Ranch's saved readings (December 2026)
+
+- Large: density altitude, altimeter and temperature / dewpoint all come from one report (`perfM`,
+  LARGE-001), the first with believable values (`daInputsOk`, `core/density-altitude.js`) and at most 90 min
+  old: the airport's newest, its older one from the same answer, the backup's; else the saved report when the
+  winds use it too (3 h). Station and age are said, with a backup's distance, and the line is amber, unless
+  it's the airport's newest report and at most 60 min old (by the actual age; only the text is rounded). None: "DA unavailable", with the airport's own
+  altimeter or temperature when they're readable. The winds and the weather now are chosen separately.
+  A backup set by hand is used however far away it is, amber with its distance (owner, 27 Dec 2026, D6 as in Perf).
+- No extra request when the backup is in the airport's own answer (a backup from Settings or Parameter). An
+  automatic backup, found during the run, is asked for once, only when the airport's reports can't be used.
+- Ranch: a saved reading has the live limits (`FIELDS`), value by value (`savedReading`, RANCH-001): a bad one
+  is "—" and named ("no current temperature"), the others stay; no temperature and no wind, or times that
+  can't be trusted: no reading. The 24 h limit holds for the values that are left. The day's saved high and
+  low have the temperature's limits, and reading times that are all today's, not ahead and fit each other; in
+  doubt the day starts over.
+
 ## Airport data (Airport Directory), December 2026
 
 - Sources: the FAA's NASR airport data (converted by the GitHub job in `tools/nasr/` and published

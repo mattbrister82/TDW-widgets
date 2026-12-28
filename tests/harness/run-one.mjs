@@ -29,10 +29,12 @@ process.env.TZ = TZ;
 // C.gapMin: minutes the clock moves on between runs (see C.runs)
 const RealDate = Date, t0 = RealDate.now(), base = RealDate.parse(C.now);
 let skip = 0;
+// C.fixedClock: the clock stands still during a run, for limits tested to the second
+const ran = () => (C.fixedClock ? 0 : RealDate.now() - t0);
 const alerts = [];   // alerts shown in an in-app run (C.app)
 class FakeDate extends RealDate {
-  constructor(...a) { if (a.length) super(...a); else super(base + skip + (RealDate.now() - t0)); }
-  static now() { return base + skip + (RealDate.now() - t0); }
+  constructor(...a) { if (a.length) super(...a); else super(base + skip + ran()); }
+  static now() { return base + skip + ran(); }
 }
 globalThis.Date = FakeDate;
 

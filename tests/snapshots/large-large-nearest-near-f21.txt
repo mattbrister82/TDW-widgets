@@ -77,7 +77,7 @@ case large-large-nearest-near-f21: TDW Large, large, Parameter "NEAREST", at 202
     <spacer>
     "4° / −3°C"  {semiboldSystemFont 12; #FBBF77; lines 1}
     <spacer>
-    "CDS wx"  {systemFont 9; #FBBF77; lines 1}
+    "CDS 17m old, 22 nm"  {systemFont 9; #FBBF77; lines 1}
   <spacer 7>
   [stack]  {bg #FFFFFF@0.18; size 0x1}
   <spacer 6>
