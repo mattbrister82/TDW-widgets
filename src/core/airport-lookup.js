@@ -1,6 +1,6 @@
 // ---------- Airport (the widget's Parameter field) ----------
 // Leave Parameter blank for Tradewind (TDW). Or type an airport code, e.g.
-// "KLBB" or "LBB" (3-letter US codes get a K added). A second code is a backup
+// "KLBB" or "LBB" (a 3-letter US code becomes its ICAO code: K added, or Nome's OME -> PAOM). A second code is a backup
 // station for weather when the first has no report, e.g. "KHHF KAMA".
 // Numbers (like a weight, "3200") are ignored here; scripts that use them read them separately.
 // "NEAREST" (or "NEAR" / "HERE") uses the airport nearest your current location instead.
@@ -19,12 +19,53 @@ const TDW = {
     { id: "23", hdg: 228 },
   ],
 };
+// US airports whose ICAO code isn't K + their FAA code (owner, 27 Dec 2026: "OME" became "KOME", which isn't
+// Nome). FAA code + the end of the ICAO code, by how the ICAO code starts: PA "OMEOM" = OME is PAOM. The last
+// line: no ICAO code, so the FAA code itself. From the FAA airport data of 24 Dec 2026 (tests/unit/
+// airport.test.mjs checks the form). A 3-letter code not listed here gets a K, as before.
+const NOT_K = {
+  PA: "ADKDK ADQDQ AFEFE AFMFM AJCJC AKAAK AKKKH AKNKN AKPKP AKWKW ANCNC ANINI ANNNT ANVNV AQHQH AQTQT ARCRC " +
+    "ATKTQ ATMTM ATUAT AUKUK AWIWI BCVBV BETBE BGQGQ BIGBI BLGBG BRWBR BTIBA BTTBT BVKBL CDBCD CDVCV CEMCE " +
+    "CFKCK CIKCI CJXCJ CKXAY CRCCR CXCAX CXFCX CZFCZ DEEDE DGGDG DLGDL DUTDU DUYDY EAAEG EDFED EEKEE EHMEH " +
+    "EIIII EILEI ENAEN ENMEM ENNNN EWUEW FAIFA FBKFB FLTFT FRNFR FSPFS GALGA GAMGM GBHGB GGVGG GKNGK GLVGL " +
+    "GSTGS GSZGZ HCAHC HLAHL HNHOH HNSHN HOMHO HPBHP HRRHV HUSHU IANIK IEMWR IGGIG IGTGT IIKKI IKOKO ILIIL " +
+    "INRIN IWKIW IYSWS JNUJN JZZJZ KALKV KDKKD KEBAW KEKAV KFPKF KGXGX KKAKK KLGLG KNWNW KPCPC KSMSM KTNKT " +
+    "KVCVC KVLVL KYKKY LHDLH LKKKL LURLU MBAMB MCGMC MDMDM MDOMD MHMMH MLYML MOUMO MRIMR MYUMY NULNU OBUOB " +
+    "OMEOM OOKOO ORTOR OTZOT OULOU PAQAQ PBVPB PEVPE PHOPO PKAPK PNPPN PPCPR PSGPG PTHPH PTUPM PXKXK RBYRY " +
+    "RSHRS SCCSC SCMCM SDPSD SGYGY SHGGH SHHSH SHXHX SITSI SKWSW SLQSL SMKMK SMUSP SNPSN SOVSO SVASA SVWSV " +
+    "SWDWD SXPAU SXQSX SYASY TALTA TERTE TKATK TLJTL TLTLT TNCTC TNWFL TOGTG TTWTW UBWKU UMMST UMTUM UNKUN " +
+    "UTOIM UUOUO VAKVA VDZVD VEEVE WBBAS WBQWB WCRLR WLKSK WMOWM WNANA WRGWG WTKWN YAKYA",
+  PH: "BKHBK BSFSF HDHDH HFSHF HHIHI HNLNL HNMHN ITOTO JHMJH JRFJR KOAKO LIHLI LNYNY LUPLU MKKMK MUEMU NGFNG " +
+    "OGGOG PAKPA UPPUP",
+  PF: "AKIAK CLPCL ELIEL FYUYU KTSKT KWTKW KYUKU RMPMP SVSSV WSNWS",
+  TJ: "ABOAB BQNBQ CPXCP MAZMZ PSEPS RVRRV SIGIG SJUSJ VQSVQ",
+  PG: "GRORO GSNSN GUMUM TNIWT UAMUA",
+  PT: "PNIPN RORRO TKKKK TTKSA",
+  PK: "KWAWA MAJMJ ROIRO",
+  PO: "DCKDC ORIRI",
+  NS: "FAQFQ PPGTU",
+  PP: "PIZIZ TCTCT",
+  TI: "STTST STXSX",
+  PW: "AWKAK",
+  PM: "MDYDY",
+  "": "ANG AQY BYA CHP CKU CSR CZN CZO DDT GNU IBN JLA KCL KCR KGZ KKU MTF NIN PGM RDV SRV TPO TSG TYE UGB WSM" +
+    " ZNC",
+};
+// The station a typed code means: "LBB" -> KLBB, "OME" -> PAOM, "CKU" -> CKU; 4 letters or a digit: as typed
+function stationCode(c) {
+  if (!/^[A-Z]{3}$/.test(c)) return c;
+  for (const [p, list] of Object.entries(NOT_K)) {
+    const e = list.split(" ").find((x) => x.startsWith(c));
+    if (e) return p ? p + e.slice(3) : c;
+  }
+  return "K" + c;
+}
 const PARAM_TOKENS = String((typeof args !== "undefined" && args.widgetParameter) || "")
   .toUpperCase().split(/[\s,]+/).filter(Boolean);
 const NEAREST = PARAM_TOKENS.some((t) => ["NEAREST", "NEAR", "HERE"].includes(t));
 const RESERVED_WORDS = ["NEAREST", "NEAR", "HERE", "OBS", "WET", "NOAC", "ROLL", "FLAP50"]; // never airport codes (OBS, WET, NOAC, ROLL, FLAP50: TDW Perf options; NIGHT is 5 letters)
 const PARAM_CODES = NEAREST ? [] : PARAM_TOKENS.filter((c) => !RESERVED_WORDS.includes(c) && !/^\d+FT$/.test(c) && /^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(c))
-  .map((c) => (/^[A-Z]{3}$/.test(c) ? "K" + c : c));
+  .map(stationCode);
 // These can change at run time when NEAREST is used (see resolveNearest).
 let CUSTOM = PARAM_CODES.length > 0 && PARAM_CODES[0] !== TDW.station;
 let STATION = CUSTOM ? PARAM_CODES[0] : TDW.station;

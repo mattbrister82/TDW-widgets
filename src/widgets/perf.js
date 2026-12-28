@@ -692,7 +692,7 @@ try {
   if (!met && CUSTOM && SITE.lat === null) {
     // Not found anywhere, so there's no position to find nearby weather from.
     throw new Error(OFFLINE_DATA
-      ? `${LABEL} isn't in the airport data. Check the code, or add weather and elevation, e.g. "${shortId(STATION)} KAMA 3585FT".`
+      ? `${LABEL} isn't in the airport data. Check the code (or try its 4-letter code), or add weather and elevation, e.g. "${shortId(STATION)} KAMA 3585FT".`
       : `${LABEL} isn't in the online airport data. Run the Airport Directory script once to add offline airport data.`);
   }
   // Why no request was answered: the first failure that wasn't a lost connection or timeout says more

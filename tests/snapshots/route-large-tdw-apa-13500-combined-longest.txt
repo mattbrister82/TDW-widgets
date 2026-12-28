@@ -6,7 +6,7 @@ case route-large-tdw-apa-13500-combined-longest: TDW Route, large, Parameter "TD
     <spacer>
     "ETE 2:01"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 1024 calls, sha1 68404bd3a82f>  {size 336x210.99}
+  <image drawing #1: 1024 calls, sha1 9d036c2deaca>  {size 336x210.99}
   <spacer 3>
   "13,500: HW 23 kt avg · OAT ? · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -21,7 +21,7 @@ case route-large-tdw-apa-13500-combined-longest: TDW Route, large, Parameter "TD
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
-drawing #1: 1024 calls, sha1 68404bd3a82f
+drawing #1: 1024 calls, sha1 9d036c2deaca
   text "SFC"
   text "5k"
   text "10k"

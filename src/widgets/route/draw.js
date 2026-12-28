@@ -83,7 +83,7 @@ function drawRoute(ctx) {
   // Grid and altitude labels
   for (let a = 0; a <= topFt; a += topFt > 20000 ? 10000 : 5000) {
     dc.setFillColor(R.grid); dc.fillRect(new Rect(SX0, Y(a), SX1 - SX0, 1));
-    label(dc, a === 0 ? "SFC" : a >= 18000 ? `FL${a / 100}` : `${a / 1000}k`, 2, Math.max(SY0 + 1, Y(a) - 9), 15, R.faint, "left", 42);
+    label(dc, a === 0 ? "SFC" : a >= 18000 ? `FL${a / 100}` : `${a / 1000}k`, 2, Math.max(SY0 + 1, Y(a) - 9), a >= 18000 ? 14 : 15, R.faint, "left", 60);   // room for "FL200" (cut to "FL20" on the owner's iPad, 27 Dec 2026)
   }
   // Model clouds (gray) and estimated icing (blue), per model point and level band
   const colW = (SX1 - SX0) / mpts.length;
@@ -118,7 +118,9 @@ function drawRoute(ctx) {
       const baseFt = Math.min(...h.idx.map((i) => hzBase(h, fine[i].frzFt)));
       const topH = h.top ?? topFt;
       dashedRect(dc, X(s0), Y(topH), X(s1) - X(s0), Y(baseFt) - Y(topH), color, h.kind.startsWith("SIG-") || cwa ? 3 : 2);
-      if (X(s1) - X(s0) > 40) label(dc, h.kind === "ICE" ? "ICE" : h.kind.startsWith("SIG-") ? h.label.replace(" SIGMET", "") : cwa ? h.label : h.kind.replace("TURB-", "TURB "),
+      // "TURB HI" in a box too short for it: "TURB" (its line below the chart gives the levels)
+      const turb = h.kind.replace("TURB-", "TURB "), room = X(s1) - X(s0) - 8;
+      if (room > 32) label(dc, h.kind === "ICE" ? "ICE" : h.kind.startsWith("SIG-") ? h.label.replace(" SIGMET", "") : cwa ? h.label : turb.length * 14 * 0.65 > room ? "TURB" : turb,
         X(s0) + 4, Y(topH) + 2, 14, new Color(color));
     }
   }

@@ -375,6 +375,12 @@ without an independent source.
   "live", and not a warning (the credit line says guidance runs are reused up to 3 h); a saved copy
   used after a failed download says its age; a download never overwrites a newer copy another run
   saved meanwhile; late NWS answers don't change a finished widget.
+- The TAF in effect before a new one starts (owner, 27 Dec 2026): once a new TAF is out, the plain request
+  returns only that one, though it starts up to about 40 minutes later. TDW TAF and TDW Large then also ask with
+  `time=valid&date=<now>`, which returns the one in effect, amendments included (checked on the owner's iPad,
+  28 Dec 2026 0536Z: the plain request, `time=valid` alone and `date` alone all gave the 0520Z TAF; both together
+  gave KAMA's amendment of 0435Z). One more request, only in that gap; no answer: the saved TAF, marked saved, as
+  before. TDW Route doesn't ask this way: it goes by the TAFs it has seen.
 - TAFs (TAF-003, owner 26 Dec 2026; review of #197): the newest TAF seen for each station, and the one
   in effect until it starts, are kept in one file (`taf-newest`, every route, at most 200 TAFs, a station
   whole or not at all, this route's first). A download with an older issue doesn't replace a newer one
@@ -538,6 +544,12 @@ without an independent source.
   the same manifest; never just the newest folder. A complete generation that
   lacks a code ends the search (an airport removed from newer data never comes back from older
   data). One lookup never mixes generations.
+- Memory: iOS stops a widget that uses too much memory, and it shows black (no error can be drawn). The SHA-256
+  of the saved airport list (about 48,000 airports) held one array entry per byte in #169, and every NEAREST
+  widget on the owner's iPad went black (the likely cause: measured here, not yet confirmed on the iPad). `sha256Hex` now works through the text 64 bytes at a time; a unit test
+  runs it in a small heap. Don't build per-byte or per-airport copies in code a widget runs.
+- 3-letter codes (`NOT_K`, `core/airport-lookup.js`): US airports whose ICAO code isn't K + the FAA code, from the
+  FAA data of 24 Dec 2026. Compiled in, so a widget installed alone knows them too.
 - Directory data never shows green in TDW Perf (unverified runway data).
 
 ### Built-in airport check, 8 December 2026 (FAA data effective 26 Nov 2026, via AirNav)

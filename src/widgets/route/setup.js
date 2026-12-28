@@ -41,7 +41,7 @@ const ROUTE_PARAM = (() => {
       if (v >= 18000) bad = `altitude ${t}: at 18,000 and above use a flight level (e.g. FL${Math.round(v / 100)})`;
       else alt = pick("altitude", alt, { ft: v, fl: false });
     }
-    else if (/^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(t)) codes.push(/^[A-Z]{3}$/.test(t) ? "K" + t : t);
+    else if (/^(?=.*[A-Z])[A-Z0-9]{3,4}$/.test(t)) codes.push(stationCode(t));
     else bad = `"${t}"`;
   }
   if (bad) return { err: `not understood: ${bad}` };

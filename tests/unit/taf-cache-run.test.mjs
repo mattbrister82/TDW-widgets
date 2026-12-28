@@ -49,6 +49,22 @@ const CASES = [["TDW TAF", "medium"], ["TDW Large", "large"]].flatMap(([widget, 
 // LBB with AMA as its backup: LBB's own TAF is saved, waiting for its start, and only AMA's downloads
 for (const [widget, family] of [["TDW TAF", "medium"], ["TDW Large", "large"]]) CASES.push({ name: `${widget} backup only`, widget, family, param: "KLBB KAMA", now: NOW, savedTaf: "taf-KLBB-cache.json",
   files: { "taf-KLBB-cache.json": JSON.stringify({ ...CUR, _nextSaved: saved(`${D4}01:30:00Z`, `${D4}03:00:00Z`, { id: "KLBB" }) }) }, world: { noTaf: ["KLBB"] } });
+// The new TAF is out but hasn't started, and the one in effect was amended since this device last downloaded
+// (owner's iPhone and iPad, 27 Dec 2026). name, saved file (or null), the service's answer for "in effect now",
+// issue time shown, marked saved?, saved afterwards
+const NEXT = "KAMA 2026-12-04T01:20:00Z", AMENDED = "KAMA 2026-12-04T00:40:00Z";
+const SCEN2 = [
+  ["an amendment never downloaded, an older one saved", CUR, { issueMin: 60 }, "6:40 PM", false, [AMENDED, NEXT]],
+  ["nothing saved (first run)", null, { issueMin: 60 }, "6:40 PM", false, [AMENDED, NEXT]],
+  ["the same one as saved: no longer marked saved", CUR, {}, "5:40 PM", false, [T.cur, NEXT]],
+  ["protection: no answer: the saved one, marked saved", CUR, null, "5:40 PM", true, [T.cur, NEXT]],
+  ["protection: a later one saved is kept", NEWER, { issueMin: 10 }, "6:30 PM", true, [T.newer, NEXT]],
+  ["protection: an answer not in effect yet isn't used", CUR, { issueMin: 60, shiftH: 3 }, "5:40 PM", true, [T.cur, NEXT]],
+  ["protection: an answer with an unreadable issue time isn't used", CUR, { set: { issueTime: "x" } }, "5:40 PM", true, [T.cur, NEXT]],
+  ["protection: another station's answer isn't used", CUR, { issueMin: 60, set: { icaoId: "KLBB" } }, "5:40 PM", true, [T.cur, NEXT]],
+];
+for (const [widget, family] of [["TDW TAF", "medium"], ["TDW Large", "large"]]) SCEN2.forEach(([, file, now], i) => CASES.push({ name: `${widget} now ${i}`, widget, family, param: "KAMA", now: NOW,
+  savedTaf: FILE, files: file ? { [FILE]: JSON.stringify(file) } : {}, world: { tafEdit: { KAMA: { ...START3, issueMin: 100 } }, ...(now ? { tafNow: { KAMA: now } } : {}) } }));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-tafcache-"));
 fs.writeFileSync(path.join(tmp, "cases.mjs"), `export const CASES = ${JSON.stringify(CASES)};`);
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -66,6 +82,14 @@ for (const [widget, line] of [["TDW TAF", /^ *"((?:⚠️ Cached |Saved )?)(?:AM
     assert.ok(m, out);
     console.log(`${widget} | ${name} | shown ${m[2]} "${m[1].trim()}" | ${out.match(/^saved TAF: .*/m)[0]}`);
     assert.deepEqual([m[2], /cached/i.test(m[1])], [shown, cached]);
+    assert.ok(out.includes(`\nsaved TAF: ${kept[0]}; next: ${kept[1]}\n`), out.match(/^saved TAF: .*/m)[0]);
+  }));
+
+for (const [widget, line] of [["TDW TAF", /^ *"((?:⚠️ Cached |Saved )?)(?:AMA )?TAF (\d+:\d\d [AP]M) · new 9 PM/m], ["TDW Large", /^ *"((?:⚠️ cached |saved )?)AMA · issued (\d+:\d\d [AP]M) · new TAF 9 PM/m]])
+  SCEN2.forEach(([name, , , shown, marked, kept], i) => test(`${widget}, TAF in effect before a new one starts: ${name}`, () => {
+    const out = run(`${widget} now ${i}`), m = out.match(line);
+    assert.ok(m, out);
+    assert.deepEqual([m[2], /saved/i.test(m[1])], [shown, marked]);
     assert.ok(out.includes(`\nsaved TAF: ${kept[0]}; next: ${kept[1]}\n`), out.match(/^saved TAF: .*/m)[0]);
   }));
 

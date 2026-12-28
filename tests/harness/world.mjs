@@ -175,6 +175,9 @@ export function makeWorld(nowMs, o = {}) {
       // opts.tafAdd: [{ id, first, ...an edit as in tafEdit }]: one more TAF for that station, after (first: before) its own
       const tafMore = (own) => (o.tafAdd || []).reduce((l, e) => { const t = own.find((x) => x.icaoId === e.id); if (!t) return l;
         const x = tafEdit1(t, e); return e.first ? [x, ...l] : [...l, x]; }, own.map(tafEdit));
+      // Asked by valid time with a date: the TAF in effect then (seen on the owner's iPad, 28 Dec 2026).
+      // opts.tafNow: { id: an edit as in tafEdit }: that station has one; else none does (204)
+      if (p.endsWith("/taf") && /[?&]time=valid&date=\d{8}_\d{4}$/.test(url)) return listOr204(pick(taf, NO_TAF).filter((t) => (o.tafNow || {})[t.icaoId]).map((t) => tafEdit1(t, o.tafNow[t.icaoId])));
       if (p.endsWith("/taf")) return listOr204(tafMore(pick(taf, [...NO_TAF, ...(o.noTaf || [])])));
       if (p.endsWith("/airport")) return json(ids.map(find).filter(Boolean).map(airport));
       // No hazard filter: every hazard's areas in one answer (as the real feed does: checked on the

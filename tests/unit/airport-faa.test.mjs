@@ -3,6 +3,7 @@
 // and the owner's rules as the widgets see them (declared distances and their source, the stricter
 // conflict rule, number headings made true with the variation, compass runways). Synthetic data only.
 import test from "node:test";
+import { spawnSync } from "child_process";
 import assert from "node:assert/strict";
 import crypto from "crypto";
 import { loadCore, fixedDate } from "./load-core.mjs";
@@ -21,6 +22,15 @@ test("SHA-256 and UTF-8 byte count match Node's for ASCII, accents, emoji and bl
     assert.equal(F.sha256Hex(s), crypto.createHash("sha256").update(s).digest("hex"), JSON.stringify(s).slice(0, 30));
     assert.equal(F.utf8Bytes(s), Buffer.byteLength(s));
   }
+});
+
+test("SHA-256 of a text the size of the whole airport list needs little memory (iOS stops a widget that uses too much: black NEAREST widgets, owner, 27 Dec 2026)", () => {
+  // A separate run with a small heap: with one array entry per byte this ran out
+  const code = `import { loadCore } from ${JSON.stringify(new URL("./load-core.mjs", import.meta.url).href)};
+    const F = loadCore(["core/sha256.js"], ["sha256Hex"]); console.log(F.sha256Hex('["KLBB",33.66,-101.82],'.repeat(70000)));`;
+  const r = spawnSync(process.execPath, ["--max-old-space-size=10", "--input-type=module", "-e", code], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr.slice(0, 200));
+  assert.equal(r.stdout.trim(), crypto.createHash("sha256").update('["KLBB",33.66,-101.82],'.repeat(70000)).digest("hex"));
 });
 
 test("release pick: newest airport-data-<cycle> with both files; drafts, pre-releases and others never", () => {
