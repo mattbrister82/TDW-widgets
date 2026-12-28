@@ -139,4 +139,5 @@ requests:
   GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
   GET https://aviationweather.gov/api/data/taf?bbox=34.220,-102.995,36.220,-100.425&format=json
   GET https://aviationweather.gov/api/data/taf?ids=KAMA&format=json
+  GET https://aviationweather.gov/api/data/taf?ids=KAMA&format=json&time=valid&date=20261204_0200
   GET https://aviationweather.gov/api/data/taf?ids=KBGD&format=json

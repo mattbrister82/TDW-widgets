@@ -25,6 +25,20 @@ async function loadTaf(id) {
   }
 }
 
+// The TAF in effect now, from the weather service (owner, 27 Dec 2026). Once a new TAF is out, the plain answer
+// has only that one, up to about 40 minutes before it starts; asked by valid time with a date, the service
+// gives the one in effect, amendments included (seen on the owner's iPad, 28 Dec 2026 0536Z: KAMA's of 0435Z).
+// null: no answer in time, or none in effect (then the saved TAF, as before)
+async function loadTafNow(id) {
+  if (!id || !NET_OK() || remainingS() < 9) return null;
+  const at = new Date().toISOString().replace(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+).*$/, "$1$2$3_$4$5"), nowS = Date.now() / 1000;
+  const r = await withTimeout(awcList(`https://aviationweather.gov/api/data/taf?ids=${id}&format=json&time=valid&date=${at}`), Math.max(1, Math.min(6, remainingS() - 6))).catch(() => ({}));
+  const t = (r.list || []).filter((x) => x && typeof x === "object" && String(x.icaoId || "").toUpperCase() === id).map(cleanGroups)
+    .filter((x) => tafUsable(x) && x.validTimeFrom <= nowS && Number.isFinite(issuedAt(x))).sort((a, b) => issuedAt(b) - issuedAt(a))[0];
+  if (t) t._source = id;
+  return t || null;
+}
+
 // Forecast groups checked: a start time; an end after the start (when given); both within the
 // TAF's validity (1 h leeway). Malformed groups are dropped and counted (taf._badGroups), never
 // guessed at.
@@ -118,6 +132,17 @@ async function fetchTaf(pre) {
     // The older download in effect meanwhile, unless the saved one in effect is a later issue still
     if (newer && dl.validTimeFrom <= nowS && !(prev && prev._source === dl._source && num(prev.validTimeFrom) <= nowS && num(prev.validTimeTo) > nowS &&
         Date.parse(prev.issueTime) > Date.parse(dl.issueTime))) prev = taf.validTimeFrom > nowS ? dl : null;
+    // The one in effect, asked for: before a saved one, which an amendment this device never downloaded may
+    // have replaced. A saved one from the same station issued later still is kept
+    const live = !newer && taf.validTimeFrom > nowS ? await loadTafNow(taf._source) : null;
+    const saved = live && savedTafs(fm, cache).some((s) => s._source === live._source && s.validTimeFrom <= nowS && issuedAt(s) > issuedAt(live));
+    if (live && !saved) {
+      if (taf._fallback) live._fallback = true;
+      live._newFrom = taf.validTimeFrom;
+      live._next = taf;
+      saveTafs(fm, cache, live, taf);
+      return { taf: live, stale: false };
+    }
     if (prev) {
       cleanGroups(prev);
       if (tafUsable(prev) && tafSourceOk(prev) && prev.validTimeFrom <= nowS) {

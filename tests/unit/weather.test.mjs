@@ -306,7 +306,7 @@ function tafStore({ param = "KAMA", at = NOW, answers = {}, file = null } = {}) 
   const P = loadCore(["core/airport.js", "widgets/taf/settings.js", "core/taf-colors.js", "core/weather-data.js", "core/weather.js", "core/weather-text.js"],
     ["saveTafs", "fetchTaf", "cachedTaf", "cleanGroups"],
     { Date: fixedDate(at * 1000), DateFormatter, Color, FileManager: fm, args: { widgetParameter: param }, config: { runsInWidget: true } },
-    { loadTaf: async (id) => answers[id] ? P.cleanGroups(plain(answers[id])) : null });
+    { loadTafNow: async () => null, loadTaf: async (id) => answers[id] ? P.cleanGroups(plain(answers[id])) : null });
   const path = param ? `taf-${param}-cache.json` : "tdw-forecast-cache.json";
   if (file) files[path] = JSON.stringify(file);
   return { P, fm, path, files, saved: () => (files[path] ? JSON.parse(files[path]) : null),

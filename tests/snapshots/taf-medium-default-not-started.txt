@@ -64,4 +64,5 @@ case taf-medium-default-not-started: TDW TAF, medium, Parameter "", at 2026-12-0
         "Forecast summary only · Get a full briefing"  {systemFont 8; #FFFFFF@0.65; lines 1}
 requests:
   GET https://aviationweather.gov/api/data/metar?ids=KTDW,KAMA&format=json
+  GET https://aviationweather.gov/api/data/taf?ids=KAMA&format=json&time=valid&date=20261204_0200
   GET https://aviationweather.gov/api/data/taf?ids=KTDW,KAMA&format=json

@@ -15,33 +15,33 @@
   "files": {
     "TDW Runway": {
       "path": "scripts/TDW Runway.js",
-      "bytes": 133957,
-      "sha256": "3dba14c6a9920bb3660348d3ca3d920567b6fe57f5372246a62977016efea01b"
+      "bytes": 137019,
+      "sha256": "e2619e0550e7d3640cdb7735b06d42d50b08699bdeff2365e760e3f630c7f29a"
     },
     "TDW TAF": {
       "path": "scripts/TDW TAF.js",
-      "bytes": 167515,
-      "sha256": "0edffba68330f02c78754a60649f05dff9c834b2c26d947fce4b4060aa7aee65"
+      "bytes": 172367,
+      "sha256": "b4a198abeb1451c765b45d7e36711aa2cb9ffd37014c841f76c7a91637c83f73"
     },
     "TDW Large": {
       "path": "scripts/TDW Large.js",
-      "bytes": 202158,
-      "sha256": "3dc3f5593dd4f2ee1f3f1db66baa027d37d7721537840998c7b04a982ecf099d"
+      "bytes": 207010,
+      "sha256": "90f08cb346b3ab2e9d1500e8a8dfe28005bee416bb97075229d8ff7b8135e357"
     },
     "TDW Perf": {
       "path": "scripts/TDW Perf.js",
-      "bytes": 191779,
-      "sha256": "69c131a88d75db0ea9cc3a58f1b1f5fb7d74bab7897b893f8cc52ae57d7725c6"
+      "bytes": 194868,
+      "sha256": "ddc1675b1940eb75f8a0f55909a0f4063f2773c61c4a60dfa9bb295670af1e76"
     },
     "TDW Route": {
       "path": "scripts/TDW Route.js",
-      "bytes": 287863,
-      "sha256": "87b7fe27d5fafd07a23fecd255fa0afe85f01727d070a17391caa2cd9c743c2e"
+      "bytes": 291176,
+      "sha256": "f8004ef4a0510107882f2080f3c074b9bcb8effabebb775b1af64984092928ab"
     },
     "TDW NOTAM": {
       "path": "scripts/TDW NOTAM.js",
-      "bytes": 129592,
-      "sha256": "bc40a17463bf9357fc071d1ec12057acc2946e9cb690d1e08deee45fe9764d19"
+      "bytes": 132654,
+      "sha256": "a6eb5a6de52f9ec576d375584eb28d64129391485ef4066f4c4aa41562ed14ef"
     },
     "TDW Ranch": {
       "path": "scripts/TDW Ranch.js",
@@ -50,13 +50,13 @@
     },
     "Airport Directory": {
       "path": "scripts/Airport Directory.js",
-      "bytes": 63301,
-      "sha256": "dc2f885aff9434c4b5148c76cf048982002385313bb437b52ba3b5cd82d39930"
+      "bytes": 63758,
+      "sha256": "b83d577a7da4beb7ce25d0bae16b4f93541b9615dc5c362e6984c75739d78244"
     },
     "Update TDW Widgets": {
       "path": "scripts/Update TDW Widgets.js",
-      "bytes": 60070,
-      "sha256": "75b97f7e1bc80c833817267b24774f8529bd067890a9ec4234a53693b3945b04"
+      "bytes": 60527,
+      "sha256": "da916f5ad4d6e75363e2c2bd007716e9ae3b0ab871b58da1fe7066bc15fe3826"
     }
   }
 }

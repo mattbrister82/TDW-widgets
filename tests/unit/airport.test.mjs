@@ -106,3 +106,18 @@ test("a close automatic backup keeps its 30 days", async () => {
   assert.equal(await C.nearestWith("metar"), "KTIK");
   assert.ok(!seen.some((r) => r.url.includes("bbox")));
 });
+
+// ---------- Device checks of #169 (owner, 27 Dec 2026) ----------
+test("3-letter US codes: a K added, or the airport's own ICAO code (OME is PAOM), or none when it has none", () => {
+  const C = loadCore(["core/airport.js"], ["stationCode", "NOT_K", "PARAM_CODES"], { Request, FileManager, Date: fixedDate(NOW), args: { widgetParameter: "ome lbb 3200" }, config: {}, Timer });
+  assert.deepEqual([...C.PARAM_CODES], ["PAOM", "KLBB"]);
+  const want = { LBB: "KLBB", TDW: "KTDW", OME: "PAOM", ANC: "PANC", FAI: "PAFA", HNL: "PHNL", LIH: "PHLI", PAK: "PHPA", SJU: "TJSJ", STT: "TIST", GSN: "PGSN", CKU: "CKU", KLBB: "KLBB", PAOM: "PAOM", F21: "F21", T82: "T82" };
+  for (const [c, id] of Object.entries(want)) assert.equal(C.stationCode(c), id, c);
+  // The list's form: 5 letters each (3 with no ICAO code), each FAA code once, and never a K code
+  const seen = new Set();
+  for (const [p, list] of Object.entries(C.NOT_K)) for (const e of list.split(" ")) {
+    assert.match(e, p ? /^[A-Z]{5}$/ : /^[A-Z]{3}$/, e); assert.ok(p === "" || /^[A-JL-Z][A-Z]$/.test(p), p);
+    assert.ok(!seen.has(e.slice(0, 3)), e); seen.add(e.slice(0, 3));
+  }
+  assert.equal(seen.size, 272);
+});

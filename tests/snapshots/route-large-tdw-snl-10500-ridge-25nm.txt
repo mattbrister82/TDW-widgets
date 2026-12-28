@@ -6,7 +6,7 @@ case route-large-tdw-snl-10500-ridge-25nm: TDW Route, large, Parameter "TDW SNL 
     <spacer>
     "ETE 1:14"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 967 calls, sha1 ce5e33b2718c>  {size 336x210.99}
+  <image drawing #1: 967 calls, sha1 e2d724edb7a0>  {size 336x210.99}
   <spacer 3>
   "10,500: TW 30 kt avg · OAT -10/-10°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~22 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -22,7 +22,7 @@ case route-large-tdw-snl-10500-ridge-25nm: TDW Route, large, Parameter "TDW SNL 
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
-drawing #1: 967 calls, sha1 ce5e33b2718c
+drawing #1: 967 calls, sha1 e2d724edb7a0
   text "SFC"
   text "5k"
   text "10k"
