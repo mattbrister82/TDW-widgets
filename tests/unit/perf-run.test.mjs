@@ -155,3 +155,10 @@ test("S5-F03: where the FAA figures conflict, the distances are named planning f
   t = go("medium", [6176, 6176, 6176, 5575], "pub", 601); assert.match(t, /of LDA 5,575/); assert.doesNotMatch(t, /plan |conflict/i);
   t = go("large", [6176, 6176, 6176, 5575], "pub", 601); assert.match(t, /TORA 6,176\S* · LDA 5,575/); assert.doesNotMatch(t, /Planning|conflict/);
 });
+
+// ---------- Step 5 closing verification (27 Dec 2026): S5-F06, the whole script ----------
+test("S5-F06: NEAREST with a changed saved position list: still the airport that's really nearest", () => {
+  const near = { location: [33.7, -101.8], world: { wind: { dir: 180, spd: 10, gst: 0 } } }, b = lbb("2026-11-26"), list = (a, extra) => ({ ...b, files: { ...b.files, "notam-airport-index.json": JSON.stringify({ v: 2, updated: "20261203T000000Z", a, ...extra }) } });
+  const good = show("medium", "NEAREST", { ...b, ...near }); assert.match(good.all, /LBB/);
+  for (const extra of [{}, { sum: null }, { sum: "0".repeat(64) }]) { const r = show("medium", "NEAREST", { ...list([["KAPA", 33.7, -101.8], ["KLBB", 50, -50]], extra), ...near }); assert.match(r.all, /LBB/); assert.doesNotMatch(r.all, /APA/); }
+});

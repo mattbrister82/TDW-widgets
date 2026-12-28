@@ -473,3 +473,57 @@ test("S5-F02: an update interrupted at any step, then a damaged pointer: only th
     if (JSON.parse(fm.files.get(PTR)).gen !== G1) continue; fm.files.set(PTR, "{"); noCopies(local); assert.equal((await see(fm, local)).elevFt, 3000, `stopped at write ${stop}`); assert.equal(await see(fm, memFS()), null);
   }
 });
+
+// ---------- Step 5 closing verification (27 Dec 2026): S5-F05, S5-F06 ----------
+const strip = (m) => { delete m.sha256; delete m.integrity; };
+const twoGens = async () => { const fm = memFS(), local = memFS(); await put2(fm, local, fm, setElev(G1, 3000), null); await put2(fm, local, fm, setElev(G2, 3100), G1); return [fm, local]; };
+const GONE = { "its file missing": (fm, g) => fm.files.delete(at(g, "A.json")), "its file damaged": (fm, g) => fm.files.set(at(g, "A.json"), "{"), "its manifest missing": (fm, g) => fm.files.delete(at(g, "manifest.json")), "its folder gone": (fm, g) => fm.remove(`${BASE}/gen-${g}`) };
+test("S5-F05: the previous generation, its manifest's SHA-256 gone from current.json, on a device that never saw it: never read as older data", async () => {
+  for (const [how, gone] of Object.entries(GONE)) for (const [what, f] of [["marks removed", strip], ["list fits the changed file", async (m, t) => { m.sha256.A = await hexOf(t); }], ["list null", (m) => { m.sha256 = null; }]])
+    for (const [entry, p] of [["missing", (j) => { delete j.manifests[G1]; }], ["null", (j) => { j.manifests[G1] = null; }], ["not hex", (j) => { j.manifests[G1] = "x"; }]]) {
+      const [fm, local] = await twoGens(), t = fm.files.get(at(G1, "A.json")).replace("3000", "9000"), m = JSON.parse(fm.files.get(at(G1, "manifest.json"))); await f(m, t);
+      fm.files.set(at(G1, "A.json"), t); fm.files.set(at(G1, "manifest.json"), JSON.stringify(m)); edit(fm, PTR, p); const why = `${how}, ${what}, entry ${entry}`;
+      assert.equal((await see(fm, memFS())).elevFt, 3100, `the current one stays in use: ${why}`);
+      gone(fm, G2); assert.equal(await see(fm, memFS()), null, why); noCopies(local); assert.equal(await see(fm, local), null, `seen before: ${why}`);
+    }
+});
+test("S5-F05: only that SHA-256 is gone and the previous data is whole: used where the device remembers it, not where nothing can confirm it", async () => {
+  const [fm, local] = await twoGens(); edit(fm, PTR, (j) => { delete j.manifests[G1]; }); GONE["its file missing"](fm, G2); noCopies(local);
+  assert.equal((await see(fm, local)).elevFt, 3000); assert.equal(await see(fm, memFS()), null);
+  const [ok] = await twoGens(); GONE["its file missing"](ok, G2); assert.equal((await see(ok, memFS())).elevFt, 3000, "with it: used on any device");
+});
+test("S5-F05: real older data as the previous generation: named as such in current.json, still the fallback on any device; without that, refused", async () => {
+  const make = async () => { const fm = memFS(); gen(fm, G1, { KAAA: [35, -100, 3000, RW(), "KAAA"], KBBB: [36, -100, 3000, RW(), "KBBB"] }); put(fm, PTR, { schema: 2, gen: G1, previous: null }); await put2(fm, memFS(), fm, setElev(G2, 3100), G1); return fm; };
+  for (const gone of Object.values(GONE)) { const fm = await make(); gone(fm, G2); assert.equal((await see(fm, memFS())).elevFt, 3000); }
+  for (const f of [(j) => { delete j.older; }, (j) => { j.older = "x"; }, (j) => { j.older[G1] = "x"; }, (j) => { j.older[G1] = "0".repeat(64); }]) { const fm = await make(); edit(fm, PTR, f); assert.equal((await see(fm, memFS())).elevFt, 3100); GONE["its file missing"](fm, G2); assert.equal(await see(fm, memFS()), null, String(f)); }
+  const fm = await make(); edit(fm, at(G1, "manifest.json"), (m) => { m.airports = 9; }); GONE["its file missing"](fm, G2); assert.equal(await see(fm, memFS()), null, "its manifest changed since");
+  // Older data still named by an older script's current.json: no marks anywhere, read as before
+  const o = memFS(); for (const g of [G1, G2]) gen(o, g, { KAAA: [35, -100, g === G1 ? 3000 : 3100, RW(), "KAAA"] }); put(o, PTR, { schema: 2, gen: G2, previous: G1 }); GONE["its file missing"](o, G2); assert.equal((await see(o, memFS())).elevFt, 3000);
+});
+const IDX = "/docs/notam-airport-index.json", spots = async (cloud, local) => { const a = await loadCore(["core/airport.js"], ["airportIndex"], { FileManager: FMS(cloud, local), args: { widgetParameter: "" }, Request: class {}, Date }, { remainingS: () => 20 }).airportIndex(); return a && [...a].map((e) => [...e]).sort(); };
+const RIGHT = [["KAAA", 35, -100], ["KBBB", 36, -100]];
+test("S5-F06: the saved position list for NEAREST: changed, or its SHA-256 missing or wrong: built again from checked data, never used", async () => {
+  for (const [what, f] of [["a coordinate", (j) => { j.a[0][1] = 45; }], ["two swapped", (j) => { [j.a[0][1], j.a[1][1]] = [j.a[1][1], j.a[0][1]]; }], ["a code", (j) => { j.a[0][0] = "KZZZ"; }], ["one dropped", (j) => { j.a.pop(); }], ["changed, SHA-256 removed", (j) => { delete j.sum; j.a[0][1] = 45; }], ["changed, SHA-256 null", (j) => { j.sum = null; j.a[0][1] = 45; }], ["changed, SHA-256 empty", (j) => { j.sum = ""; j.a[0][1] = 45; }],
+    ["changed, SHA-256 of the list alone", async (j) => { j.a[0][1] = 45; j.sum = await hexOf(JSON.stringify(j.a)); }]]) {
+    const [fm, local] = await twoGens(); same(await spots(fm, local), RIGHT); const good = local.files.get(IDX), j = JSON.parse(good); await f(j); local.files.set(IDX, JSON.stringify(j));
+    same(await spots(fm, local), RIGHT, what); assert.equal(local.files.get(IDX), good, `${what}: saved again`);
+  }
+  // A list saved by an older widget (no SHA-256): built again once
+  const [fm, local] = await twoGens(); local.files.set(IDX, JSON.stringify({ v: 2, updated: G2, a: [["KAAA", 45, -100], ["KBBB", 36, -100]] })); same(await spots(fm, local), RIGHT);
+});
+test("S5-F06: offline: a good list works without the airport files; a changed one is rebuilt from what's on the device, or not used at all", async () => {
+  const cut = (fm, files) => { fm.isFileStoredIniCloud = () => true; fm.isFileDownloaded = (p) => !files.some((x) => p.endsWith(x)); }, spoil = (local) => edit(local, IDX, (j) => { j.a[0][1] = 45; }), S = ["/A.json", "/B.json"];
+  let [fm, local] = await twoGens(); await spots(fm, local); cut(fm, [...S, "/index.json"]); same(await spots(fm, local), RIGHT, "good list, files not on the device");
+  spoil(local); assert.equal(await spots(fm, local), null, "changed list, nothing to rebuild from: none, not a wrong one");
+  [fm, local] = await twoGens(); await spots(fm, local); cut(fm, S); spoil(local); same(await spots(fm, local), RIGHT, "from the generation's own list");
+  [fm, local] = await twoGens(); await spots(fm, local); cut(fm, ["/index.json"]); spoil(local); same(await spots(fm, local), RIGHT, "from the airport files");
+  [fm, local] = await twoGens(); await spots(fm, local); fm.files.set(at(G2, "index.json"), fm.files.get(at(G2, "index.json")).replace("35,", "55,")); fm.files.set(at(G2, "B.json"), "{"); spoil(local); same(await spots(fm, local), RIGHT, "the newer data damaged too: from the previous generation");
+});
+test("S5-F06: a list made from one storage place isn't used for the other's data of the same name", async () => {
+  const c = cloudFS(), l = memFS(), b = built(G3); b.shards.A.KAAA[0] = 45; await put2(c, l, c, b, null); same((await spots(c, l))[0], ["KAAA", 45, -100]);
+  await put2(null, l, l, built(G3), null); same(await spots(null, l), RIGHT);
+});
+test("S5-F05: this device's own copy of an airport: its SHA-256 removed with a changed value: not used", async () => {
+  const [fm, local] = await twoGens(); await see(fm, local); const k = [...local.files.keys()].find((x) => /KAAA/.test(x)); assert.ok(k);
+  for (const f of [(j) => { delete j.sum; }, (j) => { j.sum = null; }, () => {}]) { edit(local, k, (j) => { j.rec[2] = 9100; f(j); }); assert.equal((await see(fm, local)).elevFt, 3100); }
+});
