@@ -146,3 +146,12 @@ for (const f of SIZES) {
     const r = show(f, "KLBB", lbb("2026-11-26", [RWY("17", "35", 180, 5000, [6000, 6000, 5000, 5000], "pub")])); assert.match(r.all, /FAA (data|decl\. dist) conflict/); assert.doesNotMatch(r.all, /6,000/); assert.match(r.all, /Rwy 17/);
   });
 }
+
+// ---------- Step 5 review follow-up (27 Dec 2026): S5-F03 (owner's added landing limit, never shown as the FAA's) ----------
+test("S5-F03: where the FAA figures conflict, the distances are named planning figures; elsewhere they aren't", () => {
+  const go = (f, d, src, thr) => { const a = RWY("17", "35", 180, 6176, d, src); a[11] = thr; return show(f, "KLBB", { ...lbb("2026-11-26", [a]), world: { wind: { dir: 180, spd: 10, gst: 0 } } }).all; };
+  let t = go("medium", [5576, 5576, 5576, 5575], "fix", 601); assert.match(t, /of plan LDA 4,975/); assert.match(t, /of plan TORA 5,576/); assert.match(t, /FAA data conflict/); assert.doesNotMatch(t, /of LDA/);
+  t = go("large", [5576, 5576, 5576, 5575], "fix", 601); assert.match(t, /Planning TORA 5,576\S* · LDA 4,975/); assert.match(t, /FAA decl\. dist conflict: shorter planning distances used/);
+  t = go("medium", [6176, 6176, 6176, 5575], "pub", 601); assert.match(t, /of LDA 5,575/); assert.doesNotMatch(t, /plan |conflict/i);
+  t = go("large", [6176, 6176, 6176, 5575], "pub", 601); assert.match(t, /TORA 6,176\S* · LDA 5,575/); assert.doesNotMatch(t, /Planning|conflict/);
+});

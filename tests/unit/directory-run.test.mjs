@@ -180,3 +180,11 @@ test("DIR-003 (D8): a new FAA set with one damaged airport: refused, the data in
   assert.deepEqual(Object.keys(m.sha256).sort(), [...Object.keys(m.files), "index"].sort()); for (const [c, h] of Object.entries(m.sha256)) assert.equal(crypto.createHash("sha256").update(fs.readFileSync(path.join(base, `gen-${p.gen}`, `${c}.json`))).digest("hex"), h, c);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test("S5-F04 (D8): an ambiguous code naming an airport that isn't there, in a set with the right SHA-256: refused, every installed file as it was", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-dir-")), base = path.join(root, "Airport Data"), OA = { "airports.csv": AIRPORTS, "runways.csv": RUNWAYS };
+  await runOnce(root, { ...OA, ...faaRelease() }, Date.UTC(2026, 11, 9)); const all = () => Object.fromEntries(fs.readdirSync(base, { recursive: true }).filter((f) => fs.statSync(path.join(base, f)).isFile()).map((f) => [f, fs.readFileSync(path.join(base, f), "utf8")])), was = all();
+  const bad = faaRelease("2026-12-24"), set = JSON.parse(bad["airport-data.json"]), k = Object.keys(set.aliases)[0]; delete set.aliases[k]; set.aliases.KQQ = { amb: ["F1", "NOPE"] }; const t = JSON.stringify(set), man = JSON.parse(bad["airport-data-manifest.json"]);
+  bad["airport-data.json"] = t; bad["airport-data-manifest.json"] = JSON.stringify({ ...man, bytes: Buffer.byteLength(t), sha256: crypto.createHash("sha256").update(t).digest("hex") });
+  const r = await runOnce(root, { ...OA, ...bad }, Date.UTC(2026, 11, 26)); assert.equal(r.title, "Update failed"); assert.match(r.message, /1 damaged record \(KQQ/); assert.deepEqual(all(), was); fs.rmSync(root, { recursive: true });
+});
