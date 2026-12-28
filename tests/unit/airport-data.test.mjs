@@ -189,10 +189,12 @@ test("reader: partial sync, damaged file or missing pointer fall back to a compl
   fm2.files.set("/docs/Airport Data/gen-20261208T000000Z/A.json", '{"KAAA": [35.1, -1');
   put(fm2, "/docs/Airport Data/current.json", { schema: 2, gen: "20261208T000000Z", previous: "20261201T000000Z" });
   assert.equal((await R(fm2).look("KAAA")).lat, 35);
-  // Pointer damaged: the newest generations by name
+  // Pointer damaged: the generations it named before, as this device saw them (Step 5, 27 Dec 2026: was the
+  // newest folders by name, which could be one never switched to; the device now has to have read it once)
+  const local = memFS(); await look(fm2, "KZZA", local);
   fm2.files.set("/docs/Airport Data/current.json", "{");
   fm2.files.set("/docs/Airport Data/gen-20261208T000000Z/A.json", JSON.stringify({ KAAA: [35.1, -100, 3000, RW(), "KAAA"] }));
-  assert.equal((await R(fm2).look("KAAA")).lat, 35.1);
+  assert.equal((await look(fm2, "KAAA", local)).lat, 35.1);
 });
 
 test("reader: schema 1 data still read (and preferred over nothing); ambiguous codes return no airport", async () => {
@@ -392,7 +394,9 @@ test("a damaged or missing pointer: only data this device has seen in use, never
     const lose = () => (bad === null ? fm.files.delete(`${BASE}/current.json`) : fm.files.set(`${BASE}/current.json`, bad));
     const ptr = fm.files.get(`${BASE}/current.json`); lose(); assert.equal(await look(fm, "KAAA", memFS()), null, `${bad}: never seen on this device`);
     fm.files.set(`${BASE}/current.json`, ptr); assert.equal((await look(fm, "KBBB", local)).gen, G2); lose(); assert.equal((await look(fm, "KAAA", local)).elevFt, 3100, String(bad));
-    fm.files.set(at(G2, "A.json"), "{"); assert.equal((await look(fm, "KAAA", local)).elevFt, 3000, "then the previous one");
+    // Its file damaged too: this device's own copy of the airport, then the previous data
+    fm.files.set(at(G2, "A.json"), "{"); assert.equal((await look(fm, "KAAA", local)).elevFt, 3100); const c = [...local.files.keys()].find((k) => /KAAA/.test(k));
+    local.files.set(c, local.files.get(c).replace("3100", "9100")); assert.equal((await look(fm, "KAAA", local)).elevFt, 3000, "a copy that changed since isn't used either");
   }
 });
 test("a pointer that can't be written: the old one is put back, the new folder dropped, nothing in use changed", async () => {

@@ -80,3 +80,13 @@ test("ROUTE-001, 004, 005 protection: combined warnings: each is in the text, th
   const d = show("TDW APA 13500", { world: { sigmets: [badSig], modelNoTemp: true } });
   assert.match(d.all, / BELOW terrain [^\n]*excl\. obstacles\)\n🧊 \(\+2 hazards\) ICE AIRMET/);
 });
+
+// ---------- Step 5 of the audit corrections (27 Dec 2026): PERF-012 (D9) in Route ----------
+test("PERF-012: an FAA airport record from an old or unknown cycle, downloaded lately: said; a current one isn't", () => {
+  const g = "20261203T000000Z", dir = `Airport Data/gen-${g}`, files = (cycle) => ({ "Airport Data/current.json": JSON.stringify({ schema: 3, gen: g, previous: null }),
+    [`${dir}/manifest.json`]: JSON.stringify({ schema: 3, gen: g, downloaded: "2026-12-03T00:00:00Z", airports: 1, files: { B: 1 } }),
+    [`${dir}/B.json`]: JSON.stringify({ KLBB: [33.66, -101.82, 3282, [["17", "35", 180, 360, 8000, 8000, 8000, 3270, 3260, null, 0, 0, 0, "faa", [8000, 8000, 8000, 8000], [8000, 8000, 8000, 8000], "len", "len", "ASPH"]], "LBB", 8, "faa", cycle] }) });
+  assert.match(show("TDW LBB 10500", { files: files("2020-01-02") }).all, /FAA airport data old: LBB \(2020-01-02\)/);
+  assert.match(show("TDW LBB 10500", { files: files("junk") }).all, /FAA airport data old: LBB \(undated\)/);
+  assert.doesNotMatch(show("TDW LBB 10500", { files: files("2026-11-26") }).all, /airport data old/);
+});

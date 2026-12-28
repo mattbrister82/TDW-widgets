@@ -47,7 +47,7 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
   distances for the `perf-*-kapa-decl-*` cases. Those runways are made up, not airport data.
 - `unit/airport-data.test.mjs`: Airport Directory import (download checks, record validation,
   collisions, headings, surfaces, displaced thresholds), the reader (generations, partial iCloud
-  sync, damaged files, schema 1, ambiguous codes) and the versioned install, on synthetic CSV and an
+  sync, files changed after they were saved, a damaged pointer, schema 1, ambiguous codes) and the versioned install, on synthetic CSV and an
   in-memory file system. `unit/directory-run.test.mjs` runs the whole built Airport Directory script
   with stand-ins (synthetic downloads, a temporary folder): update, re-run, refused downloads, an FAA
   cycle published early (not used before 0901Z on its date), another update in progress.

@@ -139,6 +139,8 @@ for (const f of SIZES) {
     let r = show(f, "KLBB", lbb("2026-11-26", bad)); assert.match(r.all, /some rwy records unusable/); assert.match(r.all, /Rwy 17/); assert.ok(r.pct.length >= 2);
     r = show(f, "KLBB", lbb("2020-01-02", [RWY("17", "35", 180, 2000), bad[1]])); assert.match(r.all, /NO RUNWAY/); assert.match(r.all, /unusable/); assert.match(r.all, /FAA data old/);
     r = show(f, "KLBB ROLL", { ...lbb("2020-01-02", [RWY("17", "35", 180, 2900), bad[1]]), world: { wind: { dir: 180, spd: 5, gst: 0 } } }); assert.match(r.all, /unusable/); assert.match(r.all, /FAA data old/);
+    // Nothing usable at all, or nothing with performance data
+    r = show(f, "KLBB", lbb("2020-01-02", [RWY("17", "35", 180, 100), RWY("08", "26", 90, 100)])); assert.match(r.all, /unusable/); assert.match(r.all, /FAA data old/); assert.equal(r.pct.length, 0);
   });
   test(`${f}, DIR-002: a takeoff run longer than the runway: the runway's length used, and the conflict said`, () => {
     const r = show(f, "KLBB", lbb("2026-11-26", [RWY("17", "35", 180, 5000, [6000, 6000, 5000, 5000], "pub")])); assert.match(r.all, /FAA (data|decl\. dist) conflict/); assert.doesNotMatch(r.all, /6,000/); assert.match(r.all, /Rwy 17/);

@@ -381,9 +381,9 @@ test("PERF-010: declared distances that aren't a list of two: no exception, that
   const go = (o) => { const r = record({ len: 5000, lda: [5000, 5000], ...o }); r.runways.push(other); P.applyRecord(r); return P.evaluate(METAR, 0, 0, 3600).ends; };
   for (const k of ["tora", "toda"]) for (const v of ["5000", 5000, {}, true, null, [], [5000], [5000, 5000, 5000], ["x", 5000], [5000, null]]) {
     const e = go({ [k]: v }), bad = e.filter((x) => x.distErr), why = `${k} ${JSON.stringify(v)}`;
-    assert.deepEqual(bad.map((x) => x.id), ["18", "36"], why); assert.ok(bad.every((x) => x.invalid && !x.fits), why); assert.ok(e.filter((x) => ["09", "27"].includes(x.id)).every((x) => x.fits && !x.invalid), why);
+    assert.equal(bad.map((x) => x.id).join(), "18,36", why); assert.ok(bad.every((x) => x.invalid && !x.fits), why); assert.ok(e.filter((x) => ["09", "27"].includes(x.id)).every((x) => x.fits && !x.invalid), why);
   }
-  for (const v of ["5000", 5000, {}, null]) { const e = go({ lda: v }); assert.deepEqual(e.map((x) => x.id), ["09", "27"], JSON.stringify(v)); }
+  for (const v of ["5000", 5000, {}, null]) { const e = go({ lda: v }); assert.equal(e.map((x) => x.id).join(), "09,27", JSON.stringify(v)); }
 });
 test("PERF-013: a runway left out for its length or landing distance is counted as unusable; the others stay", () => {
   const X = loadCore(["core/airport.js", ...["settings", "afm-tables", "runway"].map((f) => `${W}/${f}.js`)], ["runwayEnds", "applyRecord", "getSite: () => SITE"], { DateFormatter, Color, args: { widgetParameter: "" }, config: { runsInWidget: false } });
