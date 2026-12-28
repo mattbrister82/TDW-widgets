@@ -217,7 +217,7 @@ test("DIR-003 (D8): one damaged record: the whole set refused, with how many and
   const many = changed((s) => { for (let i = 0; i < 9; i++) s.records[`F${i}`][0] = 999; }); assert.match(many.problems.join("; "), /9 damaged records \(F0[^)]*, …\)/);
 });
 test("DIR-003, protection: what the real FAA data holds is no damage: unknown elevation and variation, no runways, a conflict, headings that don't match", () => {
-  const r = changed((s) => { s.records.F1[2] = null; s.records.F1[5] = null; s.records.F2[3][0][14] = [5000, 6500, 5200, 5000]; s.records.F3[3][0].splice(0, 4, "N", "S", null, null); s.records.F3[3][0][13] = "none"; s.records.F4[3][0][2] = 57; s.records.F4[3][0][3] = 257; s.records.F5[3][0][4] = 300; });
+  const r = changed((s) => { s.records.F1[2] = null; s.records.F1[5] = null; s.records.F2[3][0][14] = [5000, 6500, 5200, 5000]; s.records.F3[3][0].splice(0, 4, "N", "S", null, null); s.records.F3[3][0][13] = "none"; s.records.F3[3][0][10] = 0; s.records.F4[3][0][2] = 57; s.records.F4[3][0][3] = 257; s.records.F5[3][0][4] = 300; });
   assert.equal(r.ok, true, r.problems.join("; "));
 });
 test("DIR-004: a date that doesn't exist is refused, never moved to another day", () => {
@@ -253,10 +253,11 @@ test("S5-F04: ambiguous codes and aliases: every name in them must be a differen
   assert.equal(al("F2", "F1").ok, false, "a code that is another airport's own FAA id"); assert.equal(al("F2", { amb: ["F1", "F3"] }).ok, false);
 });
 test("S5-F04: the other fields the reader uses: heading source and mark, landing distance as declared, pattern side, surface code", () => {
-  const w = (k, v) => changed((s) => { s.records.F7[3][0][k] = v; });
+  const w = (k, v) => changed((s) => { s.records.F7[3][0][13] = "faa"; s.records.F7[3][0][10] = 0; s.records.F7[3][0][k] = v; });
+  assert.equal(w(4, 5000).ok, true, "the record before each change");
   for (const [k, vs] of [[13, ["junk", null, 5, "data"]], [10, ["no", 2, null, true]], [5, [4999, 9000]], [6, [4999]], [18, [5, null, {}]], [19, [7, "R", true]], [20, [-1]]]) for (const v of vs) { const r = w(k, v); assert.equal(r.ok, false, `[${k}] ${JSON.stringify(v)}`); assert.match(r.problems.join("; "), /1 damaged record \(F7/); }
   const h = (f) => changed((s) => f(s.records.F7[3][0])).ok;
-  assert.equal(h((x) => { x[2] = null; }), false, "a published heading that's missing"); assert.equal(h((x) => { x[13] = "none"; }), false, "headings with source none");
-  assert.equal(h((x) => { x[13] = "number"; }), false, "magnetic, not marked approximate"); assert.equal(h((x) => { x[13] = "number"; x[10] = 1; }), true); for (const s of ["faa", "recip", "coords"]) assert.equal(h((x) => { x[13] = s; }), true, s);
+  assert.equal(h((x) => { x[13] = "faa"; x[10] = 0; x[2] = null; }), false, "a published heading that's missing"); assert.equal(h((x) => { x[13] = "none"; x[10] = 0; }), false, "headings with source none");
+  for (const [s, a] of [["number", 1], ["faa", 0], ["recip", 0], ["coords", 0]]) { assert.equal(h((x) => { x[13] = s; x[10] = a; }), true, s); assert.equal(h((x) => { x[13] = s; x[10] = 1 - a; }), false, `${s}: the approximate mark must fit`); }
   for (const p of [[0, 1], [1, null], [null, null]]) assert.equal(h((x) => { x[19] = p[0]; x[20] = p[1]; }), true);
 });

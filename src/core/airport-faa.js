@@ -55,14 +55,25 @@ function faaRecordBad(id, r) {
   for (const w of r[3]) {
     if (!Array.isArray(w) || w.length < 19 || !(rwyIdsOk(w[0], w[1]) || compassPairOk(w[0], w[1]))) return "runway names";
     const at = ` of ${w[0]}/${w[1]}`;
-    if (!orNull(w[2], 0, 360) || !orNull(w[3], 0, 360)) return `heading${at}`;
+    // Both headings, unless there's nothing to go on; from the runway number: marked approximate
+    if (!["faa", "recip", "coords", "number", "none"].includes(w[13]) || ![2, 3].every((k) => (w[13] === "none" ? w[k] === null : n(w[k], 0, 360))) || w[10] !== (w[13] === "number" ? 1 : 0)) return `heading${at}`;
     if (!n(w[4], 1, 30000)) return `length${at}`;
     if (![5, 6].every((k) => n(w[k], 0, 60000)) || ![11, 12].every((k) => orNull(w[k], 0, 30000)) || ![14, 15].every((k) => Array.isArray(w[k]) && w[k].length === 4 && w[k].every((v) => n(v, 0, 60000))) ||
-      ![16, 17].every((k) => ["pub", "part", "len", "fix"].includes(w[k]))) return `distances${at}`;
+      ![16, 17].every((k) => ["pub", "part", "len", "fix"].includes(w[k])) || w[5] !== w[14][3] || w[6] !== w[15][3]) return `distances${at}`;
     if (!orNull(w[7], -1500, 15000) || !orNull(w[8], -1500, 15000)) return `end elevation${at}`;
-    if (![null, "grass", "dirt", "gravel", "unknown", "water"].includes(w[9])) return `surface${at}`;
+    if (![null, "grass", "dirt", "gravel", "unknown", "water"].includes(w[9]) || typeof w[18] !== "string") return `surface${at}`;
+    if (![19, 20].every((k) => w[k] === undefined || w[k] === null || w[k] === 0 || w[k] === 1)) return `pattern${at}`;
   }
   return null;
+}
+// An alias (an ICAO code): the FAA id of an airport in the set, or {amb: [ids]}, two or more different ones.
+// The converter never writes one that is itself an FAA id
+function faaAliasBad(k, v, records) {
+  const there = (id) => typeof id === "string" && Object.prototype.hasOwnProperty.call(records, id);
+  if (!/^[A-Z0-9]{2,7}$/.test(k) || there(k)) return "alias";
+  if (typeof v === "string") return there(v) ? null : "names no airport";
+  if (!v || !Array.isArray(v.amb) || v.amb.length < 2) return "alias";
+  return !v.amb.every(there) ? "names no airport" : new Set(v.amb).size < v.amb.length ? "alias" : null;
 }
 // Checks the downloaded set completely against its manifest. Returns {ok, problems, set}.
 // prevCycle: the FAA cycle in use (an older set is refused, the same one is fine). tag: the release
@@ -90,7 +101,7 @@ function checkFaaSet(text, manifest, prevCycle, tag, now) {
   // One damaged record: the whole set is refused (D8, 26 Dec 2026), so it's never installed with a hole
   const bad = [];
   for (const [id, r] of Object.entries(set.records)) { const w = faaRecordBad(id, r); if (w) bad.push(`${id}: ${w}`); }
-  for (const [k, v] of Object.entries(set.aliases)) if (!(typeof v === "string" ? Object.prototype.hasOwnProperty.call(set.records, v) : v && Array.isArray(v.amb) && v.amb.length > 1)) bad.push(`${k}: names no airport`);
+  for (const [k, v] of Object.entries(set.aliases)) { const w = faaAliasBad(k, v, set.records); if (w) bad.push(`${k}: ${w}`); }
   if (bad.length) problems.push(`FAA set: ${bad.length} damaged record${bad.length === 1 ? "" : "s"} (${bad.slice(0, 5).join(", ")}${bad.length > 5 ? ", …" : ""})`);
   if (!Number.isFinite(faaEffectiveMs(set.cycle))) problems.push(`FAA set: ${set.cycle} isn't a real date`);
   if (prevCycle && set.cycle < prevCycle) problems.push(`FAA set ${set.cycle} is older than the one in use (${prevCycle})`);

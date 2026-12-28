@@ -215,8 +215,11 @@ function reasons(cands) {
 // (owner, 16 Dec 2026: the runway data's source and check are said on the footer's grey line, rwyNote;
 // only an FAA declared-distance conflict stays here)
 function rwyDoubt(e) {
-  return e && e.declSrc === "fix" ? "FAA decl. dist conflict: shorter used" : null;
+  return e && e.declSrc === "fix" ? "FAA decl. dist conflict: shorter planning distances used" : null;
 }
+// Such an end's distances are worked out here from figures that contradict each other: named as planning
+// distances, never as the FAA's (S5-F03, 27 Dec 2026)
+const planned = (e) => (e && e.declSrc === "fix" ? "plan " : "");
 // Where the runway data comes from when it isn't a checked built-in record, for the grey line
 function rwyNote() {
   if (!SITE.known) return "rwy data approx (no slope or displaced thresholds)";
@@ -252,8 +255,8 @@ function bestCard(w, ctx, compact) {
   top.addSpacer();
   const slope = e.slopeKnown && Math.abs(e.slope) >= 0.2 ? (e.slope > 0 ? " · uphill" : " · downhill") : "";
   // TORA / TODA / LDA named (TODA only when it differs from TORA); one figure only when all equal
-  const dist = e.lda !== e.tora || e.toda !== e.tora
-    ? `TORA ${ft(e.tora)}${e.toda !== e.tora ? ` · TODA ${ft(e.toda)}` : ""} · LDA ${ft(e.lda)}` : `TORA/LDA ${ft(e.tora)}`;
+  const dist = (planned(e) ? "Planning " : "") + (e.lda !== e.tora || e.toda !== e.tora
+    ? `TORA ${ft(e.tora)}${e.toda !== e.tora ? ` · TODA ${ft(e.toda)}` : ""} · LDA ${ft(e.lda)}` : `TORA/LDA ${ft(e.tora)}`);
   // On their own line under the runway name (review, 14 Dec 2026: beside it they were cut off), with
   // the doubts about them right below
   card.addSpacer(2);
@@ -316,10 +319,10 @@ function bestCard(w, ctx, compact) {
   const lim = to.limit === "obs";
   const toLen = e.tora;   // both takeoff distances against TORA (PERF-002)
   line("🛫", `${lim ? "Takeoff · over 50′" : "Takeoff · ground roll"} · A/C ${AC_ON ? "on" : "off"}`, { ...to, basis: lim ? "obs" : "roll" }, toLen,
-    `${lim ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} ×${SAFETY_FACTOR} = ${ft(to.need)} of TORA ${ft(toLen)}`, leftText(toLen, to.need));
+    `${lim ? `Over 50′ ${ft(to.total)}` : `Roll ${ft(to.roll)}`} ×${SAFETY_FACTOR} = ${ft(to.need)} of ${planned(e)}TORA ${ft(toLen)}`, leftText(toLen, to.need));
   // The landing tables are for 3,600 lb only: said when a lower weight is entered (owner, 26 Dec 2026, D5)
   line("🛬", `${ctx.weight < 3600 ? "LDG 3,600 lb" : "Landing"} · flaps ${LDG_FLAPS}% · ice-free · advisory`, e.ldg, e.lda,
-    `From 50′ ${ft(e.ldg.total)} ×${SAFETY_FACTOR} = ${ft(e.ldg.need)} of LDA ${ft(e.lda)}`, leftText(e.lda, e.ldg.need));
+    `From 50′ ${ft(e.ldg.total)} ×${SAFETY_FACTOR} = ${ft(e.ldg.need)} of ${planned(e)}LDA ${ft(e.lda)}`, leftText(e.lda, e.ldg.need));
   // Note line: wind first (as the large card's top row gives it), then the most important note
   const slopeM = e.slopeKnown && Math.abs(e.slope) >= 0.2 ? (e.slope > 0 ? " · uphill" : " · downhill") : "";
   const dn = dataNote();
@@ -435,7 +438,7 @@ function otherEnds(w, ctx, max) {
   for (const e of others) {
     w.addSpacer(2);
     const r = w.addStack();
-    const lenNote = e.lda !== e.tora ? ` (LDA ${ft(e.lda)})` : "";
+    const lenNote = e.lda !== e.tora ? ` (${planned(e)}LDA ${ft(e.lda)})` : "";
     txt(r, `${rwyTagged(e)} · ${ft(e.tora)}${lenNote}`, 11, "", COL.text);
     r.addSpacer();
     const lim = !e.twOk ? ` TW>${TW_LIMIT_KT}` : !e.xwOk ? ` XW>${XW_LIMIT_KT}` : "";

@@ -38,15 +38,15 @@ function genTime(g) {
   return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], +(m[7] || 0)) : NaN;
 }
 
-// Is a generation whole: its manifest, and every file as saved (its SHA-256; before Dec 2026: its entry
-// count)? null: not all of it is on this device
-async function genWhole(fm, gen) {
-  const dir = fm.joinPath(fm.joinPath(fm.documentsDirectory(), AIRPORT_DATA_DIR), `gen-${gen}`);
-  const meta = await dataJson(fm, fm.joinPath(dir, "manifest.json"));
-  if (!meta || !meta.files || typeof meta.files !== "object") return false;
-  for (const [c, n] of Object.entries(meta.files)) {
-    if (fm.fileExists(fm.joinPath(dir, `${c}.json`)) && !(await dataFileReady(fm, fm.joinPath(dir, `${c}.json`)))) return null;
-    try { if (Object.keys(JSON.parse(await shardText(fm, { dir, gen, meta }, c))).length !== n) return false; } catch (e) { return false; }
+// Is a generation (readGen) whole: every file as saved (its SHA-256; before Dec 2026: its entry count)?
+// null: not all of it is on this device
+async function genWhole(fm, src) {
+  if (src === undefined) return null;
+  if (!src) return false;
+  for (const [c, n] of Object.entries(src.meta.files)) {
+    const p = fm.joinPath(src.dir, `${c}.json`);
+    if (fm.fileExists(p) && !(await dataFileReady(fm, p))) return null;
+    try { if (Object.keys(JSON.parse(await shardText(fm, src, c))).length !== n) return false; } catch (e) { return false; }
   }
   return true;
 }
@@ -68,6 +68,7 @@ async function install(fm, built, startGen, beat = () => {}) {
     return sha256Hex(s);
   };
   const sums = {};
+  let sealSum = null;
   try {
     if (fm.fileExists(dir)) fm.remove(dir);
     fm.createDirectory(dir, true);
@@ -88,7 +89,7 @@ async function install(fm, built, startGen, beat = () => {}) {
       for (const shard of Object.values(built.shards)) indexAdd(seen, shard);
       sums.index = save("index", JSON.stringify({ v: AIRPORT_INDEX_V, gen, a: indexOf(seen) }));
     } catch (e) { try { fm.remove(fm.joinPath(dir, "index.json")); } catch (e2) { /* the widgets build it */ } }
-    save("manifest", JSON.stringify({ ...built.manifest, sha256: sums }));
+    sealSum = save("manifest", JSON.stringify({ ...built.manifest, sha256: sums, integrity: 1 }));
   } catch (e) {
     try { if (fm.fileExists(dir)) fm.remove(dir); } catch (e2) { /* left for the next run to replace */ }
     throw Object.assign(new Error(`Couldn't save the new data (${e.message || e})`), { stage: "write" });
@@ -103,12 +104,16 @@ async function install(fm, built, startGen, beat = () => {}) {
   }
   // The fallback: the data just replaced, unless it's damaged and the one before it is whole (then that
   // one is kept). With no readable pointer: what was known to be in use
-  const before = (old && genOk(old.gen) ? [old.gen, old.previous] : (await airportDataSources(fm)).map((s) => s.gen)).filter((g) => genOk(g) && g !== gen);
+  const good = await readPointer(fm, base), place = dataPlace(fm), used = usedGens(place), kept = (good && good.manifests) || {};
+  const before = (good ? [good.gen, good.previous] : (await airportDataSources(fm)).map((s) => s.gen)).filter((g) => genOk(g) && g !== gen);
+  const at = (g) => readGen(fm, base, g, kept[g], used.find((u) => u.gen === g), !good);
   let previous = before[0] || null;
-  if (before[1] && (await genWhole(fm, before[0])) === false && (await genWhole(fm, before[1]))) previous = before[1];
+  if (before[1] && (await genWhole(fm, await at(before[0]))) === false && (await genWhole(fm, await at(before[1])))) previous = before[1];
+  // Its manifest's SHA-256 as already recorded, never worked out from the file as it is now
+  const known = used.find((u) => u.gen === previous), prevSum = previous && (kept[previous] || (known && known.sealed && known.manifest));
   const text = (p) => { try { return fm.fileExists(p) ? fm.readString(p) : null; } catch (e) { return null; } }, was = text(ptrPath);
   try {
-    const s = JSON.stringify({ schema: AIRPORT_DATA_SCHEMA, gen, previous, switched: new Date().toISOString() });
+    const s = JSON.stringify({ schema: AIRPORT_DATA_SCHEMA, gen, previous, switched: new Date().toISOString(), manifests: { [gen]: sealSum, ...(prevSum ? { [previous]: prevSum } : {}) }, integrity: 1 });
     fm.writeString(ptrPath, s);
     if (fm.readString(ptrPath) !== s) throw new Error("not confirmed");
   } catch (e) {
@@ -121,7 +126,7 @@ async function install(fm, built, startGen, beat = () => {}) {
     }
     throw Object.assign(new Error(`The new data was saved but the switch to it wasn't confirmed (${e.message || e})`), { stage: "switch" });
   }
-  usedGens([gen, ...(previous ? [previous] : [])]);
+  usedGens(place, [{ gen, manifest: sealSum, sealed: true }]);
   // Older generations removed only now; the schema 1 files stay for scripts not yet updated
   try {
     for (const n of fm.listContents(base)) {

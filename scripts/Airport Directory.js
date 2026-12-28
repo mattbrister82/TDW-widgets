@@ -37,9 +37,10 @@ let NET_OK = () => true;           // used by the shared reader (no time limit h
 //
 // Layout (schema 2 and 3: the same folders), in Scriptable's documents folder (iCloud when on, else
 // this device):
-//   Airport Data/current.json         {schema, gen, previous}: the generation to read, written last
+//   Airport Data/current.json         {schema, gen, previous, manifests, integrity}: the generation to read,
+//                                     written last
 //   Airport Data/gen-<gen>/manifest.json   what was built: dates, source, counts, validation, and
-//                                     (since 27 Dec 2026) sha256: {<c>: hex, index: hex}, checked at every read
+//                                     (since 27 Dec 2026) sha256: {<c>: hex, index: hex} and integrity: 1, checked at every read
 //   Airport Data/gen-<gen>/<c>.json   records by the last character of the code (A-Z, 0-9)
 // Schema 1 (before December 2026): the shards and info.json directly in "Airport Data" (or the
 // older "Airport Directory" folder). They are never deleted by schema 2, so a device that hasn't
@@ -219,29 +220,70 @@ async function dataFileReady(fm, path) {
 async function dataJson(fm, path) {
   try { return (await dataFileReady(fm, path)) ? JSON.parse(fm.readString(path)) : null; } catch (e) { return null; }
 }
-// A file of a generation, as text: only when it still is what Airport Directory wrote (the manifest has
-// each file's SHA-256 since Dec 2026; DIR-001: one that changed later but still read as JSON was used).
-// Not there yet, or not the same: null. Older data has no SHA-256 to compare: read as before.
+const genOk = (g) => typeof g === "string" && /^[0-9TZ]{8,20}$/.test(g);
+const isObj = (o) => !!o && typeof o === "object" && !Array.isArray(o), own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const hex64 = (h) => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
+
+// Integrity (DIR-001, Dec 2026). A generation written since then can't pass for an older one:
+//   current.json  manifests: {<gen>: SHA-256 of its manifest.json}, integrity: 1
+//   manifest.json sha256: {<c>: SHA-256 of <c>.json, index: ...}, integrity: 1
+// and each device remembers both (usedGens). Any one of these marks it as new, and then its list must be
+// whole. Older data has none of them: read as before.
+
+// A file of a generation, as text: only when it still is what Airport Directory wrote. Not there yet, or not
+// the same: null.
 async function shardText(fm, src, name) {
-  const p = fm.joinPath(src.dir, `${name}.json`), sums = src.meta && src.meta.sha256;
+  const p = fm.joinPath(src.dir, `${name}.json`), m = src.meta;
   if (!(await dataFileReady(fm, p))) return null;
   const t = fm.readString(p);
-  if (!sums || sums[name] === sha256Hex(t)) return t;
+  if (!m || !own(m, "sha256") || (isObj(m.sha256) && own(m.sha256, name) && m.sha256[name] === sha256Hex(t))) return t;
   console.log(`Airport data: ${name}.json of ${src.gen} isn't as it was saved: not used`);
   return null;
 }
-const genOk = (g) => typeof g === "string" && /^[0-9TZ]{8,20}$/.test(g);
 
-// The generations that current.json has named, newest first, kept on this device (whatever iCloud does).
-// With the pointer damaged or missing, only these may be used: a folder's name doesn't say that it was
-// ever put in use (an update can stop just before the switch).
+// The generations that current.json has named, newest first, kept on this device (whatever iCloud does), each
+// with the storage place it was in ("icloud" or "local"), its manifest's SHA-256, and whether it was a new one
+// (sealed). With the pointer damaged or missing, only these may be used, only in that place and only with that
+// very manifest: a folder's name doesn't say that it was ever put in use (an update can stop just before the
+// switch), and the other place may have a folder with the same name.
 const usedPath = (lf) => lf.joinPath(lf.documentsDirectory(), "airport-data-used.json");
-function usedGens(add = []) {
-  let lf, l = [];
-  try { lf = FileManager.local(); const j = lf.fileExists(usedPath(lf)) ? JSON.parse(lf.readString(usedPath(lf))) : null; if (j && Array.isArray(j.gens)) l = j.gens.filter(genOk); } catch (e) { /* none */ }
-  const n = [...new Set([...add, ...l])].slice(0, 6);
-  if (add.length && n.join() !== l.join()) { try { lf.writeString(usedPath(lf), JSON.stringify({ gens: n })); } catch (e) { /* next time */ } }
-  return n;
+function dataPlace(fm) { try { return fm.documentsDirectory() === FileManager.local().documentsDirectory() ? "local" : "icloud"; } catch (e) { return "icloud"; } }
+function usedGens(place, add = []) {
+  let lf, all = [];
+  try {
+    lf = FileManager.local();
+    const j = lf.fileExists(usedPath(lf)) ? JSON.parse(lf.readString(usedPath(lf))) : null;
+    if (j && Array.isArray(j.used)) all = j.used.filter((u) => u && genOk(u.gen) && hex64(u.manifest) && (u.place === "local" || u.place === "icloud"));
+  } catch (e) { /* none */ }
+  const mine = [...add.map((u) => ({ place, gen: u.gen, manifest: u.manifest, sealed: u.sealed ? 1 : 0 })), ...all.filter((u) => u.place === place && !add.some((a) => a.gen === u.gen))].slice(0, 6);
+  if (add.length) {
+    const next = [...mine, ...all.filter((u) => u.place !== place)];
+    if (JSON.stringify(next) !== JSON.stringify(all)) { try { lf.writeString(usedPath(lf), JSON.stringify({ used: next })); } catch (e) { /* next time */ } }
+  }
+  return mine;
+}
+
+// current.json, or null: also when it's a new one whose list of manifests is damaged
+async function readPointer(fm, base) {
+  const p = await dataJson(fm, fm.joinPath(base, "current.json"));
+  if (!isObj(p) || !genOk(p.gen)) return null;
+  if ((own(p, "manifests") || own(p, "integrity")) && !(isObj(p.manifests) && hex64(p.manifests[p.gen]) && Object.values(p.manifests).every(hex64))) return null;
+  return p;
+}
+// One generation, checked: {dir, gen, schema, meta, manifest, sealed}, or null when it can't be trusted; undefined
+// when it isn't on this device yet. want: the SHA-256 current.json gives for its manifest. seen: what this device
+// remembers of it. strict: no pointer to go by, so it must be exactly the one remembered.
+async function readGen(fm, base, gen, want, seen, strict) {
+  const dir = fm.joinPath(base, `gen-${gen}`), p = fm.joinPath(dir, "manifest.json");
+  if (!fm.fileExists(p) || !(await dataFileReady(fm, p))) return undefined;
+  let text, meta;
+  try { text = fm.readString(p); meta = JSON.parse(text); } catch (e) { return null; }
+  if (!isObj(meta) || !AIRPORT_DATA_SCHEMAS.includes(meta.schema) || meta.gen !== gen || !isObj(meta.files)) return null;
+  const manifest = sha256Hex(text), sealed = !!want || !!(seen && seen.sealed) || own(meta, "integrity") || own(meta, "sha256");
+  const bad = (want && want !== manifest) || (seen && (seen.sealed || strict) && seen.manifest !== manifest) || (strict && !seen) ||
+    (sealed && !(isObj(meta.sha256) && Object.keys(meta.files).every((c) => own(meta.sha256, c)) && Object.values(meta.sha256).every(hex64)));
+  if (bad) { console.log(`Airport data: the manifest of ${gen} isn't as it was saved: not used`); return null; }
+  return { dir, gen, schema: meta.schema, meta, manifest, sealed };
 }
 
 // The places to read airport data from, for one FileManager, best first: the current generation,
@@ -249,17 +291,14 @@ function usedGens(add = []) {
 // info.json: dates and counts; null when it couldn't be read).
 async function airportDataSources(fm) {
   const docs = fm.documentsDirectory(), base = fm.joinPath(docs, AIRPORT_DATA_DIR), out = [];
-  const ptr = await dataJson(fm, fm.joinPath(base, "current.json"));
-  let gens = ptr && genOk(ptr.gen) ? [ptr.gen, ...(genOk(ptr.previous) ? [ptr.previous] : [])] : [];
-  if (gens.length) usedGens(gens);
-  else {                                                // no pointer (or unreadable): the ones known to have been in use
-    try { const here = fm.listContents(base); gens = usedGens().filter((g) => here.includes(`gen-${g}`)).slice(0, 2); } catch (e) { /* none */ }
+  const ptr = await readPointer(fm, base), place = dataPlace(fm), used = usedGens(place), sums = (ptr && ptr.manifests) || {};
+  // No pointer (or unreadable): the ones known to have been in use here
+  for (const g of ptr ? [ptr.gen, ...(genOk(ptr.previous) ? [ptr.previous] : [])] : used.map((u) => u.gen)) {
+    const s = await readGen(fm, base, g, sums[g], used.find((u) => u.gen === g), !ptr);
+    if (s) out.push(s);
+    if (out.length === 2) break;
   }
-  for (const g of gens) {
-    const dir = fm.joinPath(base, `gen-${g}`);
-    const meta = await dataJson(fm, fm.joinPath(dir, "manifest.json"));
-    if (meta && AIRPORT_DATA_SCHEMAS.includes(meta.schema) && meta.gen === g && meta.files && typeof meta.files === "object") out.push({ dir, gen: g, schema: meta.schema, meta });
-  }
+  if (ptr && out.length) usedGens(place, out);
   for (const folder of [AIRPORT_DATA_DIR, "Airport Directory"]) {
     const dir = fm.joinPath(docs, folder);
     out.push({ dir, gen: null, schema: 1, meta: await dataJson(fm, fm.joinPath(dir, "info.json")) });
@@ -534,14 +573,25 @@ function faaRecordBad(id, r) {
   for (const w of r[3]) {
     if (!Array.isArray(w) || w.length < 19 || !(rwyIdsOk(w[0], w[1]) || compassPairOk(w[0], w[1]))) return "runway names";
     const at = ` of ${w[0]}/${w[1]}`;
-    if (!orNull(w[2], 0, 360) || !orNull(w[3], 0, 360)) return `heading${at}`;
+    // Both headings, unless there's nothing to go on; from the runway number: marked approximate
+    if (!["faa", "recip", "coords", "number", "none"].includes(w[13]) || ![2, 3].every((k) => (w[13] === "none" ? w[k] === null : n(w[k], 0, 360))) || w[10] !== (w[13] === "number" ? 1 : 0)) return `heading${at}`;
     if (!n(w[4], 1, 30000)) return `length${at}`;
     if (![5, 6].every((k) => n(w[k], 0, 60000)) || ![11, 12].every((k) => orNull(w[k], 0, 30000)) || ![14, 15].every((k) => Array.isArray(w[k]) && w[k].length === 4 && w[k].every((v) => n(v, 0, 60000))) ||
-      ![16, 17].every((k) => ["pub", "part", "len", "fix"].includes(w[k]))) return `distances${at}`;
+      ![16, 17].every((k) => ["pub", "part", "len", "fix"].includes(w[k])) || w[5] !== w[14][3] || w[6] !== w[15][3]) return `distances${at}`;
     if (!orNull(w[7], -1500, 15000) || !orNull(w[8], -1500, 15000)) return `end elevation${at}`;
-    if (![null, "grass", "dirt", "gravel", "unknown", "water"].includes(w[9])) return `surface${at}`;
+    if (![null, "grass", "dirt", "gravel", "unknown", "water"].includes(w[9]) || typeof w[18] !== "string") return `surface${at}`;
+    if (![19, 20].every((k) => w[k] === undefined || w[k] === null || w[k] === 0 || w[k] === 1)) return `pattern${at}`;
   }
   return null;
+}
+// An alias (an ICAO code): the FAA id of an airport in the set, or {amb: [ids]}, two or more different ones.
+// The converter never writes one that is itself an FAA id
+function faaAliasBad(k, v, records) {
+  const there = (id) => typeof id === "string" && Object.prototype.hasOwnProperty.call(records, id);
+  if (!/^[A-Z0-9]{2,7}$/.test(k) || there(k)) return "alias";
+  if (typeof v === "string") return there(v) ? null : "names no airport";
+  if (!v || !Array.isArray(v.amb) || v.amb.length < 2) return "alias";
+  return !v.amb.every(there) ? "names no airport" : new Set(v.amb).size < v.amb.length ? "alias" : null;
 }
 // Checks the downloaded set completely against its manifest. Returns {ok, problems, set}.
 // prevCycle: the FAA cycle in use (an older set is refused, the same one is fine). tag: the release
@@ -569,7 +619,7 @@ function checkFaaSet(text, manifest, prevCycle, tag, now) {
   // One damaged record: the whole set is refused (D8, 26 Dec 2026), so it's never installed with a hole
   const bad = [];
   for (const [id, r] of Object.entries(set.records)) { const w = faaRecordBad(id, r); if (w) bad.push(`${id}: ${w}`); }
-  for (const [k, v] of Object.entries(set.aliases)) if (!(typeof v === "string" ? Object.prototype.hasOwnProperty.call(set.records, v) : v && Array.isArray(v.amb) && v.amb.length > 1)) bad.push(`${k}: names no airport`);
+  for (const [k, v] of Object.entries(set.aliases)) { const w = faaAliasBad(k, v, set.records); if (w) bad.push(`${k}: ${w}`); }
   if (bad.length) problems.push(`FAA set: ${bad.length} damaged record${bad.length === 1 ? "" : "s"} (${bad.slice(0, 5).join(", ")}${bad.length > 5 ? ", …" : ""})`);
   if (!Number.isFinite(faaEffectiveMs(set.cycle))) problems.push(`FAA set: ${set.cycle} isn't a real date`);
   if (prevCycle && set.cycle < prevCycle) problems.push(`FAA set ${set.cycle} is older than the one in use (${prevCycle})`);
@@ -718,15 +768,15 @@ function genTime(g) {
   return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], +(m[7] || 0)) : NaN;
 }
 
-// Is a generation whole: its manifest, and every file as saved (its SHA-256; before Dec 2026: its entry
-// count)? null: not all of it is on this device
-async function genWhole(fm, gen) {
-  const dir = fm.joinPath(fm.joinPath(fm.documentsDirectory(), AIRPORT_DATA_DIR), `gen-${gen}`);
-  const meta = await dataJson(fm, fm.joinPath(dir, "manifest.json"));
-  if (!meta || !meta.files || typeof meta.files !== "object") return false;
-  for (const [c, n] of Object.entries(meta.files)) {
-    if (fm.fileExists(fm.joinPath(dir, `${c}.json`)) && !(await dataFileReady(fm, fm.joinPath(dir, `${c}.json`)))) return null;
-    try { if (Object.keys(JSON.parse(await shardText(fm, { dir, gen, meta }, c))).length !== n) return false; } catch (e) { return false; }
+// Is a generation (readGen) whole: every file as saved (its SHA-256; before Dec 2026: its entry count)?
+// null: not all of it is on this device
+async function genWhole(fm, src) {
+  if (src === undefined) return null;
+  if (!src) return false;
+  for (const [c, n] of Object.entries(src.meta.files)) {
+    const p = fm.joinPath(src.dir, `${c}.json`);
+    if (fm.fileExists(p) && !(await dataFileReady(fm, p))) return null;
+    try { if (Object.keys(JSON.parse(await shardText(fm, src, c))).length !== n) return false; } catch (e) { return false; }
   }
   return true;
 }
@@ -748,6 +798,7 @@ async function install(fm, built, startGen, beat = () => {}) {
     return sha256Hex(s);
   };
   const sums = {};
+  let sealSum = null;
   try {
     if (fm.fileExists(dir)) fm.remove(dir);
     fm.createDirectory(dir, true);
@@ -768,7 +819,7 @@ async function install(fm, built, startGen, beat = () => {}) {
       for (const shard of Object.values(built.shards)) indexAdd(seen, shard);
       sums.index = save("index", JSON.stringify({ v: AIRPORT_INDEX_V, gen, a: indexOf(seen) }));
     } catch (e) { try { fm.remove(fm.joinPath(dir, "index.json")); } catch (e2) { /* the widgets build it */ } }
-    save("manifest", JSON.stringify({ ...built.manifest, sha256: sums }));
+    sealSum = save("manifest", JSON.stringify({ ...built.manifest, sha256: sums, integrity: 1 }));
   } catch (e) {
     try { if (fm.fileExists(dir)) fm.remove(dir); } catch (e2) { /* left for the next run to replace */ }
     throw Object.assign(new Error(`Couldn't save the new data (${e.message || e})`), { stage: "write" });
@@ -783,12 +834,16 @@ async function install(fm, built, startGen, beat = () => {}) {
   }
   // The fallback: the data just replaced, unless it's damaged and the one before it is whole (then that
   // one is kept). With no readable pointer: what was known to be in use
-  const before = (old && genOk(old.gen) ? [old.gen, old.previous] : (await airportDataSources(fm)).map((s) => s.gen)).filter((g) => genOk(g) && g !== gen);
+  const good = await readPointer(fm, base), place = dataPlace(fm), used = usedGens(place), kept = (good && good.manifests) || {};
+  const before = (good ? [good.gen, good.previous] : (await airportDataSources(fm)).map((s) => s.gen)).filter((g) => genOk(g) && g !== gen);
+  const at = (g) => readGen(fm, base, g, kept[g], used.find((u) => u.gen === g), !good);
   let previous = before[0] || null;
-  if (before[1] && (await genWhole(fm, before[0])) === false && (await genWhole(fm, before[1]))) previous = before[1];
+  if (before[1] && (await genWhole(fm, await at(before[0]))) === false && (await genWhole(fm, await at(before[1])))) previous = before[1];
+  // Its manifest's SHA-256 as already recorded, never worked out from the file as it is now
+  const known = used.find((u) => u.gen === previous), prevSum = previous && (kept[previous] || (known && known.sealed && known.manifest));
   const text = (p) => { try { return fm.fileExists(p) ? fm.readString(p) : null; } catch (e) { return null; } }, was = text(ptrPath);
   try {
-    const s = JSON.stringify({ schema: AIRPORT_DATA_SCHEMA, gen, previous, switched: new Date().toISOString() });
+    const s = JSON.stringify({ schema: AIRPORT_DATA_SCHEMA, gen, previous, switched: new Date().toISOString(), manifests: { [gen]: sealSum, ...(prevSum ? { [previous]: prevSum } : {}) }, integrity: 1 });
     fm.writeString(ptrPath, s);
     if (fm.readString(ptrPath) !== s) throw new Error("not confirmed");
   } catch (e) {
@@ -801,7 +856,7 @@ async function install(fm, built, startGen, beat = () => {}) {
     }
     throw Object.assign(new Error(`The new data was saved but the switch to it wasn't confirmed (${e.message || e})`), { stage: "switch" });
   }
-  usedGens([gen, ...(previous ? [previous] : [])]);
+  usedGens(place, [{ gen, manifest: sealSum, sealed: true }]);
   // Older generations removed only now; the schema 1 files stay for scripts not yet updated
   try {
     for (const n of fm.listContents(base)) {

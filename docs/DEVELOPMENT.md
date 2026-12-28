@@ -443,14 +443,21 @@ without an independent source.
   only when the data in use lacks the failed one (never a downgrade from FAA to OurAirports).
 - One damaged FAA record refuses the whole set (`faaRecordBad`; D8, owner, 26 Dec 2026): the data in
   use stays and the alert names the record. Damage is what can't be true of any airport (types, ranges,
-  names, an alias to nothing). Not damage, because the real 24 Dec 2026 set has it: no elevation,
+  names, a heading that doesn't fit its source, an alias or ambiguous code that isn't made of different
+  airports of the set). Not damage, because the real 24 Dec 2026 set has it: no elevation,
   variation or runways, contradictory distances (rule below), and three Canadian runways (CYYZ, CYQH)
   whose headings aren't opposite: the reader leaves those runways out and the widgets say so.
 - Declared-distance conflicts (D7, owner, 26 Dec 2026): found by the reader too, marked or not
   (`faaConflict`: TORA over the length, LDA over the length less the threshold, TORA over TODA). Then
-  nothing is longer than the runway, TORA is never over TODA, and LDA is also at most the ASDA less the
-  threshold (a stop end the FAA shortened shortens landing too; true of 98.5% of the ends that don't
-  contradict themselves in that set). No threshold to use, or nothing left: no numbers for that runway.
+  nothing is longer than the runway, TORA is never over TODA, and LDA is at most the length less the
+  threshold. No threshold to use, or nothing left: no numbers for that runway.
+  Added limit, the owner's own policy (27 Dec 2026), not an FAA rule: LDA is then also at most the ASDA less
+  the threshold. The FAA shortens both for a safety area past the stop end (CertAlert 09-05), but no FAA
+  document found says LDA can't exceed ASDA less the threshold; where the ASDA seems to be counted from the
+  threshold (PAK 09, OME 21, DLF 31L) it takes the threshold off twice, and at GSN 06 and TXKF 12 it is under
+  the LDA in the US and Bermuda AIPs. It only lowers: 8 of 30,612 ends in the 24 Dec 2026 set.
+  A conflicting end's distances are planning distances: TDW Perf says "plan TORA", "plan LDA" (large:
+  "Planning"), never as the FAA's. The FAA set holds the corrected figures only, so the published one isn't shown.
   Figures that agree are never changed, so a TODA longer than the runway (clearway) stays.
 - Age (D9, owner, 26 Dec 2026; `dataIsOld`): an FAA record goes by its cycle alone: old when over 28
   days past its end, unknown, or not in effect yet; the download date proves nothing. OurAirports has no
@@ -487,7 +494,7 @@ without an independent source.
   thresholds): identical ones are kept once, any difference drops both.
   Rejections are counted and sampled in each generation's `manifest.json`.
 - Install (`src/widgets/directory/install.js`): write the generation, read every file back and compare it
-  with what was written, write its manifest (with each file's SHA-256), then switch `current.json` (a
+  with what was written, write its manifest (with each file's SHA-256), then switch `current.json` (with the manifest's own SHA-256; a
   switch that fails: the old one put back); keep the previous generation, or the one before it when the
   previous one is found damaged; remove only older ones, and
   never one under an hour old (another device may be writing it). One update at a time:
@@ -498,9 +505,13 @@ without an independent source.
   generations within one lookup.
 - Reader (`loadOffline`, TDW NOTAM's NEAREST index): current generation, else the previous one when
   a file is missing, not yet synced by iCloud or damaged (its SHA-256 differs from the manifest's, checked
-  at every read since 27 Dec 2026; data saved before then has none and is read as it was), else schema 1.
+  at every read since 27 Dec 2026), else schema 1. New data is marked in three places (`current.json`
+  "manifests", the manifest's "sha256" and "integrity", this device's own list): any one of them makes the
+  whole list required, so a new generation that lost it is refused, not read as older data. Data with none of
+  them is older and read as it was.
   `current.json` damaged or missing: only the generations this device has seen it name
-  ("airport-data-used.json", kept on the device), never just the newest folder. A complete generation that
+  ("airport-data-used.json", kept on the device), in the same storage place (iCloud or this device) and with
+  the same manifest; never just the newest folder. A complete generation that
   lacks a code ends the search (an airport removed from newer data never comes back from older
   data). One lookup never mixes generations.
 - Directory data never shows green in TDW Perf (unverified runway data).
