@@ -71,3 +71,23 @@ test("LARGE-001: an automatic backup found only this run: asked once, only when 
   const need = show("KAPA", { report: { KAPA: { temp: null }, KBKF: BK } }), fine = show("KAPA"); assert.match(need.line, /^DA≈[\d,]+′ \| Alt 29\.53 \| 21° \/ 5°C \| BKF 17m old, \d+ nm$/); assert.deepEqual([need.metar.sort(), fine.metar], [["KAPA", "KBKF"], ["KAPA"]]);
   const alone = show("KCDS", { report: { KCDS: { temp: null } } }); assert.match(alone.line, /^DA unavailable \| Alt 30\.11$/, "no backup within 60 nm"); assert.deepEqual(alone.metar, ["KCDS"]);
 });
+
+// ---------- Step 6 review (27 Dec 2026): S6-F01, D6 disclosure ----------
+// Seconds, not rounded minutes. (The simulated clock runs on while the script does: exact limits are in the next test)
+const BADGE_AMBER = "#FFD9A8", ageS = (id, s) => ({ metarAge: { [id]: s / 60 } });
+test("S6-F01: over 60 min by its actual age, a second is enough: the density altitude line, the badge and the METAR line all amber; the age shown is still rounded", () => {
+  for (const [s, old] of [[3570, false], [3595, false], [3601, true], [3615, true], [3629, true], [3630, true], [3660, true]]) {
+    const r = show(P, ageS("KLBB", s)), badge = r.t.find((x) => / old$/.test(x.s) && !/LBB|AMA/.test(x.s)), bottom = r.t.find((x) => /METAR \d/.test(x.s));
+    assert.equal(r.c.every((c) => c === AMBER), old, `${s} s`); assert.equal(/LBB 1h( 1m)? old$/.test(r.line), old, `${s} s: ${r.line}`); assert.equal(badge.c === BADGE_AMBER, old, `${s} s, badge`); if (bottom) assert.equal(/⚠️/.test(bottom.s), old, `${s} s, ${bottom.s}`);
+  }
+});
+test("S6-F01: 90 min, by the actual age: not used a second later; the same for an older report and the backup's", () => {
+  assert.match(show(P, { report: { KAMA: BK }, ...ageS("KLBB", 5395) }).line, /LBB 1h 30m old$/); assert.match(show(P, { report: { KAMA: BK }, ...ageS("KLBB", 5401) }).line, /AMA 17m old/);
+  const older = (s) => show(P, { ...bkOnly({ temp: null }), metarMore: [{ id: "KLBB", ageMin: s / 60, ...OLD }] }).line; assert.match(older(5395), /LBB 1h 30m old$/); assert.match(older(5401), /AMA 17m old/);
+  assert.match(show(P, { ...bkOnly({ temp: null }), ...ageS("KAMA", 5395) }).line, /AMA 1h 30m old/); assert.match(show(P, { ...bkOnly({ temp: null }), ...ageS("KAMA", 5401) }).line, /^DA unavailable/);
+});
+test("D6: a backup's density altitude always names its station, age and distance, first among the notes, all amber, near or far", () => {
+  for (const [p, own, id, nm] of [["KLBB KAMA", "KLBB", "AMA", 94], ["KLBB KAPA", "KLBB", "APA", null], ["KAMA KBGD", "KAMA", "BGD", 33]]) {
+    const r = show(p, { report: { [own]: { temp: null }, [`K${id}`]: { ...BK, dewp: null } } }); assert.match(r.line, new RegExp(`\\| ${id} 17m old, ${nm || "\\d{3}"} nm, no dewpt$`)); assert.ok(r.c.length === 3 && r.c.every((c) => c === AMBER), r.line); assert.doesNotMatch(r.line, new RegExp(own.slice(1)));
+  }
+});

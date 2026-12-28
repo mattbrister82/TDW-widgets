@@ -179,3 +179,30 @@ test("RANCH-001: the day's saved high and low: impossible or unreadable ones are
   assert.match(offline("medium", saved(), h({})), /52° \/ 40°/);
   for (const o of [{ hi: 999 }, { lo: -999 }, { hi: 30, lo: 40 }, { hi: "x" }, { hi: null }, { first: "x" }, { first: undefined }, { seen: ["x"] }, { seen: [] }, { hi: {} }]) { const t = offline("medium", saved(), h(o)); assert.doesNotMatch(t, BROKEN, JSON.stringify(o)); assert.match(t, /Today hi \/ lo\n—/, JSON.stringify(o)); assert.match(t, /46°F/); }
 });
+
+// ---------- Step 6 review (27 Dec 2026): S6-F02, S6-F03 ----------
+test("S6-F02: the 24-hour limit holds for the reading that's left, not only for the time it was saved with", () => {
+  const DAY = 86400, sv = (age, lag, bad = true) => saved((r) => { for (const k of Object.keys(r.at)) if (k !== "temp") r.at[k] = r.ts - lag; if (bad) r.temp = 999; }, T0 - age);
+  assert.equal(R.savedReading(sv(DAY - 300, 1200), T0), null, "23 h 55 min; the values left are 24 h 15 min old");
+  assert.equal(R.savedReading(sv(DAY - 1200, 1201), T0), null, "a second over"); assert.equal(R.savedReading(sv(DAY - 1200, 1200), T0).ts, T0 - DAY, "exactly 24 h: as before");
+  assert.equal(R.savedReading(sv(DAY - 300, 1200, false), T0).ts, T0 - DAY + 300, "nothing dropped: its own time"); assert.equal(R.savedReading(sv(DAY + 1, 0), T0), null);
+  for (const f of SIZES) { const t = offline(f, sv(DAY - 300, 1200)); assert.match(t, /⚠️/); assert.doesNotMatch(t, /Saved|8 mph|30\.03/); }
+});
+const DAY3 = (o) => ({ "tdw-ranch-hilo-101.json": JSON.stringify({ day: "2026-12-3", hi: 52, lo: 40, seen: [T0 - 7200, T0 - 600], first: T0 - 7200, ...o }) });
+test("S6-F03 protection: the day's saved high and low as the widget writes them are kept: out of order, a few minutes ahead, 200 readings", () => {
+  for (const o of [{}, { seen: [T0 - 600, T0 - 7200] }, { seen: [T0 - 7200, T0 + 240] }, { seen: Array.from({ length: 200 }, (_, i) => T0 - 200 * 60 + i * 60), first: T0 - 15 * 3600 }]) assert.match(offline("medium", saved(), DAY3(o)), /52° \/ 40°/, JSON.stringify(o).slice(0, 80));
+});
+test("S6-F03: times from another day, in the future, or that don't fit each other: the summary starts over, never shown", () => {
+  for (const [why, o] of [["a reading from yesterday", { seen: [T0 - 90000, T0 - 600], first: T0 - 90000 }], ["only yesterday's", { seen: [T0 - 90000], first: T0 - 90000 }], ["first from yesterday", { first: T0 - 90000 }], ["first in the future", { first: T0 + 3600 }], ["a reading in the future", { seen: [T0 - 7200, T0 + 3000] }],
+    ["one from tomorrow", { seen: [T0 - 7200, T0 + 86400] }], ["first later than a reading", { first: T0 - 600 }], ["first earlier than all of a short list", { first: T0 - 10000 }], ["the same reading twice", { seen: [T0 - 7200, T0 - 7200, T0 - 600] }], ["zero", { seen: [0], first: 0 }], ["negative", { seen: [-5, T0 - 600], first: -5 }], ["more than 200", { seen: Array.from({ length: 201 }, (_, i) => T0 - 201 * 60 + i * 60), first: T0 - 201 * 60 }]]) {
+    const t = offline("medium", saved(), DAY3(o)); assert.match(t, /Today hi \/ lo\n—/, why); assert.match(t, /no reading today/, why); assert.match(t, /46°F/, why); assert.doesNotMatch(t, BROKEN, why);
+  }
+});
+test("S6-F03: with a live reading, a bad summary is replaced by one that starts with it; a good one goes on", () => {
+  const files = {}, MS = T0 * 1000, fmS = { documentsDirectory: () => "/d", joinPath: (a, b) => `${a}/${b}`, fileExists: (p) => p in files, readString: (p) => files[p], writeString: (p, v) => { files[p] = v; } };
+  class Clock extends Date { constructor(...a) { if (a.length) super(...a); else super(MS); } static now() { return MS; } }
+  const G = loadCore([{ file: "widgets/ranch.js", from: "// ---------- Settings ----------", to: "// ---------- Widget ----------" }], ["hiLo", "dayKey"], { Color: class { static white() { return new this(); } }, config: { runsInWidget: true }, FileManager: { local: () => fmS }, Date: Clock, Keychain: {}, args: { widgetParameter: "" } });
+  const F = "/d/tdw-ranch-hilo-101.json", put = (o) => { files[F] = JSON.stringify({ day: G.dayKey(T0), hi: 52, lo: 40, seen: [T0 - 600], first: T0 - 600, ...o }); }, live = { ts: T0 - 60, temp: 46, at: { temp: T0 - 60 } };
+  put({ seen: [T0 - 90000], first: T0 - 90000 }); const r = G.hiLo(101, live); assert.deepEqual([r.hi, r.lo, r.n, r.first], [46, 46, 1, T0 - 60]); assert.deepEqual(JSON.parse(files[F]).seen, [T0 - 60]);
+  put({}); const g = G.hiLo(101, live); assert.deepEqual([g.hi, g.lo, g.n, g.first], [52, 40, 2, T0 - 600]);
+});
