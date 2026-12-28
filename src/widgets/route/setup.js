@@ -178,7 +178,8 @@ async function airportInfo(id) {
     const off = await loadOffline(key);
     // Magnetic variation: the FAA directory's (OurAirports has none: unknown, never 0)
     if (off && posOk(off.lat, off.lon)) return { id, lat: off.lat, lon: off.lon, elevFt: off.elevFt, magVarEast: off.faaMagVarEast ?? null,
-      src: off.source === "faa" ? `FAA${off.faaCycle ? ` ${off.faaCycle}` : ""}` : "OurAirports", updated: Number.isFinite(off.updated) ? off.updated : null };
+      src: off.source === "faa" ? `FAA${off.faaCycle ? ` ${off.faaCycle}` : ""}` : "OurAirports", updated: Number.isFinite(off.updated) ? off.updated : null,
+      faaOld: off.source === "faa" && dataIsOld(off) ? (Number.isFinite(faaEffectiveMs(off.faaCycle)) ? off.faaCycle : "undated") : null };
   }
   // FAA airport feed, saved for a year (an airport doesn't move), so it works offline too
   return withCache(`apt-${id}`, id, 24 * 365, async () => {

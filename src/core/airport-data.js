@@ -7,7 +7,8 @@
 // Layout (schema 2 and 3: the same folders), in Scriptable's documents folder (iCloud when on, else
 // this device):
 //   Airport Data/current.json         {schema, gen, previous}: the generation to read, written last
-//   Airport Data/gen-<gen>/manifest.json   what was built: dates, source, counts, validation
+//   Airport Data/gen-<gen>/manifest.json   what was built: dates, source, counts, validation, and
+//                                     (since 27 Dec 2026) sha256: {<c>: hex, index: hex}, checked at every read
 //   Airport Data/gen-<gen>/<c>.json   records by the last character of the code (A-Z, 0-9)
 // Schema 1 (before December 2026): the shards and info.json directly in "Airport Data" (or the
 // older "Airport Directory" folder). They are never deleted by schema 2, so a device that hasn't
@@ -71,6 +72,17 @@ function surfaceKind(s) {
   return "unknown";
 }
 
+// FAA NASR data takes effect at 0901 UTC on its cycle date and is replaced 28 days later. NaN for a date
+// that doesn't exist (DIR-004, Dec 2026: Date.UTC had made 3 March of 31 February).
+const FAA_CYCLE_DAYS = 28, FAA_LATE_DAYS = 28;
+const faaEffectiveMs = (cycle) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(cycle || ""));
+  const t = m ? Date.UTC(+m[1], +m[2] - 1, +m[3], 9, 1) : NaN;
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === m[0] ? t : NaN;
+};
+
+//@include {"file": "core/sha256.js"}
+
 // Coordinates and elevations a record may have
 const latLonOk = (la, lo) => la !== null && lo !== null && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
 const elevOk = (e) => e !== null && e >= -1500 && e <= 15000;
@@ -117,7 +129,30 @@ async function dataFileReady(fm, path) {
 async function dataJson(fm, path) {
   try { return (await dataFileReady(fm, path)) ? JSON.parse(fm.readString(path)) : null; } catch (e) { return null; }
 }
+// A file of a generation, as text: only when it still is what Airport Directory wrote (the manifest has
+// each file's SHA-256 since Dec 2026; DIR-001: one that changed later but still read as JSON was used).
+// Not there yet, or not the same: null. Older data has no SHA-256 to compare: read as before.
+async function shardText(fm, src, name) {
+  const p = fm.joinPath(src.dir, `${name}.json`), sums = src.meta && src.meta.sha256;
+  if (!(await dataFileReady(fm, p))) return null;
+  const t = fm.readString(p);
+  if (!sums || sums[name] === sha256Hex(t)) return t;
+  console.log(`Airport data: ${name}.json of ${src.gen} isn't as it was saved: not used`);
+  return null;
+}
 const genOk = (g) => typeof g === "string" && /^[0-9TZ]{8,20}$/.test(g);
+
+// The generations that current.json has named, newest first, kept on this device (whatever iCloud does).
+// With the pointer damaged or missing, only these may be used: a folder's name doesn't say that it was
+// ever put in use (an update can stop just before the switch).
+const usedPath = (lf) => lf.joinPath(lf.documentsDirectory(), "airport-data-used.json");
+function usedGens(add = []) {
+  let lf, l = [];
+  try { lf = FileManager.local(); const j = lf.fileExists(usedPath(lf)) ? JSON.parse(lf.readString(usedPath(lf))) : null; if (j && Array.isArray(j.gens)) l = j.gens.filter(genOk); } catch (e) { /* none */ }
+  const n = [...new Set([...add, ...l])].slice(0, 6);
+  if (add.length && n.join() !== l.join()) { try { lf.writeString(usedPath(lf), JSON.stringify({ gens: n })); } catch (e) { /* next time */ } }
+  return n;
+}
 
 // The places to read airport data from, for one FileManager, best first: the current generation,
 // the previous one, then the schema 1 files. Each: {dir, gen, schema, meta} (meta = its manifest or
@@ -126,8 +161,9 @@ async function airportDataSources(fm) {
   const docs = fm.documentsDirectory(), base = fm.joinPath(docs, AIRPORT_DATA_DIR), out = [];
   const ptr = await dataJson(fm, fm.joinPath(base, "current.json"));
   let gens = ptr && genOk(ptr.gen) ? [ptr.gen, ...(genOk(ptr.previous) ? [ptr.previous] : [])] : [];
-  if (!gens.length) {                                   // no pointer (or unreadable): the newest generations
-    try { gens = fm.listContents(base).filter((n) => /^gen-[0-9TZ]{8,20}$/.test(n)).map((n) => n.slice(4)).sort().reverse().slice(0, 2); } catch (e) { /* none */ }
+  if (gens.length) usedGens(gens);
+  else {                                                // no pointer (or unreadable): the ones known to have been in use
+    try { const here = fm.listContents(base); gens = usedGens().filter((g) => here.includes(`gen-${g}`)).slice(0, 2); } catch (e) { /* none */ }
   }
   for (const g of gens) {
     const dir = fm.joinPath(base, `gen-${g}`);
@@ -151,15 +187,25 @@ function compassPairOk(a, b) {
 }
 // An FAA end's declared distances, as the widgets may use them: [TORA, TODA, ASDA, LDA] or null.
 // The stricter rule (owner, 9 Dec 2026) is applied here too, whatever the data says: an end whose
-// FAA figures contradict each other ("fix") never gets a distance longer than the runway (TODA and
-// ASDA included), nor an LDA longer than the runway less its displaced threshold.
+// FAA figures contradict each other (marked "fix", or seen here: faaConflict) never gets a distance
+// longer than the runway (TODA and ASDA included), nor an LDA longer than the runway less its displaced
+// threshold, or than its ASDA less that threshold (D7, 26 Dec 2026: where the FAA publishes a shorter
+// stop end, the runway's length alone isn't enough; true of 98.5% of the ends that don't contradict
+// themselves in the 24 Dec 2026 set). A threshold that can't be read, or nothing left: null, no numbers.
+const thrOf = (dthr) => (dthr === null || dthr === undefined ? 0 : num(dthr));   // blank: none (owner's rule 3)
+function faaConflict(d, len, dthr) {
+  if (!Array.isArray(d) || d.length !== 4) return false;
+  const [tora, toda, , lda] = d.map(num), L = num(len), t = thrOf(dthr);
+  return L !== null && t !== null && (tora > L || lda > L - t || (toda !== null && tora > toda));
+}
 function faaDeclared(d, src, len, dthr) {
   if (!Array.isArray(d) || d.length !== 4 || !["pub", "part", "len", "fix"].includes(src)) return null;
-  const v = d.map(num), L = num(len), t = num(dthr) ?? 0;
-  if (L === null || L <= 0 || v.some((x) => x === null || x <= 0 || x > 30000)) return null;
+  const v = d.map(num), L = num(len), t = thrOf(dthr);
+  if (L === null || L <= 0 || t === null || t < 0 || t >= L || v.some((x) => x === null || x <= 0 || x > 30000)) return null;
   let [tora, toda, asda, lda] = v;
-  if (src === "fix") { tora = Math.min(tora, L); toda = Math.min(toda, L); asda = Math.min(asda, L); lda = Math.min(lda, Math.max(0, L - t)); }
+  if (src === "fix" || faaConflict(d, len, dthr)) { tora = Math.min(tora, L); toda = Math.min(toda, L); asda = Math.min(asda, L); lda = Math.min(lda, L - t, asda - t); }
   tora = Math.min(tora, toda);                 // never a takeoff run longer than the takeoff distance
+  if (lda <= 0) return null;
   return [tora, toda, asda, lda];
 }
 
@@ -181,9 +227,11 @@ function offlineRecord(rec, src) {
     // Declared distances (FAA): only when published in some form; "len" (none published) leaves them
     // out, so a widget uses the runway length as AIM 4-3-6 says, and knows they weren't published
     const dd = v3 ? [faaDeclared(r[14], r[16], r[4], r[11]), faaDeclared(r[15], r[17], r[4], r[12])] : null;
-    const pub = !!(dd && dd[0] && dd[1] && (r[16] !== "len" || r[17] !== "len"));
+    // A conflict the data doesn't mark is one too (DIR-002)
+    const from = v3 ? [0, 1].map((k) => (faaConflict(r[14 + k], r[4], r[11 + k]) ? "fix" : r[16 + k])) : null;
+    const pub = !!(dd && dd[0] && dd[1] && (from[0] !== "len" || from[1] !== "len"));
     // Published figures that can't be read: never replaced by the runway length (no numbers)
-    const bad = v3 && dd && [0, 1].some((k) => !dd[k] && r[16 + k] !== "len");
+    const bad = v3 && dd && [0, 1].some((k) => !dd[k] && from[k] !== "len");
     const noHdg = v3 && r[13] === "none";
     return {
       ids: [pad(r[0]), pad(r[1])], hdg: noHdg ? [null, null] : hdg, len: r[4],
@@ -199,7 +247,7 @@ function offlineRecord(rec, src) {
       ldaUnknown: v3 ? [false, false] : v2 ? [num(r[11]) === null, num(r[12]) === null] : [num(r[5]) === num(r[4]), num(r[6]) === num(r[4])],
       hdgSource: hsrc,
       ...(pub ? { tora: [dd[0][0], dd[1][0]], toda: [dd[0][1], dd[1][1]] } : {}),
-      ...(v3 ? { declSrc: [r[16], r[17]], faa: true } : {}),
+      ...(v3 ? { declSrc: from, faa: true } : {}),
       // Traffic pattern per end (FAA, indices 19, 20): 1 right, 0 left, null not given. Older data
       // has no such fields: not known (never shown as right)
       ...(v3 && r.length >= 21 ? { rp: [r[19] === 1 ? true : r[19] === 0 ? false : null, r[20] === 1 ? true : r[20] === 0 ? false : null] } : {}),
@@ -218,4 +266,12 @@ function offlineRecord(rec, src) {
     // magnetic courses); null when not FAA data or not readable. magVarEast above stays 0 (headings
     // here are already true).
     faaMagVarEast: faa && magVar !== null && Math.abs(magVar) <= 30 ? magVar : null };
+}
+// Is a record's data old? FAA records: by their cycle alone, over 28 days past its end, not known, or not
+// in effect yet (D9, 26 Dec 2026: a recent download of old data proves nothing). OurAirports has no cycle:
+// downloaded over a year ago, or not known when.
+function dataIsOld(k) {
+  const now = Date.now();
+  if (k.source === "faa") { const e = faaEffectiveMs(k.faaCycle); return !(now >= e && now <= e + (FAA_CYCLE_DAYS + FAA_LATE_DAYS) * 86400000); }
+  return !(now - k.updated >= 0 && now - k.updated < AIRPORT_DATA_MAX_DAYS * 86400000);
 }

@@ -350,6 +350,7 @@ function hazardLines(ctx) {
   else if (cv.lampTsBad) gaps.push("LAMP thunderstorm chance unreadable at some hours");
   if (cv.elevEst && cv.elevEst.length) gaps.push(`${cv.elevEst.join(", ")} elevation est. (terrain model)`);
   if (cv.apOld && cv.apOld.length) gaps.push(`airport data over a year old: ${cv.apOld.join(", ")}`);
+  if (cv.apFaaOld && cv.apFaaOld.length) gaps.push(`FAA airport data old: ${cv.apFaaOld.join(", ")}`);
   // Model values: missing, partly missing, or estimated (outside its hours / ground unknown)
   const mdl = cv.model ? [cv.modelGap ? `missing ${pct(cv.modelGap)}` : "", cv.modelPartial ? `partial ${pct(cv.modelPartial)}` : "", cv.modelEst ? `est. ${pct(cv.modelEst)}` : ""].filter(Boolean) : [];
   if (mdl.length) gaps.push(`model ${mdl.join(", ")}`);

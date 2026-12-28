@@ -138,8 +138,8 @@ async function airportIndex() {
         // The index Airport Directory wrote with this generation (one small file instead of every
         // shard): used when it's for this generation and complete; else built below, as before
         if (src.schema >= 2 && src.gen) {
-          const ip = fm.joinPath(src.dir, "index.json");
-          const gi = fm.fileExists(ip) ? await dataJson(fm, ip) : null;
+          let gi = null;
+          try { gi = JSON.parse(await shardText(fm, src, "index")); } catch (e) { /* built below */ }
           if (gi && gi.v === AIRPORT_INDEX_V && gi.gen === src.gen && indexOk(gi.a, num(src.meta.airports))) {
             writeJson(lf, idxP, { v: AIRPORT_INDEX_V, updated: stamp, a: gi.a });
             return gi.a;
@@ -152,9 +152,9 @@ async function airportIndex() {
         let complete = true;
         for (const f of files) {
           if (typeof remainingS === "function" ? remainingS() < 8 : !NET_OK()) return null;   // not enough time: next run
-          const pth = fm.joinPath(src.dir, f);
-          if (!(await dataFileReady(fm, pth))) { complete = false; break; }
-          indexAdd(seen, JSON.parse(fm.readString(pth)));
+          const t = await shardText(fm, src, f.slice(0, -5));
+          if (t === null) { complete = false; break; }
+          indexAdd(seen, JSON.parse(t));
         }
         if (!complete) continue;                                    // part not synced: an older generation
         const a = indexOf(seen);
@@ -285,7 +285,8 @@ function rwyRecordOk(r) {
   const s = String(r.surf || "").trim().toUpperCase();
   return diff <= 10 && !/WATER/.test(s) && s !== "W";
 }
-// Offline Airport Directory data older than this (or of unknown age) is marked old
+// Offline Airport Directory data (OurAirports) older than this, or of unknown age, is marked old; FAA data
+// goes by its cycle (dataIsOld, core/airport-data.js)
 const AIRPORT_DATA_MAX_DAYS = 365;
 // Built-in airport records (KNOWN_AIRPORTS) checked longer ago than this, or never: marked
 const KNOWN_CHECK_MAX_DAYS = 730;
@@ -334,7 +335,7 @@ function currentGenNow() {
 function saveOfflineCopy(key, src, rec) {
   try {
     const meta = src.meta ? { downloaded: src.meta.downloaded, updated: src.meta.updated } : null;
-    writeJson(FileManager.local(), offlineCopyPath(key), { key, gen: src.gen, schema: src.schema, meta, rec, t: Date.now() });
+    writeJson(FileManager.local(), offlineCopyPath(key), { key, gen: src.gen, schema: src.schema, meta, rec, sum: sha256Hex(JSON.stringify(rec)), t: Date.now() });
   } catch (e) { /* a copy is optional */ }
 }
 async function loadOffline(id) {
@@ -343,7 +344,8 @@ async function loadOffline(id) {
   // The local copy first, when it belongs to the data's current generation (or that can't be told
   // without a download)
   const copy = readJson(FileManager.local(), offlineCopyPath(key));
-  if (copy && copy.key === key && copy.rec && (copy.gen === null || genOk(copy.gen))) {
+  if (copy && copy.key === key && copy.rec && (copy.gen === null || genOk(copy.gen)) &&
+      (copy.sum === undefined || copy.sum === sha256Hex(JSON.stringify(copy.rec)))) {   // changed since it was saved: not used (before Dec 2026: no sum)
     const cur = currentGenNow();
     if (cur === undefined || cur === copy.gen) {
       const src = { dir: null, gen: copy.gen, schema: copy.schema, meta: copy.meta };
@@ -365,8 +367,9 @@ async function loadOffline(id) {
         if (src.schema >= 2 && !num(src.meta.files[key.slice(-1)])) break;   // complete, no such code: not here
         if (!fm.fileExists(path)) continue;               // schema 2: listed but not here yet (sync): previous
         OFFLINE_DATA = true;
-        if (!(await dataFileReady(fm, path))) continue;   // not downloaded and no time to: the next source
-        const data = JSON.parse(fm.readString(path));
+        const t = await shardText(fm, src, key.slice(-1));
+        if (t === null) continue;                         // not downloaded and no time to, or not as saved: the next source
+        const data = JSON.parse(t);
         if (!data || typeof data !== "object") continue;  // damaged: the next source
         const rec = data[key];
         if (!rec) { if (src.schema >= 2) break; continue; }   // schema 1: try the older folder too

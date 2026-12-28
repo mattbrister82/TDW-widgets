@@ -8,17 +8,12 @@
 //     FAA data has (same code, or its K-code's FAA id, within 2 nm) gets the FAA record
 //   - non-US and FAA-missing airports stay OurAirports records, marked "oa"
 // Either source alone is still installed (the other's failure is recorded); neither: nothing changes.
-// Needs core/airport-data.js (num, latLonOk), core/airport-import.js (feetBetween) and core/sha256.js.
+// Needs core/airport-data.js (num, latLonOk, faaEffectiveMs, SHA-256) and core/airport-import.js (feetBetween, rwyIdsOk).
 
 const FAA_SET_SCHEMA = 3;
 const FAA_MIN = { airports: 11500, runways: 13300 };   // as tools/nasr/convert.mjs
 const FAA_MATCH_FT = 2 * 6076;                         // OurAirports and FAA positions: within 2 nm
 
-// FAA NASR data takes effect at 0901 UTC on its cycle date (28-day cycle).
-const faaEffectiveMs = (cycle) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(cycle || ""));
-  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], 9, 1) : NaN;
-};
 // "2026/11/26" (the FAA's EFF_DATE) or "2026-11-26" -> "2026-11-26"; else null
 const faaDate = (s) => { const m = /^(\d{4})[-/](\d{2})[-/](\d{2})$/.exec(String(s || "").trim()); return m ? `${m[1]}-${m[2]}-${m[3]}` : null; };
 
@@ -32,7 +27,7 @@ function faaReleases(list) {
       const set = a("airport-data.json"), man = a("airport-data-manifest.json");
       return set && man && set.browser_download_url && man.browser_download_url
         ? { tag: r.tag_name, cycle: r.tag_name.slice(13), setUrl: set.browser_download_url, manifestUrl: man.browser_download_url } : null;
-    }).filter(Boolean).sort((x, y) => (x.cycle < y.cycle ? 1 : x.cycle > y.cycle ? -1 : 0));
+    }).filter((r) => r && Number.isFinite(faaEffectiveMs(r.cycle))).sort((x, y) => (x.cycle < y.cycle ? 1 : x.cycle > y.cycle ? -1 : 0));
   return ok;
 }
 // The newest release in effect at now (ms): a cycle published early is never used before 0901Z on
@@ -46,6 +41,29 @@ function pickFaaRelease(list, now) {
   return { release: pick, pending: later.length ? later[0].cycle : null };
 }
 
+// What is damaged in one FAA record, or null. Damage is what can't be true of any airport (a type, a range,
+// a name). Not damage, since the real FAA data has it: an unknown elevation or variation, no runways,
+// distances that contradict each other (D7: faaDeclared), a heading pair that isn't opposite (three
+// Canadian runways in the 24 Dec 2026 set: the reader leaves those runways out, and the widgets say so).
+function faaRecordBad(id, r) {
+  const n = (v, lo, hi) => typeof v === "number" && v >= lo && v <= hi, orNull = (v, lo, hi) => v === null || n(v, lo, hi);
+  if (!/^[A-Z0-9]{2,7}$/.test(id) || !Array.isArray(r) || r[4] !== id) return "id";
+  if (!n(r[0], -90, 90) || !n(r[1], -180, 180) || !latLonOk(r[0], r[1])) return "position";
+  if (!orNull(r[2], -1500, 15000)) return "elevation";
+  if (!orNull(r[5], -180, 180)) return "variation";
+  if (!Array.isArray(r[3])) return "runways";
+  for (const w of r[3]) {
+    if (!Array.isArray(w) || w.length < 19 || !(rwyIdsOk(w[0], w[1]) || compassPairOk(w[0], w[1]))) return "runway names";
+    const at = ` of ${w[0]}/${w[1]}`;
+    if (!orNull(w[2], 0, 360) || !orNull(w[3], 0, 360)) return `heading${at}`;
+    if (!n(w[4], 1, 30000)) return `length${at}`;
+    if (![5, 6].every((k) => n(w[k], 0, 60000)) || ![11, 12].every((k) => orNull(w[k], 0, 30000)) || ![14, 15].every((k) => Array.isArray(w[k]) && w[k].length === 4 && w[k].every((v) => n(v, 0, 60000))) ||
+      ![16, 17].every((k) => ["pub", "part", "len", "fix"].includes(w[k]))) return `distances${at}`;
+    if (!orNull(w[7], -1500, 15000) || !orNull(w[8], -1500, 15000)) return `end elevation${at}`;
+    if (![null, "grass", "dirt", "gravel", "unknown", "water"].includes(w[9])) return `surface${at}`;
+  }
+  return null;
+}
 // Checks the downloaded set completely against its manifest. Returns {ok, problems, set}.
 // prevCycle: the FAA cycle in use (an older set is refused, the same one is fine). tag: the release
 // it came from ("airport-data-<cycle>"); the tag, the manifest and the set must name one cycle, and
@@ -69,6 +87,12 @@ function checkFaaSet(text, manifest, prevCycle, tag, now) {
   if (runways !== num(c.runways)) problems.push(`FAA set: ${runways} runways, manifest says ${c.runways}`);
   if (Object.keys(set.aliases).length !== num(c.aliases)) problems.push(`FAA set: ${Object.keys(set.aliases).length} aliases, manifest says ${c.aliases}`);
   if (recs.length < FAA_MIN.airports || runways < FAA_MIN.runways) problems.push(`FAA set: only ${recs.length} airports, ${runways} runways`);
+  // One damaged record: the whole set is refused (D8, 26 Dec 2026), so it's never installed with a hole
+  const bad = [];
+  for (const [id, r] of Object.entries(set.records)) { const w = faaRecordBad(id, r); if (w) bad.push(`${id}: ${w}`); }
+  for (const [k, v] of Object.entries(set.aliases)) if (!(typeof v === "string" ? Object.prototype.hasOwnProperty.call(set.records, v) : v && Array.isArray(v.amb) && v.amb.length > 1)) bad.push(`${k}: names no airport`);
+  if (bad.length) problems.push(`FAA set: ${bad.length} damaged record${bad.length === 1 ? "" : "s"} (${bad.slice(0, 5).join(", ")}${bad.length > 5 ? ", …" : ""})`);
+  if (!Number.isFinite(faaEffectiveMs(set.cycle))) problems.push(`FAA set: ${set.cycle} isn't a real date`);
   if (prevCycle && set.cycle < prevCycle) problems.push(`FAA set ${set.cycle} is older than the one in use (${prevCycle})`);
   if (tag !== undefined && tag !== `airport-data-${set.cycle}`) problems.push(`FAA set: release ${tag} holds cycle ${set.cycle}`);
   if (faaDate(set.effective) !== set.cycle || (m.effective !== undefined && faaDate(m.effective) !== set.cycle)) problems.push(`FAA set: effective date ${set.effective} isn't cycle ${set.cycle}`);

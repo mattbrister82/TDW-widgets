@@ -320,7 +320,9 @@ try {
     // and airport data that is estimated or old
     terrSpacing: D / (fineN - 1), corridorMissing,
     elevEst: [A, B].filter((a) => a.elevEst).map((a) => disp(a.id)),
-    apOld: aps.filter((a) => Number.isFinite(a.updated) && Date.now() - a.updated > 365 * 86400000).map((a) => disp(a.id)) };
+    // FAA data goes by its cycle (PERF-012, Dec 2026), the rest by when it was downloaded
+    apOld: aps.filter((a) => !/^FAA/.test(a.src || "") && Number.isFinite(a.updated) && Date.now() - a.updated > 365 * 86400000).map((a) => disp(a.id)),
+    apFaaOld: aps.filter((a) => a.faaOld).map((a) => `${disp(a.id)} (${a.faaOld})`) };
   // Weather stations in the corridor (picked above as soon as the stations were in)
   const stations = [];
   if (sta) {
