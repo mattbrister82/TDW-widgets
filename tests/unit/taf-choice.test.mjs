@@ -89,11 +89,11 @@ const end = (iss) => mark({ end: { iss: Date.parse(iss), kind: "cnl" } });
 both("a cancellation saved by the other widget counts here", { files: { ...store(OLD), ...end(`${D4}01:10:00Z`) }, world: only([OLD]) }, cancelled);
 both("just under 36 h: remembered", { now: "2026-12-04T02:00:00Z", fixedClock: true, files: end("2026-12-02T14:00:01Z"), world: only([taf("2026-12-02T14:00:00Z", `${D3}00:00:00Z`, `${D5}00:00:00Z`)]) }, (o) => has(o, /AMA TAF cancelled Wed 8 AM|AMA TAF cancelled Wed 8:00 AM/));
 both("protection: at 36 h: forgotten", { now: "2026-12-04T02:00:00Z", fixedClock: true, files: end("2026-12-02T14:00:00Z"), world: only([taf("2026-12-02T14:00:00Z", `${D3}00:00:00Z`, `${D5}00:00:00Z`)]) }, (o) => hasnt(o, /cancelled/));
-for (const [why, text] of [["cut off", '{"id":"KAMA","end":{"iss":17'], ["empty", ""], ["not JSON", "x"], ["another airport's inside", '{"id":"KLBB","end":{"iss":1,"kind":"cnl"}}'], ["an unreadable record with no date", '{"id":"KAMA","bad":{"rawTAF":"TAF KAMA"}}'], ["a date a year ahead", JSON.stringify({ id: "KAMA", end: { iss: Date.parse("2027-12-04T01:00:00Z"), kind: "cnl" } })]])
+for (const [why, text] of [["cut off", '{"id":"KAMA","end":{"iss":17'], ["empty", ""], ["not JSON", "x"], ["another airport's inside", '{"id":"KLBB","end":{"iss":1,"kind":"cnl"}}'], ["an unreadable record with no date", '{"id":"KAMA","bads":[{"rawTAF":"TAF KAMA"}]}'], ["a date a year ahead", JSON.stringify({ id: "KAMA", end: { iss: Date.parse("2027-12-04T01:00:00Z"), kind: "cnl" } })]])
   both(`a damaged cancellation file (${why}) is said, not taken for none`, { files: { ...store(OLD), [MARK]: text }, world: only([OLD]) }, (o) => { shows(o, "5:40 PM"); has(o, /⚠️.*AMA TAF may be cancelled: record damaged/); assert.ok(JSON.parse(o.mark).lost > 0); });
 both("... still said an hour later", { files: { ...store(OLD), [MARK]: "x" }, runs: 2, gapMin: 60, world: only([OLD]) }, (o) => has(o, /AMA TAF may be cancelled/));
 both("protection: ... and no longer once a later TAF comes", { files: { ...store(OLD), [MARK]: "x" }, runs: 2, gapMin: 60, world: only([OLD]), worldSecondRun: only([taf(`${D4}02:30:00Z`, `${D4}02:00:00Z`, `${D5}00:00:00Z`)]) }, (o) => { shows(o, "8:30 PM"); hasnt(o, /may be cancelled/); });
-both("protection: a normal run makes no such file", { world: only([OLD]) }, (o) => assert.equal(o.mark, "none"));
+both("a normal run remembers the TAF whole there, and nothing else", { world: only([OLD]) }, (o) => { const m = JSON.parse(o.mark); assert.deepEqual([Object.keys(m), m.tafs.map((t) => t.rawTAF)], [["id", "tafs"], [OLD.rawTAF]]); });
 
 // S204-D22: an NWS TAF counts from its issue; any other from its coded start
 const coded = (o, w) => { has(o, /TAF in effect, coded from 9 PM/); hasnt(o, /starts/); if (w === "small") has(o, /^coded 9 PM$/m); };
@@ -119,7 +119,7 @@ both("small: ... said at the top right", { files: store(SHORT), world: only([OLD
 both("... nor on the next run, after another TAF was saved over it", { files: store(SHORT), runs: 2, gapMin: 40, world: near([OLD]), worldSecondRun: only([OLD]) }, (o) => { has(o, /AMA TAF ended 8 PM/); hasnt(o, /5:40 PM/); });
 both("... offline on the run after", { files: store(SHORT), runs: 2, gapMin: 40, world: only([OLD]), worldSecondRun: { offline: true } }, (o) => { has(o, /AMA TAF ended 8 PM/); hasnt(o, /5:40 PM/); });
 both("... three runs, the older one sent each time", { files: store(SHORT), runs: 3, gapMin: 20, world: only([OLD]) }, (o) => { has(o, /AMA TAF ended 8 PM: no newer TAF/); hasnt(o, /5:40 PM/); });
-both("... the TAF file gone, the other one still there", { files: mark({ ended: { iss: Date.parse(SHORT.issueTime), to: SHORT.validTimeTo } }), world: only([OLD]) }, (o) => { has(o, /AMA TAF ended 8 PM/); hasnt(o, /5:40 PM/); });
+both("... the TAF file gone, the other one still there", { files: mark({ tafs: [save(SHORT)] }), world: only([OLD]) }, (o) => { has(o, /AMA TAF ended 8 PM/); hasnt(o, /5:40 PM/); });
 both("no answer: the ended TAF isn't extended, and why there is none is said", { files: store(SHORT), world: { offline: true } }, (o) => has(o, /AMA TAF ended 8 PM: no connection/));
 const SHORT2 = taf(`${D4}01:40:00Z`, `${D4}01:00:00Z`, `${D4}03:00:00Z`), AFTER = taf(`${D4}01:20:00Z`, `${D4}03:00:00Z`, `${D5}03:00:00Z`, "IFR", { mil: true }), WITHIN = taf(`${D4}01:20:00Z`, `${D4}02:59:00Z`, `${D5}03:00:00Z`, "IFR", { mil: true });
 for (const [how, c] of [["downloaded", (a) => ({ world: only([SHORT2, a]) })], ["saved", (a) => ({ files: store(SHORT2, a), world: only([a]) })]]) {
@@ -171,11 +171,11 @@ both("COR sent, then the original on the next run", { runs: 2, gapMin: 30, world
 both("COR sent, then the original twice", { runs: 3, gapMin: 20, world: only([OLD, COR], NO_METAR), worldSecondRun: only([OLD], NO_METAR) }, isCor("IFR"));
 both("COR sent, then no connection", { runs: 2, gapMin: 30, world: only([COR, OLD]), worldSecondRun: { offline: true } }, all("IFR"));
 // #170 saves the original over the COR, and leaves the other file alone
-both("COR kept through a run of #170, which saved the original over it", { files: { ...store(OLD), ...mark({ cor: save(COR) }) }, world: only([OLD], NO_METAR) }, isCor("IFR"));
-both("... one for a TAF now over isn't used", { files: mark({ cor: save(at2("COR ", "031752", "IFR", { issue: `${D3}17:40:00Z`, from: `${D3}18:00:00Z`, to: `${D4}00:00:00Z` })) }), world: only([OLD], NO_METAR) }, isCor("VFR"));
-both("... a damaged one is said", { files: { ...store(OLD), ...mark({ cor: { icaoId: "KAMA", rawTAF: COR.rawTAF } }) }, world: only([OLD]) }, (o) => { shows(o, "5:40 PM"); has(o, /may be cancelled: record damaged/); });
-both("protection: a COR kept there doesn't hold back a later TAF", { files: { ...store(OLD), ...mark({ cor: save(COR) }) }, world: only([at2("AMD ", "040140", "LIFR", { issue: AMEND.issueTime, from: `${D4}01:00:00Z` })], NO_METAR) }, isCor("LIFR"));
-both("a cancellation ends a COR kept there too", { files: { ...store(OLD), ...mark({ cor: save(COR) }) }, world: only([CNL()]) }, cancelled);
+both("COR kept through a run of #170, which saved the original over it", { files: { ...store(OLD), ...mark({ tafs: [save(COR)] }) }, world: only([OLD], NO_METAR) }, isCor("IFR"));
+both("... one for a TAF now over isn't used", { files: mark({ tafs: [save(at2("COR ", "031752", "IFR", { issue: `${D3}17:40:00Z`, from: `${D3}18:00:00Z`, to: `${D4}00:00:00Z` }))] }), world: only([OLD], NO_METAR) }, isCor("VFR"));
+both("... a damaged one is said", { files: { ...store(OLD), ...mark({ tafs: [{ icaoId: "KAMA", rawTAF: COR.rawTAF }] }) }, world: only([OLD]) }, (o) => { shows(o, "5:40 PM"); has(o, /may be cancelled: record damaged/); });
+both("protection: a COR kept there doesn't hold back a later TAF", { files: { ...store(OLD), ...mark({ tafs: [save(COR)] }) }, world: only([at2("AMD ", "040140", "LIFR", { issue: AMEND.issueTime, from: `${D4}01:00:00Z` })], NO_METAR) }, isCor("LIFR"));
+both("a cancellation ends a COR kept there too", { files: { ...store(OLD), ...mark({ tafs: [save(COR)] }) }, world: only([CNL()]) }, cancelled);
 // The text doesn't settle it: S204-D15
 both("a TAF that isn't an amendment, timed after the COR: order unknown", { world: only([COR, PLAIN_LATER], NO_METAR) }, (o) => { assert.equal(o.cats[0], "IFR"); has(o, /disagree/); });
 both("two CORs with the same time, different contents: order unknown", { world: only([COR, at2("COR ", "032352", "LIFR")], NO_METAR) }, (o) => { assert.equal(o.cats[0], "LIFR"); has(o, /disagree/); });
@@ -204,9 +204,9 @@ both("unreadable COR and the original downloaded, the original saved too", { fil
 both("unreadable COR, no COR in the text of either, only a later time", { world: only([OLD, badOf(at2("", "032352", "IFR"))], NO_METAR) }, unread("VFR"), ALL3);
 both("a COR saved, a later one that can't be read sent: the saved one, in amber", { files: store(COR), world: only([badOf(COR2)], NO_METAR) }, unread("IFR"), ALL3);
 both("unreadable COR, then the original twice: still said", { runs: 3, gapMin: 20, world: only([OLD, badOf(COR)], NO_METAR), worldSecondRun: only([OLD], NO_METAR) }, unread("VFR"), ALL3);
-both("... what is remembered: which record, and its text", { world: only([OLD, badOf(COR)], NO_METAR) }, (o) => { const b = JSON.parse(o.mark).bad; assert.equal(Date.parse(b.issueTime), Date.parse(OLD.issueTime)); assert.match(b.rawTAF, /^TAF COR KAMA 032352Z /); }, ALL3);
+both("... what is remembered: which record, and its text", { world: only([OLD, badOf(COR)], NO_METAR) }, (o) => { const b = JSON.parse(o.mark).bads[0]; assert.equal(Date.parse(b.issueTime), Date.parse(OLD.issueTime)); assert.match(b.rawTAF, /^TAF COR KAMA 032352Z /); }, ALL3);
 // #170 saves the original over the TAF file, and leaves the other file alone
-const BAD_MARK = mark({ bad: { issueTime: COR.issueTime, rawTAF: "TAF COR KAMA 032352Z 0400/0500" } });
+const BAD_MARK = mark({ bads: [{ issueTime: COR.issueTime, rawTAF: "TAF COR KAMA 032352Z 0400/0500" }] });
 both("unreadable COR remembered, the original saved by #170 in between, and sent again", { files: { ...store(OLD), ...BAD_MARK }, world: only([OLD], NO_METAR) }, unread("VFR"), ALL3);
 both("... and no connection", { files: { ...store(OLD), ...BAD_MARK }, world: { offline: true } }, (o) => has(o, /newer AMA TAF unreadable/), ALL3);
 // Arriving during a wait: saved by the other widget meanwhile, or only in the answer for the TAF in effect now
@@ -283,15 +283,15 @@ both("protection: a TAF disappears, no other airport: the saved one, as cached",
   });
   test("cancellation file: another widget saves between the reading and the writing: both are kept", () => {
     reset(JSON.stringify({ id: "KAMA" }));
-    let n = 0; hooks.read = () => { if (++n === 1) files[MARK] = JSON.stringify({ id: "KAMA", bad: BADREC }); };
+    let n = 0; hooks.read = () => { if (++n === 1) files[MARK] = JSON.stringify({ id: "KAMA", bads: [BADREC] }); };
     P.saveMark(fm, "KAMA", { end: c(10) });
-    assert.deepEqual([now().end, now().bad], [c(10), BADREC]);
+    assert.deepEqual([now().end, now().bads], [c(10), [BADREC]]);
   });
   test("cancellation file: another widget writes over this one's: saved again, with that one's", () => {
     reset(); let n = 0;
-    hooks.write = (f, s) => { files[f] = ++n === 1 ? JSON.stringify({ id: "KAMA", bad: BADREC }) : s; };
+    hooks.write = (f, s) => { files[f] = ++n === 1 ? JSON.stringify({ id: "KAMA", bads: [BADREC] }) : s; };
     P.saveMark(fm, "KAMA", { end: c(10) });
-    assert.deepEqual([now().end, now().bad], [c(10), BADREC]);
+    assert.deepEqual([now().end, now().bads], [c(10), [BADREC]]);
   });
   test("cancellation file: a save cut off is written again, and what it held is said to be unknown", () => {
     reset(); let n = 0;

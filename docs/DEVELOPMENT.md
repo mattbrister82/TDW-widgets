@@ -395,10 +395,19 @@ without an independent source.
     text, counts, and the original never replaces a saved COR; a COR nobody can read is said
     as a newer unreadable record (owner, 29 Dec 2026; NWS Instruction 10-813, Appendix C3).
     Two whose order can't be told: the worse category for each hour, both TAFs' warnings, amber (D15).
-  - Remembered 36 h in a file of its own, `taf-cancelled-<airport>.json` (D18): the newest cancellation or NIL, a
-    newer unreadable record, the newest TAF's end once it has ended, and the newest corrected TAF, whole. Release #170 drops fields it doesn't know from the
-    TAF file, and leaves this one alone. Damaged isn't the same as absent: TAFs issued before the damage was found
-    are shown in amber, "may be cancelled", until a later one comes. It is made only when there is something to keep.
+  - Remembered in a file of its own, `taf-cancelled-<airport>.json` (D18; closing review of #206, 29 Dec 2026), for every
+    airport and as soon as it is known: the newest cancellation or NIL (36 h), newer unreadable records, each until something
+    settles it, and the newest TAFs, whole, until 36 h after their end: the one that counts, one still to start (both
+    matter for a TAF held until its coded start), and any an older TAF could come back after. The TAF file alone
+    can't do that: a nearby airport's TAF is saved over this airport's. One a newer TAF has replaced for good is dropped.
+    Settled: a cancellation or a newer TAF that already counts, or the same issue readable.
+    Release #170 drops fields it doesn't know from the TAF file, and leaves this file alone. Damaged isn't the same as
+    absent: TAFs issued before the damage was found are shown in amber, "may be cancelled", until a later one comes.
+    One read while another widget is writing it is read again before that is said or kept.
+  - The day in a TAF's text counts only in a month that has it (31 November isn't 1 December). A time that can't be
+    believed never puts one TAF before another; on an unreadable record with the same issue time it is still said.
+  - A nearby TAF is used, as before, when the service answers without this airport's. With no answer, or none near
+    either, this airport's own is shown as saved, also when a nearby one was saved over it in the TAF file.
   - The TAF file still holds two TAFs. A third one that would follow isn't shown, and the widget says so.
   - Before its coded start: "TAF in effect, coded from 9 PM" for an NWS TAF, "TAF starts 9 PM" for a held one.
   - How the service dates a COR: 23 found on 29 Dec 2026 (among 4,763 TAFs), each with the time in its own text as its

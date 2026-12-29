@@ -109,12 +109,16 @@ function savedTafs(fm, path) {
   return [raw, raw && raw._nextSaved].map((s) => (s && typeof s === "object" ? cleanGroups(s) : null))
     .filter((s) => s && tafUsable(s) && tafSourceOk(s) && Number.isFinite(issuedAt(s)));
 }
+// A TAF without what was only worked out for this run
+function plainTaf(t) {
+  const { _next, _newFrom, _held, _nextSaved, _groups, _olderDl, _follows, _issued, _worst, ...rest } = t;
+  return rest;
+}
 // Saved: the TAF in effect, and (next) a newer one that hasn't started yet, each checked first. Not
 // after the run has finished (a late answer never overwrites what a newer run saved), and never in
 // place of a later issue from the same station that is still valid (TAF-003).
 function saveTafs(fm, path, cur, next) {
   if (typeof RUN_DONE !== "undefined" && RUN_DONE) return;
-  const plain = (t) => { const { _next, _newFrom, _held, _nextSaved, _groups, _olderDl, _follows, _issued, _worst, ...rest } = t; return rest; };
   const ok = (t) => t && String(t.icaoId || "").toUpperCase() === t._source && tafUsable(t) && Number.isFinite(Date.parse(t.issueTime));
   if (!ok(cur)) return;
   // Only what would really be saved is compared: a next TAF refused here can't stand in for a newer saved
@@ -128,7 +132,7 @@ function saveTafs(fm, path, cur, next) {
   // Only another station's TAF (the backup's) came in: this airport's own, saved and still to start, is
   // kept behind it (owner, 26 Dec 2026), so it's there from its start if the airport's still doesn't answer
   const own = nxt || cur._source === STATION ? null : have.find((s) => s._source === STATION && s.validTimeFrom > nowS && s.validTimeFrom > cur.validTimeFrom);
-  writeJson(fm, path, { ...plain(cur), _nextSaved: nxt || own ? plain(nxt || own) : undefined });
+  writeJson(fm, path, { ...plainTaf(cur), _nextSaved: nxt || own ? plainTaf(nxt || own) : undefined });
 }
 
 // Latest METAR (the airport, else its backup), or null if neither has a recent report.
