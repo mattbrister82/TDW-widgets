@@ -1504,7 +1504,7 @@ function tafBeats(a, b) {
   if (!known || x.time === y.time) return x.cor && !y.cor;
   return x.time > y.time && (x.cor || x.amd || !y.cor);
 }
-// The newer of two kept corrections
+// The newer of two kept corrections, or of two kept unreadable records
 const corLater = (a, b) => (!a ? b : !b || a.iss > b.iss || (a.iss === b.iss && !tafBeats(b, a)) ? a : b);
 
 // Every record this run got, by station: { KAMA: [record] }. A nearby airport tried automatically: TAF_NEAR
@@ -1528,8 +1528,8 @@ function savedEntries(fm, path) {
 
 // ---------- What must not be forgotten about an airport's TAFs: taf-cancelled-KAMA.json ----------
 // A file of its own (S204-D18): release #170 drops a field it doesn't know from the TAF file, and leaves this
-// file alone. { id, end: { iss, kind }, bad: iss, ended: { iss, to }, cor: TAF, lost: ms }:
-//   end: the newest cancellation or NIL · bad: a newer record nobody can read · ended: the newest TAF, once over
+// file alone. { id, end: { iss, kind }, bad: { issueTime, rawTAF }, ended: { iss, to }, cor: TAF, lost: ms }:
+//   end: the newest cancellation or NIL · bad: a newer record nobody can read (its times, and the start of its text) · ended: the newest TAF, once over
 //   cor: the newest corrected TAF, whole. #170 can save the original over it in the TAF file
 //   lost: this file was found damaged then. What it held isn't known, so a TAF issued before that may be
 //   cancelled: shown in amber, never as if nothing had happened. A damaged file is not the same as no file.
@@ -1540,11 +1540,11 @@ function readMark(text, id) {
   const now = Date.now(), fresh = (ms) => ms > now - CNL_KEEP_MS, time = (v) => typeof v === "number" && Number.isFinite(v) && v <= now + 3600000;
   try {
     const m = JSON.parse(text);
-    const good = m && m.id === id && (!m.end || (time(m.end.iss) && ["cnl", "nil"].includes(m.end.kind))) && (m.bad === undefined || time(m.bad)) &&
+    const good = m && m.id === id && (!m.end || (time(m.end.iss) && ["cnl", "nil"].includes(m.end.kind))) && (!m.bad || (typeof m.bad.rawTAF === "string" && time(Date.parse(m.bad.issueTime)))) &&
       (!m.ended || (time(m.ended.iss) && Number.isFinite(m.ended.to))) && (m.lost === undefined || time(m.lost));
     const cor = good && m.cor ? tafEntry(cleanGroups({ ...m.cor, _source: id }), false) : null;
     const corOk = !cor || (cor.kind === "taf" && time(cor.iss) && tafText(cor.t).cor && String(cor.t.icaoId).toUpperCase() === id);
-    if (good && corOk) return { cor: cor && cor.to > now / 1000 ? cor : undefined, end: m.end && fresh(m.end.iss) ? { iss: m.end.iss, kind: m.end.kind } : undefined, bad: fresh(m.bad) ? m.bad : undefined,
+    if (good && corOk) return { cor: cor && cor.to > now / 1000 ? cor : undefined, end: m.end && fresh(m.end.iss) ? { iss: m.end.iss, kind: m.end.kind } : undefined, bad: m.bad && fresh(Date.parse(m.bad.issueTime)) ? { iss: Date.parse(m.bad.issueTime), t: { issueTime: m.bad.issueTime, rawTAF: m.bad.rawTAF } } : undefined,
       ended: m.ended && fresh(m.ended.to * 1000) ? { iss: m.ended.iss, to: m.ended.to } : undefined, lost: fresh(m.lost) ? m.lost : undefined };
   } catch (e) { /* damaged: below */ }
   return { lost: now };
@@ -1557,7 +1557,7 @@ function saveMark(fm, id, add) {
   for (let i = 0; i < 4; i++) {
     const text = markText(fm, id);
     if (text === undefined) return;
-    const was = readMark(text, id), m = { id, end: laterOf(was.end, add.end, (x) => x.iss), bad: laterOf(was.bad, add.bad, (x) => x), ended: laterOf(was.ended, add.ended, (x) => x.iss), cor: (corLater(was.cor, add.cor) || {}).t, lost: laterOf(was.lost, add.lost, (x) => x) };
+    const was = readMark(text, id), m = { id, end: laterOf(was.end, add.end, (x) => x.iss), bad: (corLater(was.bad, add.bad) || {}).t, ended: laterOf(was.ended, add.ended, (x) => x.iss), cor: (corLater(was.cor, add.cor) || {}).t, lost: laterOf(was.lost, add.lost, (x) => x) };
     const next = JSON.stringify(m);
     if (next === text || (text === null && !m.end && !m.bad && !m.ended && !m.cor && !m.lost)) return;
     if (markText(fm, id) !== text) continue;
@@ -1608,8 +1608,10 @@ function tafState(fm, id, nowS, saved) {
   // The latest downloaded one: a saved TAF that comes before it (a later issue, or its correction) is later
   const lastLive = known.filter((e) => e.live).reduce((a, e) => (!a || e.iss > a.iss || (e.iss === a.iss && tafBeats(e, a)) ? e : a), null);
   const pastLive = (x) => !x.live && !!lastLive && (x.iss > lastLive.iss || (x.iss === lastLive.iss && tafBeats(x, lastLive)));
-  const bads = live.filter((e) => e.kind === "bad"), datedBad = bads.filter((e) => Number.isFinite(e.iss)).reduce((a, e) => laterOf(a, e.iss, (x) => x), mark.bad);
-  const bad = !noTime && ((bads.length && bads.some((e) => !Number.isFinite(e.iss))) || (datedBad && datedBad > Math.max(top ? top.iss : 0, end ? end.iss : 0)));
+  const bads = live.filter((e) => e.kind === "bad"), datedBad = bads.filter((e) => Number.isFinite(e.iss)).reduce((a, e) => corLater(a, { iss: e.iss, t: { issueTime: e.t.issueTime, rawTAF: String(e.t.rawTAF || "").replace(/\s+/g, " ").slice(0, 60) } }), mark.bad);
+  // Newer than the newest that can be read: a later issue, or (the same issue) a correction or a later time in its text
+  const badLater = (x) => datedBad.iss > x.iss || (datedBad.iss === x.iss && !x.gone && (tafBeats(datedBad, x) || tafText(datedBad.t).time > tafText(x.t).time));
+  const bad = !noTime && ((bads.length && bads.some((e) => !Number.isFinite(e.iss))) || (datedBad && datedBad.iss > (end ? end.iss : 0) && (!top || badLater(top))));
   const over = top && top.to <= nowS && top.to > nowS - CNL_KEEP_MS / 1000 ? top : null;
   if (noTime) why.push({ kind: noTime.kind });
   else if (end && !cur) why.push({ kind: end.kind, ms: end.iss });

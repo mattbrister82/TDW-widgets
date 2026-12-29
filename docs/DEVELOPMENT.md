@@ -392,7 +392,8 @@ without an independent source.
     every TAF of that airport issued at or before it (D1, D14). A nearby TAF is used, named, with a note (D2). A
     cancellation without a readable time counts for that run only (D3). A newer record nobody can read: the older TAF
     in amber (D3). Two with the same issue time: the correction (COR), or the one with the later time in its own
-    text, counts, and the original never replaces a saved COR (owner, 29 Dec 2026; NWS Instruction 10-813, Appendix C3).
+    text, counts, and the original never replaces a saved COR; a COR nobody can read is said
+    as a newer unreadable record (owner, 29 Dec 2026; NWS Instruction 10-813, Appendix C3).
     Two whose order can't be told: the worse category for each hour, both TAFs' warnings, amber (D15).
   - Remembered 36 h in a file of its own, `taf-cancelled-<airport>.json` (D18): the newest cancellation or NIL, a
     newer unreadable record, the newest TAF's end once it has ended, and the newest corrected TAF, whole. Release #170 drops fields it doesn't know from the
