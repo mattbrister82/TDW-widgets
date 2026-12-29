@@ -226,7 +226,7 @@ function coverageNotes(tafR, obs, wx, cur, now) {
   if (gap) out.push("partial forecast coverage");
   // Nothing forecast before the TAF starts: said with the time (owner, 21 Dec 2026: "partial forecast
   // coverage" alone didn't say that AUS's TAF for EDC only started at midnight)
-  if (num(taf.validTimeFrom) > now) out.push(`${taf._issued ? "TAF starts" : "no forecast until"} ${dayTimeText(num(taf.validTimeFrom))}`);
+  if (num(taf.validTimeFrom) > now) out.push(taf._issued ? startText(taf) : `no forecast until ${dayTimeText(num(taf.validTimeFrom))}`);
   if (taf._badGroups || (taf._next && taf._next._badGroups)) out.push("TAF groups unreadable");
   if (cur && cur.becUncertain) out.push("BECMG end unclear");
   if (tafStale) out.push("saved TAF");
@@ -344,7 +344,7 @@ function buildLarge(tafR, wx, now) {
   }
   if (taf && !tafStarted) {
     info.addSpacer(1);
-    txt(info, `TAF starts ${dayTimeText(taf.validTimeFrom)}`, 10, "semi", C.warn);
+    txt(info, startText(taf), 10, "semi", C.warn);
   }
 
   w.addSpacer(6);
@@ -426,8 +426,8 @@ function buildLarge(tafR, wx, now) {
     // its end; "saved" = a saved TAF still in effect; times in the phone's time zone
     const valid = taf.validTimeTo ? ` · valid until ${dayTimeText(taf.validTimeTo)}` : "";
     const nx = taf._next && taf._next._source && taf._next._source !== taf._source ? `${shortId(taf._next._source)} ` : "";
-    const next = !tafStale && taf._newFrom && taf._follows ? ` · then ${issuedText(taf._next)} TAF ${dayTimeText(taf._newFrom)}` : !tafStale && taf._newFrom ? ` · new ${nx}TAF ${timeText(taf._newFrom)}` : "";
-    const starts = !tafStarted ? ` · starts ${dayTimeText(taf.validTimeFrom)}` : "";
+    const next = !tafStale && taf._newFrom && taf._follows ? ` · then older TAF from ${dayTimeText(taf._newFrom)}` : !tafStale && taf._newFrom ? ` · new ${nx}TAF ${timeText(taf._newFrom)}` : "";
+    const starts = !tafStarted ? ` · ${taf._issued ? "coded from" : "starts"} ${dayTimeText(taf.validTimeFrom)}` : "";
     // What's wrong with the TAFs, in short, when the warnings below leave no line for it (it's then in "+N more")
     const lead = tafR.short && warningsFor(taf, now, obs).length > 2 ? `⚠️ ${shortId(tafR.id)} ${tafR.short} · ` : "";
     const ht = txt(th, `${lead}${tafStale ? "⚠️ cached " : taf._held ? "saved " : tafR.amber && !lead ? "⚠️ " : ""}${shortId(taf._source)} · issued ${issuedText(taf)}${starts || next || valid} ${zoneText()}`, 10, "",

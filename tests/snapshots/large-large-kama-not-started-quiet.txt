@@ -23,7 +23,7 @@ case large-large-kama-not-started-quiet: TDW Large, large, Parameter "KAMA", at 
       <spacer 1>
       "☁️ FEW060   👁️ 6+ SM"  {semiboldSystemFont 17; #E2E8F0; lines 1}
       <spacer 1>
-      "TAF starts 10 PM"  {semiboldSystemFont 10; #FBBF77; lines 1}
+      "TAF in effect, coded from 10 PM"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer 6>
   "⚠️ Rwy winds: hdg est. (±5° assumed)"  {semiboldSystemFont 10; #FBBF77; lines 1}
   <spacer 4>
@@ -83,7 +83,7 @@ case large-large-kama-not-started-quiet: TDW Large, large, Parameter "KAMA", at 
   [stack]  {centerAlignContent()}
     "TAF"  {boldSystemFont 12; #FFFFFF; lines 1}
     <spacer>
-    "AMA · issued 7:40 PM · starts 10 PM CST"  {systemFont 10; #FBBF77; lines 1}
+    "AMA · issued 7:40 PM · coded from 10 PM CST"  {systemFont 10; #FBBF77; lines 1}
   <spacer 5>
   [stack]  {bg #FFFFFF@0.22; layoutHorizontally() centerAlignContent() setPadding(3,7,3,7)}
     "🟢 Now"  {semiboldSystemFont 10; #FFFFFF; lines 1}
@@ -126,7 +126,7 @@ case large-large-kama-not-started-quiet: TDW Large, large, Parameter "KAMA", at 
       "IFR"  {heavySystemFont 11; #FFFFFF; lines 1}
   <spacer>
   [stack]  {layoutVertically()}
-    "No alerts flagged · TAF starts 10 PM"  {systemFont 10; #FBBF77; lines 1}
+    "No alerts flagged · TAF in effect, coded from 10 PM"  {systemFont 10; #FBBF77; lines 1}
   <spacer 4>
   [stack]  {centerAlignContent()}
     <spacer>

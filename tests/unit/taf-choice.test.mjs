@@ -47,7 +47,8 @@ const TESTS = [];
 function both(name, c, check, which = ["TAF", "Large"]) {
   for (const [w, widget, family] of WIDGETS) if (which.includes(w)) {
     const n = `${w}: ${name}`;
-    CASES.push({ param: "KAMA", now: NOW, files: {}, savedTaf: FILE, showFiles: [MARK], ...(typeof c === "function" ? c(w) : c), name: n, widget, family });
+    CASES.push({ param: "KAMA", now: NOW, files: {}, savedTaf: FILE, showFiles: [MARK, FILE], ...(typeof c === "function" ? c(w) : c), name: n, widget, family });
+    assert.ok(!TESTS.some(([x]) => x === n), `two cases called ${n}`);
     TESTS.push([n, (o) => check(o, w)]);
   }
 }
@@ -95,11 +96,13 @@ both("protection: ... and no longer once a later TAF comes", { files: { ...store
 both("protection: a normal run makes no such file", { world: only([OLD]) }, (o) => assert.equal(o.mark, "none"));
 
 // S204-D22: an NWS TAF counts from its issue; any other from its coded start
-both("NWS: a new TAF is used at once, not the saved older one", { files: store(OLD), world: only([NEXT()]) }, (o) => { shows(o, "7:20 PM"); has(o, /starts 9 PM/); hasnt(o, /5:40 PM/); kept(o, T.next); });
-both("NWS: ... without a METAR: its first period, with its start", { files: store(OLD), world: only([NEXT()], NO_METAR) }, (o) => { assert.equal(o.cats[0], "IFR"); has(o, /starts 9 PM/); hasnt(o, /5:40 PM/); }, ALL3);
+const coded = (o, w) => { has(o, /TAF in effect, coded from 9 PM/); hasnt(o, /starts/); if (w === "small") has(o, /^coded 9 PM$/m); };
+both("protection: held, nothing else to show: it \"starts\"", { world: only([M_NEXT], NO_METAR) }, (o) => { has(o, /TAF starts 9 PM/); hasnt(o, /in effect/); assert.equal(o.cats[0], "N/A"); }, ALL3);
+both("NWS: a new TAF is used at once, not the saved older one", { files: store(OLD), world: only([NEXT()]) }, (o, w) => { shows(o, "7:20 PM"); coded(o, w); hasnt(o, /5:40 PM/); kept(o, T.next); });
+both("NWS: ... without a METAR: its first period, with its start", { files: store(OLD), world: only([NEXT()], NO_METAR) }, (o, w) => { assert.equal(o.cats[0], "IFR"); coded(o, w); hasnt(o, /5:40 PM/); }, ALL3);
 both("NWS: ... the older one's warnings aren't shown", { files: store({ ...OLD, fcsts: [{ ...OLD.fcsts[0], wxString: "TSRA" }] }), world: only([NEXT()], NO_METAR) }, (o) => hasnt(o, /⛈️/));
 both("NWS: ... and the one in effect before isn't asked for", { files: store(OLD), world: only([NEXT()], { tafNowList: { KAMA: [OLD] } }) }, (o) => assert.ok(!o.requests.some((r) => /time=valid/.test(r)), o.requests.join("\n")));
-both("NWS: an amendment coded from the next hour counts at once", { files: store(OLD), now: "2026-12-04T01:42:00Z", world: only([taf(`${D4}01:40:00Z`, `${D4}02:00:00Z`, `${D5}00:00:00Z`, "LIFR")], NO_METAR) }, (o) => { assert.equal(o.cats[0], "LIFR"); shows(o, "7:40 PM"); has(o, /starts 8 PM/); });
+both("NWS: an amendment coded from the next hour counts at once", { files: store(OLD), now: "2026-12-04T01:42:00Z", world: only([taf(`${D4}01:40:00Z`, `${D4}02:00:00Z`, `${D5}00:00:00Z`, "LIFR")], NO_METAR) }, (o) => { assert.equal(o.cats[0], "LIFR"); shows(o, "7:40 PM"); has(o, /TAF in effect, coded from 8 PM/); });
 for (const [s, want, no] of [["01:19:59", "5:40 PM", /^TAF 7:20 PM|issued 7:20 PM|partial/m], ["01:20:00", "7:20 PM", /5:40 PM/], ["01:20:01", "7:20 PM", /5:40 PM/]])
   both(`NWS: ${s}Z against an issue at 01:20:00Z`, { now: `${D4}${s}Z`, fixedClock: true, files: store(OLD), world: only([NEXT()]) }, (o) => { shows(o, want); hasnt(o, no); assert.ok(o.cats.includes("IFR"), "the new TAF's rows"); });
 for (const [who, next, old] of [["military", M_NEXT, M_OLD], ["no raw text", NEXT({ raw: "" }), taf(OLD.issueTime, `${D4}00:00:00Z`, `${D5}00:00:00Z`, "VFR", { raw: "" })]])
@@ -113,10 +116,13 @@ const SHORT = taf(`${D4}01:00:00Z`, `${D4}01:00:00Z`, `${D4}02:00:00Z`, "IFR"); 
 both("a newer TAF has ended: the older one it overlapped doesn't come back", { files: store(SHORT), world: only([OLD]) }, (o) => { has(o, /AMA TAF ended 8 PM: no newer TAF/); hasnt(o, /5:40 PM/); });
 both("small: ... said at the top right", { files: store(SHORT), world: only([OLD]) }, (o) => has(o, /^TAF ended$/m), ["small"]);
 both("... nor on the next run, after another TAF was saved over it", { files: store(SHORT), runs: 2, gapMin: 40, world: near([OLD]), worldSecondRun: only([OLD]) }, (o) => { has(o, /AMA TAF ended 8 PM/); hasnt(o, /5:40 PM/); });
+both("... offline on the run after", { files: store(SHORT), runs: 2, gapMin: 40, world: only([OLD]), worldSecondRun: { offline: true } }, (o) => { has(o, /AMA TAF ended 8 PM/); hasnt(o, /5:40 PM/); });
+both("... three runs, the older one sent each time", { files: store(SHORT), runs: 3, gapMin: 20, world: only([OLD]) }, (o) => { has(o, /AMA TAF ended 8 PM: no newer TAF/); hasnt(o, /5:40 PM/); });
+both("... the TAF file gone, the other one still there", { files: mark({ ended: { iss: Date.parse(SHORT.issueTime), to: SHORT.validTimeTo } }), world: only([OLD]) }, (o) => { has(o, /AMA TAF ended 8 PM/); hasnt(o, /5:40 PM/); });
 both("no answer: the ended TAF isn't extended, and why there is none is said", { files: store(SHORT), world: { offline: true } }, (o) => has(o, /AMA TAF ended 8 PM: no connection/));
 const SHORT2 = taf(`${D4}01:40:00Z`, `${D4}01:00:00Z`, `${D4}03:00:00Z`), AFTER = taf(`${D4}01:20:00Z`, `${D4}03:00:00Z`, `${D5}03:00:00Z`, "IFR", { mil: true }), WITHIN = taf(`${D4}01:20:00Z`, `${D4}02:59:00Z`, `${D5}03:00:00Z`, "IFR", { mil: true });
 for (const [how, c] of [["downloaded", (a) => ({ world: only([SHORT2, a]) })], ["saved", (a) => ({ files: store(SHORT2, a), world: only([a]) })]]) {
-  both(`an older TAF that starts as the newer one ends follows it (${how})`, c(AFTER), (o) => { shows(o, "7:40 PM"); assert.equal(o.cats.at(-1), "IFR"); has(o, /9 PM next/); if (how === "downloaded") has(o, /then 7:20 PM TAF 9 PM/); hasnt(o, /new (TAF )?9 PM|9 PM new/); });
+  both(`an older TAF that starts as the newer one ends follows it (${how})`, c(AFTER), (o) => { shows(o, "7:40 PM"); assert.equal(o.cats.at(-1), "IFR"); has(o, /9 PM older/); if (how === "downloaded") has(o, /then older TAF from 9 PM CST/); hasnt(o, /new (TAF )?9 PM|9 PM new/); });
   both(`protection: ... one that starts a minute before that doesn't (${how})`, c(WITHIN), (o) => { shows(o, "7:40 PM"); assert.ok(!o.cats.includes("IFR"), o.cats.join()); has(o, /(to|until) 9 PM/); });
 }
 both("hours neither TAF covers get a row of their own", { world: only([taf(M_OLD.issueTime, `${D4}00:00:00Z`, `${D4}05:00:00Z`, "VFR", { mil: true }), taf(`${D4}01:20:00Z`, `${D4}07:00:00Z`, `${D5}03:00:00Z`, "IFR", { mil: true })]) }, (o) => { has(o, /11 PM/); assert.ok(o.cats.includes("N/A"), o.cats.join()); });
@@ -125,10 +131,64 @@ both("a third TAF: not shown, and said", { world: only([M_OLD, M_NEXT, taf(`${D4
 // S204-D15: order unknown
 const TWIN = taf(OLD.issueTime, `${D4}00:00:00Z`, `${D5}00:00:00Z`, "IFR", { wx: "FZRA" });
 const TS = taf(OLD.issueTime, `${D4}00:00:00Z`, `${D5}00:00:00Z`, "VFR", { wx: "TSRA", gst: 30 });
-both("same issue time, different contents: the worse category, both TAFs' warnings, in amber", { world: only([TS, TWIN], NO_METAR) }, (o, w) => { assert.equal(o.cats[0], "IFR"); has(o, w === "Large" ? /⚠️ AMA TAFs disagree · / : /⚠️.*2 AMA TAFs disagree: newest unknown/); has(o, /⛈️/); if (w !== "small") has(o, /🧊 FZRA/); if (w === "small") has(o, /^⚠️ TAFs disagree$/m); }, ALL3);
+both("same issue time, different contents: the worse category, both TAFs' warnings, in amber", { world: only([TS, TWIN], NO_METAR) }, (o, w) => { assert.equal(o.cats[0], "IFR"); has(o, w === "Large" ? /⚠️ AMA TAFs disagree · / : /⚠️.*2 AMA TAFs disagree: newest unknown/); has(o, /⛈️/); if (w !== "small") has(o, /🧊 FZRA/); if (w === "small") has(o, /^⚠️ TAFs disagree$/m);
+  else hasnt(o, /^\d+@\d+G30$/m); }, ALL3);   // the IFR row has the IFR TAF's own wind, not the other one's gust
 both("... in the other order", { world: only([TWIN, TS], NO_METAR) }, (o) => { assert.equal(o.cats[0], "IFR"); has(o, /⛈️/); has(o, /🧊 FZRA/); });
 both("no readable issue time beside another: the worse one for each hour", { files: {}, world: only([{ ...taf(OLD.issueTime, `${D4}04:00:00Z`, `${D5}00:00:00Z`, "LIFR"), issueTime: "x" }, OLD], NO_METAR) }, (o) => { assert.equal(o.cats[0], "VFR"); assert.ok(o.cats.includes("LIFR")); has(o, /disagree/); });
 both("protection: the same TAF twice isn't a disagreement", { world: only([OLD, OLD]) }, (o) => { shows(o, "5:40 PM"); hasnt(o, /disagree/); });
+
+// Corrected TAFs (10-813, Appendix C3): the correction has the original's issue time in the service's data and its
+// own time in its text ("TAF COR KAMA 032352Z"). Made up: what the service really sends isn't known yet
+const at2 = (head, time, cat, o = {}) => ({ ...taf(o.issue || OLD.issueTime, o.from || `${D4}00:00:00Z`, o.to || `${D5}00:00:00Z`, cat, o), rawTAF: `TAF ${head}KAMA ${time}Z ${z(o.from || `${D4}00:00:00Z`)}/${z(o.to || `${D5}00:00:00Z`)} 20008KT ${o.mil ? MIL[cat] : SKY[cat][3]}` });
+const COR = at2("COR ", "032352", "IFR"), COR2 = at2("COR ", "040005", "LIFR"), COR_SAME = at2("COR ", "032340", "IFR"), PLAIN_LATER = at2("", "032358", "VFR");
+const A0 = at2("AMD ", "040140", "VFR", { issue: AMEND.issueTime, from: `${D4}01:00:00Z` }), A_COR = at2("COR ", "040151", "LIFR", { issue: AMEND.issueTime, from: `${D4}01:00:00Z` });
+const TEXTLESS = { ...OLD, rawTAF: "" };
+// Every forecast row after Now
+const all = (cat) => (o) => { const f = o.cats.slice(o.cats[0] === "N/A" ? 0 : 1); assert.ok(f.length && f.every((k) => k === cat), o.cats.join()); };
+const isCor = (cat) => (o) => { all(cat)(o); hasnt(o, /disagree/); };
+both("COR saved, the service sends the original again: the COR", { files: store(COR), world: only([OLD], NO_METAR) }, (o, w) => { isCor("IFR")(o); has(o, w === "small" ? /^⚠️ 5:40 PM$/m : /⚠️ cached/i); assert.match(o.saved, /TAF COR KAMA 032352Z/); }, ALL3);
+both("COR and original in one answer: the COR, no disagreement", { world: only([OLD, COR], NO_METAR) }, isCor("IFR"), ALL3);
+both("COR and original, in the other order", { world: only([COR, OLD], NO_METAR) }, isCor("IFR"));
+both("COR downloaded, the original saved: the COR", { files: store(OLD), world: only([COR], NO_METAR) }, isCor("IFR"));
+both("COR with the original's time in its text: the COR", { world: only([OLD, COR_SAME], NO_METAR) }, isCor("IFR"));
+both("COR with the original's time, saved; the original sent again", { files: store(COR_SAME), world: only([OLD], NO_METAR) }, isCor("IFR"));
+both("two CORs and the original: the later COR", { world: only([COR, COR2, OLD], NO_METAR) }, isCor("LIFR"));
+both("two CORs: the later one saved, the first one sent", { files: store(COR2), world: only([COR], NO_METAR) }, isCor("LIFR"));
+both("two CORs: the first one saved, the second one sent", { files: store(COR), world: only([COR2], NO_METAR) }, isCor("LIFR"));
+both("COR of an amended TAF, both sent", { files: store(OLD), world: only([OLD, A0, A_COR], NO_METAR) }, isCor("LIFR"));
+both("COR of an amended TAF saved, the amendment sent", { files: store(A_COR), world: only([A0, OLD], NO_METAR) }, isCor("LIFR"));
+both("an amendment made after the COR, with the same issue time: the amendment", { world: only([COR, at2("AMD ", "040110", "LIFR")], NO_METAR) }, isCor("LIFR"));
+both("no COR in the text, only a later time: the later one", { world: only([OLD, at2("", "032352", "IFR")], NO_METAR) }, isCor("IFR"));
+both("COR for a TAF still to start (military): the COR waits, not the original", { files: store(M_OLD), world: only([M_NEXT, at2("COR ", "040131", "LIFR", { issue: M_NEXT.issueTime, from: `${D4}03:00:00Z`, to: `${D5}03:00:00Z`, mil: true })]) }, (o) => { shows(o, "5:40 PM"); assert.ok(o.cats.includes("LIFR") && !o.cats.includes("IFR"), o.cats.join()); hasnt(o, /disagree/); });
+both("COR saved by another widget while the METAR is awaited", { param: "KAMA KLBB", files: store(OLD), slowUrls: [["/metar?", 1200]], writeOn: { text: "/metar?", afterMs: 600, files: store(COR) }, world: only([OLD]) }, (o) => { assert.ok(o.cats.slice(2).length && o.cats.slice(2).every((k) => k === "IFR"), o.cats.join()); hasnt(o, /disagree/); });
+both("COR sent, then the original on the next run", { runs: 2, gapMin: 30, world: only([OLD, COR], NO_METAR), worldSecondRun: only([OLD], NO_METAR) }, isCor("IFR"));
+both("COR sent, then the original twice", { runs: 3, gapMin: 20, world: only([OLD, COR], NO_METAR), worldSecondRun: only([OLD], NO_METAR) }, isCor("IFR"));
+both("COR sent, then no connection", { runs: 2, gapMin: 30, world: only([COR, OLD]), worldSecondRun: { offline: true } }, all("IFR"));
+// #170 saves the original over the COR, and leaves the other file alone
+both("COR kept through a run of #170, which saved the original over it", { files: { ...store(OLD), ...mark({ cor: save(COR) }) }, world: only([OLD], NO_METAR) }, isCor("IFR"));
+both("... one for a TAF now over isn't used", { files: mark({ cor: save(at2("COR ", "031752", "IFR", { issue: `${D3}17:40:00Z`, from: `${D3}18:00:00Z`, to: `${D4}00:00:00Z` })) }), world: only([OLD], NO_METAR) }, isCor("VFR"));
+both("... a damaged one is said", { files: { ...store(OLD), ...mark({ cor: { icaoId: "KAMA", rawTAF: COR.rawTAF } }) }, world: only([OLD]) }, (o) => { shows(o, "5:40 PM"); has(o, /may be cancelled: record damaged/); });
+both("protection: a COR kept there doesn't hold back a later TAF", { files: { ...store(OLD), ...mark({ cor: save(COR) }) }, world: only([at2("AMD ", "040140", "LIFR", { issue: AMEND.issueTime, from: `${D4}01:00:00Z` })], NO_METAR) }, isCor("LIFR"));
+both("a cancellation ends a COR kept there too", { files: { ...store(OLD), ...mark({ cor: save(COR) }) }, world: only([CNL()]) }, cancelled);
+// The text doesn't settle it: S204-D15
+both("a TAF that isn't an amendment, timed after the COR: order unknown", { world: only([COR, PLAIN_LATER], NO_METAR) }, (o) => { assert.equal(o.cats[0], "IFR"); has(o, /disagree/); });
+both("two CORs with the same time, different contents: order unknown", { world: only([COR, at2("COR ", "032352", "LIFR")], NO_METAR) }, (o) => { assert.equal(o.cats[0], "LIFR"); has(o, /disagree/); });
+both("COR saved, the same issue sent without its text: order unknown", { files: store(COR), world: only([TEXTLESS], NO_METAR) }, (o) => { assert.equal(o.cats[0], "IFR"); has(o, /disagree/); assert.match(o.saved, /TAF COR KAMA 032352Z/); });
+both("protection: the same TAF sent again with a repaired record replaces the saved one", { files: store(OLD), world: only([{ ...OLD, fcsts: TWIN.fcsts }], NO_METAR) }, isCor("IFR"));
+both("COR only in the remarks isn't a correction", { world: only([{ ...OLD, rawTAF: `${OLD.rawTAF} RMK COR` }, TWIN], NO_METAR) }, (o) => has(o, /disagree/));
+
+// S204-D22: the first period stands in until the coded start; every later group keeps its own time (ChatGPT, 29 Dec 2026)
+const grp = (from, to, cat, o = {}) => ({ ...taf(NEXT().issueTime, from, to, cat, o).fcsts[0], fcstChange: o.change || "FM" });
+const STEPS = { ...NEXT(), fcsts: [{ ...grp(`${D4}03:00:00Z`, `${D4}07:00:00Z`, "IFR"), fcstChange: null }, grp(`${D4}04:00:00Z`, `${D4}06:00:00Z`, "LIFR", { change: "TEMPO", wx: "TSRA" }), grp(`${D4}07:00:00Z`, `${D4}10:00:00Z`, "MVFR"), grp(`${D4}10:00:00Z`, `${D5}03:00:00Z`, "VFR")] };
+both("NWS, no METAR: later groups keep their own times", { files: store(OLD), world: only([STEPS], NO_METAR) }, (o, w) => {
+  assert.equal(o.cats[0], "IFR"); const rows = o.all.filter((x) => /^(🔴|🟣|🔵|🟢)/u.test(x)).map((x) => x.replace(/^\S+ /, ""));
+  assert.equal(rows[0], "9 PM"); if (w !== "small") { assert.ok(rows.includes("Fri 1 AM") && rows.includes("Fri 4 AM"), rows.join()); assert.deepEqual([o.cats[1 + rows.indexOf("Fri 1 AM")], o.cats[1 + rows.indexOf("Fri 4 AM")]], ["MVFR", "VFR"]); }
+  has(o, /⛈️ .*TS.* 10 PM/); }, ALL3);
+// Delayed (10-813, Appendix C2): issued late, coded from the hour of its issue to the original end
+const DELAYED = taf(`${D4}01:35:00Z`, `${D4}02:00:00Z`, `${D5}00:00:00Z`, "IFR"), DELAYED_LATE = taf(`${D4}01:55:00Z`, `${D4}02:00:00Z`, `${D5}00:00:00Z`, "IFR"), EVENING = taf(`${D3}17:40:00Z`, `${D3}18:00:00Z`, `${D4}18:00:00Z`);
+both("NWS delayed: in effect once issued, over the older one", { files: store(EVENING), world: only([DELAYED, EVENING], NO_METAR) }, isCor("IFR"));
+both("NWS delayed: before its coded hour too", { now: `${D4}01:56:00Z`, files: store(EVENING), world: only([DELAYED_LATE, EVENING], NO_METAR) }, (o) => { assert.equal(o.cats[0], "IFR"); hasnt(o, /11:40 AM/); has(o, /coded from 8 PM|coded 8 PM/); });
+both("protection: NWS delayed, not sent yet: the older one stays", { files: store(EVENING), world: only([EVENING], NO_METAR) }, isCor("VFR"));
 
 // F02: the forecast changes while the widget is working
 const SLOW = [["taf?ids=KAMA&format=json&time=valid", 4000]];
@@ -226,5 +286,5 @@ for (const [n, check] of TESTS) test(n, async () => {
   assert.equal(code, 0, err); assert.ok(!/^CRASH /m.test(out), out.slice(0, 300));
   const all = [...out.split("\nrequests:")[0].matchAll(/^ *"([^\n]*)"(?:  \{|$)/gm)].map((m) => m[1]);
   check({ all, secs, line: all.find((x) => /TAF \d+:\d\d|· issued \d/.test(x)) || "(no TAF line)", cats: all.filter((x) => /^(VFR|MVFR|IFR|LIFR|N\/A)$/.test(x)),
-    file: (out.match(/^saved TAF: .*/m) || [""])[0], mark: (out.match(/^file taf-cancelled-KAMA\.json: (.*)/m) || [])[1], requests: (out.split("\nrequests:")[1] || "").split("\n") });
+    file: (out.match(/^saved TAF: .*/m) || [""])[0], mark: (out.match(/^file taf-cancelled-KAMA\.json: (.*)/m) || [])[1], saved: (out.match(/^file taf-KAMA-cache\.json: (.*)/m) || [])[1] || "", requests: (out.split("\nrequests:")[1] || "").split("\n") });
 });

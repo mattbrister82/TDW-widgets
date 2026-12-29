@@ -391,12 +391,16 @@ without an independent source.
   - A cancellation (`CNL`, the check shared with Route) or a NIL, in the TAF's own text and not its remarks, ends
     every TAF of that airport issued at or before it (D1, D14). A nearby TAF is used, named, with a note (D2). A
     cancellation without a readable time counts for that run only (D3). A newer record nobody can read: the older TAF
-    in amber (D3). Two whose order can't be told: the worse category for each hour, both TAFs' warnings, amber (D15).
+    in amber (D3). Two with the same issue time: the correction (COR), or the one with the later time in its own
+    text, counts, and the original never replaces a saved COR (owner, 29 Dec 2026; NWS Instruction 10-813, Appendix C3).
+    Two whose order can't be told: the worse category for each hour, both TAFs' warnings, amber (D15).
   - Remembered 36 h in a file of its own, `taf-cancelled-<airport>.json` (D18): the newest cancellation or NIL, a
-    newer unreadable record, and the newest TAF once it has ended. Release #170 drops fields it doesn't know from the
+    newer unreadable record, the newest TAF's end once it has ended, and the newest corrected TAF, whole. Release #170 drops fields it doesn't know from the
     TAF file, and leaves this one alone. Damaged isn't the same as absent: TAFs issued before the damage was found
     are shown in amber, "may be cancelled", until a later one comes. It is made only when there is something to keep.
   - The TAF file still holds two TAFs. A third one that would follow isn't shown, and the widget says so.
+  - Before its coded start: "TAF in effect, coded from 9 PM" for an NWS TAF, "TAF starts 9 PM" for a held one.
+  - Not known: how the service dates a COR (`issueTime`, `bulletinTime`). The tests give it the original's issue time.
   - Not known: what a cancelled TAF from aviationweather.gov really looks like. None was found in 6,773 records
     (28 Dec 2026), and its help pages don't mention one. If the service just stops listing it, nothing can tell:
     the saved TAF is shown in amber as cached, for as long as it is valid, unless a nearby airport's is available.

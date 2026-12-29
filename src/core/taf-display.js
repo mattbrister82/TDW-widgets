@@ -48,7 +48,7 @@ function rowsFor(taf, now, cur, obs, count, withWind) {
     // From the first hour it's coded for, when that's after it takes over (an NWS TAF counts from its issue)
     const ns = tafStart(next, nf), nc = prevailingAt(next, ns);
     if (!nc || before.length >= count) return before.slice(0, count);
-    const after = timeline(next, ns, nc, count - before.length, withWind).map((r) => ({ ...r, now: false, fromNext: taf._follows ? " next" : " new" }));
+    const after = timeline(next, ns, nc, count - before.length, withWind).map((r) => ({ ...r, now: false, fromNext: taf._follows ? " older" : " new" }));
     return [...before, ...after];
   }
   const start = tafStart(taf, now);
@@ -123,13 +123,16 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
   return t;                          // the caller may allow a second line
 }
 
+// Before the first hour a TAF is coded for: an NWS one is in effect from its issue (_issued: S204-D22), another
+// isn't yet (owner's wording, 29 Dec 2026)
+const startText = (taf) => `${taf._issued ? "TAF in effect, coded from" : "TAF starts"} ${dayTimeText(taf.validTimeFrom)}`;
 // "Issued 5:20 PM · KAMA", or "⚠️ Cached 5:20 PM · KAMA" when offline.
 // amber: something about it must be noticed, though it isn't a cached one (e.g. a newer one can't be read)
 function addIssuedLine(stack, taf, stale, amber = stale) {
   // "AMA TAF 5:38 PM" (airport named when it's not this one), "⚠️ Cached AMA TAF 5:38 PM" when offline
   const src = taf._source && taf._source !== STATION ? `${shortId(taf._source)} ` : "";
   const nx = taf._next && taf._next._source && taf._next._source !== taf._source ? `${shortId(taf._next._source)} ` : "";
-  const next = !stale && taf._newFrom ? (taf._follows ? ` · then ${issuedText(taf._next)} TAF ${dayTimeText(taf._newFrom)}` : ` · new ${nx}${timeText(taf._newFrom)}`) : "";
+  const next = !stale && taf._newFrom ? (taf._follows ? ` · then older TAF from ${dayTimeText(taf._newFrom)}` : ` · new ${nx}${timeText(taf._newFrom)}`) : "";
   const until = !next && num(taf.validTimeTo) ? ` · to ${dayTimeText(taf.validTimeTo)}` : "";
   addLine(stack, `${stale ? "⚠️ Cached " : taf._held ? "Saved " : ""}${src}TAF ${issuedText(taf)}${next}${until} ${zoneText()}`,
     Font.systemFont(9), amber ? WARN : SOFT);   // 82% white (owner, 16 Dec 2026; was 65%)

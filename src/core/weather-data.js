@@ -123,7 +123,7 @@ function saveTafs(fm, path, cur, next) {
   // A TAF starts to count at its issue (NWS) or its coded start (tafCounts). One that a cancellation ended isn't lost
   const have = savedTafs(fm, path).filter((s) => { const e = readMark(markText(fm, s._source), s._source).end; return !e || issuedAt(s) > e.iss; });
   const lost = have.some((s) => set.some((t) => t._source === s._source) &&
-    !set.some((t) => t._source === s._source && issuedAt(t) >= issuedAt(s) && (tafCounts(s) > nowS || tafCounts(t) <= nowS)));
+    !set.some((t) => t._source === s._source && (issuedAt(t) > issuedAt(s) || (issuedAt(t) === issuedAt(s) && !tafBeats({ t: s }, { t }))) && (tafCounts(s) > nowS || tafCounts(t) <= nowS)));
   if (lost) return;
   // Only another station's TAF (the backup's) came in: this airport's own, saved and still to start, is
   // kept behind it (owner, 26 Dec 2026), so it's there from its start if the airport's still doesn't answer

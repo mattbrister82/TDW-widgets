@@ -788,8 +788,10 @@ const CNL_KEEP_MS = 36 * 3600000;
 //    for any other TAF, or one that can't be told, the coded start.
 // 4. An older TAF never fills in after a newer one it overlapped, even once the newer one has ended (the
 //    same rule as TDW Route's stationCat). One that starts when the newer one ends may follow it.
+//    With the same issue time, a correction (COR) or the later time in the TAF's own text comes first (tafBeats).
 // 5. Two that can't be put in order: the worse category for each hour, both TAFs' warnings, in amber.
 // Chosen again after every wait, and once more just before drawing, always from what is saved then.
+
 
 
 
@@ -1319,7 +1321,7 @@ function rowsFor(taf, now, cur, obs, count, withWind) {
     // From the first hour it's coded for, when that's after it takes over (an NWS TAF counts from its issue)
     const ns = tafStart(next, nf), nc = prevailingAt(next, ns);
     if (!nc || before.length >= count) return before.slice(0, count);
-    const after = timeline(next, ns, nc, count - before.length, withWind).map((r) => ({ ...r, now: false, fromNext: taf._follows ? " next" : " new" }));
+    const after = timeline(next, ns, nc, count - before.length, withWind).map((r) => ({ ...r, now: false, fromNext: taf._follows ? " older" : " new" }));
     return [...before, ...after];
   }
   const start = tafStart(taf, now);

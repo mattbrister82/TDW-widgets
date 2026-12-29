@@ -121,7 +121,7 @@ function buildSmall(w, ctx) {
   // Backup TAF: its airport, and its distance unless the METAR line below already gives it (same
   // airport), so the issue time fits
   const src = taf && obs && obs.source === taf._source && taf._source !== STATION ? shortId(taf._source) : tafSourceText(taf);
-  const when = !taf ? tafR.short || "no TAF" : tafR.short === "TAFs disagree" ? tafR.short : !started ? `starts ${timeText(taf.validTimeFrom)}`
+  const when = !taf ? tafR.short || "no TAF" : tafR.short === "TAFs disagree" ? tafR.short : !started ? `${taf._issued ? "coded" : "starts"} ${timeText(taf.validTimeFrom)}`
     : taf._newFrom && !stale ? `${taf._follows ? "then" : "new"} ${taf._next && taf._next._source !== taf._source ? shortId(taf._next._source) + " " : ""}${timeText(taf._newFrom)}` : issuedText(taf);
   const tag = `${amber && taf ? "⚠️ " : taf && taf._held ? "saved " : ""}${src ? src + " " : ""}${when}`;
   const tg = addLine(head, tag, Font.semiboldSystemFont(9), amber || !started || !taf || src ? WARN : SOFT);
@@ -161,7 +161,7 @@ function buildSmall(w, ctx) {
   // Warning (or valid-until) first, then the METAR time, then the advisory
   ctx.warnShown = addWarningLines(w, warnings, 1, 0.6) > 0;
   if (!ctx.warnShown) {
-    const until = !taf ? noTafText(tafR) : !started ? `TAF starts ${dayTimeText(taf.validTimeFrom)}`
+    const until = !taf ? noTafText(tafR) : !started ? startText(taf)
       : taf.validTimeTo ? `Valid until ${dayTimeText(taf.validTimeTo)} ${zoneText()}` : `Issued ${issuedText(taf)}`;
     addLine(w, until, Font.systemFont(9), taf ? SOFT : WARN);   // 82% white (owner, 16 Dec 2026)
   }
@@ -207,7 +207,7 @@ function buildMedium(w, ctx) {
   }
   left.addSpacer();
   if (addWarningLines(left, warnings, 2)) left.addSpacer(1);
-  if (taf && !started) addLine(left, `TAF starts ${dayTimeText(taf.validTimeFrom)}`, Font.semiboldSystemFont(9), WARN);
+  if (taf && !started) addLine(left, startText(taf), Font.semiboldSystemFont(9), WARN);
   // A backup report's line on two lines, split after "METAR", exactly as in TDW Runway medium
   addMetarAge(left, obs, 9, 0.75, true, false, SOFT);
 
