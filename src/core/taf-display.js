@@ -17,7 +17,7 @@ function addTimelineRow(stack, row, withWind) {
   r.setPadding(withWind ? 3 : 2, 7, withWind ? 3 : 2, 7);
   r.cornerRadius = 7;
   r.backgroundColor = row.now ? ROW_NOW : ROW_LATER;
-  addLine(r, `${DOT[row.cat]} ${row.now ? "Now" : dayTimeText(row.t)}${row.fromNext ? " new" : ""}`, Font.semiboldSystemFont(10), WHITE);
+  addLine(r, `${DOT[row.cat]} ${row.now ? "Now" : dayTimeText(row.t)}${row.fromNext || ""}`, Font.semiboldSystemFont(10), WHITE);
   r.addSpacer();
   if (row.fcst) {
     addLine(r, `fcst ${CAT[row.fcst].label}`, Font.systemFont(9), RANK[row.cat] > RANK[row.fcst] ? WARN : FAINT);
@@ -43,9 +43,12 @@ function rowsFor(taf, now, cur, obs, count, withWind) {
     const nf = taf._newFrom, next = taf._next;
     const { _next, ...held } = taf;
     const before = rowsFor(held, now, cur, obs, count, withWind).filter((r) => r.t < nf);
-    const nc = prevailingAt(next, nf);
+    // Hours between the two that neither covers: their own row, N/A, never the first one carried on
+    if (num(held.validTimeTo) !== null && held.validTimeTo < nf && before.length < count) before.push({ t: held.validTimeTo, cat: "UNK", now: false, p: { wspd: null, gap: true } });
+    // From the first hour it's coded for, when that's after it takes over (an NWS TAF counts from its issue)
+    const ns = tafStart(next, nf), nc = prevailingAt(next, ns);
     if (!nc || before.length >= count) return before.slice(0, count);
-    const after = timeline(next, nf, nc, count - before.length, withWind).map((r) => ({ ...r, now: false, fromNext: true }));
+    const after = timeline(next, ns, nc, count - before.length, withWind).map((r) => ({ ...r, now: false, fromNext: taf._follows ? " next" : " new" }));
     return [...before, ...after];
   }
   const start = tafStart(taf, now);
@@ -121,14 +124,15 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
 }
 
 // "Issued 5:20 PM · KAMA", or "⚠️ Cached 5:20 PM · KAMA" when offline.
-function addIssuedLine(stack, taf, stale) {
+// amber: something about it must be noticed, though it isn't a cached one (e.g. a newer one can't be read)
+function addIssuedLine(stack, taf, stale, amber = stale) {
   // "AMA TAF 5:38 PM" (airport named when it's not this one), "⚠️ Cached AMA TAF 5:38 PM" when offline
   const src = taf._source && taf._source !== STATION ? `${shortId(taf._source)} ` : "";
   const nx = taf._next && taf._next._source && taf._next._source !== taf._source ? `${shortId(taf._next._source)} ` : "";
-  const next = !stale && taf._newFrom ? ` · new ${nx}${timeText(taf._newFrom)}` : "";
+  const next = !stale && taf._newFrom ? (taf._follows ? ` · then ${issuedText(taf._next)} TAF ${dayTimeText(taf._newFrom)}` : ` · new ${nx}${timeText(taf._newFrom)}`) : "";
   const until = !next && num(taf.validTimeTo) ? ` · to ${dayTimeText(taf.validTimeTo)}` : "";
   addLine(stack, `${stale ? "⚠️ Cached " : taf._held ? "Saved " : ""}${src}TAF ${issuedText(taf)}${next}${until} ${zoneText()}`,
-    Font.systemFont(9), stale ? WARN : SOFT);   // 82% white (owner, 16 Dec 2026; was 65%)
+    Font.systemFont(9), amber ? WARN : SOFT);   // 82% white (owner, 16 Dec 2026; was 65%)
 }
 
 // Time zone the widget's times are in (the phone's), e.g. "CST"

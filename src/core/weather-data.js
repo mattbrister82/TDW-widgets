@@ -14,12 +14,13 @@ async function loadTaf(id) {
     if (r.fail) { WX_FAIL[`taf:${id}`] = r.fail; return null; }
     const data = r.list;
     ANSWERED[`taf:${id}`] = true;
-    const mine = data.filter((t) => t && typeof t === "object" && String(t.icaoId || "").toUpperCase() === id)
-      .map(cleanGroups).filter(tafUsable)
-      .sort((a, b) => (Date.parse(b.issueTime) || 0) - (Date.parse(a.issueTime) || 0));
-    if (!mine.length) return null;
-    mine[0]._source = id;
-    return mine[0];
+    // Every record it has for a station is kept for the choice (taf-choice.js), cancellations and unreadable
+    // ones included; the backup's too, when it was asked for in the same request
+    const of = (x) => data.filter((t) => t && typeof t === "object" && String(t.icaoId || "").toUpperCase() === x).map((t) => { cleanGroups(t); t._source = x; return t; });
+    const all = of(id);
+    seeTafs(id, all);
+    if (id === STATION && BACKUP_TAF_STATION && BACKUP_TAF_STATION !== id) seeTafs(BACKUP_TAF_STATION, of(BACKUP_TAF_STATION));
+    return all.filter((t) => tafKind(t) === "taf" && tafUsable(t)).sort((a, b) => (Date.parse(b.issueTime) || 0) - (Date.parse(a.issueTime) || 0))[0] || null;
   } catch (e) {
     return null;
   }
@@ -28,15 +29,16 @@ async function loadTaf(id) {
 // The TAF in effect now, from the weather service (owner, 27 Dec 2026). Once a new TAF is out, the plain answer
 // has only that one, up to about 40 minutes before it starts; asked by valid time with a date, the service
 // gives the one in effect, amendments included (seen on the owner's iPad, 28 Dec 2026 0536Z: KAMA's of 0435Z).
-// null: no answer in time, or none in effect (then the saved TAF, as before)
+// null: no answer in time, or none in effect (then the saved TAF, as before). Not asked for an NWS TAF, which
+// counts from its issue (S204-D22). Its other records (a cancellation) are kept for the choice too
 async function loadTafNow(id) {
   if (!id || !NET_OK() || remainingS() < 9) return null;
   const at = new Date().toISOString().replace(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+).*$/, "$1$2$3_$4$5"), nowS = Date.now() / 1000;
   const r = await withTimeout(awcList(`https://aviationweather.gov/api/data/taf?ids=${id}&format=json&time=valid&date=${at}`), Math.max(1, Math.min(6, remainingS() - 6))).catch(() => ({}));
-  const t = (r.list || []).filter((x) => x && typeof x === "object" && String(x.icaoId || "").toUpperCase() === id).map(cleanGroups)
-    .filter((x) => tafUsable(x) && x.validTimeFrom <= nowS && Number.isFinite(issuedAt(x))).sort((a, b) => issuedAt(b) - issuedAt(a))[0];
-  if (t) t._source = id;
-  return t || null;
+  const all = (r.list || []).filter((x) => x && typeof x === "object" && String(x.icaoId || "").toUpperCase() === id).map((x) => { cleanGroups(x); x._source = id; return x; });
+  const use = all.filter((x) => tafKind(x) === "taf" && tafUsable(x) && x.validTimeFrom <= nowS && Number.isFinite(issuedAt(x)));
+  seeTafs(id, all.filter((x) => use.includes(x) || ["cnl", "nil"].includes(tafKind(x))));
+  return use.sort((a, b) => issuedAt(b) - issuedAt(a))[0] || null;
 }
 
 // Forecast groups checked: a start time; an end after the start (when given); both within the
@@ -76,12 +78,17 @@ function cleanGroups(taf) {
 
 // A TAF the widget can use: start and end times (epoch seconds), not expired, and at
 // least one main forecast group with a start time. Used for live and saved TAFs alike.
-function tafUsable(taf) {
+const tafUsable = (taf) => tafReadable(taf) && num(taf.validTimeTo) > Date.now() / 1000;
+// The same, expired or not
+function tafReadable(taf) {
   const ok = (v) => Number.isFinite(num(v));
   return !!taf && ok(taf.validTimeFrom) && ok(taf.validTimeTo) && num(taf.validTimeFrom) < num(taf.validTimeTo) &&
-    num(taf.validTimeTo) > Date.now() / 1000 &&
     Array.isArray(taf.fcsts) && taf.fcsts.some((p) => isBase(p) && ok(p.timeFrom));
 }
+// A cancelled TAF: CNL in this text (shared with TDW Route), and how long a cancellation is kept: longer than
+// any TAF issued before it is valid (30 h at most, starting soon after its issue)
+const saysCnl = (text) => /\bCNL\b/.test(String(text || ""));
+const CNL_KEEP_MS = 36 * 3600000;
 // A saved TAF must come from this airport, its TAF backup, or (_fallback) one of the
 // nearby TAF airports tried automatically, still within 60 nm of this airport.
 function tafSourceOk(t) {
@@ -91,103 +98,7 @@ function tafSourceOk(t) {
   return distNm({ lat: SITE.lat, lon: SITE.lon }, { lat: num(t.lat), lon: num(t.lon) }) <= 60;
 }
 
-// pre (optional): { taf } already downloaded for this airport this run (so it isn't asked twice)
-async function fetchTaf(pre) {
-  const fm = FileManager.local();
-  const cache = fm.joinPath(fm.documentsDirectory(),
-    CUSTOM ? `taf-${STATION}-cache.json` : "tdw-forecast-cache.json");
-  let taf = pre && "taf" in pre ? pre.taf : await loadTaf(STATION);
-  // No answer at all from the weather service for this airport (not "no TAF"): its own saved TAF,
-  // if in effect and issued within 6 h, before another airport's
-  if (!taf && !ANSWERED[`taf:${STATION}`]) {
-    const c = cachedTaf();
-    if (c && c.taf._source === STATION && Date.now() - Date.parse(c.taf.issueTime) < 6 * 3600000 && c.taf.validTimeFrom <= Date.now() / 1000) return c;
-  }
-  if (!taf && BACKUP_TAF_STATION) {
-    taf = await loadTaf(BACKUP_TAF_STATION);
-    // An automatic TAF backup that answered with no usable TAF: forgotten, so the next run looks again
-    if (!taf && ANSWERED[`taf:${BACKUP_TAF_STATION}`] && BACKUP_TAF_AUTO && AUTO_BACKUP.taf) {
-      try { if (fm.fileExists(AUTO_BACKUP.taf)) fm.remove(AUTO_BACKUP.taf); } catch (e) { /* next time */ }
-    }
-  }
-  // Neither has a usable TAF: try the next two nearest TAF airports within 60 nm.
-  if (!taf && SITE.lat !== null && SITE.lat !== undefined) {
-    const tried = [STATION, BACKUP_TAF_STATION];
-    const more = (await stationsNear({ lat: SITE.lat, lon: SITE.lon }, "taf"))
-      .filter((x) => !tried.includes(x.id) && x.d <= 60).slice(0, 2);
-    for (const x of more) if (!taf) taf = await loadTaf(x.id);
-    if (taf) taf._fallback = true;
-  }
-  // The download is older than a TAF already saved from the same station (a lagging server, TAF-003):
-  // the saved one is used in its place, marked as cached
-  const dl = taf, newer = taf ? newerSaved(fm, cache, taf) : null;
-  if (newer) taf = newer;
-  const older = (t) => { if (newer) t._olderDl = true; return { taf: t, stale: !!newer }; };
-  if (taf) {
-    // A newly issued TAF can start up to an hour from now. Until it does, keep
-    // the one in effect (saved last time, from this airport or its TAF backup;
-    // the widget shows which) rather than show the new one's first period as now.
-    const nowS = Date.now() / 1000;
-    let prev = taf.validTimeFrom && taf.validTimeFrom > nowS ? readJson(fm, cache) : null;
-    // The older download in effect meanwhile, unless the saved one in effect is a later issue still
-    if (newer && dl.validTimeFrom <= nowS && !(prev && prev._source === dl._source && num(prev.validTimeFrom) <= nowS && num(prev.validTimeTo) > nowS &&
-        Date.parse(prev.issueTime) > Date.parse(dl.issueTime))) prev = taf.validTimeFrom > nowS ? dl : null;
-    // The one in effect, asked for: before a saved one, which an amendment this device never downloaded may
-    // have replaced. A saved one from the same station issued later still is kept
-    const live = !newer && taf.validTimeFrom > nowS ? await loadTafNow(taf._source) : null;
-    const saved = live && savedTafs(fm, cache).some((s) => s._source === live._source && s.validTimeFrom <= nowS && issuedAt(s) > issuedAt(live));
-    if (live && !saved) {
-      if (taf._fallback) live._fallback = true;
-      live._newFrom = taf.validTimeFrom;
-      live._next = taf;
-      saveTafs(fm, cache, live, taf);
-      return { taf: live, stale: false };
-    }
-    if (prev) {
-      cleanGroups(prev);
-      if (tafUsable(prev) && tafSourceOk(prev) && prev.validTimeFrom <= nowS) {
-        // The saved TAF still in effect is shown until the new one starts, marked as saved
-        // (_held); the new one (_next) takes over the timeline and warnings from its start
-        prev._newFrom = taf.validTimeFrom;
-        prev._next = taf;
-        prev._held = true;
-        saveTafs(fm, cache, prev, taf);
-        return older(prev);
-      }
-    }
-    // No saved TAF in effect: the TAF backup's, if it's in effect now, until this one starts
-    if (taf.validTimeFrom > nowS && taf._source === STATION && BACKUP_TAF_STATION) {
-      const bk = await loadTaf(BACKUP_TAF_STATION);
-      if (bk && num(bk.validTimeFrom) <= nowS) {
-        bk._newFrom = taf.validTimeFrom;
-        bk._next = taf;
-        saveTafs(fm, cache, bk, taf);        // the in-effect one and the new one, kept for next time
-        return older(bk);
-      }
-    }
-    saveTafs(fm, cache, taf, null);
-    return older(taf);
-  }
-  const c = cachedTaf();
-  if (c) return c;
-  throw new Error("No TAF");
-}
-// The saved TAF (this airport's, its TAF backup's or a nearby one tried automatically), if still usable
-function cachedTaf() {
-  try {
-    const fm = FileManager.local();
-    const raw = readJson(fm, fm.joinPath(fm.documentsDirectory(), CUSTOM ? `taf-${STATION}-cache.json` : "tdw-forecast-cache.json"));
-    const okTaf = (t) => { const c = t && cleanGroups(t); return c && tafUsable(c) && tafSourceOk(c) ? c : null; };
-    const nxt = raw && okTaf(raw._nextSaved);
-    const cur = okTaf(raw);
-    const nowS = Date.now() / 1000;
-    // The newer saved TAF once it has started (even with no connection), else the one in effect
-    // with the newer one taking over at its start
-    if (nxt && nxt.validTimeFrom <= nowS) return { taf: nxt, stale: true };
-    if (cur && nxt) { cur._newFrom = nxt.validTimeFrom; cur._next = nxt; }
-    return cur ? { taf: cur, stale: true } : null;
-  } catch (e) { return null; }
-}
+//@include {"file": "core/taf-choice.js"}
 // A TAF's issue time (ms), or NaN when it can't be compared: unreadable, or more than 1 h ahead of the
 // clock (an impossible future date would otherwise pass for the newest until it expired)
 const issuedAt = (t) => { const ms = Date.parse(t.issueTime); return ms <= Date.now() + 3600000 ? ms : NaN; };
@@ -198,24 +109,21 @@ function savedTafs(fm, path) {
   return [raw, raw && raw._nextSaved].map((s) => (s && typeof s === "object" ? cleanGroups(s) : null))
     .filter((s) => s && tafUsable(s) && tafSourceOk(s) && Number.isFinite(issuedAt(s)));
 }
-// The newest saved TAF that is a later issue than this one from the same station, or null
-function newerSaved(fm, path, taf) {
-  return savedTafs(fm, path).filter((s) => s._source === taf._source && issuedAt(s) > issuedAt(taf)).sort((a, b) => issuedAt(b) - issuedAt(a))[0] || null;
-}
 // Saved: the TAF in effect, and (next) a newer one that hasn't started yet, each checked first. Not
 // after the run has finished (a late answer never overwrites what a newer run saved), and never in
 // place of a later issue from the same station that is still valid (TAF-003).
 function saveTafs(fm, path, cur, next) {
   if (typeof RUN_DONE !== "undefined" && RUN_DONE) return;
-  const plain = (t) => { const { _next, _newFrom, _held, _nextSaved, _groups, _olderDl, ...rest } = t; return rest; };
+  const plain = (t) => { const { _next, _newFrom, _held, _nextSaved, _groups, _olderDl, _follows, _issued, _worst, ...rest } = t; return rest; };
   const ok = (t) => t && String(t.icaoId || "").toUpperCase() === t._source && tafUsable(t) && Number.isFinite(Date.parse(t.issueTime));
   if (!ok(cur)) return;
   // Only what would really be saved is compared: a next TAF refused here can't stand in for a newer saved
   // one, nor can one with an impossible issue time, or one still to start for the newest in effect
   const nxt = next && ok(next) && next.validTimeFrom > cur.validTimeFrom ? next : null, set = nxt ? [cur, nxt] : [cur], nowS = Date.now() / 1000;
-  const have = savedTafs(fm, path);
+  // A TAF starts to count at its issue (NWS) or its coded start (tafCounts). One that a cancellation ended isn't lost
+  const have = savedTafs(fm, path).filter((s) => { const e = readMark(markText(fm, s._source), s._source).end; return !e || issuedAt(s) > e.iss; });
   const lost = have.some((s) => set.some((t) => t._source === s._source) &&
-    !set.some((t) => t._source === s._source && issuedAt(t) >= issuedAt(s) && (s.validTimeFrom > nowS || t.validTimeFrom <= nowS)));
+    !set.some((t) => t._source === s._source && issuedAt(t) >= issuedAt(s) && (tafCounts(s) > nowS || tafCounts(t) <= nowS)));
   if (lost) return;
   // Only another station's TAF (the backup's) came in: this airport's own, saved and still to start, is
   // kept behind it (owner, 26 Dec 2026), so it's there from its start if the airport's still doesn't answer

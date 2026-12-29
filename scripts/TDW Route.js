@@ -767,12 +767,37 @@ function cleanGroups(taf) {
 
 // A TAF the widget can use: start and end times (epoch seconds), not expired, and at
 // least one main forecast group with a start time. Used for live and saved TAFs alike.
-function tafUsable(taf) {
+const tafUsable = (taf) => tafReadable(taf) && num(taf.validTimeTo) > Date.now() / 1000;
+// The same, expired or not
+function tafReadable(taf) {
   const ok = (v) => Number.isFinite(num(v));
   return !!taf && ok(taf.validTimeFrom) && ok(taf.validTimeTo) && num(taf.validTimeFrom) < num(taf.validTimeTo) &&
-    num(taf.validTimeTo) > Date.now() / 1000 &&
     Array.isArray(taf.fcsts) && taf.fcsts.some((p) => isBase(p) && ok(p.timeFrom));
 }
+// A cancelled TAF: CNL in this text (shared with TDW Route), and how long a cancellation is kept: longer than
+// any TAF issued before it is valid (30 h at most, starting soon after its issue)
+const saysCnl = (text) => /\bCNL\b/.test(String(text || ""));
+const CNL_KEEP_MS = 36 * 3600000;
+
+// Which TAF is used, for TDW TAF and TDW Large (S204-F01, F02, F03; owner's decisions S204-D1 to D23, Dec 2026).
+// One rule for every TAF of an airport, whether downloaded, "in effect now", saved or still to start:
+// 1. Each record is first read as a usable TAF, cancelled (CNL), NIL, or unreadable. Only then filtered.
+// 2. A cancellation or a NIL ends every TAF from that airport issued at or before it, and is kept 36 h.
+// 3. The latest-issued TAF counts from its start. For a US National Weather Service TAF that's its issue
+//    time, even before the first hour it's coded for (NWS Instruction 10-813, 4.10: "valid immediately");
+//    for any other TAF, or one that can't be told, the coded start.
+// 4. An older TAF never fills in after a newer one it overlapped, even once the newer one has ended (the
+//    same rule as TDW Route's stationCat). One that starts when the newer one ends may follow it.
+// 5. Two that can't be put in order: the worse category for each hour, both TAFs' warnings, in amber.
+// Chosen again after every wait, and once more just before drawing, always from what is saved then.
+
+
+
+// ---------- What must not be forgotten about an airport's TAFs: taf-cancelled-KAMA.json ----------
+
+
+
+
 
 // A TAF's issue time (ms), or NaN when it can't be compared: unreadable, or more than 1 h ahead of the
 // clock (an impossible future date would otherwise pass for the newest until it expired)
@@ -1055,7 +1080,7 @@ const becEnd = (p, taf) => {
 // Before the first group, or in a gap no group covers: null (no forecast), never the next
 // group's conditions. A BECMG with no known end stays in transition (worse of before and
 // after) and is flagged (becUncertain).
-function prevailingAt(taf, t) {
+function prevailingIn(taf, t) {
   // Outside the TAF's validity: no forecast
   if (num(taf.validTimeFrom) !== null && t < num(taf.validTimeFrom)) return null;
   if (num(taf.validTimeTo) !== null && t >= num(taf.validTimeTo)) return null;
@@ -1094,10 +1119,29 @@ function prevailingAt(taf, t) {
   return { ...cur, ceil, vis, sky, visQ: visQual(cur.visib), cat: category(ceil, vis, sky) };
 }
 
+// TAFs whose order can't be told (S204-D15): the worse of them at one time, the whole forecast of that one (ties:
+// the stronger gust, then the lower ceiling). One that can't be read then leaves it unknown, unless another is
+// worse than VFR: missing data never makes it look better. at: what each one that covers it gives (prevailingIn)
+function worstOf(at) {
+  const known = at.filter((p) => p && p.cat !== "UNK").sort((a, b) => RANK[b.cat] - RANK[a.cat] || Math.max(gustOf(b), speed(b)) - Math.max(gustOf(a), speed(a)) || (a.ceil ?? Infinity) - (b.ceil ?? Infinity));
+  const p = known[0] || null;
+  if (known.length < at.length && !(p && RANK[p.cat] > 0)) return at.find((x) => x && x.cat === "UNK") || null;
+  return p;
+}
+
+// The same for the TAF shown, which can be several whose order can't be told (_worst: see taf-choice.js)
+function prevailingAt(taf, t) {
+  return taf._worst ? worstOf(taf._worst.filter((x) => t >= x.validTimeFrom && t < x.validTimeTo).map((x) => prevailingIn(x, t))) : prevailingIn(taf, t);
+}
+
 
 // Times where the main forecast can change: each FM/BECMG start, and each
 // BECMG transition end (an FM1530 shows as 3:30 PM, not the next hour).
 function changeTimes(taf, from, to) {
+  const all = taf._worst ? taf._worst.flatMap((x) => [...changesIn(x), x.validTimeFrom, x.validTimeTo]) : changesIn(taf);
+  return [...new Set(all)].filter((t) => t > from && t < to).sort((a, b) => a - b);
+}
+function changesIn(taf) {
   const times = [];
   for (const p of taf.fcsts.filter(isBase)) {
     times.push(p.timeFrom);
@@ -1107,7 +1151,7 @@ function changeTimes(taf, from, to) {
   for (const p of taf.fcsts.filter(isBase)) {
     if (p.fcstChange === "BECMG" && becEnd(p, taf) !== null) times.push(becEnd(p, taf));
   }
-  return [...new Set(times)].filter((t) => t > from && t < to).sort((a, b) => a - b);
+  return times;
 }
 
 const speed = (p) => num(p && p.wspd) ?? 0;
@@ -1229,6 +1273,8 @@ function rawGroups(taf) {
 
 
 
+
+
 // ---------- Text ----------
 
 // q: ">" or "<" as reported (see visQual): kept, e.g. "<1/2", ">6"
@@ -1268,9 +1314,12 @@ function rowsFor(taf, now, cur, obs, count, withWind) {
     const nf = taf._newFrom, next = taf._next;
     const { _next, ...held } = taf;
     const before = rowsFor(held, now, cur, obs, count, withWind).filter((r) => r.t < nf);
-    const nc = prevailingAt(next, nf);
+    // Hours between the two that neither covers: their own row, N/A, never the first one carried on
+    if (num(held.validTimeTo) !== null && held.validTimeTo < nf && before.length < count) before.push({ t: held.validTimeTo, cat: "UNK", now: false, p: { wspd: null, gap: true } });
+    // From the first hour it's coded for, when that's after it takes over (an NWS TAF counts from its issue)
+    const ns = tafStart(next, nf), nc = prevailingAt(next, ns);
     if (!nc || before.length >= count) return before.slice(0, count);
-    const after = timeline(next, nf, nc, count - before.length, withWind).map((r) => ({ ...r, now: false, fromNext: true }));
+    const after = timeline(next, ns, nc, count - before.length, withWind).map((r) => ({ ...r, now: false, fromNext: taf._follows ? " next" : " new" }));
     return [...before, ...after];
   }
   const start = tafStart(taf, now);
@@ -2392,13 +2441,12 @@ function altimFor(metars, ap) {
 //   the next one stay. Which of them counts at a time is stationCat's to say.
 // got: [{ t: when it was downloaded (ms), d: TAF }]
 const TAF_NEWEST_MAX = 200;
-const CNL_KEEP_MS = 36 * 3600000;    // longer than any TAF issued before it is valid (30 h at most, starting soon after its issue)
 function newestTafs(got) {
   if (!got.length) return [];
   const fm = FileManager.local(), path = cachePath("taf-newest"), now = Date.now(), nowS = now / 1000;
   const entry = (s, dl) => {
     try {
-      const d = s.d, c = cleanGroups({ ...d }), iss = issuedAt(c), use = tafUsable(c), cnl = !use && /\bCNL\b/.test(String(c.rawTAF || ""));
+      const d = s.d, c = cleanGroups({ ...d }), iss = issuedAt(c), use = tafUsable(c), cnl = !use && saysCnl(c.rawTAF);
       if (!/^[A-Z0-9]{3,4}$/.test(String(d.icaoId || "")) || (!cnl && !posOk(d.lat, d.lon)) || !Number.isFinite(iss) || !(use || cnl)) return null;
       // A saved time that can't be right (after now, or before the issue): counted from the issue, never as newer
       const t = num(s.t), okT = t !== null && t <= now && t >= iss - 3600000;

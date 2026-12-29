@@ -54,7 +54,8 @@ export function makeWorld(nowMs, o = {}) {
     const vf = Math.floor(NOW / 3600) * 3600 + (later ? 2 * 3600 : -2 * 3600), vt = vf + 30 * 3600, c = catOf(la, o);
     const base = c === "IFR" ? [{ cover: "OVC", base: 800 }] : c === "MVFR" ? [{ cover: "BKN", base: 2500 }] : [{ cover: "SCT", base: 8000 }];
     const t = (h) => vf + h * 3600;
-    return { icaoId: id, lat: la, lon: lo, issueTime: iso(vf - 1200), bulletinTime: iso(vf - 1200), validTimeFrom: vf, validTimeTo: vt,
+    const issued = later ? NOW - 1200 : vf - 1200;     // out 20 min ago (an issue time over an hour ahead isn't believed)
+    return { icaoId: id, lat: la, lon: lo, issueTime: iso(issued), bulletinTime: iso(issued), validTimeFrom: vf, validTimeTo: vt,
       rawTAF: `TAF ${id} 000000Z 0000/0006 20014G24KT P6SM SCT080 TEMPO 0004/0008 3SM -SHRA BKN015 PROB30 0008/0012 2SM TSRA BKN010CB FM001200 34018G30KT P6SM BKN040 WS020/36045KT BECMG 0018/0020 33010KT`,
       fcsts: [
         { timeFrom: t(0), timeTo: o.tafGap ? t(6) : t(12), fcstChange: null, wdir: 200, wspd: 14, wgst: 24, visib: c === "IFR" ? 2 : "6+", clouds: base },
@@ -175,6 +176,12 @@ export function makeWorld(nowMs, o = {}) {
       // opts.tafAdd: [{ id, first, ...an edit as in tafEdit }]: one more TAF for that station, after (first: before) its own
       const tafMore = (own) => (o.tafAdd || []).reduce((l, e) => { const t = own.find((x) => x.icaoId === e.id); if (!t) return l;
         const x = tafEdit1(t, e); return e.first ? [x, ...l] : [...l, x]; }, own.map(tafEdit));
+      // opts.tafList / opts.tafNowList: { id: [records] }: exactly these records for that station (cancelled, NIL,
+      // damaged ones ...), asked plainly / by valid time; stations not named there answer as usual
+      if (p.endsWith("/taf")) {
+        const l = /[?&]time=valid&date=/.test(url) ? o.tafNowList : o.tafList;
+        if (l && ids.some((i) => l[i])) return listOr204(ids.flatMap((i) => l[i] || (l === o.tafList ? tafMore(pick(taf, [...NO_TAF, ...(o.noTaf || [])]).filter((t) => t.icaoId === i)) : [])));
+      }
       // Asked by valid time with a date: the TAF in effect then (seen on the owner's iPad, 28 Dec 2026).
       // opts.tafNow: { id: an edit as in tafEdit }: that station has one; else none does (204)
       if (p.endsWith("/taf") && /[?&]time=valid&date=\d{8}_\d{4}$/.test(url)) return listOr204(pick(taf, NO_TAF).filter((t) => (o.tafNow || {})[t.icaoId]).map((t) => tafEdit1(t, o.tafNow[t.icaoId])));

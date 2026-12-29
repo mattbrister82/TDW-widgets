@@ -212,21 +212,21 @@ function largeCautions(metar, stale, ranked, newer) {
 // What the hazard check couldn't cover, in a few words each (empty = the METAR and the TAF covered
 // the whole look-ahead): no or incomplete METAR, no TAF, forecast gaps or shorter than
 // TEMPO_LOOKAHEAD_HRS, unreadable groups, an unclear BECMG, a saved TAF
-function coverageNotes(taf, tafStale, obs, wx, cur, now) {
-  const out = [];
+function coverageNotes(tafR, obs, wx, cur, now) {
+  const { taf, stale: tafStale } = tafR, out = [...tafR.notes];
   if (!obs) out.push(wx && wx.windStale ? "no live METAR" : "no recent METAR");
   else if (obs.vis === null || !obs.sky) out.push("METAR incomplete");
-  if (!taf) { out.push("TAF unavailable"); return out; }
+  if (!taf) { if (!tafR.why) out.push("TAF unavailable"); return out; }
   const end = now + TEMPO_LOOKAHEAD_HRS * 3600;
   const nf = taf._next && taf._newFrom > now ? taf._newFrom : Infinity;
-  const fc = (t) => (t >= nf ? prevailingAt(taf._next, t) : prevailingAt(taf, t));
+  const fc = (t) => (t >= nf ? prevailingAt(taf._next, tafStart(taf._next, t)) : prevailingAt(taf, t));
   let gap = false;
   for (let t = Math.max(now, num(taf.validTimeFrom) ?? now); t < end && !gap; t += 1800) if (!fc(t)) gap = true;
   if (!gap) for (const t of [...changeTimes(taf, now, Math.min(end, nf)), ...(taf._next && nf < end ? changeTimes(taf._next, nf, end) : [])]) if (!fc(t)) gap = true;
   if (gap) out.push("partial forecast coverage");
   // Nothing forecast before the TAF starts: said with the time (owner, 21 Dec 2026: "partial forecast
   // coverage" alone didn't say that AUS's TAF for EDC only started at midnight)
-  if (num(taf.validTimeFrom) > now) out.push(`no forecast until ${dayTimeText(num(taf.validTimeFrom))}`);
+  if (num(taf.validTimeFrom) > now) out.push(`${taf._issued ? "TAF starts" : "no forecast until"} ${dayTimeText(num(taf.validTimeFrom))}`);
   if (taf._badGroups || (taf._next && taf._next._badGroups)) out.push("TAF groups unreadable");
   if (cur && cur.becUncertain) out.push("BECMG end unclear");
   if (tafStale) out.push("saved TAF");
@@ -261,15 +261,17 @@ function addLargeAdvisory(w) {
   a.minimumScaleFactor = 0.7;
 }
 
-function buildLarge(taf, tafStale, wx) {
-  const now = Date.now() / 1000;
+// tafR: the choice (taf-choice.js), made for the time "now": everything drawn uses that one time
+function buildLarge(tafR, wx, now) {
+  const { taf, stale: tafStale } = tafR;
   const obs = wx ? wx.now : null;                  // live observation for "now" (a saved one never is)
   const windM = wx ? wx.windM : null, windStale = !!(wx && wx.windStale);
   const curFc = taf ? prevailingAt(taf, tafStart(taf, now)) : null;
   // In a gap the forecast doesn't cover: "now" is N/A, but later groups and warnings still show
   const cur = curFc || (taf ? { cat: "UNK", clouds: [], wspd: null, gap: true } : null);
   const tafStarted = taf ? tafStart(taf, now) <= now : true;
-  const shown = obs || (tafStarted ? curFc : null); // never a not-yet-started TAF as "now"
+  // Never a TAF that doesn't count yet as "now". An NWS one counts from its issue (_issued): its first period
+  const shown = obs || (tafStarted || (taf && taf._issued) ? curFc : null);
   const catKey = shown ? shown.cat : "UNK";
   const df = new DateFormatter();
   df.useShortTimeStyle();
@@ -424,10 +426,12 @@ function buildLarge(taf, tafStale, wx) {
     // its end; "saved" = a saved TAF still in effect; times in the phone's time zone
     const valid = taf.validTimeTo ? ` · valid until ${dayTimeText(taf.validTimeTo)}` : "";
     const nx = taf._next && taf._next._source && taf._next._source !== taf._source ? `${shortId(taf._next._source)} ` : "";
-    const next = !tafStale && taf._newFrom ? ` · new ${nx}TAF ${timeText(taf._newFrom)}` : "";
+    const next = !tafStale && taf._newFrom && taf._follows ? ` · then ${issuedText(taf._next)} TAF ${dayTimeText(taf._newFrom)}` : !tafStale && taf._newFrom ? ` · new ${nx}TAF ${timeText(taf._newFrom)}` : "";
     const starts = !tafStarted ? ` · starts ${dayTimeText(taf.validTimeFrom)}` : "";
-    const ht = txt(th, `${tafStale ? "⚠️ cached " : taf._held ? "saved " : ""}${shortId(taf._source)} · issued ${issuedText(taf)}${starts || next || valid} ${zoneText()}`, 10, "",
-      tafStale || !tafStarted || taf._source !== STATION ? WARN : C.label);
+    // What's wrong with the TAFs, in short, when the warnings below leave no line for it (it's then in "+N more")
+    const lead = tafR.short && warningsFor(taf, now, obs).length > 2 ? `⚠️ ${shortId(tafR.id)} ${tafR.short} · ` : "";
+    const ht = txt(th, `${lead}${tafStale ? "⚠️ cached " : taf._held ? "saved " : tafR.amber && !lead ? "⚠️ " : ""}${shortId(taf._source)} · issued ${issuedText(taf)}${starts || next || valid} ${zoneText()}`, 10, "",
+      tafStale || tafR.amber || !tafStarted || taf._source !== STATION ? WARN : C.label);
     ht.minimumScaleFactor = 0.6;
   }
   w.addSpacer(5);
@@ -455,14 +459,14 @@ function buildLarge(taf, tafStale, wx) {
     }
   } else {
     const why = missingWhy("taf");
-    txt(w, why ? `TAF not received · ${why}` : `No TAF available${BACKUP_TAF_STATION ? ` for ${LABEL} or ${shortId(BACKUP_TAF_STATION)}` : ""}`, 12, "semi", C.warn);
+    txt(w, tafR.why || (why ? `TAF not received · ${why}` : `No TAF available${BACKUP_TAF_STATION ? ` for ${LABEL} or ${shortId(BACKUP_TAF_STATION)}` : ""}`), 12, "semi", C.warn);
   }
 
   w.addSpacer();
 
   // ── Warnings + report time. What the check couldn't cover is never hidden: with no warnings it
   // qualifies "no hazards flagged"; with warnings it's one more line (or counted in "+N more")
-  const cover = coverageNotes(taf, tafStale, obs, wx, cur, now);
+  const cover = coverageNotes(tafR, obs, wx, cur, now);
   const list = cover.length && warnings.length ? [...warnings, { text: `⚠️ ${cover.join(" · ")}` }] : warnings;
   // With warnings, they get the full width and the METAR time goes on its own line below
   // (side by side, both were cut off: "fcst rwy 35 XW…", "(17m, 6 n…")
@@ -536,7 +540,7 @@ const PARAM_ISSUE = (() => {
   return odd ? `not understood: ${odd}` : null;
 })();
 let widget;
-let taf = null, tafStale = false, wx = null;
+let wx = null;
 if (PARAM_ISSUE) widget = errorWidget(`Parameter: ${PARAM_ISSUE}`);
 else {
   NET_OK = () => remainingS() > 4;
@@ -560,25 +564,27 @@ else {
   } catch (e) { console.log(`Airport setup: ${e && e.stack || e}`); } // carry on with what we have
   SITE_LOCKED = true; BACKUP_LOCKED = true;
   // TAF and METAR (with backups) at the same time; each falls back to its saved copy on its own
-  const [tafR, wxR] = await Promise.all([
-    withTimeout(pTafP.then((t) => fetchTaf({ taf: t })), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`TAF: ${e}`); return cachedTaf(); }),
+  const [, wxR] = await Promise.all([
+    withTimeout(pTafP.then((t) => fetchTaf({ taf: t })), Math.max(1, remainingS() - 2)).catch((e) => console.log(`TAF: ${e}`)),
     withTimeout(fetchLargeMetar(pMetP), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`METAR: ${e}`); return offlineLargeMetar(); }),
   ]);
+  // Everything is in, the METAR too: one time and one choice for the whole widget (S204-F02), with what is
+  // saved now (F03)
+  const now = Date.now() / 1000, tafR = settleTaf(now), taf = tafR.taf;
   RUN_DONE = true;
   timeStep("TAF+METAR");
-  if (tafR) { taf = tafR.taf; tafStale = tafR.stale; }
   wx = wxR;
   useMetarElevation(wx && (wx.own || wx.perfM || wx.windM));   // field elevation: never a backup station's
   // No position for this airport: the TAF station's is used for the day/night icon only
   if (taf && !posValid(SITE.lat, SITE.lon) && posValid(taf.lat, taf.lon)) ICON_POS = { lat: num(taf.lat), lon: num(taf.lon) };
   const any = wx && (wx.now || wx.windM || wx.perfM);
   try {
-    if (taf || any) widget = buildLarge(taf, tafStale, wx);
+    if (taf || any) widget = buildLarge(tafR, wx, now);
     else {
       // This airport's TAF and METAR both answered "none": no data. Otherwise why they failed
       const asked = ANSWERED[`taf:${STATION}`] && ANSWERED[`metar:${STATION}`];
       const fails = [WX_FAIL[`taf:${STATION}`], WX_FAIL[`metar:${STATION}`]];
-      widget = errorWidget(asked ? `No TAF or current METAR for ${LABEL}${BACKUP_STATION ? " or " + shortId(BACKUP_STATION) : ""}`
+      widget = errorWidget(tafR.why ? `${tafR.why.replace(/: (no forecast issued|no newer TAF)$/, "")}. No current METAR for ${LABEL}` : asked ? `No TAF or current METAR for ${LABEL}${BACKUP_STATION ? " or " + shortId(BACKUP_STATION) : ""}`
         : fails.includes("rate") ? "Weather service is limiting requests (too many). Try again in a few minutes"
         : fails.includes("http") ? "Weather service error. Try again later"
         : fails.includes("bad") ? "Weather service sent an unreadable reply"

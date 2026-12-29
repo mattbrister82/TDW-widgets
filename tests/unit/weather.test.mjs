@@ -304,9 +304,9 @@ function tafStore({ param = "KAMA", at = NOW, answers = {}, file = null } = {}) 
   const fm = { local: () => fm, documentsDirectory: () => "", joinPath: (a, b) => b, fileExists: (f) => f in files,
     readString: (f) => files[f], writeString: (f, s) => { files[f] = s; }, remove: (f) => { delete files[f]; }, isFileStoredIniCloud: () => false };
   const P = loadCore(["core/airport.js", "widgets/taf/settings.js", "core/taf-colors.js", "core/weather-data.js", "core/weather.js", "core/weather-text.js"],
-    ["saveTafs", "fetchTaf", "cachedTaf", "cleanGroups"],
+    ["saveTafs", "fetchTaf", "cleanGroups"],
     { Date: fixedDate(at * 1000), DateFormatter, Color, FileManager: fm, args: { widgetParameter: param }, config: { runsInWidget: true } },
-    { loadTafNow: async () => null, loadTaf: async (id) => answers[id] ? P.cleanGroups(plain(answers[id])) : null });
+    { remainingS: () => 20, loadTafNow: async () => null, loadTaf: async (id) => answers[id] ? P.cleanGroups(plain(answers[id])) : null });
   const path = param ? `taf-${param}-cache.json` : "tdw-forecast-cache.json";
   if (file) files[path] = JSON.stringify(file);
   return { P, fm, path, files, saved: () => (files[path] ? JSON.parse(files[path]) : null),
@@ -449,7 +449,7 @@ test("TAF-003 protection: a later amendment, and the same issue downloaded again
 });
 test("TAF-003 protection: an expired copy, another station's, one with an impossible future date or none: replaced", async () => {
   for (const [why, old] of Object.entries({
-    expired: iss(17, 45, { validTimeFrom: NOW - 5 * H, validTimeTo: NOW - 60 }),
+    expired: iss(17, 45, { validTimeFrom: NOW - 5 * H, validTimeTo: NOW - H }),      // ended as the download starts (S204-D23: not overlapping it)
     station: iss(17, 45, { icaoId: "KLBB" }),
     future: iss(17, 45, { issueTime: "2027-12-04T17:45:00.000Z" }),
     noDate: iss(17, 45, { issueTime: "x" }),
