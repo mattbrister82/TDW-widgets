@@ -160,9 +160,11 @@ function tafState(fm, id, nowS, saved) {
   const lastLive = known.filter((e) => e.live).reduce((a, e) => (!a || e.iss > a.iss || (e.iss === a.iss && tafBeats(e, a)) ? e : a), null);
   const pastLive = (x) => !x.live && !!lastLive && (x.iss > lastLive.iss || (x.iss === lastLive.iss && tafBeats(x, lastLive)));
   const bads = live.filter((e) => e.kind === "bad"), datedBad = bads.filter((e) => Number.isFinite(e.iss)).reduce((a, e) => corLater(a, { iss: e.iss, t: { issueTime: e.t.issueTime, rawTAF: String(e.t.rawTAF || "").replace(/\s+/g, " ").slice(0, 60) } }), mark.bad);
-  // Newer than the newest that can be read: a later issue, or (the same issue) a correction or a later time in its text
+  // Newer than the one that counts now (another may wait for its start), else than the newest: a later issue, or (the
+  // same issue) a correction or a later time in its text. Not once the same issue has come readable, as late or later
   const badLater = (x) => datedBad.iss > x.iss || (datedBad.iss === x.iss && !x.gone && (tafBeats(datedBad, x) || tafText(datedBad.t).time > tafText(x.t).time));
-  const bad = !noTime && ((bads.length && bads.some((e) => !Number.isFinite(e.iss))) || (datedBad && datedBad.iss > (end ? end.iss : 0) && (!top || badLater(top))));
+  const ref = cur && Number.isFinite(cur.iss) ? cur : top, unread = datedBad && datedBad.iss > (end ? end.iss : 0) && (!ref || badLater(ref)) && !known.some((x) => x.iss === datedBad.iss && !badLater(x));
+  const bad = !noTime && ((bads.length && bads.some((e) => !Number.isFinite(e.iss))) || unread);
   const over = top && top.to <= nowS && top.to > nowS - CNL_KEEP_MS / 1000 ? top : null;
   if (noTime) why.push({ kind: noTime.kind });
   else if (end && !cur) why.push({ kind: end.kind, ms: end.iss });

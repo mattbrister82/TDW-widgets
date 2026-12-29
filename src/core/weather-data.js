@@ -30,14 +30,14 @@ async function loadTaf(id) {
 // has only that one, up to about 40 minutes before it starts; asked by valid time with a date, the service
 // gives the one in effect, amendments included (seen on the owner's iPad, 28 Dec 2026 0536Z: KAMA's of 0435Z).
 // null: no answer in time, or none in effect (then the saved TAF, as before). Not asked for an NWS TAF, which
-// counts from its issue (S204-D22). Its other records (a cancellation) are kept for the choice too
+// counts from its issue (S204-D22). Its other records (cancelled, unreadable) are kept for the choice too
 async function loadTafNow(id) {
   if (!id || !NET_OK() || remainingS() < 9) return null;
   const at = new Date().toISOString().replace(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+).*$/, "$1$2$3_$4$5"), nowS = Date.now() / 1000;
   const r = await withTimeout(awcList(`https://aviationweather.gov/api/data/taf?ids=${id}&format=json&time=valid&date=${at}`), Math.max(1, Math.min(6, remainingS() - 6))).catch(() => ({}));
   const all = (r.list || []).filter((x) => x && typeof x === "object" && String(x.icaoId || "").toUpperCase() === id).map((x) => { cleanGroups(x); x._source = id; return x; });
   const use = all.filter((x) => tafKind(x) === "taf" && tafUsable(x) && x.validTimeFrom <= nowS && Number.isFinite(issuedAt(x)));
-  seeTafs(id, all.filter((x) => use.includes(x) || ["cnl", "nil"].includes(tafKind(x))));
+  seeTafs(id, all.filter((x) => use.includes(x) || tafKind(x) !== "taf"));
   return use.sort((a, b) => issuedAt(b) - issuedAt(a))[0] || null;
 }
 

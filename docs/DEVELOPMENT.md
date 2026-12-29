@@ -401,7 +401,9 @@ without an independent source.
     are shown in amber, "may be cancelled", until a later one comes. It is made only when there is something to keep.
   - The TAF file still holds two TAFs. A third one that would follow isn't shown, and the widget says so.
   - Before its coded start: "TAF in effect, coded from 9 PM" for an NWS TAF, "TAF starts 9 PM" for a held one.
-  - Not known: how the service dates a COR (`issueTime`, `bulletinTime`). The tests give it the original's issue time.
+  - How the service dates a COR: 23 found on 29 Dec 2026 (among 4,763 TAFs), each with the time in its own text as its
+    `issueTime`, and none with another TAF's. So a COR normally counts as a later issue. The rule for equal issue times
+    is for a record that comes otherwise; the tests give it the original's issue time.
   - Not known: what a cancelled TAF from aviationweather.gov really looks like. None was found in 6,773 records
     (28 Dec 2026), and its help pages don't mention one. If the service just stops listing it, nothing can tell:
     the saved TAF is shown in amber as cached, for as long as it is valid, unless a nearby airport's is available.

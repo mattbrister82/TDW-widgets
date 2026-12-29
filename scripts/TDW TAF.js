@@ -1379,14 +1379,14 @@ async function loadTaf(id) {
 // has only that one, up to about 40 minutes before it starts; asked by valid time with a date, the service
 // gives the one in effect, amendments included (seen on the owner's iPad, 28 Dec 2026 0536Z: KAMA's of 0435Z).
 // null: no answer in time, or none in effect (then the saved TAF, as before). Not asked for an NWS TAF, which
-// counts from its issue (S204-D22). Its other records (a cancellation) are kept for the choice too
+// counts from its issue (S204-D22). Its other records (cancelled, unreadable) are kept for the choice too
 async function loadTafNow(id) {
   if (!id || !NET_OK() || remainingS() < 9) return null;
   const at = new Date().toISOString().replace(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+).*$/, "$1$2$3_$4$5"), nowS = Date.now() / 1000;
   const r = await withTimeout(awcList(`https://aviationweather.gov/api/data/taf?ids=${id}&format=json&time=valid&date=${at}`), Math.max(1, Math.min(6, remainingS() - 6))).catch(() => ({}));
   const all = (r.list || []).filter((x) => x && typeof x === "object" && String(x.icaoId || "").toUpperCase() === id).map((x) => { cleanGroups(x); x._source = id; return x; });
   const use = all.filter((x) => tafKind(x) === "taf" && tafUsable(x) && x.validTimeFrom <= nowS && Number.isFinite(issuedAt(x)));
-  seeTafs(id, all.filter((x) => use.includes(x) || ["cnl", "nil"].includes(tafKind(x))));
+  seeTafs(id, all.filter((x) => use.includes(x) || tafKind(x) !== "taf"));
   return use.sort((a, b) => issuedAt(b) - issuedAt(a))[0] || null;
 }
 
@@ -1609,9 +1609,11 @@ function tafState(fm, id, nowS, saved) {
   const lastLive = known.filter((e) => e.live).reduce((a, e) => (!a || e.iss > a.iss || (e.iss === a.iss && tafBeats(e, a)) ? e : a), null);
   const pastLive = (x) => !x.live && !!lastLive && (x.iss > lastLive.iss || (x.iss === lastLive.iss && tafBeats(x, lastLive)));
   const bads = live.filter((e) => e.kind === "bad"), datedBad = bads.filter((e) => Number.isFinite(e.iss)).reduce((a, e) => corLater(a, { iss: e.iss, t: { issueTime: e.t.issueTime, rawTAF: String(e.t.rawTAF || "").replace(/\s+/g, " ").slice(0, 60) } }), mark.bad);
-  // Newer than the newest that can be read: a later issue, or (the same issue) a correction or a later time in its text
+  // Newer than the one that counts now (another may wait for its start), else than the newest: a later issue, or (the
+  // same issue) a correction or a later time in its text. Not once the same issue has come readable, as late or later
   const badLater = (x) => datedBad.iss > x.iss || (datedBad.iss === x.iss && !x.gone && (tafBeats(datedBad, x) || tafText(datedBad.t).time > tafText(x.t).time));
-  const bad = !noTime && ((bads.length && bads.some((e) => !Number.isFinite(e.iss))) || (datedBad && datedBad.iss > (end ? end.iss : 0) && (!top || badLater(top))));
+  const ref = cur && Number.isFinite(cur.iss) ? cur : top, unread = datedBad && datedBad.iss > (end ? end.iss : 0) && (!ref || badLater(ref)) && !known.some((x) => x.iss === datedBad.iss && !badLater(x));
+  const bad = !noTime && ((bads.length && bads.some((e) => !Number.isFinite(e.iss))) || unread);
   const over = top && top.to <= nowS && top.to > nowS - CNL_KEEP_MS / 1000 ? top : null;
   if (noTime) why.push({ kind: noTime.kind });
   else if (end && !cur) why.push({ kind: end.kind, ms: end.iss });

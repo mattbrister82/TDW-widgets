@@ -139,7 +139,8 @@ both("no readable issue time beside another: the worse one for each hour", { fil
 both("protection: the same TAF twice isn't a disagreement", { world: only([OLD, OLD]) }, (o) => { shows(o, "5:40 PM"); hasnt(o, /disagree/); });
 
 // Corrected TAFs (10-813, Appendix C3): the correction has the original's issue time in the service's data and its
-// own time in its text ("TAF COR KAMA 032352Z"). Made up: what the service really sends isn't known yet
+// own time in its text ("TAF COR KAMA 032352Z"). Made
+// up: the 23 real ones seen on 29 Dec 2026 had their own time as issue time, so were simply later issues
 const at2 = (head, time, cat, o = {}) => ({ ...taf(o.issue || OLD.issueTime, o.from || `${D4}00:00:00Z`, o.to || `${D5}00:00:00Z`, cat, o), rawTAF: `TAF ${head}KAMA ${time}Z ${z(o.from || `${D4}00:00:00Z`)}/${z(o.to || `${D5}00:00:00Z`)} 20008KT ${o.mil ? MIL[cat] : SKY[cat][3]}` });
 const COR = at2("COR ", "032352", "IFR"), COR2 = at2("COR ", "040005", "LIFR"), COR_SAME = at2("COR ", "032340", "IFR"), PLAIN_LATER = at2("", "032358", "VFR");
 const A0 = at2("AMD ", "040140", "VFR", { issue: AMEND.issueTime, from: `${D4}01:00:00Z` }), A_COR = at2("COR ", "040151", "LIFR", { issue: AMEND.issueTime, from: `${D4}01:00:00Z` });
@@ -148,6 +149,10 @@ const TEXTLESS = { ...OLD, rawTAF: "" };
 const all = (cat) => (o) => { const f = o.cats.slice(o.cats[0] === "N/A" ? 0 : 1); assert.ok(f.length && f.every((k) => k === cat), o.cats.join()); };
 const isCor = (cat) => (o) => { all(cat)(o); hasnt(o, /disagree/); };
 both("COR saved, the service sends the original again: the COR", { files: store(COR), world: only([OLD], NO_METAR) }, (o, w) => { isCor("IFR")(o); has(o, w === "small" ? /^⚠️ 5:40 PM$/m : /⚠️ cached/i); assert.match(o.saved, /TAF COR KAMA 032352Z/); }, ALL3);
+// As the service sends them (29 Dec 2026): the COR's issue time is its own
+const REAL_COR = { ...COR, issueTime: `${D3}23:52:00Z` };
+both("a COR with its own issue time, and the original: the COR", { files: store(OLD), world: only([OLD, REAL_COR], NO_METAR) }, isCor("IFR"));
+both("protection: a COR with its own issue time saved, the original sent again: the COR", { files: store(REAL_COR), world: only([OLD], NO_METAR) }, isCor("IFR"));
 both("COR and original in one answer: the COR, no disagreement", { world: only([OLD, COR], NO_METAR) }, isCor("IFR"), ALL3);
 both("COR and original, in the other order", { world: only([COR, OLD], NO_METAR) }, isCor("IFR"));
 both("COR downloaded, the original saved: the COR", { files: store(OLD), world: only([COR], NO_METAR) }, isCor("IFR"));
@@ -179,19 +184,44 @@ both("protection: the same TAF sent again with a repaired record replaces the sa
 both("COR only in the remarks isn't a correction", { world: only([{ ...OLD, rawTAF: `${OLD.rawTAF} RMK COR` }, TWIN], NO_METAR) }, (o) => has(o, /disagree/));
 
 // A correction nobody can read, with the original's issue time: said, like any newer record nobody can read (owner, 29 Dec 2026)
-const badOf = (t) => ({ ...t, fcsts: [] }), unread = (cat) => (o) => { all(cat)(o); has(o, /newer AMA TAF unreadable/); has(o, /^⚠️ /m); assert.ok(/⚠️/.test(o.line) || o.line === "(no TAF line)", o.line); hasnt(o, /disagree/); }, clean = (cat) => (o) => { all(cat)(o); hasnt(o, /unreadable/); };
+const badOf = (t) => ({ ...t, fcsts: [] }), unread = (cat) => (o) => { all(cat)(o); has(o, /newer AMA TAF unreadable/); assert.ok(/⚠️/.test(o.line) || o.all.some((x) => /^⚠️ newer AMA TAF unreadable/.test(x)), "no ⚠️ on the TAF line or the note"); hasnt(o, /disagree/); }, clean = (cat) => (o) => { all(cat)(o); hasnt(o, /unreadable/); };
+const EVENING0 = taf(`${D3}17:40:00Z`, `${D3}18:00:00Z`, `${D4}18:00:00Z`);
+const shows2 = (o) => has(o, /5:40 PM|new 9 PM/);   // small names the one waiting instead
 both("unreadable COR and the original: the original, in amber", { world: only([OLD, badOf(COR)], NO_METAR) }, unread("VFR"), ALL3);
-both("unreadable COR alone, the original saved", { files: store(OLD), world: only([badOf(COR)], NO_METAR) }, unread("VFR"));
-both("unreadable COR with the original's time in its text", { world: only([OLD, badOf(COR_SAME)], NO_METAR) }, unread("VFR"));
-both("unreadable COR, then only the original on the next run: still said", { runs: 2, gapMin: 30, world: only([OLD, badOf(COR)], NO_METAR), worldSecondRun: only([OLD], NO_METAR) }, unread("VFR"));
-both("unreadable COR, then no connection: still said", { runs: 2, gapMin: 30, world: only([OLD, badOf(COR)], NO_METAR), worldSecondRun: { offline: true } }, (o) => has(o, /newer AMA TAF unreadable/));
-both("a first COR that can be read, a second one that can't: the first, in amber", { world: only([OLD, COR, badOf(COR2)], NO_METAR) }, unread("IFR"));
-both("an unreadable TAF timed after a COR, not an amendment: said too", { world: only([COR, badOf(PLAIN_LATER)], NO_METAR) }, unread("IFR"));
-both("unreadable COR of an amended TAF", { world: only([A0, badOf(A_COR)], NO_METAR) }, unread("VFR"));
-both("protection: unreadable COR, then the same one readable", { runs: 2, gapMin: 30, world: only([OLD, badOf(COR)], NO_METAR), worldSecondRun: only([OLD, COR], NO_METAR) }, clean("IFR"));
-both("protection: unreadable COR, then a later TAF", { runs: 2, gapMin: 30, world: only([OLD, badOf(COR)], NO_METAR), worldSecondRun: only([AMEND], NO_METAR) }, clean("LIFR"));
-both("protection: an unreadable original beside its COR isn't newer", { world: only([badOf(OLD), COR], NO_METAR) }, clean("IFR"));
-both("protection: an unreadable first COR beside the second isn't newer", { world: only([badOf(COR), COR2], NO_METAR) }, clean("LIFR"));
+both("unreadable COR alone, the original saved", { files: store(OLD), world: only([badOf(COR)], NO_METAR) }, unread("VFR"), ALL3);
+both("unreadable COR with the original's time in its text", { world: only([OLD, badOf(COR_SAME)], NO_METAR) }, unread("VFR"), ALL3);
+both("unreadable COR, then only the original on the next run: still said", { runs: 2, gapMin: 30, world: only([OLD, badOf(COR)], NO_METAR), worldSecondRun: only([OLD], NO_METAR) }, unread("VFR"), ALL3);
+both("unreadable COR, then no connection: still said", { runs: 2, gapMin: 30, world: only([OLD, badOf(COR)], NO_METAR), worldSecondRun: { offline: true } }, (o) => has(o, /newer AMA TAF unreadable/), ALL3);
+both("a first COR that can be read, a second one that can't: the first, in amber", { world: only([OLD, COR, badOf(COR2)], NO_METAR) }, unread("IFR"), ALL3);
+both("an unreadable TAF timed after a COR, not an amendment: said too", { world: only([COR, badOf(PLAIN_LATER)], NO_METAR) }, unread("IFR"), ALL3);
+both("unreadable COR of an amended TAF", { world: only([A0, badOf(A_COR)], NO_METAR) }, unread("VFR"), ALL3);
+both("unreadable COR, then the same one readable: no note any more", { runs: 2, gapMin: 30, world: only([OLD, badOf(COR)], NO_METAR), worldSecondRun: only([OLD, COR], NO_METAR) }, clean("IFR"), ALL3);
+both("protection: unreadable COR, then a later TAF", { runs: 2, gapMin: 30, world: only([OLD, badOf(COR)], NO_METAR), worldSecondRun: only([AMEND], NO_METAR) }, clean("LIFR"), ALL3);
+both("protection: an unreadable original beside its COR isn't newer", { world: only([badOf(OLD), COR], NO_METAR) }, clean("IFR"), ALL3);
+both("protection: an unreadable first COR beside the second isn't newer", { world: only([badOf(COR), COR2], NO_METAR) }, clean("LIFR"), ALL3);
+both("unreadable COR first, then the original, in one answer", { world: only([badOf(COR), OLD], NO_METAR) }, unread("VFR"), ALL3);
+both("unreadable COR and the original downloaded, the original saved too", { files: store(OLD), world: only([OLD, badOf(COR)], NO_METAR) }, unread("VFR"), ALL3);
+both("unreadable COR, no COR in the text of either, only a later time", { world: only([OLD, badOf(at2("", "032352", "IFR"))], NO_METAR) }, unread("VFR"), ALL3);
+both("a COR saved, a later one that can't be read sent: the saved one, in amber", { files: store(COR), world: only([badOf(COR2)], NO_METAR) }, unread("IFR"), ALL3);
+both("unreadable COR, then the original twice: still said", { runs: 3, gapMin: 20, world: only([OLD, badOf(COR)], NO_METAR), worldSecondRun: only([OLD], NO_METAR) }, unread("VFR"), ALL3);
+both("... what is remembered: which record, and its text", { world: only([OLD, badOf(COR)], NO_METAR) }, (o) => { const b = JSON.parse(o.mark).bad; assert.equal(Date.parse(b.issueTime), Date.parse(OLD.issueTime)); assert.match(b.rawTAF, /^TAF COR KAMA 032352Z /); }, ALL3);
+// #170 saves the original over the TAF file, and leaves the other file alone
+const BAD_MARK = mark({ bad: { issueTime: COR.issueTime, rawTAF: "TAF COR KAMA 032352Z 0400/0500" } });
+both("unreadable COR remembered, the original saved by #170 in between, and sent again", { files: { ...store(OLD), ...BAD_MARK }, world: only([OLD], NO_METAR) }, unread("VFR"), ALL3);
+both("... and no connection", { files: { ...store(OLD), ...BAD_MARK }, world: { offline: true } }, (o) => has(o, /newer AMA TAF unreadable/), ALL3);
+// Arriving during a wait: saved by the other widget meanwhile, or only in the answer for the TAF in effect now
+both("unreadable COR noted by the other widget while the METAR is awaited", { param: "KAMA KLBB", files: store(OLD), slowUrls: [["/metar?", 1200]], writeOn: { text: "/metar?", afterMs: 600, files: BAD_MARK }, world: only([OLD]) }, (o) => { has(o, /⚠️.*newer AMA TAF unreadable/); shows2(o); }, ALL3);
+const M_COR = at2("COR ", "032352", "IFR", { mil: true });
+both("unreadable COR of the TAF in effect while another waits for its start", { world: only([M_NEXT, M_OLD, badOf(M_COR)]) }, (o) => { has(o, /⚠️.*newer AMA TAF unreadable/); shows2(o); }, ALL3);
+both("... only in the answer for the TAF in effect now", { world: only([M_NEXT], { tafNowList: { KAMA: [M_OLD, badOf(M_COR)] } }) }, (o) => { has(o, /⚠️.*newer AMA TAF unreadable/); shows2(o); }, ALL3);
+const N_COR = at2("COR ", "040131", "LIFR", { issue: M_NEXT.issueTime, from: `${D4}03:00:00Z`, to: `${D5}03:00:00Z`, mil: true });
+both("unreadable COR of the TAF waiting for its start", { files: store(M_OLD), world: only([M_NEXT, badOf(N_COR)]) }, (o) => { has(o, /⚠️.*newer AMA TAF unreadable/); shows2(o); }, ALL3);
+both("... no longer once it comes readable", { files: store(M_OLD), runs: 2, gapMin: 20, world: only([M_NEXT, badOf(N_COR)]), worldSecondRun: only([M_NEXT, N_COR]) }, (o, w) => { hasnt(o, /unreadable/); if (w !== "small") assert.ok(o.cats.includes("LIFR"), o.cats.join()); }, ALL3);
+both("an unreadable record beside a TAF with no readable issue time is said", { world: only([{ ...OLD, issueTime: "x" }, BAD], NO_METAR) }, (o) => has(o, /newer AMA TAF unreadable/), ALL3);
+// Not newer, or not this airport's: nothing said
+both("protection: an unreadable older TAF", { world: only([OLD, badOf(EVENING0)], NO_METAR) }, clean("VFR"), ALL3);
+both("protection: another airport's unreadable COR", { world: only([OLD, { ...badOf(COR), icaoId: "KLBB", rawTAF: COR.rawTAF.replace("KAMA", "KLBB") }], NO_METAR) }, clean("VFR"), ALL3);
+both("protection: an unreadable older TAF in the answer for the TAF in effect now", { world: only([M_NEXT], { tafNowList: { KAMA: [M_OLD, badOf(EVENING0)] } }) }, (o) => { shows2(o); hasnt(o, /unreadable/); }, ALL3);
 
 // S204-D22: the first period stands in until the coded start; every later group keeps its own time (ChatGPT, 29 Dec 2026)
 const grp = (from, to, cat, o = {}) => ({ ...taf(NEXT().issueTime, from, to, cat, o).fcsts[0], fcstChange: o.change || "FM" });
