@@ -404,6 +404,10 @@ without an independent source.
     Release #170 drops fields it doesn't know from the TAF file, and leaves this file alone. Damaged isn't the same as
     absent: TAFs issued before the damage was found are shown in amber, "may be cancelled", until a later one comes.
     One read while another widget is writing it is read again before that is said or kept.
+  - Two TAFs that can't be put in order are both remembered (owner, 29 Dec 2026), so "disagree" and the worse category stay
+    with no connection, or when the service answers with nothing for this airport and none is near. When it sends only one
+    of them, that is its answer. Also over: a newer TAF, one its text puts later, a cancellation. If one of the two has ended, the
+    other is still said to be uncertain. Two that a newer TAF has replaced aren't compared with it.
   - The day in a TAF's text counts only in a month that has it (31 November isn't 1 December). A time that can't be
     believed never puts one TAF before another; on an unreadable record with the same issue time it is still said.
   - A nearby TAF is used, as before, when the service answers without this airport's. With no answer, or none near

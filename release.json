@@ -20,13 +20,13 @@
     },
     "TDW TAF": {
       "path": "scripts/TDW TAF.js",
-      "bytes": 196988,
-      "sha256": "d6e2e8030da9b983a4b12769f577e2d12c9f936f877d779fb0cafb3b65ef8f4a"
+      "bytes": 199139,
+      "sha256": "9a99c0151d7eba5db59cb26d635f377cf75e8309b5e7b7ab84c2fb41c3d187a8"
     },
     "TDW Large": {
       "path": "scripts/TDW Large.js",
-      "bytes": 231312,
-      "sha256": "dec14859d8fc1b88e7d3f2e89c18e35aa63987a920271701e390625e69d0488f"
+      "bytes": 233463,
+      "sha256": "6d43d9f93edc69dcb641b3570c75adb70c0f8ec6e1e8c005965f150f1299a880"
     },
     "TDW Perf": {
       "path": "scripts/TDW Perf.js",

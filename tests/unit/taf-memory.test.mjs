@@ -139,6 +139,30 @@ scene("V2 what is remembered: both that matter, whole; none that is replaced", [
   [T("00:10"), [OLD], {}, { mark: (m) => assert.deepEqual(m.tafs.map((t) => t.issueTime), [OLD.issueTime]) }], [T("02:00"), [SHORT, OLD], {}, { mark: (m) => assert.deepEqual(m.tafs.map((t) => t.issueTime), [SHORT.issueTime, OLD.issueTime]) }],
   [T("02:20"), [AMD], {}, { mark: (m) => { assert.deepEqual(m.tafs.map((t) => t.issueTime), [AMD.issueTime]); assert.equal(m.tafs[0].fcsts.length, 1); } }]]);
 
+// ---------- Two that can't be put in order: both remembered (owner, 29 Dec 2026) ----------
+{
+  const DUO = taf(OLD.issueTime, `${D4}00:00:00Z`, `${D5}00:00:00Z`, "IFR"), both = { cat: "IFR", has: /2 AMA TAFs disagree|TAFs disagree/ };   // the same issue time, and the same time in the text
+  for (const [order, pair] of [["VFR first", [OLD, DUO]], ["IFR first", [DUO, OLD]]]) {
+    scene(`disagree (${order}): no connection, twice: still the worse one, still said`, [[T("02:00"), pair, {}, both], [T("02:20"), null, {}, both], [T("02:40"), null, {}, both]]);
+    scene(`disagree (${order}): the TAF file gone, or #170 saved one of them, no connection`, [[T("02:00"), pair, {}, both], [T("02:20"), null, { drop: [FILE] }, both], [T("02:40"), null, { put: r170(OLD) }, both], [T("03:00"), null, { put: r170(DUO) }, both]]);
+    scene(`disagree (${order}): missing from the answer: a nearby one; then no connection, and none near`, [[T("02:00"), pair, {}, both], [T("02:20"), [], { near: true }, { cat: "MVFR", has: /BGD/, not: /disagree/ }], [T("02:40"), null, {}, both], [T("03:00"), [], {}, both]]);
+    scene(`disagree (${order}): only one of them sent: that's the service's answer, also later with no connection`, [[T("02:00"), pair, {}, both], [T("02:20"), [OLD], {}, { cat: "VFR", not: WARN }], [T("02:40"), null, {}, { cat: "VFR", not: WARN }]]);
+    scene(`disagree (${order}): a newer TAF, a correction or a cancellation ends it`, [[T("02:00"), pair, {}, both], [T("02:20"), [COR], {}, { cat: "IFR", not: WARN }], [T("02:30"), null, {}, { cat: "IFR", not: WARN }], [T("02:40"), pair, {}, { cat: "IFR", not: WARN }], [T("02:50"), [AMD], {}, { cat: "LIFR", not: WARN }], [T("03:10"), null, { drop: [FILE] }, { cat: "LIFR", not: WARN }],
+      [T("03:20"), [{ ...bad(AMD), issueTime: `${D4}03:15:00Z`, rawTAF: "TAF AMD KAMA 040315Z 0403/0500 CNL" }], {}, { has: /cancelled 9:15 PM/, not: /disagree/ }], [T("03:40"), pair, {}, { has: /cancelled 9:15 PM/, not: /disagree/ }]]);
+  }
+  const ENDS = taf(OLD.issueTime, `${D4}00:00:00Z`, `${D4}03:00:00Z`, "IFR");
+  for (const [order, pair] of [["it is first", [ENDS, OLD]], ["it is second", [OLD, ENDS]]]) scene(`disagree: one of them ends (${order}): the other is still said to be uncertain`, [
+    [T("02:00"), pair, {}, both], [T("03:10"), pair, {}, { cat: "VFR", has: /disagree/ }], [T("03:30"), null, {}, { cat: "VFR", has: /disagree/ }], [T("03:50"), [OLD], {}, { cat: "VFR", not: WARN }]]);
+  // A newer one that ends before the two: they're replaced by it, so never said to disagree with it, and don't come back (D23)
+  scene("disagree: a newer TAF that ends before the two replaced them", [[T("02:00"), [OLD, DUO], {}, both], [T("02:20"), [SHORT], {}, { cat: "IFR", not: WARN }], [T("02:40"), null, {}, { cat: "IFR", not: WARN }], [T("02:50"), [SHORT, OLD, DUO], {}, { cat: "IFR", not: WARN }], [T("03:10"), [OLD, DUO], {}, ended], [T("03:30"), null, {}, { ...ended, not: /5:40 PM|disagree/ }]]);
+  // One with no readable issue time can't be put in order either
+  const UNDATED = { ...DUO, issueTime: "x" };
+  scene("disagree: one without a readable issue time: remembered too, until the service answers without it", [
+    [T("02:00"), [OLD, UNDATED], {}, both], [T("02:20"), null, {}, both], [T("02:40"), null, { drop: [FILE] }, both], [T("03:00"), [OLD], {}, { cat: "VFR", not: WARN }], [T("03:20"), null, {}, { cat: "VFR", not: WARN }]]);
+  scene("disagree: the one saved copy downloaded again with small differences isn't two TAFs", [
+    [T("02:00"), [OLD], {}, { cat: "VFR", not: WARN }], [T("02:20"), null, { put: r170({ ...OLD, fcsts: [{ ...OLD.fcsts[0], wspd: 9 }] }) }, { cat: "VFR", not: WARN }], [T("02:40"), [{ ...OLD, fcsts: [{ ...OLD.fcsts[0], wspd: 10 }] }], {}, { cat: "VFR", not: WARN }], [T("03:00"), null, {}, { cat: "VFR", not: WARN }]]);
+}
+
 // ---------- V3: a date that doesn't exist ----------
 {
   const D = (d) => `2026-12-0${d}T`, a = taf(`${D(1)}00:10:00Z`, `${D(1)}00:00:00Z`, `${D(2)}00:00:00Z`, "IFR", { time: "010900" }), odd = taf(a.issueTime, `${D(1)}00:00:00Z`, `${D(2)}00:00:00Z`, "VFR", { time: "311000" });
