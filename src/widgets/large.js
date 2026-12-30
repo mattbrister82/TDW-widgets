@@ -584,7 +584,7 @@ else {
       // This airport's TAF and METAR both answered "none": no data. Otherwise why they failed
       const asked = ANSWERED[`taf:${STATION}`] && ANSWERED[`metar:${STATION}`];
       const fails = [WX_FAIL[`taf:${STATION}`], WX_FAIL[`metar:${STATION}`]];
-      widget = errorWidget(tafR.why ? `${tafR.why.replace(/: (no forecast issued|no newer TAF)$/, "")}. No current METAR for ${LABEL}` : asked ? `No TAF or current METAR for ${LABEL}${BACKUP_STATION ? " or " + shortId(BACKUP_STATION) : ""}`
+      widget = errorWidget(tafR.why ? `${tafR.why.replace(/: (no forecast issued|no newer TAF)$/, "")}. No current METAR for ${LABEL}` : asked ? `No TAF or current METAR for ${LABEL}${BACKUP_STATION ? " or " + shortId(BACKUP_STATION) : ""}${notFoundHint()}`
         : fails.includes("rate") ? "Weather service is limiting requests (too many). Try again in a few minutes"
         : fails.includes("http") ? "Weather service error. Try again later"
         : fails.includes("bad") ? "Weather service sent an unreadable reply"

@@ -27,7 +27,7 @@
 // Route never uses a backup station, the one-airport label or the one-airport station code (it has
 // its own airports along the route), and nothing left in it reads them (reviews of #155 and #160):
 // those declarations are taken out here. The build stops if any text is no longer found exactly once.
-//@include {"file": "core/airport.js", "replace": [["// These can change at run time when NEAREST is used (see resolveNearest).\nlet CUSTOM = PARAM_CODES.length > 0 && PARAM_CODES[0] !== TDW.station;\nlet STATION = CUSTOM ? PARAM_CODES[0] : TDW.station;\n", ""], ["// Backups are kept separately for the METAR and the TAF: the nearest airport with\n// a current METAR isn't always the nearest one with a TAF. A second code in\n// Parameter is used for both.\n// A second code is always used, Tradewind included (\"TDW LBB\" = LBB as backup).\nlet BACKUP_STATION = PARAM_CODES[1] || (CUSTOM ? null : TDW.backup);   // METAR backup\n", ""], ["let LABEL = shortId(STATION);\n", ""]]}
+//@include {"file": "core/airport.js", "replace": [["// These can change at run time when NEAREST is used (see resolveNearest).\nlet CUSTOM = PARAM_CODES.length > 0 && PARAM_CODES[0] !== TDW.station;\nlet STATION = CUSTOM ? PARAM_CODES[0] : TDW.station;\n", ""], ["// Backups are kept separately for the METAR and the TAF: the nearest airport with\n// a current METAR isn't always the nearest one with a TAF. A second code in\n// Parameter is used for both.\n// A second code is always used, Tradewind included (\"TDW LBB\" = LBB as backup).\nlet BACKUP_STATION = PARAM_CODES[1] || (CUSTOM ? null : TDW.backup);   // METAR backup\n", ""], ["let LABEL = shortId(STATION);\n// Added to a not-found message for a 3-letter code (S204-D8), when the airport wasn't found (SITE.notFound)\nconst notFoundHint = () => (SITE.notFound ? codeHint(PARAM_TOKENS, STATION) : \"\");\n", ""]]}
 
 // ---------- Colors ----------
 //@include {"file": "core/taf-colors.js"}
@@ -67,9 +67,11 @@ try {
   const aps = await withTimeout(Promise.all(P.codes.map((c) => airportInfo(c).catch(() => null))), Math.max(1, remainingS() - 16)).catch(() => P.codes.map(() => null));
   timeStep("airports");
   const missing = P.codes.filter((c, i) => !aps[i]).map(disp);
-  const amb = P.codes.filter((c, i) => !aps[i]).map((c) => [c, OFFLINE_AMBIGUOUS[c] || OFFLINE_AMBIGUOUS[c.replace(/^K(?=[A-Z]{3}$)/, "")]]).find((x) => x[1]);
+  const amb = P.codes.filter((c, i) => !aps[i]).map((c) => [c, OFFLINE_AMBIGUOUS[c] || OFFLINE_AMBIGUOUS[shortId(c)]]).find((x) => x[1]);
+  // Only when the airport feed answered without it (not when it couldn't be reached)
+  const notFoundHint = P.codes.filter((c, i) => !aps[i] && SOURCE_WHY[`apt-${c}`] === "incomplete answer").map((c) => codeHint(ROUTE_TOKENS, c)).find(Boolean) || "";
   if (missing.length) throw Object.assign(new Error(amb ? `${disp(amb[0])}: code used by several airports in the airport data (${amb[1].slice(0, 3).join(", ")}): use the ICAO or FAA code`
-    : `Couldn't find ${missing.join(", ")} (check the code; offline data from the Airport Directory script helps)`), { user: true });
+    : `Couldn't find ${missing.join(", ")} (check the code; offline data from the Airport Directory script helps)${notFoundHint}`), { user: true });
   const A = aps[0], B = aps[aps.length - 1];
   // Legs between the airports (a straight line when there are no waypoints); s = nm from the start
   const legs = [];
@@ -164,7 +166,7 @@ try {
       return { ...o, d: best, s };
     }).filter((o) => o.d <= CORRIDOR_NM);
     // The airport's own weather only when the ID matches; another station nearby is a named stand-in
-    const isEnd = (o, ap) => [ap.id, shortId(ap.id)].includes(o.id) || o.id === `K${shortId(ap.id)}`;
+    const isEnd = (o, ap) => ownStation(o.id, ap.id);
     // An airport with no weather of its own (e.g. TDW): the nearest one with a TAF or METAR within
     // 15 nm stands in for it (as the other TDW widgets use AMA for TDW), and is named in the strip
     const stand = (ap) => cand.filter((o) => (o.taf || o.m) && distNm(o, ap) <= 15).sort((x, y) => distNm(x, ap) - distNm(y, ap))[0];

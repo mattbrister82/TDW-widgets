@@ -28,6 +28,7 @@ const SOURCES = [
 const FAA_RELEASES = "https://api.github.com/repos/mattbrister82/TDW-widgets/releases?per_page=30";
 let NET_OK = () => true;           // used by the shared reader (no time limit here)
 
+//@include {"file": "core/airport-codes.js"}
 //@include {"file": "core/airport-data.js"}
 
 //@include {"file": "core/airport-import.js"}

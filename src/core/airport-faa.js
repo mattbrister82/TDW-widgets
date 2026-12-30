@@ -137,9 +137,10 @@ function mergeAirportData(oaShards, faaSet) {
     for (const [k, rec] of Object.entries(shard)) {
       if (has(k)) continue;                                     // the FAA data has this code
       if (!Array.isArray(rec)) { put(k, rec); if (rec && rec.amb) stats.ambiguous++; continue; }
+      if (wrongK(k)) continue;                                  // KMYK: not that airport's code (MYK is found as MYK)
       // The same airport in the FAA data: its K-code's FAA id, or its OurAirports ident
       const ident = String(rec[4] || "");
-      const cand = [k.length === 4 && k[0] === "K" ? k.slice(1) : null, ident, ident.length === 4 && ident[0] === "K" ? ident.slice(1) : null]
+      const cand = [faaPart(k), ident, faaPart(ident)]
         .filter((c) => c && faaRec[c] && near(rec, faaRec[c]));
       if (cand.length) { put(k, faaRec[cand[0]]); stats.oaMatched++; continue; }
       put(k, [rec[0], rec[1], rec[2], rec[3], rec[4], null, "oa"]);

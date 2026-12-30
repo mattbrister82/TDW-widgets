@@ -589,8 +589,14 @@ without an independent source.
   of the saved airport list (about 48,000 airports) held one array entry per byte in #169, and every NEAREST
   widget on the owner's iPad went black (the likely cause: measured here, not yet confirmed on the iPad). `sha256Hex` now works through the text 64 bytes at a time; a unit test
   runs it in a small heap. Don't build per-byte or per-airport copies in code a widget runs.
-- 3-letter codes (`NOT_K`, `core/airport-lookup.js`): US airports whose ICAO code isn't K + the FAA code, from the
-  FAA data of 24 Dec 2026. Compiled in, so a widget installed alone knows them too.
+- Airport codes (`core/airport-codes.js`, S204-F04, Dec 2026): the only place with a rule about a leading K.
+  `NOT_K`: US airports whose ICAO code isn't K + the FAA code, from the FAA data of 24 Dec 2026. Compiled in, so a
+  widget installed alone knows them too. The K is dropped (`shortId`, `disp`) only when the short code really means
+  that airport: KLBB is LBB; KOME stays KOME, because OME is PAOM. An airport's record, online or saved, must name the
+  airport asked for (`namesAirport`), and a weather station counts as its own only when it is (`ownStation`).
+  Saved by #171 or earlier under a wrong K code (Route's `apt-KOME`, `airport-KOME.json`, `airport-copies`, KMYK in
+  installed airport data): not used. `tests/unit/airport-codes.test.mjs` fails when another file gets its own rule.
+  Every new FAA set is checked against it before it is published (`tools/nasr/gate.mjs`).
 - Directory data never shows green in TDW Perf (unverified runway data).
 
 ### Built-in airport check, 8 December 2026 (FAA data effective 26 Nov 2026, via AirNav)

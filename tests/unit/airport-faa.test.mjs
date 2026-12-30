@@ -10,7 +10,7 @@ import { loadCore, fixedDate } from "./load-core.mjs";
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const same = (a, b, m) => assert.deepEqual(plain(a), plain(b), m);
 
-const F = loadCore(["core/airport-data.js", "core/airport-import.js", "core/sha256.js", "core/airport-faa.js"],
+const F = loadCore(["core/airport-codes.js", "core/airport-data.js", "core/airport-import.js", "core/sha256.js", "core/airport-faa.js"],
   ["sha256Hex", "utf8Bytes", "pickFaaRelease", "checkFaaSet", "mergeAirportData", "faaEffectiveMs"], { NET_OK: () => true });
 // The shared airport code, with a way to read the SITE that applyRecord sets
 const A = loadCore(["core/airport.js"], ["applyRecord", "rwyRecordOk", "offlineRecord", "faaDeclared", "compassPairOk", "getSite: () => SITE"],

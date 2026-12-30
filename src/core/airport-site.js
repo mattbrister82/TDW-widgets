@@ -61,12 +61,12 @@ async function resolveNearest(needTaf) {
   if (STATION_LOCKED) return;
   if (idx && idx.length) {
     let best = null, bd = Infinity;
-    for (const [code, la, lo] of idx) { const d = distNm(loc, { lat: la, lon: lo }); if (d < bd) { bd = d; best = { code, lat: la, lon: lo }; } }
+    for (const [code, la, lo] of idx) { const d = distNm(loc, { lat: la, lon: lo }); if (d < bd) { bd = d; best = { code: realCode(code), lat: la, lon: lo }; } }
     if (best) {
       const ap = { lat: best.lat, lon: best.lon };
       const near = await stationsNear(ap, "metar");
       if (STATION_LOCKED) return;
-      const self = (x) => x.id === best.code || shortId(x.id) === shortId(best.code);
+      const self = (x) => ownStation(x.id, best.code);
       const own = near.find(self), others = near.filter((x) => !self(x) && x.d <= 60);
       if (own || others.length) {
         let tafBackup = null;
@@ -225,23 +225,21 @@ async function loadSite(needElev = true) {
   }
   const fm = FileManager.local();
   const cache = fm.joinPath(fm.documentsDirectory(), `airport-${STATION}.json`);
-  // The record must name this airport (ICAO, FAA or plain code); anything else is ignored
-  const ids = [STATION, shortId(STATION), STATION.replace(/^K/, "")];
-  const isThis = (r) => !!r && typeof r === "object" && [r.icaoId, r.faaId, r.id].some((x) => ids.includes(String(x || "").toUpperCase()));
   // Saved record's age comes from when it was downloaded (_fetchedAt), not the file date: adding a
   // ground elevation later rewrites the file but mustn't make an old record look current
   let a = null, old = false;
   const saved = readJson(fm, cache);
   const age = saved ? Date.now() - (num(saved._fetchedAt) ?? NaN) : NaN;   // no date / a future date: not current
   const current = age >= 0 && age < 30 * 86400000;
-  // A record is usable: the right airport, a real position, a runway list (saved copies too)
-  const usableRec = (r) => isThis(r) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
+  // A record is usable: it names this airport (namesAirport), a real position, a runway list (saved copies too)
+  const usableRec = (r) => namesAirport(r, STATION) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
     Math.abs(num(r.lon)) <= 180 && !(num(r.lat) === 0 && num(r.lon) === 0) && Array.isArray(r.runways);
   if (current && usableRec(saved)) a = saved;
+  let req = null;
   if (!a) {
     try {
       if (!NET_OK()) throw new Error("no time");
-      const req = new Request(`https://aviationweather.gov/api/data/airport?ids=${STATION}&format=json`);
+      req = new Request(`https://aviationweather.gov/api/data/airport?ids=${STATION}&format=json`);
       req.timeoutInterval = NET_TIMEOUT();
       req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
       const data = await req.loadJSON();
@@ -258,6 +256,9 @@ async function loadSite(needElev = true) {
     hdgApprox: true }; // online feed: headings = runway number x 10
   if (!a) {
     const amb = OFFLINE_AMBIGUOUS[STATION];
+    // Not found: the online feed answered, without this airport (200, or 204: no data), and the code isn't one
+    // several airports use. No connection, an error or a timeout says nothing about the code
+    SITE.notFound = !amb && !!req && [200, 204].includes(num(req.response && req.response.statusCode));
     SITE.elevWhy = amb ? `code used by ${amb.length} airports in the airport data (${amb.slice(0, 3).join(", ")}): use the ICAO or FAA code`
       : OFFLINE_SLOW ? "airport data didn't load from iCloud in time, and no online record"
       : OFFLINE_DATA ? "not in the airport data"

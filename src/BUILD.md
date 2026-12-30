@@ -23,6 +23,7 @@ generated: `Airport Directory.js` from `src/widgets/directory.js`, `Update TDW W
 | File | What it is | Used by |
 | --- | --- | --- |
 | `src/core/airport.js` | Two includes: `core/airport-lookup.js`, then `core/airport-site.js` | Runway, TAF, Large, Perf, Route |
+| `src/core/airport-codes.js` | Which airport a code names, its short form, and whether a record or station is that airport's: the only rules about a leading K | Runway, TAF, Large, Perf, Route, NOTAM, Airport Directory, `tools/nasr` |
 | `src/core/airport-lookup.js` | Parameter (airport codes, NEAREST), report ages (`usableAge`), the aviationweather.gov User-Agent (`AWC_AGENT`), the NEAREST search helpers (`stationsNear`, `airportIndex`, `setStation`), built-in records (`KNOWN_AIRPORTS`), Airport Directory lookups (`loadOffline`), `readJson`/`writeJson`/`distNm`/`shortId` | Runway, TAF, Large, Perf, Route (through `core/airport.js`); NOTAM (on its own) |
 | `src/core/airport-site.js` | The current airport (`SITE`), an entered field elevation (`elevOverrideFt`), runways, field elevation and backups for the weather widgets: `resolveNearest`, `loadSite`, `applyRecord`, `runwaysFrom`, `fillBackup`, `useMetarElevation` | Runway, TAF, Large, Perf, Route |
 | `src/core/airport-data.js` | Airport Directory data: layout and record formats, `num`, surface classification, the reader that picks the current, previous or schema 1 data (included inside `core/airport-lookup.js`). Schemas read: 2 (OurAirports) and 3 (FAA NASR merged with OurAirports: FAA runway records add declared distances and their source), plus the older schema 1 files as a fallback (`AIRPORT_DATA_SCHEMAS`) | Runway, TAF, Large, Perf, Route, NOTAM, Airport Directory |
@@ -91,8 +92,8 @@ are removed (`pruneUnused` in `src/build.mjs`), and the result is checked like a
 the source files, so they still cover all the shared code.
 
 Core files sit exactly where their code sat in the widgets, so moving code into `src/core/` changes
-no generated script. Small helpers (`readJson`, `writeJson`, `distNm`, `shortId`) are inside
-`core/airport-lookup.js`; `num` moved to `core/airport-data.js` (December 2026). The airport code
+no generated script. Small helpers (`readJson`, `writeJson`, `distNm`) are inside
+`core/airport-lookup.js`, `shortId` in `core/airport-codes.js`; `num` moved to `core/airport-data.js` (December 2026). The airport code
 was split in December 2026 so TDW NOTAM includes only the lookup it needs (no strip list): the
 weather widgets got the same code reordered (lookup first, then site), with no other change.
 

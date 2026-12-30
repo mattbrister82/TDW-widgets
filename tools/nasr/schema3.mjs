@@ -6,7 +6,8 @@
 //
 // Writes airport-data.json (the set) and airport-data-manifest.json (what it is: cycle, counts,
 // size, SHA-256 of airport-data.json), and adds to report.md. With --previous (the last published
-// manifest), refuses a set with 5% fewer airports, runways or ends than it, or an older cycle.
+// manifest), refuses a set with 5% fewer airports, runways or ends than it, or an older cycle, and one whose
+// last published manifest is missing or can't be read. Airport codes are checked after this, by gate.mjs.
 //
 // The rules (decided by the owner, 9 Dec 2026):
 // 1. Data that contradicts itself: the shorter distance is used, and the end is marked "fix".
@@ -25,6 +26,7 @@
 // 5. Published as a GitHub release by the job (see nasr-airports.yml).
 //
 // Schema 3 (airport-data.json):
+//   built: when the data takes effect, 0901Z on the cycle's date (before Dec 2026: when the job ran)
 //   { schema: 3, source: "faa-nasr", cycle, effective, built, counts,
 //     records: { <FAA id>: record },          each airport once, under its FAA id
 //     aliases: { <ICAO id>: <FAA id> | { amb: [FAA ids] } } }
@@ -106,16 +108,31 @@ export function declared(len, e) {
   return { d: [tora, toda, asda, lda], src, dthr };
 }
 
-export function buildSchema3(nasr, opts = {}) {
-  const problems = [], notes = [];
-  if (!nasr || nasr.format !== "tdw-nasr-1" || !nasr.airports || typeof nasr.airports !== "object") {
-    return { ok: false, problems: ["input is not tdw-nasr-1 data"] };
-  }
+// The ICAO ids of the airports as aliases: an FAA id always wins; two airports with one ICAO id: ambiguous. Also
+// used by the gate, from the FAA's own identifiers
+export function aliasesFor(airports) {
   const claims = new Map();                             // code -> [{rank, ident}]
   const claim = (code, rank, ident) => {
     if (!/^[A-Z0-9]{3,4}$/.test(code || "")) return;
     const l = claims.get(code) || []; l.push({ rank, ident }); claims.set(code, l);
   };
+  for (const [ident, a] of Object.entries(airports)) { claim(ident, 1, ident); if (a.icao && a.icao !== ident) claim(a.icao, 2, ident); }
+  const aliases = {};
+  let amb = 0, shadowed = 0;
+  for (const [code, l] of claims) {
+    if (Object.prototype.hasOwnProperty.call(airports, code)) { if (l.some((x) => x.rank === 2 && x.ident !== code)) shadowed++; continue; }
+    const ids = [...new Set(l.map((x) => x.ident))];
+    if (ids.length === 1) aliases[code] = ids[0];
+    else { aliases[code] = { amb: ids.sort() }; amb++; }
+  }
+  return { aliases, amb, shadowed };
+}
+
+export function buildSchema3(nasr, opts = {}) {
+  const problems = [], notes = [];
+  if (!nasr || nasr.format !== "tdw-nasr-1" || !nasr.airports || typeof nasr.airports !== "object") {
+    return { ok: false, problems: ["input is not tdw-nasr-1 data"] };
+  }
   const recs = {};
   const tally = { airports: 0, runways: 0, ends: 0, src: { pub: 0, part: 0, len: 0, fix: 0 }, hdg: {}, compass: 0, compassNoHdg: 0 };
   for (const [ident, a] of Object.entries(nasr.airports)) {
@@ -135,18 +152,8 @@ export function buildSchema3(nasr, opts = {}) {
     }
     recs[ident] = [a.lat, a.lon, a.elev, rwys, ident, a.magVar, a.name, a.state];
     tally.airports++;
-    claim(ident, 1, ident);
-    if (a.icao && a.icao !== ident) claim(a.icao, 2, ident);
   }
-  // ICAO ids as aliases: an FAA id always wins (records); two airports with one ICAO id: ambiguous
-  const aliases = {};
-  let amb = 0, shadowed = 0;
-  for (const [code, l] of claims) {
-    if (recs[code]) { if (l.some((x) => x.rank === 2 && x.ident !== code)) shadowed++; continue; }
-    const ids = [...new Set(l.map((x) => x.ident))];
-    if (ids.length === 1) aliases[code] = ids[0];
-    else { aliases[code] = { amb: ids.sort() }; amb++; }
-  }
+  const { aliases, amb, shadowed } = aliasesFor(nasr.airports);
   if (amb) notes.push(`${amb} ICAO id(s) claimed by more than one airport: stored as ambiguous`);
   if (shadowed) notes.push(`${shadowed} ICAO id(s) that are also another airport's FAA id: left out (the FAA id wins)`);
   const records = recs;
@@ -158,7 +165,7 @@ export function buildSchema3(nasr, opts = {}) {
       if (prev.counts[k] && counts[k] < prev.counts[k] * (1 - DROP_LIMIT)) problems.push(`${k}: ${counts[k]} vs ${prev.counts[k]} in the last published set (over ${DROP_LIMIT * 100}% fewer)`);
     }
     if (prev.cycle && nasr.cycle && nasr.cycle < prev.cycle) problems.push(`cycle ${nasr.cycle} is older than the last published ${prev.cycle}`);
-  } else if (opts.previousGiven) notes.push("last published manifest unreadable: no comparison made");
+  } else if (opts.previousGiven) problems.push("the last published manifest is missing or can't be read: nothing to compare with");
   const set = { schema: SCHEMA, source: "faa-nasr", cycle: nasr.cycle, effective: nasr.effective, built: nasr.built, counts, records, aliases };
   return { ok: problems.length === 0, problems, notes, set, tally };
 }
@@ -190,7 +197,7 @@ function main(argv) {
   let nasr = null, previous = null;
   try { nasr = JSON.parse(fs.readFileSync(inFile, "utf8")); } catch (e) { console.error(`can't read ${inFile}: ${e.message}`); return 1; }
   if (prevFile && fs.existsSync(prevFile)) { try { previous = JSON.parse(fs.readFileSync(prevFile, "utf8")); } catch (e) { previous = null; } }
-  const r = buildSchema3(nasr, { previous, previousGiven: !!(prevFile && fs.existsSync(prevFile)) });
+  const r = buildSchema3(nasr, { previous, previousGiven: !!prevFile });
   fs.mkdirSync(outDir, { recursive: true });
   let man = null;
   if (r.ok) {

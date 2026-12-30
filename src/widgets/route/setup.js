@@ -53,7 +53,7 @@ const ROUTE_PARAM = (() => {
   // Two airports, or up to 4 waypoints between them (airport codes), e.g. "TDW CDS SNL 9500"
   if (codes.length < 2) return { err: "needs two airports, e.g. \"T82 MTJ 14000\"" };
   if (codes.length > 6) return { err: "at most 4 waypoints between the airports" };
-  if (codes.some((c, i) => i && c === codes[i - 1])) return { err: `${codes.find((c, i) => i && c === codes[i - 1]).replace(/^K(?=[A-Z0-9]{3}$)/, "")} is listed twice in a row` };
+  if (codes.some((c, i) => i && c === codes[i - 1])) return { err: `${disp(codes.find((c, i) => i && c === codes[i - 1]))} is listed twice in a row` };
   if (alt !== null && (alt < 1000 || alt > MAX_PA_FT)) return { err: "altitude must be 1,000 ft to FL250 (AFM limit)" };
   const now = Date.now();
   let depMs = now;
@@ -163,8 +163,7 @@ function altRuleCheck(alt, legs, aglMax, ifr = false) {
   return r.text ? r : r.need ? r : null;
 }
 // Areas (polygons, holes, MultiPolygons, the 180° line): core/areas.js
-// Station name as shown: KSJT -> SJT, KT82 -> T82 (US K-prefixed codes)
-const disp = (id) => String(id || "").replace(/^K(?=[A-Z0-9]{3}$)/, "");
+// Station name as shown (disp: KSJT -> SJT, KT82 -> T82): core/airport-codes.js
 const posOk = (la, lo) => num(la) !== null && num(lo) !== null && Math.abs(num(la)) <= 90 && Math.abs(num(lo)) <= 180 && !(num(la) === 0 && num(lo) === 0);
 
 // ---------- Airports ----------
@@ -174,7 +173,7 @@ async function airportInfo(id) {
   // src: where position and elevation came from (built-in, FAA directory with its cycle,
   // OurAirports, AWC feed); updated: when the directory data was saved (old data is said)
   if (k && posOk(k.lat, k.lon)) return { id, lat: k.lat, lon: k.lon, elevFt: num(k.elevFt), magVarEast: num(k.magVarEast), src: "built-in" };
-  for (const key of [id, id.replace(/^K(?=[A-Z]{3}$)/, "")]) {
+  for (const key of new Set([id, shortId(id)])) {
     const off = await loadOffline(key);
     // Magnetic variation: the FAA directory's (OurAirports has none: unknown, never 0)
     if (off && posOk(off.lat, off.lon)) return { id, lat: off.lat, lon: off.lon, elevFt: off.elevFt, magVarEast: off.faaMagVarEast ?? null,
@@ -184,14 +183,15 @@ async function airportInfo(id) {
   // FAA airport feed, saved for a year (an airport doesn't move), so it works offline too
   return withCache(`apt-${id}`, id, 24 * 365, async () => {
     const data = await getJSON(`https://aviationweather.gov/api/data/airport?ids=${encodeURIComponent(id)}&format=json`);
-    const ids = [id, shortId(id), id.replace(/^K/, "")];
-    const a = Array.isArray(data) ? data.find((r) => r && [r.icaoId, r.faaId, r.id].some((x) => ids.includes(String(x || "").toUpperCase()))) : null;
+    const a = Array.isArray(data) ? data.find((r) => namesAirport(r, id)) : null;
     if (!a || !posOk(a.lat, a.lon)) return null;
     const e = num(a.elev);
     // Variation ("6E", "10W", "-4"): kept only when it reads cleanly, else unknown (never 0)
     const md = String(a.magdec ?? "").trim().match(/^([+-]?\d+(?:\.\d+)?)\s*([EW])?$/i);
     const mv = md && Math.abs(Number(md[1])) <= 30 ? ((md[2] || "").toUpperCase() === "W" ? -Math.abs(Number(md[1])) : (md[2] || "").toUpperCase() === "E" ? Math.abs(Number(md[1])) : Number(md[1])) : null;
-    return { id, lat: num(a.lat), lon: num(a.lon), elevFt: e !== null && e > -460 && e < 4600 ? Math.round(e * 3.28084) : null, magVarEast: mv, src: "AWC" };
-  }, (r) => !!r && posOk(r.lat, r.lon), 24 * 365).finally(() => { delete SOURCES[`apt-${id}`]; });   // reused: no request each refresh
+    return { id, lat: num(a.lat), lon: num(a.lon), elevFt: e !== null && e > -460 && e < 4600 ? Math.round(e * 3.28084) : null, magVarEast: mv, src: "AWC", names: { icaoId: a.icaoId, faaId: a.faaId, id: a.id } };
+    // names: the codes the feed gave. A copy saved before they were kept (Dec 2026) can't show which airport it
+    // is: refused for a wrong K code (KOME had been saved with Nome's position), as good as before otherwise
+  }, (r) => !!r && posOk(r.lat, r.lon) && (r.names ? namesAirport(r.names, id) : !wrongK(id)), 24 * 365).finally(() => { delete SOURCES[`apt-${id}`]; });   // reused: no request each refresh
 }
 

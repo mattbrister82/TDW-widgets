@@ -426,7 +426,7 @@ function altimFor(metars, ap) {
   const byId = new Map();
   for (const m of ok0) { const o = byId.get(m.icaoId); if (!o || reportAgeMin(m) < reportAgeMin(o)) byId.set(m.icaoId, m); }
   const ok = [...byId.values()];
-  const own = ok.find((m) => [ap.id, shortId(ap.id), `K${shortId(ap.id)}`].includes(m.icaoId));
+  const own = ok.find((m) => ownStation(m.icaoId, ap.id));
   const m = own || ok.map((x) => ({ x, d: distNm({ lat: num(x.lat), lon: num(x.lon) }, ap) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d).map((o) => o.x)[0];
   return m ? { id: m.icaoId, hpa: num(m.altim) } : null;
 }

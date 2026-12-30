@@ -15,9 +15,8 @@ async function loadPosition(id) {
     req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
     const data = await req.loadJSON();
     const a = Array.isArray(data) && data.length === 1 ? data[0] : null;
-    const rid = a && String(a.icaoId || a.id || a.faaId || "").toUpperCase();
     // The record must name the airport asked for; no name, no position
-    if (!a || !rid || ![id, shortId(id), id.replace(/^K/, "")].includes(rid)) return null;
+    if (!namesAirport(a, id)) return null;
     const la = num(a.lat), lo = num(a.lon);
     return posOk(la, lo) ? { lat: la, lon: lo, src: "FAA airport feed" } : null;
   } catch (e) { return null; }

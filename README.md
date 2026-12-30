@@ -54,7 +54,7 @@ NEAREST uses it to find the nearest airport.
 Blank = Tradewind (KTDW, weather backup KAMA).
 
 **TDW Runway, TAF, Large and Perf**
-- An airport code: `AMA`, `KLBB`, `F21` (a 3-letter US code gets a K added, or its own ICAO code where that differs: `OME` is PAOM, `HNL` is PHNL).
+- An airport code: `AMA`, `KLBB`, `F21` (a 3-letter US code gets a K added, or its own ICAO code where that differs: `OME` is PAOM, `HNL` is PHNL). Outside the US, use the 4-letter code (`EGLL`, not `LHR`).
 - A second code is the weather backup: `HHF AMA`. Without one, an airport with no weather of its
   own uses the nearest reporting airport within 60 nm (separately for METAR and TAF).
 - `NEAREST` (or `NEAR`, `HERE`): the nearest airport reporting a current METAR (TDW within 3 nm).
