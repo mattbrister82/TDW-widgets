@@ -32,6 +32,7 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
 - `harness/run-one.mjs` runs one widget script in a stand-in for Scriptable. It records the
   widget it builds (each text with its font and color, stacks, spacers, refresh time) and every
   drawing call (summarized as a count and a fingerprint, plus the drawn text).
+  `TDW_TEST_DRAWINGS=<file>` also writes every drawing call of the last drawing there (tests of where things are drawn).
 - `harness/world.mjs` answers every request the widgets make with made-up weather computed from
   the clock: METARs, TAFs (with TEMPO, PROB30, FM, wind shear and BECMG groups), airport records,
   terrain, model winds and clouds, G-AIRMETs, PIREPs, LAMP/MOS, NWS sky cover, NOTAMs and TFRs

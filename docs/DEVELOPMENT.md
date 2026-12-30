@@ -332,6 +332,18 @@ without an independent source.
   drawn descent is one steady slope; the warning gives the steepest slope actually drawn (at the
   descent's still-air speed) and says it is beyond the 1,000 fpm planned.
 
+### TDW Route: labels on the chart (S204-F05, Dec 2026)
+- `placeHazardLabels` (`src/widgets/route/draw.js`) gives every hazard box's label a place where it covers no other
+  label, not the route line with its wind band, the altitude, 0°C or "Mtn obscn" labels, or a PIREP marker: the
+  box's top left corner, else a row lower in the box, else further right. Hazards at your altitude first.
+- Owner's choices: a short turbulence box says "TURB HI", else "TURB" with "HI" under it, else "HI" (D10), else "HI"
+  beside it where no other box is (D19); LO the same. A hazard wholly above the chart has its real base,
+  "↑TURB FL240", in a top row of its own, with the others a row lower, unless that would cost one of them its label
+  (D28). The labels have a dark backing over the wind barbs (D29), which partly covers a barb behind them.
+- A hazard with no label on any stretch gets its line under the chart first among hazards of the same rank and
+  priority (D11, `claimOrder`). Ranks, priorities, the order on screen and the hidden counts didn't change.
+- Text widths are estimated (Scriptable can't measure text in a drawing): only a device shows whether they fit.
+
 ### TDW Route: terrain, rules, airport data, input, caches (Dec 2026)
 - Terrain: the route line every ~2.5 nm (fewer on long routes: up to 400 points; the spacing is said
   when wider) plus samples 2 nm each side (`TERRAIN_CORRIDOR_NM`, at most 300 side samples); warnings
