@@ -29,9 +29,9 @@ Stages 1 and 2 of `docs/airport-data-faa-proposal.md`. Runs on GitHub
      is now over 2 nm from where it was. Published only with the owner's approval in `approvals/<cycle>.json`,
      which must name this exact cycle, FAA download, approval report and built file. The job summary says what is
      held, why and what to do.
-   - **Refused:** the widgets would open the wrong airport or none (their list `NOT_K` needs an update first), two
-     airports claim one code, an unreadable ICAO code, damaged or missing data, or another failed check. No approval
-     releases it.
+   - **Refused:** the widgets would open the wrong airport or none (their list `NOT_K` needs an update first), any
+     airport's ICAO code can't be read, is claimed by two or more airports or is another
+     airport's FAA code, damaged or missing data, or another failed check. No approval releases it.
    It writes `codes-report.json`, the approval report. The same FAA file and the same last published set always give
    the same `airport-data.json` and the same report, so an approval still fits when the job runs again. For that,
    `built` is when the data takes effect (0901Z on the cycle's date), not when the job ran; sets published before

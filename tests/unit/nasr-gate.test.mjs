@@ -9,6 +9,7 @@ import os from "os";
 import path from "path";
 import { spawnSync } from "child_process";
 import { fileURLToPath } from "url";
+import { convertNasr } from "../../tools/nasr/convert.mjs";
 import { buildSchema3, manifestFor } from "../../tools/nasr/schema3.mjs";
 import { runGate, readSet, approvalFits } from "../../tools/nasr/gate.mjs";
 
@@ -63,7 +64,7 @@ test("refused, approval or not: a wrong mapping, a code that opens another airpo
     [{ ...BASE, QQQ: null }, {}, /QQQ\*\*: the widgets look for KQQQ; the FAA has no ICAO code/],
     [{ ...BASE, QQQ: "PAQQ" }, {}, /QQQ\*\*: the widgets look for KQQQ; the FAA has PAQQ/],
     [{ ...BASE, QQQ: null, T82: "KQQQ" }, {}, /QQQ\*\*: the widgets look for KQQQ, which is T82/],
-    [{ ...BASE, F21: "KLBB" }, {}, /LBB\*\*: KLBB opens F21 or LBB/],
+    [{ ...BASE, F21: "KLBB" }, {}, /LBB\*\*:[^\n]*KLBB opens F21 or LBB/],
     [{ ...BASE, KS55: null }, {}, /KS55\*\*: the widgets would show it as S55/],
     [BASE, { opts: { codeFor: (c) => ({ LBB: "KLBB", AMA: "KAMA", OME: "KOME", MYK: "MYK" })[c] } }, /OME\*\*: the widgets look for KOME; the FAA has PAOM/],
   ];
@@ -134,15 +135,51 @@ test("schema3.mjs: a last published manifest that is missing or unreadable stops
 
 // ---- Whole runs of the three programs, as the job runs them, twice ----
 const letters = (i) => String.fromCharCode(65 + (i % 26));
-function faaFiles(dir, eff, extra = {}) {
-  fs.mkdirSync(dir, { recursive: true });
+// more: { FAA id: ICAO_ID as the FAA's file gives it }, added or in place of the ones below
+function faaTexts(eff, more = {}) {
   // 14,000 made-up airports with codes of a digit and letters, and a few real codes
-  const ids = [...Array.from({ length: 14000 }, (_, i) => [`${i % 10}${letters(i / 10 | 0)}${letters(i / 260 | 0)}${(i / 6760 | 0)}`, ""]), ["LBB", "KLBB"], ["OME", "PAOM"], ["MYK", ""], ["F21", extra.F21 || ""]];
+  const ids = [...Array.from({ length: 14000 }, (_, i) => [`${i % 10}${letters(i / 10 | 0)}${letters(i / 260 | 0)}${(i / 6760 | 0)}`, ""]), ...Object.entries({ LBB: "KLBB", OME: "PAOM", MYK: "", F21: "", T82: "", Z13: "PFZK", "37AK": "", ...more })];
   const A = ["EFF_DATE,SITE_NO,SITE_TYPE_CODE,STATE_CODE,ARPT_ID,ARPT_NAME,ICAO_ID,LAT_DECIMAL,LONG_DECIMAL,ELEV,MAG_VARN,MAG_HEMIS,MAG_VARN_YEAR,ARPT_STATUS"], R = ["SITE_NO,SITE_TYPE_CODE,RWY_ID,RWY_LEN,RWY_WIDTH,SURFACE_TYPE_CODE,COND"],
     E = ["SITE_NO,SITE_TYPE_CODE,RWY_ID,RWY_END_ID,TRUE_ALIGNMENT,LAT_DECIMAL,LONG_DECIMAL,RWY_END_ELEV,DISPLACED_THR_LEN,TKOF_RUN_AVBL,TKOF_DIST_AVBL,ACLT_STOP_DIST_AVBL,LNDG_DIST_AVBL"];
   ids.forEach(([id, icao], i) => { A.push(`${eff},${i}.A,A,TX,${id},FIELD,${icao},${30 + (i % 100) / 10},${-100 - (i % 77) / 10},1000,8,E,2020,O`); R.push(`${i}.A,A,17/35,5000,75,ASPH,GOOD`); E.push(`${i}.A,A,17/35,17,180,30,-100,1000,,,,,`, `${i}.A,A,17/35,35,0,30,-100,1000,,,,,`); });
-  for (const [n, l] of [["APT_BASE", A], ["APT_RWY", R], ["APT_RWY_END", E], ["APT_RMK", ["SITE_NO,SITE_TYPE_CODE,ELEMENT,REMARK", "1.A,A,A110,NONE."]]]) fs.writeFileSync(path.join(dir, `${n}.csv`), l.join("\n") + "\n");
+  return Object.fromEntries([["base", A], ["rwy", R], ["end", E], ["rmk", ["SITE_NO,SITE_TYPE_CODE,ELEMENT,REMARK", "1.A,A,A110,NONE."]]].map(([k, l]) => [k, l.join("\n") + "\n"]));
 }
+function faaFiles(dir, eff, more = {}) {
+  fs.mkdirSync(dir, { recursive: true });
+  const t = faaTexts(eff, more);
+  for (const [k, n] of Object.entries({ base: "APT_BASE", rwy: "APT_RWY", end: "APT_RWY_END", rmk: "APT_RMK" })) fs.writeFileSync(path.join(dir, `${n}.csv`), t[k]);
+}
+// ---- Every FAA identifier, not only 3 letters (B-V01, 30 Dec 2026): full-size sets, the phone's check on ----
+const fullSet = (eff, more) => { const cycle = eff.replace(/\//g, "-"), r = convertNasr(faaTexts(eff, more), { cycle }); assert.ok(r.ok, r.report.problems.join()); const set = buildSchema3(r.data).set, data = JSON.stringify(set); return { nasr: JSON.stringify(r.data), data, manifest: JSON.stringify(manifestFor(set, data)) }; };
+let DEC = null;
+const fullGate = (more, prevMore) => { const now = fullSet("2027/01/21", more), prev = prevMore ? fullSet("2026/12/24", prevMore) : (DEC ??= fullSet("2026/12/24")), f = { ...now, source: `${SRC}  apt.zip`, prevData: prev.data, prevManifest: prev.manifest };
+  const g = runGate(f); return [g, runGate({ ...f, approval: ok4(g) })]; };
+for (const [what, more, why, prev] of [
+  ["two airports claim one ICAO code (F21 and T82, KF21)", { F21: "KF21", T82: "KF21" }, [/F21\*\*:[^\n]*KF21 is claimed by F21 and T82/, /T82\*\*:[^\n]*KF21 is claimed by F21 and T82/]],
+  ["the same when one of them already had it", { F21: "KF21", T82: "KF21" }, [/T82\*\*:[^\n]*KF21 is claimed by F21 and T82/], { F21: "KF21" }],
+  ["the same when both already had it: nothing changed, still refused", { F21: "KF21", T82: "KF21" }, [/KF21 is claimed by F21 and T82/], { F21: "KF21", T82: "KF21" }],
+  ["an ICAO code claimed by a new airport too (X9Z9, KLBB)", { X9Z9: "KLBB" }, [/X9Z9\*\*:[^\n]*KLBB is claimed by LBB and X9Z9/]],
+  ["an unreadable ICAO code where there was none (T82, K?82)", { T82: "K?82" }, [/T82\*\*:[^\n]*"K\?82" can't be read/]],
+  ["an unreadable ICAO code where there was one (Z13, PF?K)", { Z13: "PF?K" }, [/Z13\*\*:[^\n]*"PF\?K" can't be read/]],
+  ["an unreadable ICAO code of 3 letters (T82, K82)", { T82: "K82" }, [/T82\*\*:[^\n]*"K82" can't be read/]],
+  ["an unreadable ICAO code of a new airport (X9Z9, K?99)", { X9Z9: "K?99" }, [/X9Z9\*\*:[^\n]*"K\?99" can't be read/]],
+  ["a new airport whose ICAO code is another airport's FAA code (X9Z9, 37AK)", { X9Z9: "37AK" }, [/X9Z9\*\*:[^\n]*37AK is the FAA code of another airport/]],
+  ["an existing airport whose ICAO code is another airport's FAA code (T82, 37AK)", { T82: "37AK" }, [/T82\*\*:[^\n]*37AK is the FAA code of another airport/]],
+]) test(`B-V01, refused with and without an exact approval: ${what}`, () => {
+  const [g, a] = fullGate(more, prev);
+  assert.equal(g.status, "refused"); assert.equal(a.status, "refused"); assert.match(md(a), /an approval can't change that/);
+  for (const re of why) assert.match(md(g), re);
+});
+test("B-V01 protection, full-size: no ICAO code at all passes, also for a new airport; its own FAA code as ICAO code passes; an ordinary change is held, then approved", () => {
+  for (const more of [{}, { X9Z9: "" }, { X9Z9: "KX9Z" }]) assert.equal(fullGate(more)[0].status, "pass", JSON.stringify(more));
+  assert.equal(fullGate({ "37AK": "37AK" })[0].status, "pass");
+  for (const more of [{ F21: "KF21" }, { Z13: "PFZZ" }, { Z13: "" }]) assert.deepEqual(fullGate(more).map((g) => g.status), ["held", "approved"], JSON.stringify(more));
+});
+test("B-V01: the report and the summary count unreadable, duplicate and shadowed ICAO codes across all airports", () => {
+  const n = (more) => fullGate(more)[0], line = (g) => (md(g).match(/ICAO codes of all airports:[^\n]*/) || [""])[0];
+  let g = n({}); assert.deepEqual(g.c.checked.icao, { given: 3, unreadable: 0, duplicate: 0, shadowed: 0 }); assert.equal(line(g), "ICAO codes of all airports: 3 given; 0 unreadable, 0 claimed by two or more airports, 0 that are another airport's FAA code.");
+  g = n({ F21: "KF21", T82: "KF21", Z13: "PF?K", X9Z9: "37AK" }); assert.deepEqual(g.c.checked.icao, { given: 6, unreadable: 1, duplicate: 1, shadowed: 1 }); assert.match(line(g), /6 given; 1 unreadable, 1 claimed/);
+});
 const node = (...a) => spawnSync(process.execPath, a, { cwd: ROOT, encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: "", GITHUB_STEP_SUMMARY: "" } });
 const build = (src, cycle, out, prev) => { let r = node("tools/nasr/convert.mjs", src, out, "--cycle", cycle); assert.equal(r.status, 0, r.stdout.slice(0, 500) + r.stderr); fs.writeFileSync(path.join(out, "apt.zip.sha256"), `${SRC}  apt.zip\n`);
   r = node("tools/nasr/schema3.mjs", path.join(out, "nasr-airports.json"), out, ...(prev ? ["--previous", path.join(prev, "airport-data-manifest.json")] : [])); assert.equal(r.status, 0, r.stdout.slice(-500) + r.stderr); };

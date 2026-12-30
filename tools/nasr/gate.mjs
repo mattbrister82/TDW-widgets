@@ -16,8 +16,9 @@
 //   held      an airport's code changed, or a code now opens another airport than in the last published set:
 //             published only with an approval in tools/nasr/approvals/<cycle>.json that names this exact cycle,
 //             FAA download, approval report and built file (all four)
-//   refused   the widgets would open the wrong airport or none, a file is missing, damaged or doesn't match, or
-//             another check failed. No approval changes that
+//   refused   the widgets would open the wrong airport or none; any airport's ICAO code can't be read, is claimed
+//             by two or more airports or is another airport's FAA code; a file is missing, damaged or doesn't
+//             match; or another check failed. No approval changes that
 // Exit code: 0 pass, or held on a run that isn't publishing; 1 otherwise.
 import fs from "fs";
 import path from "path";
@@ -59,6 +60,20 @@ export function compareCodes({ nasr, now, prev, codeFor = stationCode }) {
   const ids = Object.keys(A).sort(), want = aliasesFor(A).aliases;
   if (ids.length !== Object.keys(N.records).length || ids.some((id) => !own(N.records, id))) refused.push({ code: "", why: "the set's airports aren't the FAA file's" });
   for (const k of [...new Set([...Object.keys(want), ...Object.keys(N.aliases)])].sort()) if (JSON.stringify(want[k]) !== JSON.stringify(N.aliases[k])) refused.push({ code: k, why: `the set has ${JSON.stringify(N.aliases[k] ?? null)}, the FAA file ${JSON.stringify(want[k] ?? null)}` });
+  // Every airport's ICAO code, whatever its FAA code looks like (B-V01, Dec 2026: only 3-letter ones had been checked,
+  // so an approval could release these): readable, its own alone, and not another airport's FAA code
+  const icaoGood = (x) => typeof x === "string" && /^[A-Z0-9]{4}$/.test(x), by = new Map(), count = { given: 0, unreadable: 0, duplicate: 0, shadowed: 0 };
+  for (const id of ids) if (icaoGood(A[id].icao)) by.set(A[id].icao, [...(by.get(A[id].icao) || []), id]);
+  for (const id of ids) {
+    const icao = A[id].icao, bad = A[id].icaoBad || (icao && !icaoGood(icao) ? icao : null);
+    if (icao || bad) count.given++;
+    if (bad) { count.unreadable++; refused.push({ code: id, why: `the FAA's ICAO code "${bad}" can't be read` }); }
+    if (!icaoGood(icao)) continue;
+    if (by.get(icao).length > 1) refused.push({ code: id, why: `ICAO code ${icao} is claimed by ${by.get(icao).join(" and ")}` });
+    if (icao !== id && own(A, icao)) { count.shadowed++; refused.push({ code: id, why: `its ICAO code ${icao} is the FAA code of another airport` }); }
+  }
+  count.duplicate = [...by.values()].filter((l) => l.length > 1).length;
+  // The widgets' own rule for a typed 3-letter code
   let three = 0;
   for (const id of ids) {
     // Route shows KT82 as T82 because no FAA id of 4 characters starts with K (core/airport-codes.js)
@@ -66,8 +81,8 @@ export function compareCodes({ nasr, now, prev, codeFor = stationCode }) {
     if (!/^[A-Z]{3}$/.test(id)) continue;
     three++;
     const icao = A[id].icao || null, code = codeFor(id), at = opens(N, code);
-    if (A[id].icaoBad) refused.push({ code: id, why: `the FAA's ICAO code "${A[id].icaoBad}" can't be read` });
-    else if (code !== (icao || id)) refused.push({ code: id, why: `the widgets look for ${code}${at && at !== id ? `, which is ${at}` : ""}; the FAA has ${icao || "no ICAO code"}` });
+    if (A[id].icaoBad) continue;   // refused above
+    if (code !== (icao || id)) refused.push({ code: id, why: `the widgets look for ${code}${at && at !== id ? `, which is ${at}` : ""}; the FAA has ${icao || "no ICAO code"}` });
     else if (at !== id) refused.push({ code: id, why: `${code} opens ${at || "nothing"}` });
   }
   // Against the last published set
@@ -87,7 +102,7 @@ export function compareCodes({ nasr, now, prev, codeFor = stationCode }) {
   }
   // Two or more reasons for one code: together
   const merge = (l) => { const m = new Map(); for (const x of l) m.set(x.code, m.has(x.code) ? `${m.get(x.code)}; ${x.why}` : x.why); return [...m].map(([code, why]) => ({ code, why })).sort((x, y) => (x.code < y.code ? -1 : 1)); };
-  return { refused: merge(refused), held: merge(held), added, removed, checked: { airports: ids.length, threeLetter: three, published: Object.keys(P.records).length } };
+  return { refused: merge(refused), held: merge(held), added, removed, checked: { airports: ids.length, threeLetter: three, icao: count, published: Object.keys(P.records).length } };
 }
 
 // An approval, or why it doesn't fit. All four must be exactly these
@@ -139,6 +154,7 @@ function summary(status, { why = [], c = null, want = null, no = null, given = f
   if (status === "refused") L.push("**Nothing was published, and an approval can't change that.** Your phone keeps the airport data it has.", "", "**Why:**", "", ...why.map((w) => `- ${w}`), ...(c ? list(c.refused) : []), "",
     "**What you have to do:** send Claude the link to this page. Either the FAA's file has a problem, or the widgets' list of codes needs an update first.", ...(approval !== undefined ? ["", "There is an approval for this cycle. It isn't used: these problems can't be approved."] : []));
   if (c) L.push("", `Checked: ${c.checked.threeLetter} three-letter airports of ${c.checked.airports}, each against the FAA's own ICAO code.`,
+    `ICAO codes of all airports: ${c.checked.icao.given} given; ${c.checked.icao.unreadable} unreadable, ${c.checked.icao.duplicate} claimed by two or more airports, ${c.checked.icao.shadowed} that are another airport's FAA code.`,
     `New airports (for information): ${c.added.length ? `${c.added.length}: ${c.added.slice(0, 40).join(", ")}${c.added.length > 40 ? ", ..." : ""}` : "none"}. No longer listed: ${c.removed.length ? `${c.removed.length}: ${c.removed.slice(0, 40).join(", ")}${c.removed.length > 40 ? ", ..." : ""}` : "none"}.`);
   if (want) L.push("", `Cycle ${want.cycle} · FAA download \`${want.source}\` · approval report \`${want.report}\` · built file \`${want.data}\``);
   return L;

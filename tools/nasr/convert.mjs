@@ -162,7 +162,7 @@ export function convertNasr(texts, opts = {}) {
     const icao = r[B.ICAO_ID].trim().toUpperCase();
     const a = { icao: /^[A-Z0-9]{4}$/.test(icao) ? icao : null, name: r[B.ARPT_NAME].trim(), state: r[B.STATE_CODE].trim(),
       lat: lat.v, lon: lon.v, elev: elev.bad ? null : elev.v, magVar, magVarYear: field(r[B.MAG_VARN_YEAR], 1900, 2100).v ?? null, runways: [] };
-    // An ICAO code that can't be read is left out and recorded; for a 3-letter airport the gate refuses the set
+    // An ICAO code that can't be read is left out and recorded; the gate refuses the set
     if (icao && !a.icao) { a.icaoBad = icao; conflict(id, `ICAO code unreadable "${icao}" (left out)`); }
     airports[id] = a;
     Object.defineProperty(a, "id", { value: id, enumerable: false });   // for labels; not written out

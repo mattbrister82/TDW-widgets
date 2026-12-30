@@ -10,4 +10,4 @@ published only with a file here, `<cycle>.json`:
 The job summary of the held run gives the exact text. All four must match, when the set is built and again on the
 files being published. Added only after the owner has said yes to the changes listed there, in a pull request the
 owner approves. It never releases a set that was refused: a code that opens the wrong airport or none, a wrong
-mapping, damaged data or a failed check.
+mapping, an ICAO code that can't be read, is claimed twice or is another airport's FAA code, damaged data or a failed check.
