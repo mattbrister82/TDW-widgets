@@ -3266,13 +3266,22 @@ function guideCellWhy(k, st, sources) {
 //   a hazard wholly above the chart: "↑TURB FL240" (its base) in a row of its own under the chart's top edge, the
 //     other labels a row lower. It never costs a hazard on the chart its label
 //   no place: no label; its line under the chart comes first among hazards of equal rank (S204-D11: fitRows)
-// boxes: [{ h, name, hl: "HI" | "LO" | null, x0, x1, y0, y1, above: base in feet or null, hit }], one for each
-//   stretch; hit: at your altitude, labelled first. area: { x0, x1, y0, y1 }. blocked(x, y, w, h): something there.
+// The boxes take their turns in one fixed order (labelOrder), never the order the FAA lists them in (B-V02).
+// boxes: [{ h, kind, base, top (feet; top null: not given), name, hl: "HI" | "LO" | null, x0, x1, y0, y1, above:
+//   base in feet or null, hit }], one for each stretch; hit: at your altitude, labelled first. area: { x0, x1, y0, y1 }. blocked(x, y, w, h): something there.
 // Returns [{ text, x, y, box }]. Text widths are estimated (a drawing can't measure text): LABEL_EM a character.
 const LABEL_SIZE = 14, LABEL_ROW = 17, LABEL_H = 19, LABEL_EM = 0.65;
 const labelW = (t) => t.length * LABEL_SIZE * LABEL_EM;
+// At your altitude first; then ice, turbulence high, turbulence low, SIGMETs, CWAs (these two by hazard name); within
+// a kind the lower base, the lower top (none given: last), further left. Only for the labels: not a ranking
+const LABEL_KINDS = ["ICE", "TURB-HI", "TURB-LO", "SIG-", "CWA"];
+const labelOrder = (a, b) => {
+  const key = (x) => [x.hit ? 0 : 1, LABEL_KINDS.findIndex((k) => x.kind.startsWith(k)), x.kind, x.base, x.top ?? Infinity, x.x0, x.x1], p = key(a), q = key(b);
+  for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) return p[i] < q[i] ? -1 : 1;
+  return 0;
+};
 function placeHazardLabels(boxes, area, blocked) {
-  const on = boxes.filter((b) => b.above === null).sort((a, b) => (b.hit ? 1 : 0) - (a.hit ? 1 : 0)), over = boxes.filter((b) => b.above !== null);
+  const sorted = [...boxes].sort(labelOrder), on = sorted.filter((b) => b.above === null), over = sorted.filter((b) => b.above !== null);
   const run = (first, last) => {
     const put = [];
     const free = (x, y, w) => x >= area.x0 + 2 && x + w <= area.x1 && y + LABEL_ROW <= area.y1 && !blocked(x, y, w, LABEL_ROW) && !put.some((p) => x < p.x + labelW(p.text) + 5 && x + w + 5 > p.x && y < p.y + LABEL_ROW && y + LABEL_ROW > p.y);
@@ -3352,7 +3361,7 @@ function drawRoute(ctx) {
       const topH = h.top ?? topFt;
       dashedRect(dc, X(s0), Y(topH), X(s1) - X(s0), Y(baseFt) - Y(topH), color, h.kind.startsWith("SIG-") || cwa ? 3 : 2);
       const hl = h.kind.startsWith("TURB-") ? h.kind.slice(5) : null;
-      boxes.push({ h, color, hl, name: h.kind === "ICE" ? "ICE" : hl ? "TURB" : h.kind.startsWith("SIG-") ? h.label.replace(" SIGMET", "") : h.label,
+      boxes.push({ h, kind: h.kind, base: baseFt, top: h.top ?? null, color, hl, name: h.kind === "ICE" ? "ICE" : hl ? "TURB" : h.kind.startsWith("SIG-") ? h.label.replace(" SIGMET", "") : h.label,
         x0: X(s0), x1: X(s1), y0: Y(topH), y1: Y(baseFt), above: baseFt >= topFt ? baseFt : null, hit: atAltitude(h, fine).length > 0 });
     }
   }

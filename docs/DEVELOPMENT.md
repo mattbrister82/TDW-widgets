@@ -335,7 +335,11 @@ without an independent source.
 ### TDW Route: labels on the chart (S204-F05, Dec 2026)
 - `placeHazardLabels` (`src/widgets/route/draw.js`) gives every hazard box's label a place where it covers no other
   label, not the route line with its wind band, the altitude, 0°C or "Mtn obscn" labels, or a PIREP marker: the
-  box's top left corner, else a row lower in the box, else further right. Hazards at your altitude first.
+  box's top left corner, else a row lower in the box, else further right. Hazards at your altitude first; then
+  one fixed order, whatever the order of the FAA's list (`labelOrder`): ice, turbulence high, low, SIGMETs, CWAs;
+  within a kind the lower base, the lower top, further left. It isn't a ranking: the lines below don't use it.
+- Rows are 17 px apart, the dark backing is 19 px high and the text's box 20: a backing covers the bottom 2 px of the
+  row above, under its letters. Two rows looked right on the owner's iPhone (30 Dec 2026); no layout change made for it.
 - Owner's choices: a short turbulence box says "TURB HI", else "TURB" with "HI" under it, else "HI" (D10), else "HI"
   beside it where no other box is (D19); LO the same. A hazard wholly above the chart has its real base,
   "↑TURB FL240", in a top row of its own, with the others a row lower, unless that would cost one of them its label
