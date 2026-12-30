@@ -441,13 +441,12 @@ function altimFor(metars, ap) {
 //   the next one stay. Which of them counts at a time is stationCat's to say.
 // got: [{ t: when it was downloaded (ms), d: TAF }]
 const TAF_NEWEST_MAX = 200;
-const CNL_KEEP_MS = 36 * 3600000;    // longer than any TAF issued before it is valid (30 h at most, starting soon after its issue)
 function newestTafs(got) {
   if (!got.length) return [];
   const fm = FileManager.local(), path = cachePath("taf-newest"), now = Date.now(), nowS = now / 1000;
   const entry = (s, dl) => {
     try {
-      const d = s.d, c = cleanGroups({ ...d }), iss = issuedAt(c), use = tafUsable(c), cnl = !use && /\bCNL\b/.test(String(c.rawTAF || ""));
+      const d = s.d, c = cleanGroups({ ...d }), iss = issuedAt(c), use = tafUsable(c), cnl = !use && saysCnl(c.rawTAF);
       if (!/^[A-Z0-9]{3,4}$/.test(String(d.icaoId || "")) || (!cnl && !posOk(d.lat, d.lon)) || !Number.isFinite(iss) || !(use || cnl)) return null;
       // A saved time that can't be right (after now, or before the issue): counted from the issue, never as newer
       const t = num(s.t), okT = t !== null && t <= now && t >= iss - 3600000;

@@ -1790,7 +1790,11 @@ const fresh = (p) => ({
 
 
 
+
+
 const speed = (p) => num(p && p.wspd) ?? 0;
+
+
 
 
 

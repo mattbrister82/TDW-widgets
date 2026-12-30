@@ -375,12 +375,53 @@ without an independent source.
   "live", and not a warning (the credit line says guidance runs are reused up to 3 h); a saved copy
   used after a failed download says its age; a download never overwrites a newer copy another run
   saved meanwhile; late NWS answers don't change a finished widget.
-- The TAF in effect before a new one starts (owner, 27 Dec 2026): once a new TAF is out, the plain request
-  returns only that one, though it starts up to about 40 minutes later. TDW TAF and TDW Large then also ask with
-  `time=valid&date=<now>`, which returns the one in effect, amendments included (checked on the owner's iPad,
-  28 Dec 2026 0536Z: the plain request, `time=valid` alone and `date` alone all gave the 0520Z TAF; both together
-  gave KAMA's amendment of 0435Z). One more request, only in that gap; no answer: the saved TAF, marked saved, as
-  before. TDW Route doesn't ask this way: it goes by the TAFs it has seen.
+- Which TAF TDW TAF and TDW Large use (`core/taf-choice.js`; S204-F01, F02, F03; owner's decisions S204-D1 to
+  D23, 28-29 Dec 2026). One rule for downloaded, saved and waiting TAFs alike, applied again after every wait and
+  once more, at one time used for the whole drawing, when everything (the METAR too) is in:
+  - The latest-issued TAF counts (D4). A US National Weather Service one counts from its **issue time**, even
+    before the hour it's coded from (D22; NWS Instruction 10-813, 30 Oct 2024, section 4.10). Any other, or one that
+    can't be told, from its coded start (the hold policy, as before). A TAF is taken for an NWS one only when its
+    airport code is a US, US-territory or NWS Guam one **and** its raw text has visibility in statute miles, no
+    QNH, no visibility in meters and no 5/6 turbulence or icing group (US military TAFs: AFMAN 15-124). No raw text:
+    not known, so held.
+  - `time=valid&date=<now>` (the TAF in effect before a new one starts; checked on the owner's iPad, 28 Dec 2026)
+    is asked only for a TAF that is held, so no longer for an NWS one.
+  - An older TAF never fills in after a newer one it overlapped, even once that has ended; one that starts at or
+    after the newer one's end may follow it (D23, the same rule as TDW Route's `stationCat`).
+  - A cancellation (`CNL`, the check shared with Route) or a NIL, in the TAF's own text and not its remarks, ends
+    every TAF of that airport issued at or before it (D1, D14). A nearby TAF is used, named, with a note (D2). A
+    cancellation without a readable time counts for that run only (D3). A newer record nobody can read: the older TAF
+    in amber (D3). Two with the same issue time: the correction (COR), or the one with the later time in its own
+    text, counts, and the original never replaces a saved COR; a COR nobody can read is said
+    as a newer unreadable record (owner, 29 Dec 2026; NWS Instruction 10-813, Appendix C3).
+    Two whose order can't be told: the worse category for each hour, both TAFs' warnings, amber (D15).
+  - Remembered in a file of its own, `taf-cancelled-<airport>.json` (D18; closing review of #206, 29 Dec 2026), for every
+    airport and as soon as it is known: the newest cancellation or NIL (36 h), newer unreadable records, each until something
+    settles it, and the newest TAFs, whole, until 36 h after their end: the one that counts, one still to start (both
+    matter for a TAF held until its coded start), and any an older TAF could come back after. The TAF file alone
+    can't do that: a nearby airport's TAF is saved over this airport's. One a newer TAF has replaced for good is dropped.
+    Settled: a cancellation or a newer TAF that already counts, or the same issue readable.
+    Release #170 drops fields it doesn't know from the TAF file, and leaves this file alone. Damaged isn't the same as
+    absent: TAFs issued before the damage was found are shown in amber, "may be cancelled", until a later one comes.
+    One read while another widget is writing it is read again before that is said or kept.
+  - Two TAFs that can't be put in order are both remembered (owner, 29 Dec 2026), so "disagree" and the worse category stay
+    with no connection, or when the service answers with nothing for this airport and none is near. When it sends only one
+    of them, that is its answer. Also over: a newer TAF, one its text puts later, a cancellation. If one of the two has ended, the
+    other is still said to be uncertain. Two that a newer TAF has replaced aren't compared with it.
+  - The day in a TAF's text counts only in a month that has it (31 November isn't 1 December). A time that can't be
+    believed never puts one TAF before another; on an unreadable record with the same issue time it is still said.
+  - A nearby TAF is used, as before, when the service answers without this airport's. With no answer, or none near
+    either, this airport's own is shown as saved, also when a nearby one was saved over it in the TAF file.
+  - The TAF file still holds two TAFs. A third one that would follow isn't shown, and the widget says so.
+  - Before its coded start: "TAF in effect, coded from 9 PM" for an NWS TAF, "TAF starts 9 PM" for a held one.
+  - How the service dates a COR: 23 found on 29 Dec 2026 (among 4,763 TAFs), each with the time in its own text as its
+    `issueTime`, and none with another TAF's. So a COR normally counts as a later issue. The rule for equal issue times
+    is for a record that comes otherwise; the tests give it the original's issue time.
+  - Not known: what a cancelled TAF from aviationweather.gov really looks like. None was found in 6,773 records
+    (28 Dec 2026), and its help pages don't mention one. If the service just stops listing it, nothing can tell:
+    the saved TAF is shown in amber as cached, for as long as it is valid, unless a nearby airport's is available.
+  - TDW Route is unchanged (D20): it still goes by coded starts, so between a new NWS TAF's issue and its coded start
+    it can use the older one.
 - TAFs (TAF-003, owner 26 Dec 2026; review of #197): the newest TAF seen for each station, and the one
   in effect until it starts, are kept in one file (`taf-newest`, every route, at most 200 TAFs, a station
   whole or not at all, this route's first). A download with an older issue doesn't replace a newer one

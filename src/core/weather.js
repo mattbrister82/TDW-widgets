@@ -193,7 +193,7 @@ const becEnd = (p, taf) => {
 // Before the first group, or in a gap no group covers: null (no forecast), never the next
 // group's conditions. A BECMG with no known end stays in transition (worse of before and
 // after) and is flagged (becUncertain).
-function prevailingAt(taf, t) {
+function prevailingIn(taf, t) {
   // Outside the TAF's validity: no forecast
   if (num(taf.validTimeFrom) !== null && t < num(taf.validTimeFrom)) return null;
   if (num(taf.validTimeTo) !== null && t >= num(taf.validTimeTo)) return null;
@@ -230,6 +230,21 @@ function prevailingAt(taf, t) {
   const vis = parseVis(cur.visib);
   const sky = skyKnown(cur);
   return { ...cur, ceil, vis, sky, visQ: visQual(cur.visib), cat: category(ceil, vis, sky) };
+}
+
+// TAFs whose order can't be told (S204-D15): the worse of them at one time, the whole forecast of that one (ties:
+// the stronger gust, then the lower ceiling). One that can't be read then leaves it unknown, unless another is
+// worse than VFR: missing data never makes it look better. at: what each one that covers it gives (prevailingIn)
+function worstOf(at) {
+  const known = at.filter((p) => p && p.cat !== "UNK").sort((a, b) => RANK[b.cat] - RANK[a.cat] || Math.max(gustOf(b), speed(b)) - Math.max(gustOf(a), speed(a)) || (a.ceil ?? Infinity) - (b.ceil ?? Infinity));
+  const p = known[0] || null;
+  if (known.length < at.length && !(p && RANK[p.cat] > 0)) return at.find((x) => x && x.cat === "UNK") || null;
+  return p;
+}
+
+// The same for the TAF shown, which can be several whose order can't be told (_worst: see taf-choice.js)
+function prevailingAt(taf, t) {
+  return taf._worst ? worstOf(taf._worst.filter((x) => t >= x.validTimeFrom && t < x.validTimeTo).map((x) => prevailingIn(x, t))) : prevailingIn(taf, t);
 }
 
 // Worst TEMPO/PROB group that is in effect now or starts within
@@ -282,6 +297,10 @@ function temporaryAhead(taf, now, until = Infinity) {
 // Times where the main forecast can change: each FM/BECMG start, and each
 // BECMG transition end (an FM1530 shows as 3:30 PM, not the next hour).
 function changeTimes(taf, from, to) {
+  const all = taf._worst ? taf._worst.flatMap((x) => [...changesIn(x), x.validTimeFrom, x.validTimeTo]) : changesIn(taf);
+  return [...new Set(all)].filter((t) => t > from && t < to).sort((a, b) => a - b);
+}
+function changesIn(taf) {
   const times = [];
   for (const p of taf.fcsts.filter(isBase)) {
     times.push(p.timeFrom);
@@ -291,7 +310,7 @@ function changeTimes(taf, from, to) {
   for (const p of taf.fcsts.filter(isBase)) {
     if (p.fcstChange === "BECMG" && becEnd(p, taf) !== null) times.push(becEnd(p, taf));
   }
-  return [...new Set(times)].filter((t) => t > from && t < to).sort((a, b) => a - b);
+  return times;
 }
 
 const speed = (p) => num(p && p.wspd) ?? 0;
@@ -472,7 +491,7 @@ function rawShearTimes(taf) {
 // most serious first; ties go to the soonest. One per kind.
 // until (optional): only this TAF's warnings before then (a held TAF, up to where the new one takes
 // over): every look-ahead below stops there, so nothing later can replace or add to them.
-function collectWarnings(taf, now, obs, until = Infinity) {
+function warningsIn(taf, now, obs, until = Infinity) {
   const end = Math.min(now + TEMPO_LOOKAHEAD_HRS * 3600, num(taf.validTimeTo) ?? Infinity, until);
   const list = [];
   const add = (key, rank, t, text, wind = null, g = null) => list.push({ key, rank, t, text, wind, g });
@@ -532,6 +551,22 @@ function collectWarnings(taf, now, obs, until = Infinity) {
   const best = {};
   for (const w of list.sort((a, b) => a.t - b.t || b.rank - a.rank)) if (!best[w.key]) best[w.key] = w;
   return Object.values(best).sort((a, b) => b.rank - a.rank || a.t - b.t);
+}
+
+// The warnings of TAFs whose order can't be told: every kind either one has, the more serious (then sooner) of
+// two of a kind; a gust at least 10 kt stronger than the one kept is a warning of its own
+function bothWarnings(lists) {
+  const best = {};
+  for (const w of lists.flat().sort((a, b) => b.rank - a.rank || a.t - b.t)) {
+    if (!best[w.key]) best[w.key] = w;
+    else if (w.key.startsWith("GUST") && (w.g || 0) >= (best[w.key].g || 0) + 10 && !(best.GUSTN && best.GUSTN.g >= w.g)) best.GUSTN = { ...w, key: "GUSTN" };
+  }
+  return Object.values(best).sort((a, b) => b.rank - a.rank || a.t - b.t);
+}
+
+// The same for the TAF shown, which can be several whose order can't be told (_worst)
+function collectWarnings(taf, now, obs, until = Infinity) {
+  return taf._worst ? bothWarnings(taf._worst.map((x) => (x.validTimeTo > now ? warningsIn(x, now, obs, until) : []))) : warningsIn(taf, now, obs, until);
 }
 
 // Warnings with a held TAF: the saved TAF's worked out only up to when the new one starts (so a

@@ -23,6 +23,9 @@ const CUR = saved(`${D3}23:40:00Z`, `${D4}00:00:00Z`);                 // the sa
 const NEWER = saved(`${D4}00:30:00Z`, `${D4}00:00:00Z`);               // a later one, in effect
 const WAIT = saved(`${D4}01:30:00Z`, `${D4}03:00:00Z`);                // a later one that starts at 9:00 PM
 const START3 = { shiftH: 3 };                                          // the download starts at 03:00 too
+// Not known to be from the US National Weather Service: held until its coded start. One that is counts from its
+// issue since S204-D22 (29 Dec 2026): see taf-choice.test.mjs
+const NOT_NWS = { set: { rawTAF: "" } };
 // name, saved file, download edits, issue time shown (Central), cached?, saved afterwards (current; next)
 const T = { cur: "KAMA 2026-12-03T23:40:00Z", newer: "KAMA 2026-12-04T00:30:00Z", wait: "KAMA 2026-12-04T01:30:00Z" };
 const SCEN = [
@@ -31,10 +34,11 @@ const SCEN = [
   ["an older download, the newer saved one just started", { ...CUR, _nextSaved: saved(`${D4}01:30:00Z`, `${D4}02:00:00Z`) }, {}, "7:30 PM", true, [T.wait, "none"]],
   ["a download with an unreadable issue time, a newer saved one waiting", { ...CUR, _nextSaved: WAIT }, { ...START3, set: { issueTime: "x" } }, "5:40 PM", false, [T.cur, T.wait]],
   ["a download dated a year ahead, a newer saved one waiting", { ...CUR, _nextSaved: WAIT }, { ...START3, set: { issueTime: "2027-12-04T01:40:00Z" } }, "5:40 PM", false, [T.cur, T.wait]],
-  ["a download dated a year ahead, a newer saved one in effect", NEWER, { set: { issueTime: "2027-12-03T23:40:00Z" } }, "5:40 PM", false, [T.newer, "none"]],
+  ["a download dated a year ahead, a newer saved one in effect", NEWER, { set: { issueTime: "2027-12-03T23:40:00Z" } }, "6:30 PM", false, [T.newer, "none"]],
   ["protection: a later amendment", saved(`${D3}23:20:00Z`, `${D4}00:00:00Z`), {}, "5:40 PM", false, [T.cur, "none"]],
-  ["protection: a later issue that hasn't started", CUR, { ...START3, issueMin: 100 }, "5:40 PM", false, [T.cur, "KAMA 2026-12-04T01:20:00Z"]],
-  ["protection: an expired saved one", saved(`${D4}00:30:00Z`, `${D3}20:00:00Z`, { to: `${D4}01:59:00Z` }), {}, "5:40 PM", false, [T.cur, "none"]],
+  ["protection: a later issue that hasn't started", CUR, { ...START3, ...NOT_NWS, issueMin: 100 }, "5:40 PM", false, [T.cur, "KAMA 2026-12-04T01:20:00Z"]],
+  // (ended before the download starts: one that overlapped it would keep it out, S204-D23)
+  ["protection: an expired saved one", saved(`${D4}00:30:00Z`, `${D3}20:00:00Z`, { to: `${D4}00:00:00Z` }), {}, "5:40 PM", false, [T.cur, "none"]],
   ["protection: another station's saved one", saved(`${D4}00:30:00Z`, `${D4}00:00:00Z`, { id: "KLBB" }), {}, "5:40 PM", false, [T.cur, "none"]],
   ["protection: a saved one dated a year ahead", saved("2027-12-04T00:30:00Z", `${D4}00:00:00Z`), {}, "5:40 PM", false, [T.cur, "none"]],
 ];
@@ -64,7 +68,7 @@ const SCEN2 = [
   ["protection: another station's answer isn't used", CUR, { issueMin: 60, set: { icaoId: "KLBB" } }, "5:40 PM", true, [T.cur, NEXT]],
 ];
 for (const [widget, family] of [["TDW TAF", "medium"], ["TDW Large", "large"]]) SCEN2.forEach(([, file, now], i) => CASES.push({ name: `${widget} now ${i}`, widget, family, param: "KAMA", now: NOW,
-  savedTaf: FILE, files: file ? { [FILE]: JSON.stringify(file) } : {}, world: { tafEdit: { KAMA: { ...START3, issueMin: 100 } }, ...(now ? { tafNow: { KAMA: now } } : {}) } }));
+  savedTaf: FILE, files: file ? { [FILE]: JSON.stringify(file) } : {}, world: { tafEdit: { KAMA: { ...START3, ...NOT_NWS, issueMin: 100 } }, ...(now ? { tafNow: { KAMA: now } } : {}) } }));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tdw-tafcache-"));
 fs.writeFileSync(path.join(tmp, "cases.mjs"), `export const CASES = ${JSON.stringify(CASES)};`);
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -76,7 +80,7 @@ const run = (name) => {
   return r.stdout;
 };
 
-for (const [widget, line] of [["TDW TAF", /^ *"((?:⚠️ Cached |Saved )?)(?:AMA )?TAF (\d+:\d\d [AP]M)/m], ["TDW Large", /^ *"((?:⚠️ cached |saved )?)AMA · issued (\d+:\d\d [AP]M)/m]])
+for (const [widget, line] of [["TDW TAF", /^ *"((?:⚠️ Cached |Saved )?)(?:AMA )?TAF (\d+:\d\d [AP]M)/m], ["TDW Large", /^ *"(?:⚠️ AMA TAFs disagree · )?((?:⚠️ cached |saved )?)AMA · issued (\d+:\d\d [AP]M)/m]])
   SCEN.forEach(([name, , , shown, cached, kept], i) => test(`${widget}, TAF-003 ${name}`, () => {
     const out = run(`${widget} ${i}`), m = out.match(line);
     assert.ok(m, out);

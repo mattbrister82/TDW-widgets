@@ -1456,12 +1456,13 @@ async function loadTaf(id) {
     if (r.fail) { WX_FAIL[`taf:${id}`] = r.fail; return null; }
     const data = r.list;
     ANSWERED[`taf:${id}`] = true;
-    const mine = data.filter((t) => t && typeof t === "object" && String(t.icaoId || "").toUpperCase() === id)
-      .map(cleanGroups).filter(tafUsable)
-      .sort((a, b) => (Date.parse(b.issueTime) || 0) - (Date.parse(a.issueTime) || 0));
-    if (!mine.length) return null;
-    mine[0]._source = id;
-    return mine[0];
+    // Every record it has for a station is kept for the choice (taf-choice.js), cancellations and unreadable
+    // ones included; the backup's too, when it was asked for in the same request
+    const of = (x) => data.filter((t) => t && typeof t === "object" && String(t.icaoId || "").toUpperCase() === x).map((t) => { cleanGroups(t); t._source = x; return t; });
+    const all = of(id);
+    seeTafs(id, all);
+    if (id === STATION && BACKUP_TAF_STATION && BACKUP_TAF_STATION !== id) seeTafs(BACKUP_TAF_STATION, of(BACKUP_TAF_STATION));
+    return all.filter((t) => tafKind(t) === "taf" && tafUsable(t)).sort((a, b) => (Date.parse(b.issueTime) || 0) - (Date.parse(a.issueTime) || 0))[0] || null;
   } catch (e) {
     return null;
   }
@@ -1470,15 +1471,16 @@ async function loadTaf(id) {
 // The TAF in effect now, from the weather service (owner, 27 Dec 2026). Once a new TAF is out, the plain answer
 // has only that one, up to about 40 minutes before it starts; asked by valid time with a date, the service
 // gives the one in effect, amendments included (seen on the owner's iPad, 28 Dec 2026 0536Z: KAMA's of 0435Z).
-// null: no answer in time, or none in effect (then the saved TAF, as before)
+// null: no answer in time, or none in effect (then the saved TAF, as before). Not asked for an NWS TAF, which
+// counts from its issue (S204-D22). Its other records (cancelled, unreadable) are kept for the choice too
 async function loadTafNow(id) {
   if (!id || !NET_OK() || remainingS() < 9) return null;
   const at = new Date().toISOString().replace(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+).*$/, "$1$2$3_$4$5"), nowS = Date.now() / 1000;
   const r = await withTimeout(awcList(`https://aviationweather.gov/api/data/taf?ids=${id}&format=json&time=valid&date=${at}`), Math.max(1, Math.min(6, remainingS() - 6))).catch(() => ({}));
-  const t = (r.list || []).filter((x) => x && typeof x === "object" && String(x.icaoId || "").toUpperCase() === id).map(cleanGroups)
-    .filter((x) => tafUsable(x) && x.validTimeFrom <= nowS && Number.isFinite(issuedAt(x))).sort((a, b) => issuedAt(b) - issuedAt(a))[0];
-  if (t) t._source = id;
-  return t || null;
+  const all = (r.list || []).filter((x) => x && typeof x === "object" && String(x.icaoId || "").toUpperCase() === id).map((x) => { cleanGroups(x); x._source = id; return x; });
+  const use = all.filter((x) => tafKind(x) === "taf" && tafUsable(x) && x.validTimeFrom <= nowS && Number.isFinite(issuedAt(x)));
+  seeTafs(id, all.filter((x) => use.includes(x) || tafKind(x) !== "taf"));
+  return use.sort((a, b) => issuedAt(b) - issuedAt(a))[0] || null;
 }
 
 // Forecast groups checked: a start time; an end after the start (when given); both within the
@@ -1518,12 +1520,17 @@ function cleanGroups(taf) {
 
 // A TAF the widget can use: start and end times (epoch seconds), not expired, and at
 // least one main forecast group with a start time. Used for live and saved TAFs alike.
-function tafUsable(taf) {
+const tafUsable = (taf) => tafReadable(taf) && num(taf.validTimeTo) > Date.now() / 1000;
+// The same, expired or not
+function tafReadable(taf) {
   const ok = (v) => Number.isFinite(num(v));
   return !!taf && ok(taf.validTimeFrom) && ok(taf.validTimeTo) && num(taf.validTimeFrom) < num(taf.validTimeTo) &&
-    num(taf.validTimeTo) > Date.now() / 1000 &&
     Array.isArray(taf.fcsts) && taf.fcsts.some((p) => isBase(p) && ok(p.timeFrom));
 }
+// A cancelled TAF: CNL in this text (shared with TDW Route), and how long a cancellation is kept: longer than
+// any TAF issued before it is valid (30 h at most, starting soon after its issue)
+const saysCnl = (text) => /\bCNL\b/.test(String(text || ""));
+const CNL_KEEP_MS = 36 * 3600000;
 // A saved TAF must come from this airport, its TAF backup, or (_fallback) one of the
 // nearby TAF airports tried automatically, still within 60 nm of this airport.
 function tafSourceOk(t) {
@@ -1533,102 +1540,361 @@ function tafSourceOk(t) {
   return distNm({ lat: SITE.lat, lon: SITE.lon }, { lat: num(t.lat), lon: num(t.lon) }) <= 60;
 }
 
-// pre (optional): { taf } already downloaded for this airport this run (so it isn't asked twice)
-async function fetchTaf(pre) {
-  const fm = FileManager.local();
-  const cache = fm.joinPath(fm.documentsDirectory(),
-    CUSTOM ? `taf-${STATION}-cache.json` : "tdw-forecast-cache.json");
-  let taf = pre && "taf" in pre ? pre.taf : await loadTaf(STATION);
-  // No answer at all from the weather service for this airport (not "no TAF"): its own saved TAF,
-  // if in effect and issued within 6 h, before another airport's
-  if (!taf && !ANSWERED[`taf:${STATION}`]) {
-    const c = cachedTaf();
-    if (c && c.taf._source === STATION && Date.now() - Date.parse(c.taf.issueTime) < 6 * 3600000 && c.taf.validTimeFrom <= Date.now() / 1000) return c;
+// Which TAF is used, for TDW TAF and TDW Large (S204-F01, F02, F03; owner's decisions S204-D1 to D23, Dec 2026).
+// One rule for every TAF of an airport, whether downloaded, "in effect now", saved or still to start:
+// 1. Each record is first read as a usable TAF, cancelled (CNL), NIL, or unreadable. Only then filtered.
+// 2. A cancellation or a NIL ends every TAF from that airport issued at or before it, and is kept 36 h.
+// 3. The latest-issued TAF counts from its start. For a US National Weather Service TAF that's its issue
+//    time, even before the first hour it's coded for (NWS Instruction 10-813, 4.10: "valid immediately");
+//    for any other TAF, or one that can't be told, the coded start.
+// 4. An older TAF never fills in after a newer one it overlapped, even once the newer one has ended (the
+//    same rule as TDW Route's stationCat). One that starts when the newer one ends may follow it.
+//    With the same issue time, a correction (COR) or the later time in the TAF's own text comes first (tafBeats).
+// 5. Two that can't be put in order: the worse category for each hour, both TAFs' warnings, in amber.
+// Chosen again after every wait, and once more just before drawing, always from what is saved then.
+
+// Is this a US NWS TAF? From the airport code (US, its territories, and the Pacific islands NWS Guam
+// forecasts for) and the TAF's own text: visibility in statute miles (P6SM), as 10-813 codes it. A US military
+// TAF gives it in meters (9999), with QNH and 5/6 turbulence and icing groups (AFMAN 15-124), so isn't one.
+// No text, or text that doesn't show it: not known, so not treated as one (held until its coded start)
+function isNwsTaf(t) {
+  const us = /^(K[A-Z0-9]{3}|P[AFGHKMOPTW][A-Z0-9]{2}|T[IJ][A-Z0-9]{2}|NSTU)$/;
+  const raw = ` ${String(t.rawTAF || "").replace(/\s+/g, " ")} `;
+  return us.test(String(t.icaoId || "").toUpperCase()) && /[ /]P?\d+SM /.test(raw) && !/ QNH\d{4}INS| \d{4} | [56]\d{5} /.test(raw);
+}
+// When a TAF starts to count (epoch s)
+function tafCounts(t) {
+  const iss = issuedAt(t) / 1000;
+  return isNwsTaf(t) && Number.isFinite(iss) ? Math.min(t.validTimeFrom, iss) : t.validTimeFrom;
+}
+// "taf", "cnl", "nil" or "bad". CNL and NIL only in the TAF's own text, never in its remarks; NIL only where
+// the forecast would be, unless there is no forecast at all
+function tafKind(t) {
+  const text = String(t.rawTAF || "").replace(/\s+/g, " ").split(/ RMK\b/)[0];
+  if (saysCnl(text)) return "cnl";
+  const read = tafReadable(t);
+  if (/^ ?(TAF )?((AMD|COR) )*([A-Z][A-Z0-9]{3} )?(\d{6}Z )?(\d{4}\/\d{4} )?NIL\b/.test(text) || (!read && /\bNIL\b/.test(text))) return "nil";
+  return read ? "taf" : "bad";
+}
+
+// The time in the TAF's own text (ms; "TAF COR KAMA 032352Z"), or NaN; and whether it's a correction. A corrected
+// TAF keeps the original's header time, and has its own in its text (NWS Instruction 10-813, Appendix C3).
+// odd: there is a time, but not one to believe
+function tafText(t) {
+  const m = String(t.rawTAF || "").replace(/\s+/g, " ").match(/^ ?((?:[A-Z][A-Z0-9]{2,3} )*)(\d\d)(\d\d)(\d\d)Z (.{0,12})/), iss = issuedAt(t);
+  if (!m) return { time: NaN, odd: false, cor: false, amd: false };
+  const d = new Date(iss), has = (w) => w.test(`${m[1]}${m[5].split(/\d{4}\/\d{4}/)[0]}`);
+  // The month isn't in the text: the one nearest the issue time. Over 30 h from it, or 1 h ahead of now: not believed
+  // Only in a month that has that day: Date.UTC would read 31 November as 1 December
+  const at = [-1, 0, 1].map((k) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + k, +m[2], +m[3], +m[4])).filter((x) => new Date(x).getUTCDate() === +m[2]).sort((a, b) => Math.abs(a - iss) - Math.abs(b - iss))[0];
+  const ok = +m[3] < 24 && +m[4] < 60 && Math.abs(at - iss) <= 30 * 3600000 && at <= Date.now() + 3600000;
+  return { time: ok ? at : NaN, odd: !ok, cor: has(/\b(COR|CC[A-Z])\b/), amd: has(/\bAMD\b/) };
+}
+// Two records with the same issue time: does a come after b? By their text only: the later time in it; at the
+// same time, or with a time that can't be read, the correction. One timed after a correction that isn't an amendment
+// or a correction itself contradicts it: not settled. One without its text can't be compared either
+function tafBeats(a, b) {
+  if (!a.t.rawTAF || !b.t.rawTAF) return false;
+  const x = tafText(a.t), y = tafText(b.t), known = Number.isFinite(x.time) && Number.isFinite(y.time);
+  if (!known || x.time === y.time) return x.cor && !y.cor;
+  return x.time > y.time && (x.cor || x.amd || !y.cor);
+}
+
+// Every record this run got, by station: { KAMA: [record] }. A nearby airport tried automatically: TAF_NEAR
+const TAF_SEEN = {};
+const TAF_NEAR = [];
+function seeTafs(id, list) {
+  const l = TAF_SEEN[id] || (TAF_SEEN[id] = []);
+  for (const t of list) if (t && !l.includes(t)) l.push(t);
+}
+const tafEntry = (t, live) => {
+  const kind = tafKind(t), iss = issuedAt(t);
+  return { t, live, kind, iss, from: t.validTimeFrom, to: t.validTimeTo, start: kind === "taf" ? tafCounts(t) : null };
+};
+const tafCachePath = (fm) => fm.joinPath(fm.documentsDirectory(), CUSTOM ? `taf-${STATION}-cache.json` : "tdw-forecast-cache.json");
+// The saved file as it is now: both TAFs, ended ones too (so an older one can't come back after them)
+function savedEntries(fm, path) {
+  const raw = readJson(fm, path);
+  return [raw, raw && raw._nextSaved].map((s) => (s && typeof s === "object" && Array.isArray(s.fcsts) ? tafEntry(cleanGroups(s), false) : null))
+    .filter((s) => s && s.kind === "taf" && tafSourceOk(s.t));
+}
+
+// ---------- What must not be forgotten about an airport's TAFs: taf-cancelled-KAMA.json ----------
+// A file of its own (S204-D18): release #170 drops a field it doesn't know from the TAF file, and leaves this
+// file alone. { id, end: { iss, kind }, bads: [{ issueTime, rawTAF }], tafs: [TAF], lost: ms }:
+//   end: the newest cancellation or NIL
+//   bads: newer records nobody can read (issue time, and the start of the text), each until something settles it (badOpen)
+//   tafs: the newest TAFs, whole, from when they're known until 36 h after their end: the one that counts, one
+//   still to start, one an older TAF could come back after (tidyTafs); and both of two that can't be put in order
+//   (two), until the service sends only one of them. The TAF file can't be relied on for that:
+//   #170 can save an original over its correction, and a nearby airport's TAF is saved over this airport's
+//   lost: this file was found damaged then. What it held isn't known, so a TAF issued before that may be
+//   cancelled: shown in amber, never as if nothing had happened. A damaged file is not the same as no file.
+const markPath = (fm, id) => fm.joinPath(fm.documentsDirectory(), `taf-cancelled-${id}.json`);
+const markText = (fm, id) => { try { const p = markPath(fm, id); return fm.fileExists(p) ? fm.readString(p) : null; } catch (e) { return undefined; } };
+const badEntry = (t) => ({ iss: issuedAt(t), t: { issueTime: t.issueTime, rawTAF: String(t.rawTAF || "").replace(/\s+/g, " ").slice(0, 60) } });
+function readMark(text, id) {
+  if (text === null) return { tafs: [], bads: [] };
+  const now = Date.now(), fresh = (ms) => ms > now - CNL_KEEP_MS, time = (v) => typeof v === "number" && Number.isFinite(v) && v <= now + 3600000;
+  try {
+    const m = JSON.parse(text);
+    const good = m && m.id === id && (!m.end || (time(m.end.iss) && ["cnl", "nil"].includes(m.end.kind))) && [m.tafs || [], m.bads || []].every(Array.isArray) &&
+      (m.bads || []).every((b) => b && typeof b.rawTAF === "string" && time(Date.parse(b.issueTime))) && (m.lost === undefined || time(m.lost));
+    const tafs = good ? (m.tafs || []).map((t) => tafEntry(cleanGroups({ ...t, _source: id, _fallback: ![STATION, BACKUP_TAF_STATION].includes(id) || undefined }), false)) : [];
+    if (good && tafs.every((e) => e.kind === "taf" && (time(e.iss) || (tafs.length > 1 && !Number.isFinite(e.iss))) && String(e.t.icaoId).toUpperCase() === id)) return { tafs: tafs.map((e) => ({ ...e, two: !Number.isFinite(e.iss) || tafs.some((x) => x !== e && x.iss === e.iss) })).filter((e) => fresh(e.to * 1000)), end: m.end && fresh(m.end.iss) ? { iss: m.end.iss, kind: m.end.kind } : undefined,
+      bads: (m.bads || []).map(badEntry).filter((b) => fresh(b.iss)), lost: fresh(m.lost) ? m.lost : undefined };
+  } catch (e) { /* damaged: below */ }
+  return { tafs: [], bads: [], lost: now };
+}
+const laterOf = (a, b, k) => (!a ? b : !b || k(a) >= k(b) ? a : b);
+// The same forecast in two records (a saved copy, and the same one downloaded again)
+const sameTaf = (a, b) => a.from === b.from && a.to === b.to && JSON.stringify(a.t.fcsts) === JSON.stringify(b.t.fcsts);
+// Of these TAFs of one airport, those that still matter (the first of two alike is kept): not one a cancellation ended,
+// not one another with the same issue time comes after, and not one a newer TAF has replaced for good: a newer one
+// that already counts, and ends as late or later, keeps out everything the older one would. Two that can't be put in
+// order (two) both stay; one of them with no issue time that can be compared, only beside another and until it ends
+function tidyTafs(list, end, nowS) {
+  const l = list.filter((e) => e.kind === "taf" && Number.isFinite(e.iss) && e.to * 1000 > Date.now() - CNL_KEEP_MS && (!end || e.iss > end.iss)), isCor = (e) => tafText(e.t).cor, out = [];
+  for (const e of l.filter((x) => !l.some((y) => y.iss === x.iss && tafBeats(y, x))).sort((a, b) => b.iss - a.iss || isCor(b) - isCor(a)))
+    if (!out.some((n) => (n.iss === e.iss ? !(n.two && e.two) || sameTaf(n, e) : n.start <= nowS && n.to >= e.to))) out.push(e);
+  for (const e of list) if (e.two && e.kind === "taf" && !end && !Number.isFinite(e.iss) && e.to > nowS && out.length && !out.some((n) => sameTaf(n, e))) out.push(e);
+  return out;
+}
+// What was remembered, less what the service has just answered without: when it sends one of two that couldn't be put
+// in order, that one is its answer. Never a correction for a record that isn't one
+const stillTwo = (was, live) => was.filter((w) => (Number.isFinite(w.iss) ? !live.some((y) => y.iss === w.iss && !tafBeats(w, y) && (tafText(y.t).cor || !tafText(w.t).cor)) : !live.length));
+// Does an unreadable record come after this TAF? A later issue; or the same one with a correction, a later time in its
+// text, or a time that can't be believed where this TAF's can (their order isn't known, so it's still said)
+function badAfter(bad, x) {
+  const a = tafText(bad.t), b = tafText(x.t);
+  return bad.iss > x.iss || (bad.iss === x.iss && (tafBeats(bad, x) || a.time > b.time || (a.odd && !b.odd)));
+}
+// Those still open: not once a cancellation or a newer TAF that counts has come, or the same issue came readable
+const badOpen = (bads, tafs, end, nowS) => bads.filter((b, i) => !bads.slice(0, i).some((o) => o.iss === b.iss && o.t.rawTAF === b.t.rawTAF) && !(end && end.iss >= b.iss) && !tafs.some((x) => !badAfter(b, x) && (x.iss === b.iss || x.start <= nowS)));
+// Read again just before saving, so what another widget saved meanwhile is kept: the newest of each. Scriptable
+// has no file lock: this makes a lost save unlikely, not impossible. One that can't be read now isn't saved over
+function saveMark(fm, id, add) {
+  if (typeof RUN_DONE !== "undefined" && RUN_DONE) return;
+  for (let i = 0; i < 4; i++) {
+    const text = markText(fm, id);
+    if (text === undefined) return;
+    const was = readMark(text, id), nowS = Date.now() / 1000, end = laterOf(was.end, add.end, (x) => x.iss), all = add.tafs || [], sent = all.filter((e) => e.live), tafs = tidyTafs([...sent, ...stillTwo(was.tafs, sent), ...all.filter((e) => !e.live)], end, nowS), bads = badOpen([...was.bads, ...(add.bads || [])], tafs, end, nowS);
+    // Damaged only if it is now too (was.lost): one read while another widget was writing it is whole by now
+    const m = { id, end, bads: bads.length ? bads.map((b) => b.t) : undefined, tafs: tafs.map((e) => ({ ...plainTaf(e.t), _fallback: undefined })), lost: was.lost };
+    const next = JSON.stringify(m);
+    if (next === text || (text === null && !m.end && !m.bads && !m.tafs.length)) return;
+    if (markText(fm, id) !== text) continue;
+    writeJson(fm, markPath(fm, id), m);
+    if (markText(fm, id) === next) return;
   }
-  if (!taf && BACKUP_TAF_STATION) {
-    taf = await loadTaf(BACKUP_TAF_STATION);
+}
+
+// One airport's TAFs at nowS: { cur, next, at, clip, unsure, why, mark }
+//   cur: the one that counts now · next, at: the one after it and when · clip: when a third one would follow
+//   unsure: TAFs whose place in the order can't be told · why: [{ kind, ms or to }] what else to say
+function tafState(fm, id, nowS, saved) {
+  const text = markText(fm, id), mark = text === undefined ? { tafs: [], bads: [], lost: Date.now() } : readMark(text, id);
+  const live = (TAF_SEEN[id] || []).map((t) => tafEntry(t, true)), all = [...live, ...saved.filter((s) => s.t._source === id), ...mark.tafs];
+  const ends = live.filter((e) => e.kind === "cnl" || e.kind === "nil");
+  const noTime = ends.find((e) => !Number.isFinite(e.iss));               // for this run only, never saved
+  const end = ends.filter((e) => Number.isFinite(e.iss)).reduce((a, e) => laterOf(a, { iss: e.iss, kind: e.kind }, (x) => x.iss), mark.end);
+  // With a cancellation, only a TAF known to be issued after it is left
+  const left = all.filter((e) => e.kind === "taf" && !noTime && (!end || e.iss > end.iss));
+  const dated = [], unsure = [], twins = [], sent = live.some((e) => e.kind === "taf");
+  const known = left.filter((x) => Number.isFinite(x.iss));
+  // The same issue time: first what the text settles. Then a downloaded record replaces the saved copy, unless
+  // that's a correction and the downloaded one isn't. Whatever is left can't be put in order
+  const beaten = (e) => known.some((x) => x !== e && x.iss === e.iss && tafBeats(x, e));
+  const first = known.filter((e) => !beaten(e)), isCor = (e) => tafText(e.t).cor;
+  const kept = first.filter((e) => e.live || !first.some((x) => x.live && x.iss === e.iss && (sameTaf(x, e) || !isCor(e) || isCor(x))));
+  for (const e of kept.sort((a, b) => b.iss - a.iss || isCor(b) - isCor(a) || b.live - a.live)) {
+    const twin = dated.find((d) => d.iss === e.iss);
+    if (!twin) dated.push(e);
+    else if ((twin.live || e.live || twin.two || e.two) && ![twin, ...twins].some((u) => sameTaf(u, e))) twins.push(e);
+  }
+  // Not once a newer one has replaced both; one that has ended isn't drawn, but the other's place is still not known
+  const replaced = (e) => dated.some((n) => n.iss > e.iss && n.start <= nowS && e.from < n.to);
+  unsure.push(...twins.filter((e) => e.to > nowS && !replaced(e)));
+  // No issue time that can be compared: a downloaded one, or one remembered beside another while nothing is sent (a
+  // saved one alone: see pickTaf)
+  for (const e of left.filter((x) => !Number.isFinite(x.iss) && (x.live || (x.two && !sent)) && x.to > nowS)) if (![...dated, ...unsure].some((d) => sameTaf(d, e))) unsure.push(e);
+  dated.sort((a, b) => b.iss - a.iss);
+  const ruling = (s) => dated.find((x, k) => s >= x.start && s < x.to && !dated.slice(0, k).some((n) => s >= n.start && x.from < n.to)) || null;
+  let cur = ruling(nowS), next = null, at = null, clip = null;
+  for (const s of [...new Set(dated.flatMap((x) => [x.start, x.to]))].filter((x) => x > nowS).sort((a, b) => a - b)) {
+    const r = ruling(s);
+    if (!r || r === cur) continue;
+    if (!next) { next = r; at = s; } else if (r !== next) { clip = s; break; }
+  }
+  const pair = [...twins, ...unsure].map((e) => ({ ...e, two: true }));
+  // Nothing to compare with: a single TAF with no readable issue time is just used
+  if (!cur && !next && unsure.length) cur = unsure.shift();
+  const top = dated[0], why = [];
+  // The latest downloaded one: a saved TAF that comes before it (a later issue, or its correction) is later
+  const lastLive = known.filter((e) => e.live).reduce((a, e) => (!a || e.iss > a.iss || (e.iss === a.iss && tafBeats(e, a)) ? e : a), null);
+  const pastLive = (x) => !x.live && !!lastLive && (x.iss > lastLive.iss || (x.iss === lastLive.iss && tafBeats(x, lastLive)));
+  const bads = live.filter((e) => e.kind === "bad"), open = badOpen([...mark.bads, ...bads.filter((e) => Number.isFinite(e.iss)).map((e) => badEntry(e.t))], known, end, nowS);
+  // Newer than the one that counts now (another may wait for its start), else than the newest; and still open
+  const ref = cur && Number.isFinite(cur.iss) ? cur : top, unread = open.some((b) => !ref || badAfter(b, ref));
+  const bad = !noTime && ((bads.length && bads.some((e) => !Number.isFinite(e.iss))) || unread);
+  const over = top && top.to <= nowS && top.to > nowS - CNL_KEEP_MS / 1000 ? top : null;
+  if (noTime) why.push({ kind: noTime.kind });
+  else if (end && !cur) why.push({ kind: end.kind, ms: end.iss });
+  if (over && !cur && !noTime) why.push({ kind: "ended", to: over.to });
+  if (bad) why.push({ kind: "bad" });
+  if (mark.lost && (cur || next) && !((cur || next).iss > mark.lost)) why.push({ kind: "lost" });
+  const shown = cur || next, half = shown && !replaced(shown) && twins.some((e) => e.iss === shown.iss) && (twins.includes(shown) || twins.some((e) => e.iss === shown.iss && e.to <= nowS));
+  if (unsure.length || half) why.push({ kind: "unsure", n: Math.max(2, 1 + unsure.length) });
+  return { id, cur, next, at, clip, unsure, why, pastLive, anyLive: sent, dated,
+    lost: mark.lost, mark: { end, bads: open, tafs: [...dated.map((d) => ({ ...d, two: pair.some((e) => e.iss === d.iss) })), ...pair] } };
+}
+
+// What the widget says about it. label: the airport's short name
+function tafWhyText(w, id) {
+  const a = shortId(id), when = w.ms ? ` ${dayTimeText(w.ms / 1000)}` : "";
+  if (w.kind === "cnl") return `${a} TAF cancelled${when || ", time unknown"}`;
+  if (w.kind === "nil") return `${a} TAF is NIL${when || ", time unknown"}: no forecast issued`;
+  // "no newer TAF" only when the service answered; else why it didn't
+  if (w.kind === "ended") return `${a} TAF ended ${dayTimeText(w.to)}: ${ANSWERED[`taf:${id}`] ? "no newer TAF" : id === STATION ? missingWhy("taf") : "not received"}`;
+  if (w.kind === "bad") return `newer ${a} TAF unreadable`;
+  if (w.kind === "lost") return `${a} TAF may be cancelled: record damaged`;
+  if (w.kind === "unsure") return `${w.n} ${a} TAFs disagree: newest unknown`;
+  return "";
+}
+const WHY_SHORT = { cnl: "TAF cancelled", nil: "TAF NIL", ended: "TAF ended", unsure: "TAFs disagree", bad: "newer TAF unreadable", lost: "TAF may be cancelled" };
+
+// TAFs whose order isn't known, drawn as one: weather.js gives the worse of them for each hour
+function joinTafs(e, more) {
+  if (!more.length) return { ...e.t };
+  return { ...e.t, validTimeFrom: Math.min(e.from, ...more.map((x) => x.from)), validTimeTo: Math.max(e.to, ...more.map((x) => x.to)),
+  _badGroups: [e, ...more].reduce((n, x) => n + (x.t._badGroups || 0), 0), _worst: [e.t, ...more.map((x) => x.t)] };
+}
+
+// The TAF to show at nowS, from everything downloaded this run and saved now; null: none.
+// last: nothing more will be asked, so a saved copy is used if that is all there is.
+// { taf, stale, amber, notes: [text], why: text when there's no TAF, short, waiting, keep: [entries to save], states }
+function pickTaf(nowS, last = false) {
+  const fm = FileManager.local(), saved = savedEntries(fm, tafCachePath(fm));
+  const ids = [...new Set([STATION, BACKUP_TAF_STATION, ...TAF_NEAR, ...saved.filter((s) => s.t._fallback).map((s) => s.t._source)].filter(Boolean))];
+  const states = ids.map((id) => tafState(fm, id, nowS, saved)), own = states[0];
+  const others = states.slice(1);
+  // Out (or its later issue saved), and still to start
+  const due = (x) => x && x.next && (x.next.live || x.anyLive);
+  let s = null, n = null, at = null, held = false;           // the station shown; another station's TAF taking over
+  // This airport's: downloaded, or saved while the service sent an older one or one still to start, or
+  // (no answer at all) saved and issued within 6 h
+  const ownNow = own.cur && (own.anyLive || (!ANSWERED[`taf:${STATION}`] && Date.now() - own.cur.iss < 6 * 3600000));
+  if (ownNow) s = own;
+  else if (due(own)) {
+    // Its new TAF hasn't started: the backup's meanwhile, downloaded or saved
+    s = others.find((x) => x.cur) || own;
+    if (s !== own) { n = own.next; at = own.at; }
+  } else {
+    s = others.find((x) => x.anyLive && x.cur) || null;
+    if (!s && (s = others.find(due) || null) && own.cur) { n = s.next; at = s.at; s = own; held = true; }
+  }
+  const lastOnly = !s;
+  if (!s && last) s = states.find((x) => x.cur) || states.find((x) => x.next) || null;
+  const undated = !s && last ? saved.find((x) => !Number.isFinite(x.iss) && x.to > nowS && !states.some((y) => y.id === x.t._source && y.mark.end)) : null;
+  if (undated) s = { ...states.find((x) => x.id === undated.t._source), cur: undated };
+  // What to say: about the station shown, and about each one before it that has no TAF now
+  const said = states.slice(0, s ? states.indexOf(states.find((x) => x.id === s.id)) + 1 : ids.length);
+  // That two disagree is said only where one of them is shown, now or later: not beside a nearby airport's TAF alone
+  const drawn = (x) => !s || x.id === s.id || (n && n.t._source === x.id);
+  const whys = said.flatMap((x) => x.why.filter((w) => w.kind !== "unsure" || drawn(x)).map((w) => ({ ...w, id: x.id, text: tafWhyText(w, x.id) })));
+  const out = { id: whys.length ? whys[0].id : null, states, notes: whys.map((w) => w.text), why: null, short: null, taf: null, stale: false, amber: whys.length > 0, waiting: null, keep: [] };
+  if (whys.length) { out.short = WHY_SHORT[whys[0].kind] || null; if (!s) out.why = whys[0].text; }
+  if (!s || (lastOnly && !last)) return last ? out : null;
+  const e = s.cur || s.next;
+  if (s.cur && !n && s.next) { n = s.next; at = s.at; }
+  const taf = joinTafs(e, s.unsure);
+  if (n) {
+    taf._next = joinTafs(n, s.unsure.length && n.t._source === s.id ? s.unsure : []);
+    taf._newFrom = at;
+    if (n.t._source === e.t._source && n.iss < e.iss) taf._follows = true;      // an older one that starts when this one ends
+    // Only two fit: a third one isn't shown, so the second stops where it would take over
+    if (s.clip && n === s.next && s.clip < taf._next.validTimeTo) { taf._next.validTimeTo = s.clip; out.notes.push(`later TAF from ${dayTimeText(s.clip)} not shown`); }
+  }
+  const newLive = (x) => { const st = states.find((y) => y.id === x.t._source); return x.live || (st.anyLive && !st.pastLive(x)); };
+  // Cached: a saved TAF with no download behind it, or a later issue than the one downloaded (TAF-003), or its correction
+  const older = [e, n].filter(Boolean).some((x) => states.some((y) => y.id === x.t._source && y.pastLive(x)));
+  if (older) taf._olderDl = true;
+  out.stale = older || (!e.live && !held && !newLive(e) && !(n && newLive(n)));
+  if (!e.live && !out.stale) taf._held = true;
+  // Before the first hour it's coded for, but already the one that counts
+  if (s.cur && taf.validTimeFrom > nowS) taf._issued = true;
+  out.taf = taf;
+  // Nothing in effect, or only a saved copy of it, while a downloaded one waits for its start: more can be asked
+  const w = n && newLive(n) ? n : !s.cur && newLive(e) ? e : null;
+  out.waiting = w && !(e !== w && e.live) ? { id: w.t._source, nws: isNwsTaf(w.t), none: e === w } : null;
+  // Saved: the one shown and this airport's newest, never a TAF with no known place in the order
+  const spare = own.dated.find((x) => x !== e && x.to > nowS && x.start > nowS && own.dated.indexOf(x) === 0);
+  out.keep = [e, spare || n].filter((x) => x && Number.isFinite(x.iss));
+  return out;
+}
+// Remembered as soon as it's known, not only at the end: the run may be stopped before that
+function noteTafs() {
+  const fm = FileManager.local(), saved = savedEntries(fm, tafCachePath(fm));
+  for (const id of Object.keys(TAF_SEEN)) if (TAF_SEEN[id].length) saveMark(fm, id, tafState(fm, id, Date.now() / 1000, saved).mark);
+}
+// Chosen, and saved as chosen. If another widget saved meanwhile, chosen again with that
+function settleTaf(nowS) {
+  const fm = FileManager.local(), path = tafCachePath(fm);
+  const text = () => { try { return fm.fileExists(path) ? fm.readString(path) : null; } catch (e) { return undefined; } };
+  let p = null;
+  for (let i = 0; i < 3; i++) {
+    const was = text();
+    p = pickTaf(nowS, true);
+    for (const s of p.states) saveMark(fm, s.id, s.mark);
+    // Its other file looked damaged, but only while another widget was writing it: chosen again, with it whole
+    const whole = (s) => { const t = markText(fm, s.id); return t !== undefined && !readMark(t, s.id).lost; };
+    if (text() !== was || p.states.some((s) => s.lost && whole(s))) continue;
+    if (p.keep.length) saveTafs(fm, path, p.keep[0].t, p.keep[1] ? p.keep[1].t : null);
+    break;
+  }
+  return p;
+}
+
+// pre (optional): { taf } already downloaded for this airport this run (so it isn't asked twice).
+// Asks only for what is still needed, chosen again after each answer; then settleTaf. Throws when there's none
+async function fetchTaf(pre) {
+  const secs = () => Date.now() / 1000;
+  const ask = async (id) => { const t = await loadTaf(id); if (t) seeTafs(id, [t]); noteTafs(); return t; };
+  if (pre && "taf" in pre) { if (pre.taf) seeTafs(STATION, [pre.taf]); noteTafs(); } else await ask(STATION);
+  // The TAF in effect until a downloaded one starts (loadTafNow). Not for an NWS TAF: once issued it has
+  // replaced the one before it
+  const fillIn = async (p) => {
+    if (!p || !p.waiting || p.waiting.nws || p.stale) return p;
+    const t = await loadTafNow(p.waiting.id);
+    if (t) { if (TAF_NEAR.includes(p.waiting.id)) t._fallback = true; seeTafs(p.waiting.id, [t]); }
+    noteTafs();
+    return pickTaf(secs());
+  };
+  let p = await fillIn(pickTaf(secs()));
+  if ((!p || (p.waiting && p.waiting.none && p.waiting.id === STATION)) && BACKUP_TAF_STATION) {
+    const bk = await ask(BACKUP_TAF_STATION);
     // An automatic TAF backup that answered with no usable TAF: forgotten, so the next run looks again
-    if (!taf && ANSWERED[`taf:${BACKUP_TAF_STATION}`] && BACKUP_TAF_AUTO && AUTO_BACKUP.taf) {
+    if (!bk && ANSWERED[`taf:${BACKUP_TAF_STATION}`] && BACKUP_TAF_AUTO && AUTO_BACKUP.taf) {
+      const fm = FileManager.local();
       try { if (fm.fileExists(AUTO_BACKUP.taf)) fm.remove(AUTO_BACKUP.taf); } catch (e) { /* next time */ }
     }
+    const was = p;
+    p = pickTaf(secs());
+    if (!was) p = await fillIn(p);
   }
   // Neither has a usable TAF: try the next two nearest TAF airports within 60 nm.
-  if (!taf && SITE.lat !== null && SITE.lat !== undefined) {
+  if (!p && SITE.lat !== null && SITE.lat !== undefined) {
     const tried = [STATION, BACKUP_TAF_STATION];
     const more = (await stationsNear({ lat: SITE.lat, lon: SITE.lon }, "taf"))
       .filter((x) => !tried.includes(x.id) && x.d <= 60).slice(0, 2);
-    for (const x of more) if (!taf) taf = await loadTaf(x.id);
-    if (taf) taf._fallback = true;
+    for (const x of more) if (!p) {
+      const t = await ask(x.id);
+      if (t) { t._fallback = true; TAF_NEAR.push(x.id); p = await fillIn(pickTaf(secs())); }
+    }
   }
-  // The download is older than a TAF already saved from the same station (a lagging server, TAF-003):
-  // the saved one is used in its place, marked as cached
-  const dl = taf, newer = taf ? newerSaved(fm, cache, taf) : null;
-  if (newer) taf = newer;
-  const older = (t) => { if (newer) t._olderDl = true; return { taf: t, stale: !!newer }; };
-  if (taf) {
-    // A newly issued TAF can start up to an hour from now. Until it does, keep
-    // the one in effect (saved last time, from this airport or its TAF backup;
-    // the widget shows which) rather than show the new one's first period as now.
-    const nowS = Date.now() / 1000;
-    let prev = taf.validTimeFrom && taf.validTimeFrom > nowS ? readJson(fm, cache) : null;
-    // The older download in effect meanwhile, unless the saved one in effect is a later issue still
-    if (newer && dl.validTimeFrom <= nowS && !(prev && prev._source === dl._source && num(prev.validTimeFrom) <= nowS && num(prev.validTimeTo) > nowS &&
-        Date.parse(prev.issueTime) > Date.parse(dl.issueTime))) prev = taf.validTimeFrom > nowS ? dl : null;
-    // The one in effect, asked for: before a saved one, which an amendment this device never downloaded may
-    // have replaced. A saved one from the same station issued later still is kept
-    const live = !newer && taf.validTimeFrom > nowS ? await loadTafNow(taf._source) : null;
-    const saved = live && savedTafs(fm, cache).some((s) => s._source === live._source && s.validTimeFrom <= nowS && issuedAt(s) > issuedAt(live));
-    if (live && !saved) {
-      if (taf._fallback) live._fallback = true;
-      live._newFrom = taf.validTimeFrom;
-      live._next = taf;
-      saveTafs(fm, cache, live, taf);
-      return { taf: live, stale: false };
-    }
-    if (prev) {
-      cleanGroups(prev);
-      if (tafUsable(prev) && tafSourceOk(prev) && prev.validTimeFrom <= nowS) {
-        // The saved TAF still in effect is shown until the new one starts, marked as saved
-        // (_held); the new one (_next) takes over the timeline and warnings from its start
-        prev._newFrom = taf.validTimeFrom;
-        prev._next = taf;
-        prev._held = true;
-        saveTafs(fm, cache, prev, taf);
-        return older(prev);
-      }
-    }
-    // No saved TAF in effect: the TAF backup's, if it's in effect now, until this one starts
-    if (taf.validTimeFrom > nowS && taf._source === STATION && BACKUP_TAF_STATION) {
-      const bk = await loadTaf(BACKUP_TAF_STATION);
-      if (bk && num(bk.validTimeFrom) <= nowS) {
-        bk._newFrom = taf.validTimeFrom;
-        bk._next = taf;
-        saveTafs(fm, cache, bk, taf);        // the in-effect one and the new one, kept for next time
-        return older(bk);
-      }
-    }
-    saveTafs(fm, cache, taf, null);
-    return older(taf);
-  }
-  const c = cachedTaf();
-  if (c) return c;
-  throw new Error("No TAF");
-}
-// The saved TAF (this airport's, its TAF backup's or a nearby one tried automatically), if still usable
-function cachedTaf() {
-  try {
-    const fm = FileManager.local();
-    const raw = readJson(fm, fm.joinPath(fm.documentsDirectory(), CUSTOM ? `taf-${STATION}-cache.json` : "tdw-forecast-cache.json"));
-    const okTaf = (t) => { const c = t && cleanGroups(t); return c && tafUsable(c) && tafSourceOk(c) ? c : null; };
-    const nxt = raw && okTaf(raw._nextSaved);
-    const cur = okTaf(raw);
-    const nowS = Date.now() / 1000;
-    // The newer saved TAF once it has started (even with no connection), else the one in effect
-    // with the newer one taking over at its start
-    if (nxt && nxt.validTimeFrom <= nowS) return { taf: nxt, stale: true };
-    if (cur && nxt) { cur._newFrom = nxt.validTimeFrom; cur._next = nxt; }
-    return cur ? { taf: cur, stale: true } : null;
-  } catch (e) { return null; }
+  const r = settleTaf(secs());
+  if (!r.taf) throw new Error("No TAF");
+  return r;
 }
 // A TAF's issue time (ms), or NaN when it can't be compared: unreadable, or more than 1 h ahead of the
 // clock (an impossible future date would otherwise pass for the newest until it expired)
@@ -1640,29 +1906,30 @@ function savedTafs(fm, path) {
   return [raw, raw && raw._nextSaved].map((s) => (s && typeof s === "object" ? cleanGroups(s) : null))
     .filter((s) => s && tafUsable(s) && tafSourceOk(s) && Number.isFinite(issuedAt(s)));
 }
-// The newest saved TAF that is a later issue than this one from the same station, or null
-function newerSaved(fm, path, taf) {
-  return savedTafs(fm, path).filter((s) => s._source === taf._source && issuedAt(s) > issuedAt(taf)).sort((a, b) => issuedAt(b) - issuedAt(a))[0] || null;
+// A TAF without what was only worked out for this run
+function plainTaf(t) {
+  const { _next, _newFrom, _held, _nextSaved, _groups, _olderDl, _follows, _issued, _worst, ...rest } = t;
+  return rest;
 }
 // Saved: the TAF in effect, and (next) a newer one that hasn't started yet, each checked first. Not
 // after the run has finished (a late answer never overwrites what a newer run saved), and never in
 // place of a later issue from the same station that is still valid (TAF-003).
 function saveTafs(fm, path, cur, next) {
   if (typeof RUN_DONE !== "undefined" && RUN_DONE) return;
-  const plain = (t) => { const { _next, _newFrom, _held, _nextSaved, _groups, _olderDl, ...rest } = t; return rest; };
   const ok = (t) => t && String(t.icaoId || "").toUpperCase() === t._source && tafUsable(t) && Number.isFinite(Date.parse(t.issueTime));
   if (!ok(cur)) return;
   // Only what would really be saved is compared: a next TAF refused here can't stand in for a newer saved
   // one, nor can one with an impossible issue time, or one still to start for the newest in effect
   const nxt = next && ok(next) && next.validTimeFrom > cur.validTimeFrom ? next : null, set = nxt ? [cur, nxt] : [cur], nowS = Date.now() / 1000;
-  const have = savedTafs(fm, path);
+  // A TAF starts to count at its issue (NWS) or its coded start (tafCounts). One that a cancellation ended isn't lost
+  const have = savedTafs(fm, path).filter((s) => { const e = readMark(markText(fm, s._source), s._source).end; return !e || issuedAt(s) > e.iss; });
   const lost = have.some((s) => set.some((t) => t._source === s._source) &&
-    !set.some((t) => t._source === s._source && issuedAt(t) >= issuedAt(s) && (s.validTimeFrom > nowS || t.validTimeFrom <= nowS)));
+    !set.some((t) => t._source === s._source && (issuedAt(t) > issuedAt(s) || (issuedAt(t) === issuedAt(s) && !tafBeats({ t: s }, { t }))) && (tafCounts(s) > nowS || tafCounts(t) <= nowS)));
   if (lost) return;
   // Only another station's TAF (the backup's) came in: this airport's own, saved and still to start, is
   // kept behind it (owner, 26 Dec 2026), so it's there from its start if the airport's still doesn't answer
   const own = nxt || cur._source === STATION ? null : have.find((s) => s._source === STATION && s.validTimeFrom > nowS && s.validTimeFrom > cur.validTimeFrom);
-  writeJson(fm, path, { ...plain(cur), _nextSaved: nxt || own ? plain(nxt || own) : undefined });
+  writeJson(fm, path, { ...plainTaf(cur), _nextSaved: nxt || own ? plainTaf(nxt || own) : undefined });
 }
 
 // Latest METAR (the airport, else its backup), or null if neither has a recent report.
@@ -1971,7 +2238,7 @@ const becEnd = (p, taf) => {
 // Before the first group, or in a gap no group covers: null (no forecast), never the next
 // group's conditions. A BECMG with no known end stays in transition (worse of before and
 // after) and is flagged (becUncertain).
-function prevailingAt(taf, t) {
+function prevailingIn(taf, t) {
   // Outside the TAF's validity: no forecast
   if (num(taf.validTimeFrom) !== null && t < num(taf.validTimeFrom)) return null;
   if (num(taf.validTimeTo) !== null && t >= num(taf.validTimeTo)) return null;
@@ -2008,6 +2275,21 @@ function prevailingAt(taf, t) {
   const vis = parseVis(cur.visib);
   const sky = skyKnown(cur);
   return { ...cur, ceil, vis, sky, visQ: visQual(cur.visib), cat: category(ceil, vis, sky) };
+}
+
+// TAFs whose order can't be told (S204-D15): the worse of them at one time, the whole forecast of that one (ties:
+// the stronger gust, then the lower ceiling). One that can't be read then leaves it unknown, unless another is
+// worse than VFR: missing data never makes it look better. at: what each one that covers it gives (prevailingIn)
+function worstOf(at) {
+  const known = at.filter((p) => p && p.cat !== "UNK").sort((a, b) => RANK[b.cat] - RANK[a.cat] || Math.max(gustOf(b), speed(b)) - Math.max(gustOf(a), speed(a)) || (a.ceil ?? Infinity) - (b.ceil ?? Infinity));
+  const p = known[0] || null;
+  if (known.length < at.length && !(p && RANK[p.cat] > 0)) return at.find((x) => x && x.cat === "UNK") || null;
+  return p;
+}
+
+// The same for the TAF shown, which can be several whose order can't be told (_worst: see taf-choice.js)
+function prevailingAt(taf, t) {
+  return taf._worst ? worstOf(taf._worst.filter((x) => t >= x.validTimeFrom && t < x.validTimeTo).map((x) => prevailingIn(x, t))) : prevailingIn(taf, t);
 }
 
 // Worst TEMPO/PROB group that is in effect now or starts within
@@ -2060,6 +2342,10 @@ function temporaryAhead(taf, now, until = Infinity) {
 // Times where the main forecast can change: each FM/BECMG start, and each
 // BECMG transition end (an FM1530 shows as 3:30 PM, not the next hour).
 function changeTimes(taf, from, to) {
+  const all = taf._worst ? taf._worst.flatMap((x) => [...changesIn(x), x.validTimeFrom, x.validTimeTo]) : changesIn(taf);
+  return [...new Set(all)].filter((t) => t > from && t < to).sort((a, b) => a - b);
+}
+function changesIn(taf) {
   const times = [];
   for (const p of taf.fcsts.filter(isBase)) {
     times.push(p.timeFrom);
@@ -2069,7 +2355,7 @@ function changeTimes(taf, from, to) {
   for (const p of taf.fcsts.filter(isBase)) {
     if (p.fcstChange === "BECMG" && becEnd(p, taf) !== null) times.push(becEnd(p, taf));
   }
-  return [...new Set(times)].filter((t) => t > from && t < to).sort((a, b) => a - b);
+  return times;
 }
 
 const speed = (p) => num(p && p.wspd) ?? 0;
@@ -2250,7 +2536,7 @@ function rawShearTimes(taf) {
 // most serious first; ties go to the soonest. One per kind.
 // until (optional): only this TAF's warnings before then (a held TAF, up to where the new one takes
 // over): every look-ahead below stops there, so nothing later can replace or add to them.
-function collectWarnings(taf, now, obs, until = Infinity) {
+function warningsIn(taf, now, obs, until = Infinity) {
   const end = Math.min(now + TEMPO_LOOKAHEAD_HRS * 3600, num(taf.validTimeTo) ?? Infinity, until);
   const list = [];
   const add = (key, rank, t, text, wind = null, g = null) => list.push({ key, rank, t, text, wind, g });
@@ -2310,6 +2596,22 @@ function collectWarnings(taf, now, obs, until = Infinity) {
   const best = {};
   for (const w of list.sort((a, b) => a.t - b.t || b.rank - a.rank)) if (!best[w.key]) best[w.key] = w;
   return Object.values(best).sort((a, b) => b.rank - a.rank || a.t - b.t);
+}
+
+// The warnings of TAFs whose order can't be told: every kind either one has, the more serious (then sooner) of
+// two of a kind; a gust at least 10 kt stronger than the one kept is a warning of its own
+function bothWarnings(lists) {
+  const best = {};
+  for (const w of lists.flat().sort((a, b) => b.rank - a.rank || a.t - b.t)) {
+    if (!best[w.key]) best[w.key] = w;
+    else if (w.key.startsWith("GUST") && (w.g || 0) >= (best[w.key].g || 0) + 10 && !(best.GUSTN && best.GUSTN.g >= w.g)) best.GUSTN = { ...w, key: "GUSTN" };
+  }
+  return Object.values(best).sort((a, b) => b.rank - a.rank || a.t - b.t);
+}
+
+// The same for the TAF shown, which can be several whose order can't be told (_worst)
+function collectWarnings(taf, now, obs, until = Infinity) {
+  return taf._worst ? bothWarnings(taf._worst.map((x) => (x.validTimeTo > now ? warningsIn(x, now, obs, until) : []))) : warningsIn(taf, now, obs, until);
 }
 
 // Warnings with a held TAF: the saved TAF's worked out only up to when the new one starts (so a
@@ -2464,7 +2766,7 @@ function addTimelineRow(stack, row, withWind) {
   r.setPadding(withWind ? 3 : 2, 7, withWind ? 3 : 2, 7);
   r.cornerRadius = 7;
   r.backgroundColor = row.now ? ROW_NOW : ROW_LATER;
-  addLine(r, `${DOT[row.cat]} ${row.now ? "Now" : dayTimeText(row.t)}${row.fromNext ? " new" : ""}`, Font.semiboldSystemFont(10), WHITE);
+  addLine(r, `${DOT[row.cat]} ${row.now ? "Now" : dayTimeText(row.t)}${row.fromNext || ""}`, Font.semiboldSystemFont(10), WHITE);
   r.addSpacer();
   if (row.fcst) {
     addLine(r, `fcst ${CAT[row.fcst].label}`, Font.systemFont(9), RANK[row.cat] > RANK[row.fcst] ? WARN : FAINT);
@@ -2490,9 +2792,12 @@ function rowsFor(taf, now, cur, obs, count, withWind) {
     const nf = taf._newFrom, next = taf._next;
     const { _next, ...held } = taf;
     const before = rowsFor(held, now, cur, obs, count, withWind).filter((r) => r.t < nf);
-    const nc = prevailingAt(next, nf);
+    // Hours between the two that neither covers: their own row, N/A, never the first one carried on
+    if (num(held.validTimeTo) !== null && held.validTimeTo < nf && before.length < count) before.push({ t: held.validTimeTo, cat: "UNK", now: false, p: { wspd: null, gap: true } });
+    // From the first hour it's coded for, when that's after it takes over (an NWS TAF counts from its issue)
+    const ns = tafStart(next, nf), nc = prevailingAt(next, ns);
     if (!nc || before.length >= count) return before.slice(0, count);
-    const after = timeline(next, nf, nc, count - before.length, withWind).map((r) => ({ ...r, now: false, fromNext: true }));
+    const after = timeline(next, ns, nc, count - before.length, withWind).map((r) => ({ ...r, now: false, fromNext: taf._follows ? " older" : " new" }));
     return [...before, ...after];
   }
   const start = tafStart(taf, now);
@@ -2563,6 +2868,9 @@ function addMetarAge(stack, obs, size = 9, minScale = 0.75, split = false, short
   return t;                          // the caller may allow a second line
 }
 
+// Before the first hour a TAF is coded for: an NWS one is in effect from its issue (_issued: S204-D22), another
+// isn't yet (owner's wording, 29 Dec 2026)
+const startText = (taf) => `${taf._issued ? "TAF in effect, coded from" : "TAF starts"} ${dayTimeText(taf.validTimeFrom)}`;
 
 // Time zone the widget's times are in (the phone's), e.g. "CST"
 function zoneText() { const df = new DateFormatter(); df.dateFormat = "zzz"; return df.string(new Date()); }
@@ -3013,21 +3321,21 @@ function largeCautions(metar, stale, ranked, newer) {
 // What the hazard check couldn't cover, in a few words each (empty = the METAR and the TAF covered
 // the whole look-ahead): no or incomplete METAR, no TAF, forecast gaps or shorter than
 // TEMPO_LOOKAHEAD_HRS, unreadable groups, an unclear BECMG, a saved TAF
-function coverageNotes(taf, tafStale, obs, wx, cur, now) {
-  const out = [];
+function coverageNotes(tafR, obs, wx, cur, now) {
+  const { taf, stale: tafStale } = tafR, out = [...tafR.notes];
   if (!obs) out.push(wx && wx.windStale ? "no live METAR" : "no recent METAR");
   else if (obs.vis === null || !obs.sky) out.push("METAR incomplete");
-  if (!taf) { out.push("TAF unavailable"); return out; }
+  if (!taf) { if (!tafR.why) out.push("TAF unavailable"); return out; }
   const end = now + TEMPO_LOOKAHEAD_HRS * 3600;
   const nf = taf._next && taf._newFrom > now ? taf._newFrom : Infinity;
-  const fc = (t) => (t >= nf ? prevailingAt(taf._next, t) : prevailingAt(taf, t));
+  const fc = (t) => (t >= nf ? prevailingAt(taf._next, tafStart(taf._next, t)) : prevailingAt(taf, t));
   let gap = false;
   for (let t = Math.max(now, num(taf.validTimeFrom) ?? now); t < end && !gap; t += 1800) if (!fc(t)) gap = true;
   if (!gap) for (const t of [...changeTimes(taf, now, Math.min(end, nf)), ...(taf._next && nf < end ? changeTimes(taf._next, nf, end) : [])]) if (!fc(t)) gap = true;
   if (gap) out.push("partial forecast coverage");
   // Nothing forecast before the TAF starts: said with the time (owner, 21 Dec 2026: "partial forecast
   // coverage" alone didn't say that AUS's TAF for EDC only started at midnight)
-  if (num(taf.validTimeFrom) > now) out.push(`no forecast until ${dayTimeText(num(taf.validTimeFrom))}`);
+  if (num(taf.validTimeFrom) > now) out.push(taf._issued ? startText(taf) : `no forecast until ${dayTimeText(num(taf.validTimeFrom))}`);
   if (taf._badGroups || (taf._next && taf._next._badGroups)) out.push("TAF groups unreadable");
   if (cur && cur.becUncertain) out.push("BECMG end unclear");
   if (tafStale) out.push("saved TAF");
@@ -3062,15 +3370,17 @@ function addLargeAdvisory(w) {
   a.minimumScaleFactor = 0.7;
 }
 
-function buildLarge(taf, tafStale, wx) {
-  const now = Date.now() / 1000;
+// tafR: the choice (taf-choice.js), made for the time "now": everything drawn uses that one time
+function buildLarge(tafR, wx, now) {
+  const { taf, stale: tafStale } = tafR;
   const obs = wx ? wx.now : null;                  // live observation for "now" (a saved one never is)
   const windM = wx ? wx.windM : null, windStale = !!(wx && wx.windStale);
   const curFc = taf ? prevailingAt(taf, tafStart(taf, now)) : null;
   // In a gap the forecast doesn't cover: "now" is N/A, but later groups and warnings still show
   const cur = curFc || (taf ? { cat: "UNK", clouds: [], wspd: null, gap: true } : null);
   const tafStarted = taf ? tafStart(taf, now) <= now : true;
-  const shown = obs || (tafStarted ? curFc : null); // never a not-yet-started TAF as "now"
+  // Never a TAF that doesn't count yet as "now". An NWS one counts from its issue (_issued): its first period
+  const shown = obs || (tafStarted || (taf && taf._issued) ? curFc : null);
   const catKey = shown ? shown.cat : "UNK";
   const df = new DateFormatter();
   df.useShortTimeStyle();
@@ -3143,7 +3453,7 @@ function buildLarge(taf, tafStale, wx) {
   }
   if (taf && !tafStarted) {
     info.addSpacer(1);
-    txt(info, `TAF starts ${dayTimeText(taf.validTimeFrom)}`, 10, "semi", C.warn);
+    txt(info, startText(taf), 10, "semi", C.warn);
   }
 
   w.addSpacer(6);
@@ -3225,10 +3535,12 @@ function buildLarge(taf, tafStale, wx) {
     // its end; "saved" = a saved TAF still in effect; times in the phone's time zone
     const valid = taf.validTimeTo ? ` · valid until ${dayTimeText(taf.validTimeTo)}` : "";
     const nx = taf._next && taf._next._source && taf._next._source !== taf._source ? `${shortId(taf._next._source)} ` : "";
-    const next = !tafStale && taf._newFrom ? ` · new ${nx}TAF ${timeText(taf._newFrom)}` : "";
-    const starts = !tafStarted ? ` · starts ${dayTimeText(taf.validTimeFrom)}` : "";
-    const ht = txt(th, `${tafStale ? "⚠️ cached " : taf._held ? "saved " : ""}${shortId(taf._source)} · issued ${issuedText(taf)}${starts || next || valid} ${zoneText()}`, 10, "",
-      tafStale || !tafStarted || taf._source !== STATION ? WARN : C.label);
+    const next = !tafStale && taf._newFrom && taf._follows ? ` · then older TAF from ${dayTimeText(taf._newFrom)}` : !tafStale && taf._newFrom ? ` · new ${nx}TAF ${timeText(taf._newFrom)}` : "";
+    const starts = !tafStarted ? ` · ${taf._issued ? "coded from" : "starts"} ${dayTimeText(taf.validTimeFrom)}` : "";
+    // What's wrong with the TAFs, in short, when the warnings below leave no line for it (it's then in "+N more")
+    const lead = tafR.short && warningsFor(taf, now, obs).length > 2 ? `⚠️ ${shortId(tafR.id)} ${tafR.short} · ` : "";
+    const ht = txt(th, `${lead}${tafStale ? "⚠️ cached " : taf._held ? "saved " : tafR.amber && !lead ? "⚠️ " : ""}${shortId(taf._source)} · issued ${issuedText(taf)}${starts || next || valid} ${zoneText()}`, 10, "",
+      tafStale || tafR.amber || !tafStarted || taf._source !== STATION ? WARN : C.label);
     ht.minimumScaleFactor = 0.6;
   }
   w.addSpacer(5);
@@ -3256,14 +3568,14 @@ function buildLarge(taf, tafStale, wx) {
     }
   } else {
     const why = missingWhy("taf");
-    txt(w, why ? `TAF not received · ${why}` : `No TAF available${BACKUP_TAF_STATION ? ` for ${LABEL} or ${shortId(BACKUP_TAF_STATION)}` : ""}`, 12, "semi", C.warn);
+    txt(w, tafR.why || (why ? `TAF not received · ${why}` : `No TAF available${BACKUP_TAF_STATION ? ` for ${LABEL} or ${shortId(BACKUP_TAF_STATION)}` : ""}`), 12, "semi", C.warn);
   }
 
   w.addSpacer();
 
   // ── Warnings + report time. What the check couldn't cover is never hidden: with no warnings it
   // qualifies "no hazards flagged"; with warnings it's one more line (or counted in "+N more")
-  const cover = coverageNotes(taf, tafStale, obs, wx, cur, now);
+  const cover = coverageNotes(tafR, obs, wx, cur, now);
   const list = cover.length && warnings.length ? [...warnings, { text: `⚠️ ${cover.join(" · ")}` }] : warnings;
   // With warnings, they get the full width and the METAR time goes on its own line below
   // (side by side, both were cut off: "fcst rwy 35 XW…", "(17m, 6 n…")
@@ -3355,7 +3667,7 @@ const PARAM_ISSUE = (() => {
   return odd ? `not understood: ${odd}` : null;
 })();
 let widget;
-let taf = null, tafStale = false, wx = null;
+let wx = null;
 if (PARAM_ISSUE) widget = errorWidget(`Parameter: ${PARAM_ISSUE}`);
 else {
   NET_OK = () => remainingS() > 4;
@@ -3379,25 +3691,27 @@ else {
   } catch (e) { console.log(`Airport setup: ${e && e.stack || e}`); } // carry on with what we have
   SITE_LOCKED = true; BACKUP_LOCKED = true;
   // TAF and METAR (with backups) at the same time; each falls back to its saved copy on its own
-  const [tafR, wxR] = await Promise.all([
-    withTimeout(pTafP.then((t) => fetchTaf({ taf: t })), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`TAF: ${e}`); return cachedTaf(); }),
+  const [, wxR] = await Promise.all([
+    withTimeout(pTafP.then((t) => fetchTaf({ taf: t })), Math.max(1, remainingS() - 2)).catch((e) => console.log(`TAF: ${e}`)),
     withTimeout(fetchLargeMetar(pMetP), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`METAR: ${e}`); return offlineLargeMetar(); }),
   ]);
+  // Everything is in, the METAR too: one time and one choice for the whole widget (S204-F02), with what is
+  // saved now (F03)
+  const now = Date.now() / 1000, tafR = settleTaf(now), taf = tafR.taf;
   RUN_DONE = true;
   timeStep("TAF+METAR");
-  if (tafR) { taf = tafR.taf; tafStale = tafR.stale; }
   wx = wxR;
   useMetarElevation(wx && (wx.own || wx.perfM || wx.windM));   // field elevation: never a backup station's
   // No position for this airport: the TAF station's is used for the day/night icon only
   if (taf && !posValid(SITE.lat, SITE.lon) && posValid(taf.lat, taf.lon)) ICON_POS = { lat: num(taf.lat), lon: num(taf.lon) };
   const any = wx && (wx.now || wx.windM || wx.perfM);
   try {
-    if (taf || any) widget = buildLarge(taf, tafStale, wx);
+    if (taf || any) widget = buildLarge(tafR, wx, now);
     else {
       // This airport's TAF and METAR both answered "none": no data. Otherwise why they failed
       const asked = ANSWERED[`taf:${STATION}`] && ANSWERED[`metar:${STATION}`];
       const fails = [WX_FAIL[`taf:${STATION}`], WX_FAIL[`metar:${STATION}`]];
-      widget = errorWidget(asked ? `No TAF or current METAR for ${LABEL}${BACKUP_STATION ? " or " + shortId(BACKUP_STATION) : ""}`
+      widget = errorWidget(tafR.why ? `${tafR.why.replace(/: (no forecast issued|no newer TAF)$/, "")}. No current METAR for ${LABEL}` : asked ? `No TAF or current METAR for ${LABEL}${BACKUP_STATION ? " or " + shortId(BACKUP_STATION) : ""}`
         : fails.includes("rate") ? "Weather service is limiting requests (too many). Try again in a few minutes"
         : fails.includes("http") ? "Weather service error. Try again later"
         : fails.includes("bad") ? "Weather service sent an unreadable reply"

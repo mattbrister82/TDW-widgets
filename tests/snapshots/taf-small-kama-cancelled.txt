@@ -1,0 +1,40 @@
+case taf-small-kama-cancelled: TDW TAF, small, Parameter "KAMA", at 2026-12-04T02:00:30Z
+[widget]  {bg gradient(#22A447,#146C2E); url https://aviationweather.gov/data/taf/?ids=KBGD; refresh +30 min; setPadding(12,13,12,13)}
+  [stack]  {centerAlignContent()}
+    "🌙 AMA TAF"  {boldSystemFont 10; #FFFFFF; lines 1}
+    <spacer>
+    "⚠️ BGD 33nm 5:40 PM"  {semiboldSystemFont 9; #FFD9A8; lines 1}
+  <spacer 2>
+  [stack]  {layoutHorizontally() centerAlignContent()}
+    "VFR"  {heavySystemFont 28; #FFFFFF; lines 1}
+    <spacer>
+    [stack]  {layoutVertically()}
+      [stack]
+        <spacer>
+        "☁️ FEW060"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+      [stack]
+        <spacer>
+        "👁️ 6+ SM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+  <spacer 5>
+  [stack]  {bg #FFFFFF@0.22; layoutHorizontally() centerAlignContent() setPadding(2,7,2,7)}
+    "🟢 Now"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+    <spacer>
+    "fcst MVFR"  {systemFont 9; #FFFFFF@0.65; lines 1}
+    <spacer 4>
+    "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
+  <spacer 3>
+  [stack]  {bg #000000@0.14; layoutHorizontally() centerAlignContent() setPadding(2,7,2,7)}
+    "🟢 Fri 6 AM"  {semiboldSystemFont 10; #FFFFFF; lines 1}
+    <spacer>
+    "VFR"  {heavySystemFont 11; #FFFFFF; lines 1}
+  <spacer>
+  "⛈️ PROB30 TS Fri 2 AM · +3 more"  {semiboldSystemFont 10; #FFD9A8; lines 1}
+  <spacer 1>
+  "METAR 7:43 PM (47m)"  {systemFont 9; #FFFFFF@0.82; lines 1}
+  "⚠️ AMA TAF cancelled 7:10 PM · Not a briefing"  {systemFont 8; #FFD9A8; lines 2}
+requests:
+  GET https://aviationweather.gov/api/data/metar?bbox=34.220,-102.995,36.220,-100.425&format=json
+  GET https://aviationweather.gov/api/data/metar?ids=KAMA&format=json
+  GET https://aviationweather.gov/api/data/taf?bbox=34.220,-102.995,36.220,-100.425&format=json
+  GET https://aviationweather.gov/api/data/taf?ids=KAMA&format=json
+  GET https://aviationweather.gov/api/data/taf?ids=KBGD&format=json

@@ -32,20 +32,23 @@
 //@include {"file": "core/taf-display.js"}
 
 // Works with a TAF and a METAR, a TAF only (no current METAR), or a METAR only (no TAF).
-function buildWidget(taf, stale, obs) {
-  const now = Date.now() / 1000;
+// tafR: the choice (taf-choice.js), made for the time "now": everything drawn uses that one time.
+function buildWidget(tafR, obs, now) {
+  const { taf, stale } = tafR, amber = stale || tafR.amber;
   const started = !taf || tafStart(taf, now) <= now;   // false: the TAF hasn't started yet
   const curFc = taf ? prevailingAt(taf, tafStart(taf, now)) : null;
   // In a gap the forecast doesn't cover: "now" is N/A, but later groups and warnings still show
   const cur = curFc || (taf ? { cat: "UNK", clouds: [], wspd: null, gap: true } : null);
   // What "now" shows: the METAR, else the TAF if it's in effect, else nothing (N/A).
-  const shown = obs || (started ? curFc : null);
+  // An NWS TAF counts from its issue, before the first hour it's coded for: that first period, with its start said
+  const shown = obs || (started || taf._issued ? curFc : null);
   const fromFcst = !obs && !!shown;           // labeled "fcst" so it's never mistaken for an observation
   const catKey = shown ? shown.cat : "UNK";
   const style = CAT[catKey];
   const warnings = taf && cur ? warningsFor(taf, now, obs) : observedWarnings(obs);
   // Data notes (never hidden by a weather warning): shown on the bottom line
-  const notes = [];
+  // With no TAF, why is said where the TAF would be; small has no room there once a warning is shown
+  const notes = taf || (widgetSize() === "small" && warnings.length) ? [...tafR.notes] : [];
   if (cur && cur.gap) notes.push("no fcst for now");
   if (cur && cur.becUncertain) notes.push("BECMG end unclear");
   if (taf && taf._badGroups) notes.push(`${taf._badGroups} TAF group${taf._badGroups > 1 ? "s" : ""} unreadable`);
@@ -71,7 +74,7 @@ function buildWidget(taf, stale, obs) {
   w.url = taf ? `https://aviationweather.gov/data/taf/?ids=${taf._source || STATION}` : `https://aviationweather.gov/data/metar/?ids=${(obs && obs.source) || STATION}`;
   w.refreshAfterDate = new Date(Date.now() + REFRESH_MINUTES * 60 * 1000);   // a request: iOS decides when
 
-  const ctx = { taf, stale, now, cur, obs, shown, catKey, style, warnings, started, fromFcst, notes };
+  const ctx = { tafR, taf, stale, amber, now, cur, obs, shown, catKey, style, warnings, started, fromFcst, notes };
   if (widgetSize() === "medium") buildMedium(w, ctx);
   else buildSmall(w, ctx);
   return w;
@@ -96,7 +99,8 @@ const ADVISORY = "Forecast summary only · Get a full briefing";   // each point
 // and at most two notes plus a count, so the advisory at the end always fits in the two lines.
 function addBottomLine(w, ctx, small) {
   const { taf, notes } = ctx;
-  const until = small && ctx.warnShown && taf && num(taf.validTimeTo) && tafStart(taf, ctx.now) <= ctx.now
+  // Not after a note about a cancelled or ended TAF: "cancelled 7:10 PM · to 6 PM" would read as one time span
+  const until = small && ctx.warnShown && taf && !ctx.tafR.notes.length && num(taf.validTimeTo) && tafStart(taf, ctx.now) <= ctx.now
     ? `to ${dayTimeText(taf.validTimeTo)} ${zoneText()}` : "";
   const list = small && notes.length > 2 ? [...notes.slice(0, 2), `+${notes.length - 2} more`] : notes;
   // Small is narrow: a short advisory, and up to 2 lines when there are data notes
@@ -108,7 +112,7 @@ function addBottomLine(w, ctx, small) {
 }
 
 function buildSmall(w, ctx) {
-  const { taf, stale, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
+  const { tafR, taf, amber, stale, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
   // Header: icon + name, then the TAF's source and issue time (orange ⚠️ when cached or saved)
   const head = w.addStack();
   head.centerAlignContent();
@@ -117,10 +121,10 @@ function buildSmall(w, ctx) {
   // Backup TAF: its airport, and its distance unless the METAR line below already gives it (same
   // airport), so the issue time fits
   const src = taf && obs && obs.source === taf._source && taf._source !== STATION ? shortId(taf._source) : tafSourceText(taf);
-  const when = !taf ? "no TAF" : !started ? `starts ${timeText(taf.validTimeFrom)}`
-    : taf._newFrom && !stale ? `new ${taf._next && taf._next._source !== taf._source ? shortId(taf._next._source) + " " : ""}${timeText(taf._newFrom)}` : issuedText(taf);
-  const tag = `${stale ? "⚠️ " : taf && taf._held ? "saved " : ""}${src ? src + " " : ""}${when}`;
-  const tg = addLine(head, tag, Font.semiboldSystemFont(9), stale || !started || !taf || src ? WARN : SOFT);
+  const when = !taf ? tafR.short || "no TAF" : tafR.short === "TAFs disagree" ? tafR.short : !started ? `${taf._issued ? "coded" : "starts"} ${timeText(taf.validTimeFrom)}`
+    : taf._newFrom && !stale ? `${taf._follows ? "then" : "new"} ${taf._next && taf._next._source !== taf._source ? shortId(taf._next._source) + " " : ""}${timeText(taf._newFrom)}` : issuedText(taf);
+  const tag = `${amber && taf ? "⚠️ " : taf && taf._held ? "saved " : ""}${src ? src + " " : ""}${when}`;
+  const tg = addLine(head, tag, Font.semiboldSystemFont(9), amber || !started || !taf || src ? WARN : SOFT);
   tg.minimumScaleFactor = 0.6;   // shrinks rather than cut off the time
 
   w.addSpacer(2);
@@ -157,7 +161,7 @@ function buildSmall(w, ctx) {
   // Warning (or valid-until) first, then the METAR time, then the advisory
   ctx.warnShown = addWarningLines(w, warnings, 1, 0.6) > 0;
   if (!ctx.warnShown) {
-    const until = !taf ? noTafText() : !started ? `TAF starts ${dayTimeText(taf.validTimeFrom)}`
+    const until = !taf ? noTafText(tafR) : !started ? startText(taf)
       : taf.validTimeTo ? `Valid until ${dayTimeText(taf.validTimeTo)} ${zoneText()}` : `Issued ${issuedText(taf)}`;
     addLine(w, until, Font.systemFont(9), taf ? SOFT : WARN);   // 82% white (owner, 16 Dec 2026)
   }
@@ -168,7 +172,7 @@ function buildSmall(w, ctx) {
 
 // Medium: current conditions on the left, a longer timeline with wind on the right.
 function buildMedium(w, ctx) {
-  const { taf, stale, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
+  const { tafR, taf, amber, stale, obs, shown, catKey, style, warnings, started, fromFcst } = ctx;
   const body = w.addStack();
   body.layoutHorizontally();
   body.spacing = 12;
@@ -203,7 +207,7 @@ function buildMedium(w, ctx) {
   }
   left.addSpacer();
   if (addWarningLines(left, warnings, 2)) left.addSpacer(1);
-  if (taf && !started) addLine(left, `TAF starts ${dayTimeText(taf.validTimeFrom)}`, Font.semiboldSystemFont(9), WARN);
+  if (taf && !started) addLine(left, startText(taf), Font.semiboldSystemFont(9), WARN);
   // A backup report's line on two lines, split after "METAR", exactly as in TDW Runway medium
   addMetarAge(left, obs, 9, 0.75, true, false, SOFT);
 
@@ -215,20 +219,20 @@ function buildMedium(w, ctx) {
     if (i > 0) right.addSpacer(3);
     addTimelineRow(right, row, true);
   });
-  if (!taf) { right.addSpacer(4); addLine(right, noTafText(), Font.semiboldSystemFont(10), WARN); }
+  if (!taf) { right.addSpacer(4); addLine(right, noTafText(tafR), Font.semiboldSystemFont(10), WARN); }
   right.addSpacer();
   if (taf) {
     const issued = right.addStack(); // right-aligned in the bottom-right corner, like TDW Runway's "Updated"
     issued.addSpacer();
-    addIssuedLine(issued, taf, stale);
+    addIssuedLine(issued, taf, stale, amber);
   }
   const adv = right.addStack();
   adv.addSpacer();
   addBottomLine(adv, ctx, false);
 }
 
-// "No TAF available" (the service has none), or why it couldn't be fetched
-const noTafText = () => { const why = missingWhy("taf"); return why ? `TAF not received · ${why}` : "No TAF available"; };
+// Cancelled, NIL or ended; else "No TAF available" (the service has none), or why it couldn't be fetched
+const noTafText = (tafR) => { if (tafR.why) return tafR.why; const why = missingWhy("taf"); return why ? `TAF not received · ${why}` : "No TAF available"; };
 
 function errorWidget(msg) {
   const w = new ListWidget();
@@ -292,21 +296,22 @@ try {
     withTimeout(loadMetar(STATION), Math.max(1, remainingS() - 4)).catch(() => null),
   ]);
   // Automatic backups looked up only when one of them is missing (typed-in backups are kept)
-  const nowS = Date.now() / 1000;
-  const tafOk = pTaf && num(pTaf.validTimeFrom) <= nowS;
+  const early = pTaf ? pickTaf(Date.now() / 1000) : null;
+  const tafOk = early && early.taf._source === STATION && !(early.waiting && early.waiting.none);
   const metOk = pMet && (obsOf(pMet) || {}).cat !== "UNK" && !!obsOf(pMet);
   if ((!tafOk || !metOk) && remainingS() > 10) await withTimeout(fillBackup(true), Math.max(1, remainingS() - 8)).catch((e) => console.log(`Backup: ${e}`));
   BACKUP_LOCKED = true;
   timeStep("TAF+METAR");
   // Then each completed (backup, saved copy) on its own; either can fail without stopping the other
-  const [tafR, obs] = await Promise.all([
-    withTimeout(fetchTaf({ taf: pTaf }), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`TAF: ${e}`); return cachedTaf(); }),
+  const [, obs] = await Promise.all([
+    withTimeout(fetchTaf({ taf: pTaf }), Math.max(1, remainingS() - 2)).catch((e) => console.log(`TAF: ${e}`)),
     // A backup that doesn't answer in time never loses this airport's report already downloaded
     withTimeout(fetchObs({ m: pMet }), Math.max(1, remainingS() - 2)).catch((e) => { console.log(`METAR: ${e}`); return pMet ? obsOf(pMet) : null; }),
   ]);
+  // Everything is in: one time and one choice for the whole widget (S204-F02), with what is saved now (F03)
+  const now = Date.now() / 1000, tafR = settleTaf(now), taf = tafR.taf;
   RUN_DONE = true;
   timeStep("backups");
-  const taf = tafR ? tafR.taf : null;
   // No position for this airport: the TAF station's is used for the day/night icon only, never
   // for distances (backup distances then aren't shown)
   if (taf && !posValid(SITE.lat, SITE.lon) && posValid(taf.lat, taf.lon)) ICON_POS = { lat: num(taf.lat), lon: num(taf.lon) };
@@ -315,13 +320,13 @@ try {
     // server error, unreadable reply, out of time / timeout, or no connection
     const asked = ANSWERED[`taf:${STATION}`] && ANSWERED[`metar:${STATION}`];
     const fails = [WX_FAIL[`taf:${STATION}`], WX_FAIL[`metar:${STATION}`]];
-    widget = errorWidget(asked ? `No TAF or current METAR for ${LABEL}${BACKUP_TAF_STATION ? " or " + shortId(BACKUP_TAF_STATION) : ""}`
+    widget = errorWidget(tafR.why ? `${tafR.why.replace(/: (no forecast issued|no newer TAF)$/, "")}. No current METAR for ${LABEL}` : asked ? `No TAF or current METAR for ${LABEL}${BACKUP_TAF_STATION ? " or " + shortId(BACKUP_TAF_STATION) : ""}`
       : fails.includes("rate") ? "Weather service is limiting requests (too many). Try again in a few minutes"
       : fails.includes("http") ? "Weather service error. Try again later"
       : fails.includes("bad") ? "Weather service sent an unreadable reply"
       : remainingS() <= 4 || fails.includes("timeout") ? "Ran out of time before the weather service answered (slow connection)"
       : "Weather service not reachable (no connection)");
-  } else widget = buildWidget(taf, tafR ? tafR.stale : false, obs);
+  } else widget = buildWidget(tafR, obs, now);
   timeStep("draw");
 } catch (e) {
   console.log(String(e && e.stack || e)); // details in Scriptable's log when run in the app

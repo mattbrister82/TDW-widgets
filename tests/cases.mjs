@@ -81,8 +81,13 @@ export const CASES = [
   c("TDW TAF", "small", "", { suffix: "bad-group", world: { tafBad: true } }),
   c("TDW TAF", "medium", "", { suffix: "not-started", world: { tafLater: ["KAMA"] } }),
   // Owner, 21 Dec 2026 (iPad): a saved TAF held until the new one starts. The header no longer says
-  // "saved" (it was cut off); the footer's TAF line still starts "Saved"
+  // "saved" (it was cut off); the footer's TAF line still starts "Saved". Since S204-D22 (29 Dec 2026) only a TAF
+  // not known to be from the US National Weather Service is held; an NWS one (the first case) counts at once
   c("TDW TAF", "medium", "", { suffix: "held", runs: 2, gapMin: 30, worldSecondRun: { tafLater: ["KAMA"] } }),
+  c("TDW TAF", "medium", "", { suffix: "held-not-nws", runs: 2, gapMin: 30, worldSecondRun: { tafLater: ["KAMA"], tafEdit: { KAMA: { set: { rawTAF: "" } } } } }),
+  // A cancelled TAF (S204-F01; made up: no real one has been found), a nearby one used in its place
+  ...[["TDW TAF", "small"], ["TDW TAF", "medium"], ["TDW Large", "large"]].map(([w, f]) => c(w, f, "KAMA", { suffix: "cancelled", runs: 2, gapMin: 30,
+    worldSecondRun: { tafList: { KAMA: [{ icaoId: "KAMA", issueTime: "2026-12-04T01:10:00Z", validTimeFrom: null, validTimeTo: null, rawTAF: "TAF AMD KAMA 040110Z 0400/0424 CNL", fcsts: [] }] } } })),
   // ... and Large says when the forecast starts, not "partial forecast coverage"
   c("TDW Large", "large", "KAMA", { suffix: "not-started-quiet", world: { tafLater: "all", tafQuiet: true, wind: { dir: 200, spd: 8, gst: 0 } } }),
   c("TDW TAF", "medium", "", { suffix: "ama-no-taf", world: { noTaf: ["KAMA"] } }),

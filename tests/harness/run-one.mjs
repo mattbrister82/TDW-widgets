@@ -182,7 +182,12 @@ class Request {
     const slow = C.slowHosts && Object.entries(C.slowHosts).find(([h]) => this.url.includes(`//${h}/`));
     // C.stuckUrls: [text]: a request whose URL contains one of these never answers (the widget's time runs out)
     if ((C.stuckUrls || []).some((u) => this.url.includes(u))) await new Promise(() => {});
-    await new Promise((r) => setTimeout(r, slow ? slow[1] : C.delayMs || 5));
+    // C.slowUrls: [[text, ms]]: a request whose URL contains the text takes this long
+    const slowUrl = (C.slowUrls || []).find(([u]) => this.url.includes(u));
+    // C.writeOn: { text, files, afterMs }: another widget saves these files while a request with that text is awaited
+    if (C.writeOn && this.url.includes(C.writeOn.text)) { const { files, afterMs = 0 } = C.writeOn; C.writeOn = null;
+      const put = () => { for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(tmp, f), t); }; if (afterMs) setTimeout(put, afterMs); else put(); }
+    await new Promise((r) => setTimeout(r, slowUrl ? slowUrl[1] : slow ? slow[1] : C.delayMs || 5));
     const a = respond(this.url, this.body);
     if (!a) { unanswered.push(this.url); throw new Error("The Internet connection appears to be offline."); }
     this.response = { statusCode: a.status, headers: {} };
@@ -254,6 +259,8 @@ out.push("requests:", ...[...new Set(requests.map(norm))].sort().map((r) => `  $
 // C.savedTaf: name of a saved TAF file: the station and issue time of the TAF in it, and of the next one
 if (C.savedTaf) { const f = path.join(tmp, C.savedTaf), t = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : null, one = (x) => (x ? `${x._source} ${x.issueTime}` : "none");
   out.push(`saved TAF: ${one(t)}; next: ${one(t && t._nextSaved)}`); }
+// C.showFiles: [name]: the contents of these saved files after the run ("none" when there isn't one)
+for (const n of C.showFiles || []) { const f = path.join(tmp, n); out.push(`file ${n}: ${fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "none"}`); }
 if (unanswered.length) out.push("unanswered:", ...[...new Set(unanswered.map(norm))].sort().map((r) => `  ${r}`));
 if (broken.size) out.push("service rules broken:", ...[...broken].sort().map((r) => `  ${r}`));
 fs.rmSync(tmp, { recursive: true, force: true });
