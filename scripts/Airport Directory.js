@@ -29,6 +29,54 @@ const SOURCES = [
 const FAA_RELEASES = "https://api.github.com/repos/mattbrister82/TDW-widgets/releases?per_page=30";
 let NET_OK = () => true;           // used by the shared reader (no time limit here)
 
+// ---------- Airport codes ----------
+// Which airport a code names, and its short form. The only place with a rule about a leading K (S204-F04, Dec
+// 2026: separate copies had called KOME, which doesn't exist, OME, and TDW Route had flown it from Nome).
+// tests/unit/airport-codes.test.mjs fails when another file under src/ or tools/ gets a rule of its own.
+// US airports whose ICAO code isn't K + their FAA code (owner, 27 Dec 2026: "OME" became "KOME", which isn't
+// Nome). FAA code + the end of the ICAO code, by how the ICAO code starts: PA "OMEOM" = OME is PAOM. The last
+// line: no ICAO code, so the FAA code itself. From the FAA airport data of 24 Dec 2026 (tests/unit/
+// airport.test.mjs checks the form; tools/nasr checks every new set against it). A 3-letter code not listed here gets a K, as before.
+const NOT_K = {
+  PA: "ADKDK ADQDQ AFEFE AFMFM AJCJC AKAAK AKKKH AKNKN AKPKP AKWKW ANCNC ANINI ANNNT ANVNV AQHQH AQTQT ARCRC " +
+    "ATKTQ ATMTM ATUAT AUKUK AWIWI BCVBV BETBE BGQGQ BIGBI BLGBG BRWBR BTIBA BTTBT BVKBL CDBCD CDVCV CEMCE " +
+    "CFKCK CIKCI CJXCJ CKXAY CRCCR CXCAX CXFCX CZFCZ DEEDE DGGDG DLGDL DUTDU DUYDY EAAEG EDFED EEKEE EHMEH " +
+    "EIIII EILEI ENAEN ENMEM ENNNN EWUEW FAIFA FBKFB FLTFT FRNFR FSPFS GALGA GAMGM GBHGB GGVGG GKNGK GLVGL " +
+    "GSTGS GSZGZ HCAHC HLAHL HNHOH HNSHN HOMHO HPBHP HRRHV HUSHU IANIK IEMWR IGGIG IGTGT IIKKI IKOKO ILIIL " +
+    "INRIN IWKIW IYSWS JNUJN JZZJZ KALKV KDKKD KEBAW KEKAV KFPKF KGXGX KKAKK KLGLG KNWNW KPCPC KSMSM KTNKT " +
+    "KVCVC KVLVL KYKKY LHDLH LKKKL LURLU MBAMB MCGMC MDMDM MDOMD MHMMH MLYML MOUMO MRIMR MYUMY NULNU OBUOB " +
+    "OMEOM OOKOO ORTOR OTZOT OULOU PAQAQ PBVPB PEVPE PHOPO PKAPK PNPPN PPCPR PSGPG PTHPH PTUPM PXKXK RBYRY " +
+    "RSHRS SCCSC SCMCM SDPSD SGYGY SHGGH SHHSH SHXHX SITSI SKWSW SLQSL SMKMK SMUSP SNPSN SOVSO SVASA SVWSV " +
+    "SWDWD SXPAU SXQSX SYASY TALTA TERTE TKATK TLJTL TLTLT TNCTC TNWFL TOGTG TTWTW UBWKU UMMST UMTUM UNKUN " +
+    "UTOIM UUOUO VAKVA VDZVD VEEVE WBBAS WBQWB WCRLR WLKSK WMOWM WNANA WRGWG WTKWN YAKYA",
+  PH: "BKHBK BSFSF HDHDH HFSHF HHIHI HNLNL HNMHN ITOTO JHMJH JRFJR KOAKO LIHLI LNYNY LUPLU MKKMK MUEMU NGFNG " +
+    "OGGOG PAKPA UPPUP",
+  PF: "AKIAK CLPCL ELIEL FYUYU KTSKT KWTKW KYUKU RMPMP SVSSV WSNWS",
+  TJ: "ABOAB BQNBQ CPXCP MAZMZ PSEPS RVRRV SIGIG SJUSJ VQSVQ",
+  PG: "GRORO GSNSN GUMUM TNIWT UAMUA",
+  PT: "PNIPN RORRO TKKKK TTKSA",
+  PK: "KWAWA MAJMJ ROIRO",
+  PO: "DCKDC ORIRI",
+  NS: "FAQFQ PPGTU",
+  PP: "PIZIZ TCTCT",
+  TI: "STTST STXSX",
+  PW: "AWKAK",
+  PM: "MDYDY",
+  "": "ANG AQY BYA CHP CKU CSR CZN CZO DDT GNU IBN JLA KCL KCR KGZ KKU MTF NIN PGM RDV SRV TPO TSG TYE UGB WSM" +
+    " ZNC MYK",
+};
+let NOT_K_IDS = null;   // FAA code -> the airport's code: OME -> PAOM, CKU -> CKU
+function notKIds() {
+  if (!NOT_K_IDS) { NOT_K_IDS = new Map(); for (const [p, list] of Object.entries(NOT_K)) for (const e of list.split(" ")) NOT_K_IDS.set(e.slice(0, 3), p ? p + e.slice(3) : e); }
+  return NOT_K_IDS;
+}
+// A K code that only looks like a US airport's: KOME (OME is PAOM), KMYK (MYK has no ICAO code)
+const wrongK = (id) => /^K[A-Z]{3}$/.test(id) && notKIds().has(id.slice(1));
+// The FAA code a K code may stand for (K100 -> 100, KMYK -> MYK): only to match a record that is also at that
+// airport's position, never to look an airport up
+const faaPart = (code) => (/^K[A-Z0-9]{3}$/.test(code) ? code.slice(1) : null);
+// Codes in order of use for one airport: its ICAO code (Kxxx/Pxxx), else the FAA code with a digit (F21, H81)
+const icaoLike = (k) => /^[KP][A-Z]{3}$/.test(k) && !wrongK(k);
 // ---------- Airport data (Airport Directory) ----------
 // Shared by the Airport Directory script (which builds the data) and every widget (which reads it),
 // so both use the same rules. Advisory only: built from the FAA's NASR data (prepared by this repo's
@@ -196,7 +244,7 @@ const elevOk = (e) => e !== null && e >= -1500 && e <= 15000;
 const AIRPORT_INDEX_V = 2;
 // Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
 function bestCode(keys) {
-  return keys.find((k) => /^[KP][A-Z]{3}$/.test(k)) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
+  return keys.find(icaoLike) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
     keys.find((k) => /^[A-Z0-9]{3,4}$/.test(k)) || keys[0];
 }
 // Adds one shard's records to seen (ident -> { la, lo, keys }); indexOf(seen) gives the entries
@@ -664,9 +712,10 @@ function mergeAirportData(oaShards, faaSet) {
     for (const [k, rec] of Object.entries(shard)) {
       if (has(k)) continue;                                     // the FAA data has this code
       if (!Array.isArray(rec)) { put(k, rec); if (rec && rec.amb) stats.ambiguous++; continue; }
+      if (wrongK(k)) continue;                                  // KMYK: not that airport's code (MYK is found as MYK)
       // The same airport in the FAA data: its K-code's FAA id, or its OurAirports ident
       const ident = String(rec[4] || "");
-      const cand = [k.length === 4 && k[0] === "K" ? k.slice(1) : null, ident, ident.length === 4 && ident[0] === "K" ? ident.slice(1) : null]
+      const cand = [faaPart(k), ident, faaPart(ident)]
         .filter((c) => c && faaRec[c] && near(rec, faaRec[c]));
       if (cand.length) { put(k, faaRec[cand[0]]); stats.oaMatched++; continue; }
       put(k, [rec[0], rec[1], rec[2], rec[3], rec[4], null, "oa"]);

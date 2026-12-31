@@ -244,7 +244,7 @@ function errorWidget(msg) {
   w.addSpacer(8);
   addLine(w, "N/A", Font.heavySystemFont(36), WHITE);
   const m = addLine(w, `⚠️ ${msg}`, Font.systemFont(11), WHITE);
-  m.lineLimit = 3;
+  m.lineLimit = /3 letters = /.test(msg) ? 5 : 3;   // the hint is longer: whole on small too (S204-D8)
   w.addSpacer();
   addLine(w, ADVISORY, Font.systemFont(8), FAINT);
   w.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
@@ -320,7 +320,7 @@ try {
     // server error, unreadable reply, out of time / timeout, or no connection
     const asked = ANSWERED[`taf:${STATION}`] && ANSWERED[`metar:${STATION}`];
     const fails = [WX_FAIL[`taf:${STATION}`], WX_FAIL[`metar:${STATION}`]];
-    widget = errorWidget(tafR.why ? `${tafR.why.replace(/: (no forecast issued|no newer TAF)$/, "")}. No current METAR for ${LABEL}` : asked ? `No TAF or current METAR for ${LABEL}${BACKUP_TAF_STATION ? " or " + shortId(BACKUP_TAF_STATION) : ""}`
+    widget = errorWidget(tafR.why ? `${tafR.why.replace(/: (no forecast issued|no newer TAF)$/, "")}. No current METAR for ${LABEL}` : asked ? `No TAF or current METAR for ${LABEL}${BACKUP_TAF_STATION ? " or " + shortId(BACKUP_TAF_STATION) : ""}${notFoundHint()}`
       : fails.includes("rate") ? "Weather service is limiting requests (too many). Try again in a few minutes"
       : fails.includes("http") ? "Weather service error. Try again later"
       : fails.includes("bad") ? "Weather service sent an unreadable reply"

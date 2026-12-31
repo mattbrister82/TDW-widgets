@@ -19,47 +19,7 @@ const TDW = {
     { id: "23", hdg: 228 },
   ],
 };
-// US airports whose ICAO code isn't K + their FAA code (owner, 27 Dec 2026: "OME" became "KOME", which isn't
-// Nome). FAA code + the end of the ICAO code, by how the ICAO code starts: PA "OMEOM" = OME is PAOM. The last
-// line: no ICAO code, so the FAA code itself. From the FAA airport data of 24 Dec 2026 (tests/unit/
-// airport.test.mjs checks the form). A 3-letter code not listed here gets a K, as before.
-const NOT_K = {
-  PA: "ADKDK ADQDQ AFEFE AFMFM AJCJC AKAAK AKKKH AKNKN AKPKP AKWKW ANCNC ANINI ANNNT ANVNV AQHQH AQTQT ARCRC " +
-    "ATKTQ ATMTM ATUAT AUKUK AWIWI BCVBV BETBE BGQGQ BIGBI BLGBG BRWBR BTIBA BTTBT BVKBL CDBCD CDVCV CEMCE " +
-    "CFKCK CIKCI CJXCJ CKXAY CRCCR CXCAX CXFCX CZFCZ DEEDE DGGDG DLGDL DUTDU DUYDY EAAEG EDFED EEKEE EHMEH " +
-    "EIIII EILEI ENAEN ENMEM ENNNN EWUEW FAIFA FBKFB FLTFT FRNFR FSPFS GALGA GAMGM GBHGB GGVGG GKNGK GLVGL " +
-    "GSTGS GSZGZ HCAHC HLAHL HNHOH HNSHN HOMHO HPBHP HRRHV HUSHU IANIK IEMWR IGGIG IGTGT IIKKI IKOKO ILIIL " +
-    "INRIN IWKIW IYSWS JNUJN JZZJZ KALKV KDKKD KEBAW KEKAV KFPKF KGXGX KKAKK KLGLG KNWNW KPCPC KSMSM KTNKT " +
-    "KVCVC KVLVL KYKKY LHDLH LKKKL LURLU MBAMB MCGMC MDMDM MDOMD MHMMH MLYML MOUMO MRIMR MYUMY NULNU OBUOB " +
-    "OMEOM OOKOO ORTOR OTZOT OULOU PAQAQ PBVPB PEVPE PHOPO PKAPK PNPPN PPCPR PSGPG PTHPH PTUPM PXKXK RBYRY " +
-    "RSHRS SCCSC SCMCM SDPSD SGYGY SHGGH SHHSH SHXHX SITSI SKWSW SLQSL SMKMK SMUSP SNPSN SOVSO SVASA SVWSV " +
-    "SWDWD SXPAU SXQSX SYASY TALTA TERTE TKATK TLJTL TLTLT TNCTC TNWFL TOGTG TTWTW UBWKU UMMST UMTUM UNKUN " +
-    "UTOIM UUOUO VAKVA VDZVD VEEVE WBBAS WBQWB WCRLR WLKSK WMOWM WNANA WRGWG WTKWN YAKYA",
-  PH: "BKHBK BSFSF HDHDH HFSHF HHIHI HNLNL HNMHN ITOTO JHMJH JRFJR KOAKO LIHLI LNYNY LUPLU MKKMK MUEMU NGFNG " +
-    "OGGOG PAKPA UPPUP",
-  PF: "AKIAK CLPCL ELIEL FYUYU KTSKT KWTKW KYUKU RMPMP SVSSV WSNWS",
-  TJ: "ABOAB BQNBQ CPXCP MAZMZ PSEPS RVRRV SIGIG SJUSJ VQSVQ",
-  PG: "GRORO GSNSN GUMUM TNIWT UAMUA",
-  PT: "PNIPN RORRO TKKKK TTKSA",
-  PK: "KWAWA MAJMJ ROIRO",
-  PO: "DCKDC ORIRI",
-  NS: "FAQFQ PPGTU",
-  PP: "PIZIZ TCTCT",
-  TI: "STTST STXSX",
-  PW: "AWKAK",
-  PM: "MDYDY",
-  "": "ANG AQY BYA CHP CKU CSR CZN CZO DDT GNU IBN JLA KCL KCR KGZ KKU MTF NIN PGM RDV SRV TPO TSG TYE UGB WSM" +
-    " ZNC",
-};
-// The station a typed code means: "LBB" -> KLBB, "OME" -> PAOM, "CKU" -> CKU; 4 letters or a digit: as typed
-function stationCode(c) {
-  if (!/^[A-Z]{3}$/.test(c)) return c;
-  for (const [p, list] of Object.entries(NOT_K)) {
-    const e = list.split(" ").find((x) => x.startsWith(c));
-    if (e) return p ? p + e.slice(3) : c;
-  }
-  return "K" + c;
-}
+//@include {"file": "core/airport-codes.js"}
 const PARAM_TOKENS = String((typeof args !== "undefined" && args.widgetParameter) || "")
   .toUpperCase().split(/[\s,]+/).filter(Boolean);
 const NEAREST = PARAM_TOKENS.some((t) => ["NEAREST", "NEAR", "HERE"].includes(t));
@@ -107,8 +67,9 @@ let BACKUP_LOCKED = false;
 function readJson(fm, path) {
   try { return fm.fileExists(path) ? JSON.parse(fm.readString(path)) : null; } catch (e) { return null; }
 }
-const shortId = (id) => (id ? String(id).replace(/^K(?=[A-Z]{3}$)/, "") : "");
 let LABEL = shortId(STATION);
+// Added to a not-found message for a 3-letter code (S204-D8), when the airport wasn't found (SITE.notFound)
+const notFoundHint = () => (SITE.notFound ? codeHint(PARAM_TOKENS, STATION) : "");
 
 // ---------- Nearest airport (Parameter "NEAREST") ----------
 // Home bases: within 3 nm of one of these, use it (with its backup weather)
@@ -393,6 +354,7 @@ async function loadOffline(id) {
     if (cur === undefined || cur === copy.gen) {
       const src = { dir: null, gen: copy.gen, schema: copy.schema, meta: copy.meta };
       if (!Array.isArray(copy.rec) && Array.isArray(copy.rec.amb)) { OFFLINE_DATA = true; OFFLINE_AMBIGUOUS[key] = copy.rec.amb.map(String); return null; }
+      if (Array.isArray(copy.rec) && wrongKRecord(key, copy.rec[4])) { OFFLINE_DATA = true; return null; }   // KMYK saved as MYK: not that code's
       const out = offlineRecord(copy.rec, src);
       if (out) { OFFLINE_DATA = true; return out; }
     }
@@ -417,6 +379,7 @@ async function loadOffline(id) {
         const rec = data[key];
         if (!rec) { if (src.schema >= 2) break; continue; }   // schema 1: try the older folder too
         if (!Array.isArray(rec) && rec && Array.isArray(rec.amb)) { OFFLINE_AMBIGUOUS[key] = rec.amb.map(String); saveOfflineCopy(key, src, rec); return null; }
+        if (Array.isArray(rec) && wrongKRecord(key, rec[4])) return null;   // KMYK listed as MYK (data made before Dec 2026)
         const out = offlineRecord(rec, src);
         if (out) { saveOfflineCopy(key, src, rec); return out; }   // damaged record: the next source
       } catch (e) { /* the next source */ }

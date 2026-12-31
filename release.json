@@ -15,33 +15,33 @@
   "files": {
     "TDW Runway": {
       "path": "scripts/TDW Runway.js",
-      "bytes": 137019,
-      "sha256": "e2619e0550e7d3640cdb7735b06d42d50b08699bdeff2365e760e3f630c7f29a"
+      "bytes": 140498,
+      "sha256": "43010e3f6ebb3e4d1d2148b99299edbaa2a9faa49dca4b996827d1a5bea48d94"
     },
     "TDW TAF": {
       "path": "scripts/TDW TAF.js",
-      "bytes": 199139,
-      "sha256": "9a99c0151d7eba5db59cb26d635f377cf75e8309b5e7b7ab84c2fb41c3d187a8"
+      "bytes": 202638,
+      "sha256": "385194562a664c01ebd1e5a7a992e727068f7338d7ed692ea77f6429589696d5"
     },
     "TDW Large": {
       "path": "scripts/TDW Large.js",
-      "bytes": 233463,
-      "sha256": "6d43d9f93edc69dcb641b3570c75adb70c0f8ec6e1e8c005965f150f1299a880"
+      "bytes": 236877,
+      "sha256": "1c36d215afb3073581fb9f01ea78d7aacbcf0b3beb2f87462662d99429a1ba04"
     },
     "TDW Perf": {
       "path": "scripts/TDW Perf.js",
-      "bytes": 194872,
-      "sha256": "8d3d6213aa13842925bdaefa0ae59d30b4e3a432997c440c7ab1f8cffb0490e2"
+      "bytes": 198368,
+      "sha256": "2317f34b753c270aec9130e714eaef6ec28b03f06f365e1ced2964620ad9011b"
     },
     "TDW Route": {
       "path": "scripts/TDW Route.js",
-      "bytes": 294366,
-      "sha256": "2c7aa141e43e1e23a9b80bd7add181320c468e5093a2bccccadda63192591978"
+      "bytes": 304348,
+      "sha256": "60b0943fa43d04505b9ec570e34ae5d10e32f635b2edd69639dbb1ac9f726e6f"
     },
     "TDW NOTAM": {
       "path": "scripts/TDW NOTAM.js",
-      "bytes": 132654,
-      "sha256": "a6eb5a6de52f9ec576d375584eb28d64129391485ef4066f4c4aa41562ed14ef"
+      "bytes": 135139,
+      "sha256": "461f4ef7882313a235a18446092e6079c668446a2012b7eb462a0feb3bb0c52c"
     },
     "TDW Ranch": {
       "path": "scripts/TDW Ranch.js",
@@ -50,8 +50,8 @@
     },
     "Airport Directory": {
       "path": "scripts/Airport Directory.js",
-      "bytes": 63758,
-      "sha256": "b83d577a7da4beb7ce25d0bae16b4f93541b9615dc5c362e6984c75739d78244"
+      "bytes": 67317,
+      "sha256": "4b394e4e17770a63b1d3181b31f4c28ae5724284b657e59da51a64f6b70f88f8"
     },
     "Update TDW Widgets": {
       "path": "scripts/Update TDW Widgets.js",

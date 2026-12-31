@@ -639,7 +639,7 @@ function errorWidget(msg) {
   txt(w, `✈️ SR22T · ${LABEL}`, 12, "bold", COL.label);
   w.addSpacer(8);
   const t = txt(w, `⚠️ ${msg}`, 12, "", COL.orangeT);
-  t.lineLimit = 4;
+  t.lineLimit = /3 letters = /.test(msg) ? 6 : 4;   // the hint is longer (S204-D8)
   w.addSpacer();
   txt(w, "Advisory only · normal, ice-free AFM data · use the AFM and official airport data", 9, "", COL.label);
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
@@ -692,8 +692,8 @@ try {
   if (!met && CUSTOM && SITE.lat === null) {
     // Not found anywhere, so there's no position to find nearby weather from.
     throw new Error(OFFLINE_DATA
-      ? `${LABEL} isn't in the airport data. Check the code (or try its 4-letter code), or add weather and elevation, e.g. "${shortId(STATION)} KAMA 3585FT".`
-      : `${LABEL} isn't in the online airport data. Run the Airport Directory script once to add offline airport data.`);
+      ? `${LABEL} isn't in the airport data${notFoundHint()}. Check the code (or try its 4-letter code), or add weather and elevation, e.g. "${shortId(STATION)} KAMA 3585FT".`
+      : `${LABEL} isn't in the online airport data${notFoundHint()}. Run the Airport Directory script once to add offline airport data.`);
   }
   // Why no request was answered: the first failure that wasn't a lost connection or timeout says more
   const fails = Object.values(WX_FAIL), why = ["rate", "http", "bad"].find((f) => fails.includes(f));

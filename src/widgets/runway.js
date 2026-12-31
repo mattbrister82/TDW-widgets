@@ -175,7 +175,7 @@ async function fetchMetar() {
   if (partial) return { metar: partial, stale: false };       // shown as "direction not reported" / invalid
   // The weather service answered with nothing usable, or couldn't be reached (and why)
   const why = fails.find((f) => f && f !== "time") || fails.find(Boolean);
-  throw userErr(answered ? `No current METAR from ${shortId(STATION)}${BACKUP_STATION ? ` or ${shortId(BACKUP_STATION)}` : ""}`
+  throw userErr(answered ? `No current METAR from ${shortId(STATION)}${BACKUP_STATION ? ` or ${shortId(BACKUP_STATION)}` : ""}${notFoundHint()}`
     : why === "rate" ? "Weather service is limiting requests (too many). Try again in a few minutes"
     : why === "http" ? "Weather service error. Try again later"
     : why === "bad" ? "Weather service sent an unreadable reply"
@@ -483,7 +483,7 @@ function errorWidget(msg) {
   const e = w.addText(`⚠️ ${msg}`);
   e.font = Font.systemFont(11);
   e.textColor = C.warn;
-  e.lineLimit = 4;
+  e.lineLimit = /3 letters = /.test(msg) ? 5 : 4;   // the hint is longer (S204-D8)
   w.addSpacer();
   addAdvisory(w);
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);

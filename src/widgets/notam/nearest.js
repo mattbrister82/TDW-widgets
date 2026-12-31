@@ -73,7 +73,7 @@ async function resolveNearestAirport() {
   const idx = await airportIndex();
   if (idx && idx.length) {
     let best = null, bd = Infinity;
-    for (const [code, la, lo] of idx) { const d = distNm(loc, { lat: la, lon: lo }); if (d < bd) { bd = d; best = code; } }
+    for (const [code, la, lo] of idx) { const d = distNm(loc, { lat: la, lon: lo }); if (d < bd) { bd = d; best = realCode(code); } }
     if (best) {
       if (!pick(best, null)) return;
       NEAREST_NM = bd;

@@ -124,6 +124,7 @@ class DrawContext {
     const s = JSON.stringify(this.ops);
     const id = `#${drawings.length + 1}: ${this.ops.length} calls, sha1 ${crypto.createHash("sha1").update(s).digest("hex").slice(0, 12)}`;
     drawings.push({ id, texts: this.texts });
+    if (process.env.TDW_TEST_DRAWINGS) fs.writeFileSync(process.env.TDW_TEST_DRAWINGS, s);   // every drawing call of the last drawing (tests of where things are drawn)
     return { drawing: id };
   }
 }

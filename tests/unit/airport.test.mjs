@@ -119,5 +119,5 @@ test("3-letter US codes: a K added, or the airport's own ICAO code (OME is PAOM)
     assert.match(e, p ? /^[A-Z]{5}$/ : /^[A-Z]{3}$/, e); assert.ok(p === "" || /^[A-JL-Z][A-Z]$/.test(p), p);
     assert.ok(!seen.has(e.slice(0, 3)), e); seen.add(e.slice(0, 3));
   }
-  assert.equal(seen.size, 272);
+  assert.equal(seen.size, 273);   // 272, and MYK (S204-F04)
 });

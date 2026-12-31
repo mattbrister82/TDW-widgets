@@ -92,11 +92,11 @@ test("PERF-012: an FAA airport record from an old or unknown cycle, downloaded l
 });
 
 // ---------- Device checks of #169 (owner, 27 Dec 2026) ----------
-test("a turbulence area too short for \"TURB HI\" on the chart is named \"TURB\"; a longer one in full", () => {
+test("a turbulence area too short for \"TURB HI\" on the chart is named \"TURB\" with \"HI\" under it (S204-D10); a longer one in full", () => {
   const go = (coords) => { fs.writeFileSync(CASES, `export const CASES = ${JSON.stringify([{ name: "x", widget: "TDW Route", family: "large", param: SNL, now: "2026-12-04T02:00:30Z",
     world: { gairAdd: [{ hazard: "TURB-HI", base: "100", top: "300", coords }] } }])};`);
     const r = spawnSync(process.execPath, [path.join(HERE, "..", "harness", "run-one.mjs"), path.join(SCRIPTS, "TDW Route.js"), "x"], { encoding: "utf8", env: { ...process.env, TZ: "America/Chicago", TDW_TEST_CASES: CASES } });
-    return [...r.stdout.matchAll(/^  text "(TURB.*)"$/gm)].map((m) => m[1]); };
-  assert.deepEqual(go(box(34, -102.5, 36.5, -101.4)), ["TURB"]);
+    return [...r.stdout.matchAll(/^  text "(TURB.*|HI)"$/gm)].map((m) => m[1]); };
+  assert.deepEqual(go(box(34, -102.5, 36.5, -101.4)), ["TURB", "HI"]);
   assert.deepEqual(go(onRoute), ["TURB HI"]);
 });

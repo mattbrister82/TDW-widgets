@@ -6,7 +6,7 @@ case route-large-tdw-snl-10500-65-fuel30-res60: TDW Route, large, Parameter "TDW
     <spacer>
     "ETE 1:17"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 967 calls, sha1 021cd39a99eb>  {size 336x210.99}
+  <image drawing #1: 969 calls, sha1 037b20649009>  {size 336x210.99}
   <spacer 3>
   "10,500: TW 30 kt avg · OAT -10/-10°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~21 of 30 gal at 65% (14.6 gph) · lands ~9 · under 60 min reserve"  {semiboldSystemFont 10; #FBBF77; lines 2}
@@ -22,7 +22,7 @@ case route-large-tdw-snl-10500-65-fuel30-res60: TDW Route, large, Parameter "TDW
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
-drawing #1: 967 calls, sha1 021cd39a99eb
+drawing #1: 969 calls, sha1 037b20649009
   text "SFC"
   text "5k"
   text "10k"

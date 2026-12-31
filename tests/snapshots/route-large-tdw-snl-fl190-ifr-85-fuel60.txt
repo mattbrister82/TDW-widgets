@@ -6,7 +6,7 @@ case route-large-tdw-snl-fl190-ifr-85-fuel60: TDW Route, large, Parameter "TDW S
     <spacer>
     "ETE 1:11"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 875 calls, sha1 d68f94c94de0>  {size 336x210.99}
+  <image drawing #1: 877 calls, sha1 47d465c7d2ad>  {size 336x210.99}
   <spacer 3>
   "FL190: TW 43 kt avg · OAT -27/-27°C · 0°C 5,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~24 of 60 gal at 85% (18.3 gph) · lands ~36"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -22,7 +22,7 @@ case route-large-tdw-snl-fl190-ifr-85-fuel60: TDW Route, large, Parameter "TDW S
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
-drawing #1: 875 calls, sha1 d68f94c94de0
+drawing #1: 877 calls, sha1 47d465c7d2ad
   text "SFC"
   text "10k"
   text "FL200"

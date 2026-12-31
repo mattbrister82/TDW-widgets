@@ -332,6 +332,22 @@ without an independent source.
   drawn descent is one steady slope; the warning gives the steepest slope actually drawn (at the
   descent's still-air speed) and says it is beyond the 1,000 fpm planned.
 
+### TDW Route: labels on the chart (S204-F05, Dec 2026)
+- `placeHazardLabels` (`src/widgets/route/draw.js`) gives every hazard box's label a place where it covers no other
+  label, not the route line with its wind band, the altitude, 0°C or "Mtn obscn" labels, or a PIREP marker: the
+  box's top left corner, else a row lower in the box, else further right. Hazards at your altitude first; then
+  one fixed order, whatever the order of the FAA's list (`labelOrder`): ice, turbulence high, low, SIGMETs, CWAs;
+  within a kind the lower base, the lower top, further left. It isn't a ranking: the lines below don't use it.
+- Rows are 17 px apart, the dark backing is 19 px high and the text's box 20: a backing covers the bottom 2 px of the
+  row above, under its letters. Two rows looked right on the owner's iPhone (30 Dec 2026); no layout change made for it.
+- Owner's choices: a short turbulence box says "TURB HI", else "TURB" with "HI" under it, else "HI" (D10), else "HI"
+  beside it where no other box is (D19); LO the same. A hazard wholly above the chart has its real base,
+  "↑TURB FL240", in a top row of its own, with the others a row lower, unless that would cost one of them its label
+  (D28). The labels have a dark backing over the wind barbs (D29), which partly covers a barb behind them.
+- A hazard with no label on any stretch gets its line under the chart first among hazards of the same rank and
+  priority (D11, `claimOrder`). Ranks, priorities, the order on screen and the hidden counts didn't change.
+- Text widths are estimated (Scriptable can't measure text in a drawing): only a device shows whether they fit.
+
 ### TDW Route: terrain, rules, airport data, input, caches (Dec 2026)
 - Terrain: the route line every ~2.5 nm (fewer on long routes: up to 400 points; the spacing is said
   when wider) plus samples 2 nm each side (`TERRAIN_CORRIDOR_NM`, at most 300 side samples); warnings
@@ -589,8 +605,14 @@ without an independent source.
   of the saved airport list (about 48,000 airports) held one array entry per byte in #169, and every NEAREST
   widget on the owner's iPad went black (the likely cause: measured here, not yet confirmed on the iPad). `sha256Hex` now works through the text 64 bytes at a time; a unit test
   runs it in a small heap. Don't build per-byte or per-airport copies in code a widget runs.
-- 3-letter codes (`NOT_K`, `core/airport-lookup.js`): US airports whose ICAO code isn't K + the FAA code, from the
-  FAA data of 24 Dec 2026. Compiled in, so a widget installed alone knows them too.
+- Airport codes (`core/airport-codes.js`, S204-F04, Dec 2026): the only place with a rule about a leading K.
+  `NOT_K`: US airports whose ICAO code isn't K + the FAA code, from the FAA data of 24 Dec 2026. Compiled in, so a
+  widget installed alone knows them too. The K is dropped (`shortId`, `disp`) only when the short code really means
+  that airport: KLBB is LBB; KOME stays KOME, because OME is PAOM. An airport's record, online or saved, must name the
+  airport asked for (`namesAirport`), and a weather station counts as its own only when it is (`ownStation`).
+  Saved by #171 or earlier under a wrong K code (Route's `apt-KOME`, `airport-KOME.json`, `airport-copies`, KMYK in
+  installed airport data): not used. `tests/unit/airport-codes.test.mjs` fails when another file gets its own rule.
+  Every new FAA set is checked against it before it is published (`tools/nasr/gate.mjs`).
 - Directory data never shows green in TDW Perf (unverified runway data).
 
 ### Built-in airport check, 8 December 2026 (FAA data effective 26 Nov 2026, via AirNav)

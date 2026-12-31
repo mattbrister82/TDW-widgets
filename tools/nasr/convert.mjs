@@ -22,7 +22,8 @@
 //
 // Format "tdw-nasr-1":
 //   { format, cycle, effective, built, source, counts, airports: { <FAA id>: airport } }
-//   airport: { icao, name, state, lat, lon, elev, magVar (east +, null = not given), magVarYear,
+//   built: when the data takes effect (builtStamp)
+//   airport: { icao (icaoBad: what was there, when it can't be read), name, state, lat, lon, elev, magVar (east +, null = not given), magVarYear,
 //              runways: [ { id, len, width, surface (FAA code), surf (null = paved, else grass/dirt/
 //              gravel/water/unknown), ends: [ { id, hdgT, lat, lon, elev, dthr, tora, toda, asda, lda } ] } ] }
 //   Every number is a number or null; feet and degrees as the FAA gives them.
@@ -38,12 +39,12 @@ function loadShared() {
   const air = expandFile("core/airport.js");
   const i = air.indexOf("const KNOWN_AIRPORTS = {"), j = air.indexOf("\n};", i);
   if (i < 0 || j < 0) throw new Error("KNOWN_AIRPORTS not found in core/airport.js");
-  const src = [expandFile("core/airport-data.js"), expandFile("core/airport-import.js"), air.slice(i, j + 3)].join("\n") +
-    "\n;({ parseCsvStrict, num, surfaceKind, rwyIdsOk, KNOWN_AIRPORTS })";
+  const src = [expandFile("core/airport-codes.js"), expandFile("core/airport-data.js"), expandFile("core/airport-import.js"), expandFile("core/airport-faa.js"), air.slice(i, j + 3)].join("\n") +
+    "\n;({ parseCsvStrict, num, surfaceKind, rwyIdsOk, KNOWN_AIRPORTS, stationCode, shortId, disp, checkFaaSet })";
   return vm.runInContext(src, vm.createContext({ console, Date, Math, JSON }), { filename: "core" });
 }
 const S = loadShared();
-export const { parseCsvStrict, num } = S;
+export const { parseCsvStrict, num, stationCode, disp, checkFaaSet } = S;
 
 export const FILES = { base: "APT_BASE.csv", rwy: "APT_RWY.csv", end: "APT_RWY_END.csv", rmk: "APT_RMK.csv" };
 export const REQUIRED = {
@@ -91,7 +92,13 @@ function field(v, lo, hi) {
   return n === null || n < lo || n > hi ? { bad: true } : { v: n };
 }
 
-// texts: { base, rwy, end } file contents. opts: { cycle, minimums, now }
+// "built" in the data: when the FAA's data takes effect (0901Z on its date), not when the job ran (S204, B-R04,
+// Dec 2026). The same FAA file then always gives the same bytes, so an approval of its SHA-256 still fits when the
+// job runs again. When the job ran is in GitHub's own record of the run. No reader uses it: Airport Directory only
+// keeps it in its manifest. Sets published before then have the time of the run
+export const builtStamp = (eff) => { const m = /^(\d{4})[-/](\d{2})[-/](\d{2})$/.exec(String(eff || "")); return m ? `${m[1]}-${m[2]}-${m[3]}T09:01:00.000Z` : null; };
+
+// texts: { base, rwy, end } file contents. opts: { cycle, minimums }
 export function convertNasr(texts, opts = {}) {
   const mins = { ...MINIMUMS, ...(opts.minimums || {}) };
   const problems = [], conflicts = [], dropped = {}, headers = {}, optionalMissing = [];
@@ -155,6 +162,8 @@ export function convertNasr(texts, opts = {}) {
     const icao = r[B.ICAO_ID].trim().toUpperCase();
     const a = { icao: /^[A-Z0-9]{4}$/.test(icao) ? icao : null, name: r[B.ARPT_NAME].trim(), state: r[B.STATE_CODE].trim(),
       lat: lat.v, lon: lon.v, elev: elev.bad ? null : elev.v, magVar, magVarYear: field(r[B.MAG_VARN_YEAR], 1900, 2100).v ?? null, runways: [] };
+    // An ICAO code that can't be read is left out and recorded; the gate refuses the set
+    if (icao && !a.icao) { a.icaoBad = icao; conflict(id, `ICAO code unreadable "${icao}" (left out)`); }
     airports[id] = a;
     Object.defineProperty(a, "id", { value: id, enumerable: false });   // for labels; not written out
     bySite.set(site, a);
@@ -258,7 +267,7 @@ export function convertNasr(texts, opts = {}) {
   report.known = compareKnown(airports);
   if (problems.length) return { ok: false, report };
   const data = { format: "tdw-nasr-1", cycle: opts.cycle || null, effective: report.effective,
-    built: new Date(opts.now ?? Date.now()).toISOString(), source: "FAA NASR 28-day subscription, APT CSV",
+    built: builtStamp(report.effective), source: "FAA NASR 28-day subscription, APT CSV",
     counts: { airports: apCount, runways: rwys, ends: endCount }, airports };
   return { ok: true, data, report };
 }
@@ -275,7 +284,7 @@ export function rpFlag(v) {
 export function compareKnown(airports) {
   const out = [];
   for (const [code, k] of Object.entries(S.KNOWN_AIRPORTS)) {
-    const id = code.replace(/^K(?=[A-Z]{3}$)/, "");
+    const id = S.shortId(code);
     const a = airports[id];
     if (!a) { out.push({ id, found: false }); continue; }
     const diffs = [];

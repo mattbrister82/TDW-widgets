@@ -6,7 +6,7 @@ case route-large-tdw-snl-10500-openmeteo-429-minute: TDW Route, large, Parameter
     <spacer>
     "ETE 1:25*"  {semiboldSystemFont 11; #FBBF77; lines 1}
   <spacer 2>
-  <image drawing #1: 273 calls, sha1 9cc254da8da8>  {size 336x210.99}
+  <image drawing #1: 275 calls, sha1 8d6a1405edda>  {size 336x210.99}
   <spacer 3>
   "Winds aloft unavailable: ETE without wind"  {semiboldSystemFont 10; #FBBF77; lines 1}
   "⛽ ~26 gal* at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -20,7 +20,7 @@ case route-large-tdw-snl-10500-openmeteo-429-minute: TDW Route, large, Parameter
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
-drawing #1: 273 calls, sha1 9cc254da8da8
+drawing #1: 275 calls, sha1 8d6a1405edda
   text "SFC"
   text "5k"
   text "10k"

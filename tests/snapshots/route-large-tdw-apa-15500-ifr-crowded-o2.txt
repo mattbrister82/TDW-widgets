@@ -6,7 +6,7 @@ case route-large-tdw-apa-15500-ifr-crowded-o2: TDW Route, large, Parameter "TDW 
     <spacer>
     "ETE 2:02"  {semiboldSystemFont 11; #E2E8F0; lines 1}
   <spacer 2>
-  <image drawing #1: 932 calls, sha1 3db370467b0e>  {size 336x210.99}
+  <image drawing #1: 936 calls, sha1 f60ea94f5dee>  {size 336x210.99}
   <spacer 3>
   "15,500: HW 24 kt avg · OAT -25/-21°C · 0°C 2,300–5,400"  {semiboldSystemFont 10; #E2E8F0; lines 1}
   "⛽ ~36 gal at 75% (16.4 gph)"  {semiboldSystemFont 10; #E2E8F0; lines 2}
@@ -20,7 +20,7 @@ case route-large-tdw-apa-15500-ifr-crowded-o2: TDW Route, large, Parameter "TDW 
     <spacer>
     "Not a briefing · CST · SR22T AFM est. (ice-free, cruise 3,400 lb)"  {systemFont 9; #94A3B8; lines 2; centerAlignText()}
     <spacer>
-drawing #1: 932 calls, sha1 3db370467b0e
+drawing #1: 936 calls, sha1 f60ea94f5dee
   text "SFC"
   text "10k"
   text "FL200"

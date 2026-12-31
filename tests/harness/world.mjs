@@ -190,8 +190,8 @@ export function makeWorld(nowMs, o = {}) {
       // No hazard filter: every hazard's areas in one answer (as the real feed does: checked on the
       // owner's device, 13 Dec 2026, every hazard identical both ways)
       if (p.endsWith("/gairmet")) { const f = Number(q.get("fore") || 0) / 3, h = q.get("hazard");
-        // opts.gairAdd: [record, ...]: more areas in every snapshot (null: a null record)
-        return json([...(h ? gair[h] || [] : Object.values(gair).flat()).filter((g) => g.validTime === vtime(f)), ...(o.gairAdd || []).map((g) => g && { validTime: vtime(f), forecast: f * 3, ...g })]); }
+        // opts.gairAdd: [record, ...]: more areas in every snapshot (null: a null record); opts.gairOnly: those alone
+        return json([...(o.gairOnly ? [] : h ? gair[h] || [] : Object.values(gair).flat()).filter((g) => g.validTime === vtime(f)), ...(o.gairAdd || []).map((g) => g && { validTime: vtime(f), forecast: f * 3, ...g })]); }
       // opts.sigmets, opts.cwas: [record, ...]: in effect from an hour ago for 3 h unless they say otherwise
       const inEffect = (r) => r && { validTimeFrom: NOW - 3600, validTimeTo: NOW + 2 * 3600, ...r };
       if (p.endsWith("/airsigmet")) return json((o.sigmets || []).map(inEffect));

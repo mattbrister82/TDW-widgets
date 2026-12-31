@@ -2,7 +2,8 @@
 # convert them (tools/nasr/convert.mjs), build the schema 3 airport data set with the owner's rules
 # (tools/nasr/schema3.mjs) and keep everything as a job artifact for 35 days.
 # Publishing (stage 2): only on a run started by hand with "publish" on, from main, and only when
-# every check passed: a GitHub release "airport-data-<cycle>" holding airport-data.json, its
+# every check passed, the airport codes included (tools/nasr/gate.mjs: changed codes are held until the owner
+# approves that exact set in tools/nasr/approvals/): a GitHub release "airport-data-<cycle>" holding airport-data.json, its
 # manifest and the report. Scheduled runs never publish (the owner approves each release).
 # Nothing in the repository changes. See docs/airport-data-faa-proposal.md and tools/nasr/README.md.
 name: FAA airport data (NASR)
@@ -26,6 +27,10 @@ jobs:
   nasr:
     outputs:
       cycle: ${{ steps.cycle.outputs.cycle }}
+      gate: ${{ steps.gate.outputs.status }}
+      source: ${{ steps.gate.outputs.source }}
+      data: ${{ steps.gate.outputs.data }}
+      report: ${{ steps.gate.outputs.report }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -77,17 +82,18 @@ jobs:
       - name: The last published set (for comparison)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName --jq '[.[].tagName | select(startswith("airport-data-"))] | sort | last // ""')
-          echo "last published: ${tag:-none}"
-          if [ -n "$tag" ]; then gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern airport-data-manifest.json --dir prev || true; fi
+        run: tools/nasr/last-published.sh prev
       - name: Build the airport data set (schema 3)
         run: |
-          if [ -f prev/airport-data-manifest.json ]; then
-            node tools/nasr/schema3.mjs out/nasr-airports.json out --previous prev/airport-data-manifest.json
-          else
-            node tools/nasr/schema3.mjs out/nasr-airports.json out
-          fi
+          node tools/nasr/schema3.mjs out/nasr-airports.json out --previous prev/airport-data-manifest.json
+          cp apt.zip.sha256 out/
+      # Does every airport code still open the right airport (tools/nasr/gate.mjs)? A change is held for the
+      # owner; a publish run then stops here, in red, and the summary says what to do
+      - name: Check the airport codes
+        id: gate
+        env:
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && '--publish' || '' }}
+        run: node tools/nasr/gate.mjs out prev tools/nasr/approvals $PUBLISH
       - name: Report in the job summary
         if: always()
         run: |
@@ -105,12 +111,16 @@ jobs:
 
   publish:
     needs: nasr
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && (needs.nasr.outputs.gate == 'pass' || needs.nasr.outputs.gate == 'approved')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v7
         with:
           pattern: nasr-airports-*
@@ -133,6 +143,17 @@ jobs:
               console.error(`cycle mismatch: job ${process.env.JOB_CYCLE}, manifest ${m.cycle}/${m.effective}, set ${set.cycle}/${set.effective}`); process.exit(1); }
             fs.appendFileSync(process.env.GITHUB_ENV, `CYCLE=${m.cycle}\n`);
             console.log(`cycle ${m.cycle}, ${m.bytes} bytes, sha256 ${m.sha256}`);'
+      # The codes and the approval once more, on the very files about to be published and with the last
+      # published set downloaded again: the same FAA download, report and built file as the first job, or stop
+      - name: Check the airport codes and the approval again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.nasr.outputs.source }}
+          DATA: ${{ needs.nasr.outputs.data }}
+          REPORT: ${{ needs.nasr.outputs.report }}
+        run: |
+          tools/nasr/last-published.sh prev
+          node tools/nasr/gate.mjs out prev tools/nasr/approvals --publish --source "$SOURCE" --data "$DATA" --report "$REPORT"
       - name: Publish (skipped if this cycle is already published)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -143,5 +164,5 @@ jobs:
           fi
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "Airport data $CYCLE (FAA NASR)" --notes-file out/report.md \
-            out/airport-data.json out/airport-data-manifest.json out/report.json
+            out/airport-data.json out/airport-data-manifest.json out/report.json out/codes-report.json
           echo "Published $tag" | tee -a "$GITHUB_STEP_SUMMARY"

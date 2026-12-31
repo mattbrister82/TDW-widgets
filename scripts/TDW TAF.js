@@ -38,10 +38,14 @@ const TDW = {
     { id: "23", hdg: 228 },
   ],
 };
+// ---------- Airport codes ----------
+// Which airport a code names, and its short form. The only place with a rule about a leading K (S204-F04, Dec
+// 2026: separate copies had called KOME, which doesn't exist, OME, and TDW Route had flown it from Nome).
+// tests/unit/airport-codes.test.mjs fails when another file under src/ or tools/ gets a rule of its own.
 // US airports whose ICAO code isn't K + their FAA code (owner, 27 Dec 2026: "OME" became "KOME", which isn't
 // Nome). FAA code + the end of the ICAO code, by how the ICAO code starts: PA "OMEOM" = OME is PAOM. The last
 // line: no ICAO code, so the FAA code itself. From the FAA airport data of 24 Dec 2026 (tests/unit/
-// airport.test.mjs checks the form). A 3-letter code not listed here gets a K, as before.
+// airport.test.mjs checks the form; tools/nasr checks every new set against it). A 3-letter code not listed here gets a K, as before.
 const NOT_K = {
   PA: "ADKDK ADQDQ AFEFE AFMFM AJCJC AKAAK AKKKH AKNKN AKPKP AKWKW ANCNC ANINI ANNNT ANVNV AQHQH AQTQT ARCRC " +
     "ATKTQ ATMTM ATUAT AUKUK AWIWI BCVBV BETBE BGQGQ BIGBI BLGBG BRWBR BTIBA BTTBT BVKBL CDBCD CDVCV CEMCE " +
@@ -68,17 +72,42 @@ const NOT_K = {
   PW: "AWKAK",
   PM: "MDYDY",
   "": "ANG AQY BYA CHP CKU CSR CZN CZO DDT GNU IBN JLA KCL KCR KGZ KKU MTF NIN PGM RDV SRV TPO TSG TYE UGB WSM" +
-    " ZNC",
+    " ZNC MYK",
 };
-// The station a typed code means: "LBB" -> KLBB, "OME" -> PAOM, "CKU" -> CKU; 4 letters or a digit: as typed
-function stationCode(c) {
-  if (!/^[A-Z]{3}$/.test(c)) return c;
-  for (const [p, list] of Object.entries(NOT_K)) {
-    const e = list.split(" ").find((x) => x.startsWith(c));
-    if (e) return p ? p + e.slice(3) : c;
-  }
-  return "K" + c;
+let NOT_K_IDS = null;   // FAA code -> the airport's code: OME -> PAOM, CKU -> CKU
+function notKIds() {
+  if (!NOT_K_IDS) { NOT_K_IDS = new Map(); for (const [p, list] of Object.entries(NOT_K)) for (const e of list.split(" ")) NOT_K_IDS.set(e.slice(0, 3), p ? p + e.slice(3) : e); }
+  return NOT_K_IDS;
 }
+// The station a typed code means: "LBB" -> KLBB, "OME" -> PAOM, "CKU" -> CKU; 4 letters or a digit: as typed
+const stationCode = (c) => (/^[A-Z]{3}$/.test(c) ? notKIds().get(c) || `K${c}` : c);
+// A K code that only looks like a US airport's: KOME (OME is PAOM), KMYK (MYK has no ICAO code)
+const wrongK = (id) => /^K[A-Z]{3}$/.test(id) && notKIds().has(id.slice(1));
+// The short form, only when it means the same airport: KLBB -> LBB; KOME stays KOME
+const shortId = (id) => { const s = id ? String(id) : ""; return /^K[A-Z]{3}$/.test(s) && !wrongK(s) ? s.slice(1) : s; };
+// As shown on TDW Route: also a weather station at an airport whose FAA code has a digit, KT82 -> T82 (no FAA
+// code of 4 characters starts with K: checked with every new set, tools/nasr)
+const disp = (id) => { const s = shortId(id); return /^K[A-Z0-9]{3}$/.test(s) && /\d/.test(s) ? s.slice(1) : s; };
+// Is this weather station the airport's own?
+const ownStation = (station, airport) => station === airport || shortId(station) === shortId(airport) || (/\d/.test(airport) && disp(station) === airport);
+// Does an online airport record (its icaoId, faaId, id) name this airport? A 4-letter ICAO code that isn't the
+// one asked for is another airport, whatever else the record says
+function namesAirport(r, id) {
+  if (!r || typeof r !== "object") return false;
+  const up = (x) => String(x || "").trim().toUpperCase(), icao = up(r.icaoId);
+  if (/^[A-Z]{4}$/.test(id) && /^[A-Z]{4}$/.test(icao) && icao !== id) return false;
+  return [icao, up(r.faaId), up(r.id)].some((x) => x === id || x === shortId(id) || x === disp(id));
+}
+// A record found under a wrong K code (wrongK) that is really the other airport's: data saved before Dec 2026,
+// or an OurAirports code. key: the code looked up; ident: the airport the record says it is
+const wrongKRecord = (key, ident) => wrongK(key) && (ident === key || ident === key.slice(1));
+// The code to use for one from a saved list of airports (NEAREST): a wrong K code -> that airport's own
+const realCode = (code) => (wrongK(code) ? stationCode(code.slice(1)) : code);
+// Codes in order of use for one airport: its ICAO code (Kxxx/Pxxx), else the FAA code with a digit (F21, H81)
+const icaoLike = (k) => /^[KP][A-Z]{3}$/.test(k) && !wrongK(k);
+// Shown when a 3-letter code typed in Parameter isn't found (S204-D8): it is read as a US code. tokens: as
+// typed; id: the code looked for. Nothing for a 4-letter code, or one that didn't get a K
+const codeHint = (tokens, id) => (/^K[A-Z]{3}$/.test(id) && (tokens || []).includes(id.slice(1)) ? `. 3 letters = US code (${id}). Elsewhere use 4 letters` : "");
 const PARAM_TOKENS = String((typeof args !== "undefined" && args.widgetParameter) || "")
   .toUpperCase().split(/[\s,]+/).filter(Boolean);
 const NEAREST = PARAM_TOKENS.some((t) => ["NEAREST", "NEAR", "HERE"].includes(t));
@@ -260,7 +289,7 @@ const elevOk = (e) => e !== null && e >= -1500 && e <= 15000;
 const AIRPORT_INDEX_V = 2;
 // Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
 function bestCode(keys) {
-  return keys.find((k) => /^[KP][A-Z]{3}$/.test(k)) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
+  return keys.find(icaoLike) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
     keys.find((k) => /^[A-Z0-9]{3,4}$/.test(k)) || keys[0];
 }
 // Adds one shard's records to seen (ident -> { la, lo, keys }); indexOf(seen) gives the entries
@@ -506,8 +535,9 @@ let BACKUP_LOCKED = false;
 function readJson(fm, path) {
   try { return fm.fileExists(path) ? JSON.parse(fm.readString(path)) : null; } catch (e) { return null; }
 }
-const shortId = (id) => (id ? String(id).replace(/^K(?=[A-Z]{3}$)/, "") : "");
 let LABEL = shortId(STATION);
+// Added to a not-found message for a 3-letter code (S204-D8), when the airport wasn't found (SITE.notFound)
+const notFoundHint = () => (SITE.notFound ? codeHint(PARAM_TOKENS, STATION) : "");
 
 // ---------- Nearest airport (Parameter "NEAREST") ----------
 // Home bases: within 3 nm of one of these, use it (with its backup weather)
@@ -788,6 +818,7 @@ async function loadOffline(id) {
     if (cur === undefined || cur === copy.gen) {
       const src = { dir: null, gen: copy.gen, schema: copy.schema, meta: copy.meta };
       if (!Array.isArray(copy.rec) && Array.isArray(copy.rec.amb)) { OFFLINE_DATA = true; OFFLINE_AMBIGUOUS[key] = copy.rec.amb.map(String); return null; }
+      if (Array.isArray(copy.rec) && wrongKRecord(key, copy.rec[4])) { OFFLINE_DATA = true; return null; }   // KMYK saved as MYK: not that code's
       const out = offlineRecord(copy.rec, src);
       if (out) { OFFLINE_DATA = true; return out; }
     }
@@ -812,6 +843,7 @@ async function loadOffline(id) {
         const rec = data[key];
         if (!rec) { if (src.schema >= 2) break; continue; }   // schema 1: try the older folder too
         if (!Array.isArray(rec) && rec && Array.isArray(rec.amb)) { OFFLINE_AMBIGUOUS[key] = rec.amb.map(String); saveOfflineCopy(key, src, rec); return null; }
+        if (Array.isArray(rec) && wrongKRecord(key, rec[4])) return null;   // KMYK listed as MYK (data made before Dec 2026)
         const out = offlineRecord(rec, src);
         if (out) { saveOfflineCopy(key, src, rec); return out; }   // damaged record: the next source
       } catch (e) { /* the next source */ }
@@ -881,12 +913,12 @@ async function resolveNearest(needTaf) {
   if (STATION_LOCKED) return;
   if (idx && idx.length) {
     let best = null, bd = Infinity;
-    for (const [code, la, lo] of idx) { const d = distNm(loc, { lat: la, lon: lo }); if (d < bd) { bd = d; best = { code, lat: la, lon: lo }; } }
+    for (const [code, la, lo] of idx) { const d = distNm(loc, { lat: la, lon: lo }); if (d < bd) { bd = d; best = { code: realCode(code), lat: la, lon: lo }; } }
     if (best) {
       const ap = { lat: best.lat, lon: best.lon };
       const near = await stationsNear(ap, "metar");
       if (STATION_LOCKED) return;
-      const self = (x) => x.id === best.code || shortId(x.id) === shortId(best.code);
+      const self = (x) => ownStation(x.id, best.code);
       const own = near.find(self), others = near.filter((x) => !self(x) && x.d <= 60);
       if (own || others.length) {
         let tafBackup = null;
@@ -1030,23 +1062,21 @@ async function loadSite(needElev = true) {
   }
   const fm = FileManager.local();
   const cache = fm.joinPath(fm.documentsDirectory(), `airport-${STATION}.json`);
-  // The record must name this airport (ICAO, FAA or plain code); anything else is ignored
-  const ids = [STATION, shortId(STATION), STATION.replace(/^K/, "")];
-  const isThis = (r) => !!r && typeof r === "object" && [r.icaoId, r.faaId, r.id].some((x) => ids.includes(String(x || "").toUpperCase()));
   // Saved record's age comes from when it was downloaded (_fetchedAt), not the file date: adding a
   // ground elevation later rewrites the file but mustn't make an old record look current
   let a = null, old = false;
   const saved = readJson(fm, cache);
   const age = saved ? Date.now() - (num(saved._fetchedAt) ?? NaN) : NaN;   // no date / a future date: not current
   const current = age >= 0 && age < 30 * 86400000;
-  // A record is usable: the right airport, a real position, a runway list (saved copies too)
-  const usableRec = (r) => isThis(r) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
+  // A record is usable: it names this airport (namesAirport), a real position, a runway list (saved copies too)
+  const usableRec = (r) => namesAirport(r, STATION) && num(r.lat) !== null && num(r.lon) !== null && Math.abs(num(r.lat)) <= 90 &&
     Math.abs(num(r.lon)) <= 180 && !(num(r.lat) === 0 && num(r.lon) === 0) && Array.isArray(r.runways);
   if (current && usableRec(saved)) a = saved;
+  let req = null;
   if (!a) {
     try {
       if (!NET_OK()) throw new Error("no time");
-      const req = new Request(`https://aviationweather.gov/api/data/airport?ids=${STATION}&format=json`);
+      req = new Request(`https://aviationweather.gov/api/data/airport?ids=${STATION}&format=json`);
       req.timeoutInterval = NET_TIMEOUT();
       req.headers = { "User-Agent": AWC_AGENT, Accept: "application/json" };
       const data = await req.loadJSON();
@@ -1063,6 +1093,9 @@ async function loadSite(needElev = true) {
     hdgApprox: true }; // online feed: headings = runway number x 10
   if (!a) {
     const amb = OFFLINE_AMBIGUOUS[STATION];
+    // Not found: the online feed answered, without this airport (200, or 204: no data), and the code isn't one
+    // several airports use. No connection, an error or a timeout says nothing about the code
+    SITE.notFound = !amb && !!req && [200, 204].includes(num(req.response && req.response.statusCode));
     SITE.elevWhy = amb ? `code used by ${amb.length} airports in the airport data (${amb.slice(0, 3).join(", ")}): use the ICAO or FAA code`
       : OFFLINE_SLOW ? "airport data didn't load from iCloud in time, and no online record"
       : OFFLINE_DATA ? "not in the airport data"
@@ -3027,7 +3060,7 @@ function errorWidget(msg) {
   w.addSpacer(8);
   addLine(w, "N/A", Font.heavySystemFont(36), WHITE);
   const m = addLine(w, `⚠️ ${msg}`, Font.systemFont(11), WHITE);
-  m.lineLimit = 3;
+  m.lineLimit = /3 letters = /.test(msg) ? 5 : 3;   // the hint is longer: whole on small too (S204-D8)
   w.addSpacer();
   addLine(w, ADVISORY, Font.systemFont(8), FAINT);
   w.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
@@ -3121,7 +3154,7 @@ try {
     // server error, unreadable reply, out of time / timeout, or no connection
     const asked = ANSWERED[`taf:${STATION}`] && ANSWERED[`metar:${STATION}`];
     const fails = [WX_FAIL[`taf:${STATION}`], WX_FAIL[`metar:${STATION}`]];
-    widget = errorWidget(tafR.why ? `${tafR.why.replace(/: (no forecast issued|no newer TAF)$/, "")}. No current METAR for ${LABEL}` : asked ? `No TAF or current METAR for ${LABEL}${BACKUP_TAF_STATION ? " or " + shortId(BACKUP_TAF_STATION) : ""}`
+    widget = errorWidget(tafR.why ? `${tafR.why.replace(/: (no forecast issued|no newer TAF)$/, "")}. No current METAR for ${LABEL}` : asked ? `No TAF or current METAR for ${LABEL}${BACKUP_TAF_STATION ? " or " + shortId(BACKUP_TAF_STATION) : ""}${notFoundHint()}`
       : fails.includes("rate") ? "Weather service is limiting requests (too many). Try again in a few minutes"
       : fails.includes("http") ? "Weather service error. Try again later"
       : fails.includes("bad") ? "Weather service sent an unreadable reply"

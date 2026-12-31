@@ -52,10 +52,14 @@ const TDW = {
     { id: "23", hdg: 228 },
   ],
 };
+// ---------- Airport codes ----------
+// Which airport a code names, and its short form. The only place with a rule about a leading K (S204-F04, Dec
+// 2026: separate copies had called KOME, which doesn't exist, OME, and TDW Route had flown it from Nome).
+// tests/unit/airport-codes.test.mjs fails when another file under src/ or tools/ gets a rule of its own.
 // US airports whose ICAO code isn't K + their FAA code (owner, 27 Dec 2026: "OME" became "KOME", which isn't
 // Nome). FAA code + the end of the ICAO code, by how the ICAO code starts: PA "OMEOM" = OME is PAOM. The last
 // line: no ICAO code, so the FAA code itself. From the FAA airport data of 24 Dec 2026 (tests/unit/
-// airport.test.mjs checks the form). A 3-letter code not listed here gets a K, as before.
+// airport.test.mjs checks the form; tools/nasr checks every new set against it). A 3-letter code not listed here gets a K, as before.
 const NOT_K = {
   PA: "ADKDK ADQDQ AFEFE AFMFM AJCJC AKAAK AKKKH AKNKN AKPKP AKWKW ANCNC ANINI ANNNT ANVNV AQHQH AQTQT ARCRC " +
     "ATKTQ ATMTM ATUAT AUKUK AWIWI BCVBV BETBE BGQGQ BIGBI BLGBG BRWBR BTIBA BTTBT BVKBL CDBCD CDVCV CEMCE " +
@@ -82,17 +86,38 @@ const NOT_K = {
   PW: "AWKAK",
   PM: "MDYDY",
   "": "ANG AQY BYA CHP CKU CSR CZN CZO DDT GNU IBN JLA KCL KCR KGZ KKU MTF NIN PGM RDV SRV TPO TSG TYE UGB WSM" +
-    " ZNC",
+    " ZNC MYK",
 };
-// The station a typed code means: "LBB" -> KLBB, "OME" -> PAOM, "CKU" -> CKU; 4 letters or a digit: as typed
-function stationCode(c) {
-  if (!/^[A-Z]{3}$/.test(c)) return c;
-  for (const [p, list] of Object.entries(NOT_K)) {
-    const e = list.split(" ").find((x) => x.startsWith(c));
-    if (e) return p ? p + e.slice(3) : c;
-  }
-  return "K" + c;
+let NOT_K_IDS = null;   // FAA code -> the airport's code: OME -> PAOM, CKU -> CKU
+function notKIds() {
+  if (!NOT_K_IDS) { NOT_K_IDS = new Map(); for (const [p, list] of Object.entries(NOT_K)) for (const e of list.split(" ")) NOT_K_IDS.set(e.slice(0, 3), p ? p + e.slice(3) : e); }
+  return NOT_K_IDS;
 }
+// The station a typed code means: "LBB" -> KLBB, "OME" -> PAOM, "CKU" -> CKU; 4 letters or a digit: as typed
+const stationCode = (c) => (/^[A-Z]{3}$/.test(c) ? notKIds().get(c) || `K${c}` : c);
+// A K code that only looks like a US airport's: KOME (OME is PAOM), KMYK (MYK has no ICAO code)
+const wrongK = (id) => /^K[A-Z]{3}$/.test(id) && notKIds().has(id.slice(1));
+// The short form, only when it means the same airport: KLBB -> LBB; KOME stays KOME
+const shortId = (id) => { const s = id ? String(id) : ""; return /^K[A-Z]{3}$/.test(s) && !wrongK(s) ? s.slice(1) : s; };
+// As shown on TDW Route: also a weather station at an airport whose FAA code has a digit, KT82 -> T82 (no FAA
+// code of 4 characters starts with K: checked with every new set, tools/nasr)
+const disp = (id) => { const s = shortId(id); return /^K[A-Z0-9]{3}$/.test(s) && /\d/.test(s) ? s.slice(1) : s; };
+// Is this weather station the airport's own?
+const ownStation = (station, airport) => station === airport || shortId(station) === shortId(airport) || (/\d/.test(airport) && disp(station) === airport);
+// Does an online airport record (its icaoId, faaId, id) name this airport? A 4-letter ICAO code that isn't the
+// one asked for is another airport, whatever else the record says
+function namesAirport(r, id) {
+  if (!r || typeof r !== "object") return false;
+  const up = (x) => String(x || "").trim().toUpperCase(), icao = up(r.icaoId);
+  if (/^[A-Z]{4}$/.test(id) && /^[A-Z]{4}$/.test(icao) && icao !== id) return false;
+  return [icao, up(r.faaId), up(r.id)].some((x) => x === id || x === shortId(id) || x === disp(id));
+}
+// A record found under a wrong K code (wrongK) that is really the other airport's: data saved before Dec 2026,
+// or an OurAirports code. key: the code looked up; ident: the airport the record says it is
+const wrongKRecord = (key, ident) => wrongK(key) && (ident === key || ident === key.slice(1));
+// Shown when a 3-letter code typed in Parameter isn't found (S204-D8): it is read as a US code. tokens: as
+// typed; id: the code looked for. Nothing for a 4-letter code, or one that didn't get a K
+const codeHint = (tokens, id) => (/^K[A-Z]{3}$/.test(id) && (tokens || []).includes(id.slice(1)) ? `. 3 letters = US code (${id}). Elsewhere use 4 letters` : "");
 const PARAM_TOKENS = String((typeof args !== "undefined" && args.widgetParameter) || "")
   .toUpperCase().split(/[\s,]+/).filter(Boolean);
 const NEAREST = PARAM_TOKENS.some((t) => ["NEAREST", "NEAR", "HERE"].includes(t));
@@ -479,7 +504,6 @@ const AWC_AGENT = "TDW-Widgets/1.0 (Scriptable iOS widget; github.com/mattbriste
 function readJson(fm, path) {
   try { return fm.fileExists(path) ? JSON.parse(fm.readString(path)) : null; } catch (e) { return null; }
 }
-const shortId = (id) => (id ? String(id).replace(/^K(?=[A-Z]{3}$)/, "") : "");
 
 // ---------- Nearest airport (Parameter "NEAREST") ----------
 
@@ -653,6 +677,7 @@ async function loadOffline(id) {
     if (cur === undefined || cur === copy.gen) {
       const src = { dir: null, gen: copy.gen, schema: copy.schema, meta: copy.meta };
       if (!Array.isArray(copy.rec) && Array.isArray(copy.rec.amb)) { OFFLINE_DATA = true; OFFLINE_AMBIGUOUS[key] = copy.rec.amb.map(String); return null; }
+      if (Array.isArray(copy.rec) && wrongKRecord(key, copy.rec[4])) { OFFLINE_DATA = true; return null; }   // KMYK saved as MYK: not that code's
       const out = offlineRecord(copy.rec, src);
       if (out) { OFFLINE_DATA = true; return out; }
     }
@@ -677,6 +702,7 @@ async function loadOffline(id) {
         const rec = data[key];
         if (!rec) { if (src.schema >= 2) break; continue; }   // schema 1: try the older folder too
         if (!Array.isArray(rec) && rec && Array.isArray(rec.amb)) { OFFLINE_AMBIGUOUS[key] = rec.amb.map(String); saveOfflineCopy(key, src, rec); return null; }
+        if (Array.isArray(rec) && wrongKRecord(key, rec[4])) return null;   // KMYK listed as MYK (data made before Dec 2026)
         const out = offlineRecord(rec, src);
         if (out) { saveOfflineCopy(key, src, rec); return out; }   // damaged record: the next source
       } catch (e) { /* the next source */ }
@@ -1519,7 +1545,7 @@ const ROUTE_PARAM = (() => {
   // Two airports, or up to 4 waypoints between them (airport codes), e.g. "TDW CDS SNL 9500"
   if (codes.length < 2) return { err: "needs two airports, e.g. \"T82 MTJ 14000\"" };
   if (codes.length > 6) return { err: "at most 4 waypoints between the airports" };
-  if (codes.some((c, i) => i && c === codes[i - 1])) return { err: `${codes.find((c, i) => i && c === codes[i - 1]).replace(/^K(?=[A-Z0-9]{3}$)/, "")} is listed twice in a row` };
+  if (codes.some((c, i) => i && c === codes[i - 1])) return { err: `${disp(codes.find((c, i) => i && c === codes[i - 1]))} is listed twice in a row` };
   if (alt !== null && (alt < 1000 || alt > MAX_PA_FT)) return { err: "altitude must be 1,000 ft to FL250 (AFM limit)" };
   const now = Date.now();
   let depMs = now;
@@ -1636,8 +1662,7 @@ function altRuleCheck(alt, legs, aglMax, ifr = false) {
   return r.text ? r : r.need ? r : null;
 }
 // Areas (polygons, holes, MultiPolygons, the 180° line): core/areas.js
-// Station name as shown: KSJT -> SJT, KT82 -> T82 (US K-prefixed codes)
-const disp = (id) => String(id || "").replace(/^K(?=[A-Z0-9]{3}$)/, "");
+// Station name as shown (disp: KSJT -> SJT, KT82 -> T82): core/airport-codes.js
 const posOk = (la, lo) => num(la) !== null && num(lo) !== null && Math.abs(num(la)) <= 90 && Math.abs(num(lo)) <= 180 && !(num(la) === 0 && num(lo) === 0);
 
 // ---------- Airports ----------
@@ -1647,7 +1672,7 @@ async function airportInfo(id) {
   // src: where position and elevation came from (built-in, FAA directory with its cycle,
   // OurAirports, AWC feed); updated: when the directory data was saved (old data is said)
   if (k && posOk(k.lat, k.lon)) return { id, lat: k.lat, lon: k.lon, elevFt: num(k.elevFt), magVarEast: num(k.magVarEast), src: "built-in" };
-  for (const key of [id, id.replace(/^K(?=[A-Z]{3}$)/, "")]) {
+  for (const key of new Set([id, shortId(id)])) {
     const off = await loadOffline(key);
     // Magnetic variation: the FAA directory's (OurAirports has none: unknown, never 0)
     if (off && posOk(off.lat, off.lon)) return { id, lat: off.lat, lon: off.lon, elevFt: off.elevFt, magVarEast: off.faaMagVarEast ?? null,
@@ -1657,15 +1682,16 @@ async function airportInfo(id) {
   // FAA airport feed, saved for a year (an airport doesn't move), so it works offline too
   return withCache(`apt-${id}`, id, 24 * 365, async () => {
     const data = await getJSON(`https://aviationweather.gov/api/data/airport?ids=${encodeURIComponent(id)}&format=json`);
-    const ids = [id, shortId(id), id.replace(/^K/, "")];
-    const a = Array.isArray(data) ? data.find((r) => r && [r.icaoId, r.faaId, r.id].some((x) => ids.includes(String(x || "").toUpperCase()))) : null;
+    const a = Array.isArray(data) ? data.find((r) => namesAirport(r, id)) : null;
     if (!a || !posOk(a.lat, a.lon)) return null;
     const e = num(a.elev);
     // Variation ("6E", "10W", "-4"): kept only when it reads cleanly, else unknown (never 0)
     const md = String(a.magdec ?? "").trim().match(/^([+-]?\d+(?:\.\d+)?)\s*([EW])?$/i);
     const mv = md && Math.abs(Number(md[1])) <= 30 ? ((md[2] || "").toUpperCase() === "W" ? -Math.abs(Number(md[1])) : (md[2] || "").toUpperCase() === "E" ? Math.abs(Number(md[1])) : Number(md[1])) : null;
-    return { id, lat: num(a.lat), lon: num(a.lon), elevFt: e !== null && e > -460 && e < 4600 ? Math.round(e * 3.28084) : null, magVarEast: mv, src: "AWC" };
-  }, (r) => !!r && posOk(r.lat, r.lon), 24 * 365).finally(() => { delete SOURCES[`apt-${id}`]; });   // reused: no request each refresh
+    return { id, lat: num(a.lat), lon: num(a.lon), elevFt: e !== null && e > -460 && e < 4600 ? Math.round(e * 3.28084) : null, magVarEast: mv, src: "AWC", names: { icaoId: a.icaoId, faaId: a.faaId, id: a.id } };
+    // names: the codes the feed gave. A copy saved before they were kept (Dec 2026) can't show which airport it
+    // is: refused for a wrong K code (KOME had been saved with Nome's position), as good as before otherwise
+  }, (r) => !!r && posOk(r.lat, r.lon) && (r.names ? namesAirport(r.names, id) : !wrongK(id)), 24 * 365).finally(() => { delete SOURCES[`apt-${id}`]; });   // reused: no request each refresh
 }
 
 // ---------- Profile ----------
@@ -2428,7 +2454,7 @@ function altimFor(metars, ap) {
   const byId = new Map();
   for (const m of ok0) { const o = byId.get(m.icaoId); if (!o || reportAgeMin(m) < reportAgeMin(o)) byId.set(m.icaoId, m); }
   const ok = [...byId.values()];
-  const own = ok.find((m) => [ap.id, shortId(ap.id), `K${shortId(ap.id)}`].includes(m.icaoId));
+  const own = ok.find((m) => ownStation(m.icaoId, ap.id));
   const m = own || ok.map((x) => ({ x, d: distNm({ lat: num(x.lat), lon: num(x.lon) }, ap) })).filter((o) => o.d <= 25).sort((a, b) => a.d - b.d).map((o) => o.x)[0];
   return m ? { id: m.icaoId, hpa: num(m.altim) } : null;
 }
@@ -3231,6 +3257,64 @@ function guideCellWhy(k, st, sources) {
   const s = sources[k === "nws" ? `nws-${st.id}` : `${k}-${st.via || st.id}`];
   return s === "time" ? "late" : s === "failed" ? "failed" : "none";
 }
+// ---------- Labels of the hazard boxes (S204-F05, Dec 2026) ----------
+// Where each box's label goes, so that none is printed over another (the owner's iPad had "TURB" over "ICE"),
+// over your route line, the altitude, 0°C and "Mtn obscn" labels, or a PIREP. In order (S204-D10, D19, D28):
+//   in the box's top left corner, as always; if that's taken, a row lower or further right in the box
+//   turbulence in a short box: "TURB HI", else "TURB" with "HI" under it, else "HI"; else "HI" beside the box,
+//     only where no other box is; LO the same way
+//   a hazard wholly above the chart: "↑TURB FL240" (its base) in a row of its own under the chart's top edge, the
+//     other labels a row lower. It never costs a hazard on the chart its label
+//   no place: no label; its line under the chart comes first among hazards of equal rank (S204-D11: fitRows)
+// The boxes take their turns in one fixed order (labelOrder), never the order the FAA lists them in (B-V02).
+// boxes: [{ h, kind, base, top (feet; top null: not given), name, hl: "HI" | "LO" | null, x0, x1, y0, y1, above:
+//   base in feet or null, hit }], one for each stretch; hit: at your altitude, labelled first. area: { x0, x1, y0, y1 }. blocked(x, y, w, h): something there.
+// Returns [{ text, x, y, box }]. Text widths are estimated (a drawing can't measure text): LABEL_EM a character.
+const LABEL_SIZE = 14, LABEL_ROW = 17, LABEL_H = 19, LABEL_EM = 0.65;
+const labelW = (t) => t.length * LABEL_SIZE * LABEL_EM;
+// At your altitude first; then ice, turbulence high, turbulence low, SIGMETs, CWAs (these two by hazard name); within
+// a kind the lower base, the lower top (none given: last), further left. Only for the labels: not a ranking
+const LABEL_KINDS = ["ICE", "TURB-HI", "TURB-LO", "SIG-", "CWA"];
+const labelOrder = (a, b) => {
+  const key = (x) => [x.hit ? 0 : 1, LABEL_KINDS.findIndex((k) => x.kind.startsWith(k)), x.kind, x.base, x.top ?? Infinity, x.x0, x.x1], p = key(a), q = key(b);
+  for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) return p[i] < q[i] ? -1 : 1;
+  return 0;
+};
+function placeHazardLabels(boxes, area, blocked) {
+  const sorted = [...boxes].sort(labelOrder), on = sorted.filter((b) => b.above === null), over = sorted.filter((b) => b.above !== null);
+  const run = (first, last) => {
+    const put = [];
+    const free = (x, y, w) => x >= area.x0 + 2 && x + w <= area.x1 && y + LABEL_ROW <= area.y1 && !blocked(x, y, w, LABEL_ROW) && !put.some((p) => x < p.x + labelW(p.text) + 5 && x + w + 5 > p.x && y < p.y + LABEL_ROW && y + LABEL_ROW > p.y);
+    const top = (b) => { const t = `↑${b.name} ${ftText(b.above)}`, w = labelW(t), x = Math.max(area.x0 + 4, Math.min(b.x0 + 4, area.x1 - w));
+      for (let r = 0; r < 3; r++) if (free(x, area.y0 + 2 + r * LABEL_ROW, w)) return put.push({ text: t, x, y: area.y0 + 2 + r * LABEL_ROW, box: b }); };
+    const inside = (b) => {
+      const room = b.x1 - b.x0 - 8, forms = b.hl ? [[`${b.name} ${b.hl}`], [b.name, b.hl], [b.hl]].filter((f) => Math.max(...f.map(labelW)) <= room) : room > 32 ? [[b.name]] : [];
+      for (const f of forms) {
+        const w = Math.max(...f.map(labelW)), end = b.hl ? b.x1 - w - 2 : b.x1 - 32;
+        const fits = (r) => b.y0 + 2 + (r + f.length) * LABEL_ROW <= b.y1 + 1;
+        // Rows down first, then further right. The first row may reach below a very low box, as it always has
+        for (let x = Math.max(area.x0 + 2, Math.min(b.x0 + 4, area.x1 - w)); x <= Math.max(b.x0 + 4, end); x += 6) {
+          for (let r = 0; fits(r) || (r === 0 && f.length === 1); r++) {
+            if (f.every((t, i) => free(x, b.y0 + 2 + (r + i) * LABEL_ROW, labelW(t)))) return f.forEach((text, i) => put.push({ text, x, y: b.y0 + 2 + (r + i) * LABEL_ROW, box: b }));
+          }
+        }
+      }
+      if (!b.hl) return;
+      const w = labelW(b.hl), y = b.y0 + 2;
+      for (const x of [b.x1 + 6, b.x0 - w - 6]) {
+        if (free(x, y, w) && !boxes.some((o) => o !== b && o.above === null && x < o.x1 + 3 && x + w > o.x0 - 3 && y < o.y1 && y + LABEL_ROW > o.y0)) return put.push({ text: b.hl, x, y, box: b });
+      }
+    };
+    first.forEach(top); on.forEach(inside); last.forEach(top);
+    return put;
+  };
+  const got = (l) => new Set(l.map((p) => p.box)), alone = got(run([], []));
+  // The labels above the chart go first, unless one of them costs a box on the chart its label: then after
+  for (let n = over.length; ; n--) {
+    const l = run(over.slice(0, n), over.slice(n)), g = got(l);
+    if (!n || [...alone].every((b) => g.has(b))) return l;
+  }
+}
 function drawRoute(ctx) {
   const { D, prof, fine, mpts, model, terrain, hazards, topFt, stations, frz } = ctx;
   const dc = new DrawContext();
@@ -3266,6 +3350,7 @@ function drawRoute(ctx) {
   // Hazard areas with altitudes (G-AIRMET ice/turbulence, SIGMETs)
   const step = D / (fine.length - 1);
   const runs = (idx) => { const r = []; let a = null, b = null; for (const i of idx) { if (a === null) { a = b = i; } else if (i === b + 1) b = i; else { r.push([a, b]); a = b = i; } } if (a !== null) r.push([a, b]); return r; };
+  const boxes = [];
   for (const h of hazards) {
     const cwa = h.kind.startsWith("CWA");
     if (!["ICE", "TURB-HI", "TURB-LO"].includes(h.kind) && !h.kind.startsWith("SIG-") && !cwa) continue;
@@ -3275,10 +3360,9 @@ function drawRoute(ctx) {
       const baseFt = Math.min(...h.idx.map((i) => hzBase(h, fine[i].frzFt)));
       const topH = h.top ?? topFt;
       dashedRect(dc, X(s0), Y(topH), X(s1) - X(s0), Y(baseFt) - Y(topH), color, h.kind.startsWith("SIG-") || cwa ? 3 : 2);
-      // "TURB HI" in a box too short for it: "TURB" (its line below the chart gives the levels)
-      const turb = h.kind.replace("TURB-", "TURB "), room = X(s1) - X(s0) - 8;
-      if (room > 32) label(dc, h.kind === "ICE" ? "ICE" : h.kind.startsWith("SIG-") ? h.label.replace(" SIGMET", "") : cwa ? h.label : turb.length * 14 * 0.65 > room ? "TURB" : turb,
-        X(s0) + 4, Y(topH) + 2, 14, new Color(color));
+      const hl = h.kind.startsWith("TURB-") ? h.kind.slice(5) : null;
+      boxes.push({ h, kind: h.kind, base: baseFt, top: h.top ?? null, color, hl, name: h.kind === "ICE" ? "ICE" : hl ? "TURB" : h.kind.startsWith("SIG-") ? h.label.replace(" SIGMET", "") : h.label,
+        x0: X(s0), x1: X(s1), y0: Y(topH), y1: Y(baseFt), above: baseFt >= topFt ? baseFt : null, hit: atAltitude(h, fine).length > 0 });
     }
   }
   // Terrain
@@ -3287,6 +3371,7 @@ function drawRoute(ctx) {
   fine.forEach((p) => tp.addLine(new Point(X(p.s), Y(p.ground ?? p.groundNear ?? 0))));
   tp.addLine(new Point(X(D), Y(0))); tp.closeSubpath();
   dc.addPath(tp); dc.setFillColor(new Color("#8B5E34", 0.9)); dc.fillPath();
+  const keep = [];   // [x, y, w, h]: what no hazard label may cover
   // Mountain obscuration: hatched band above the terrain where the AIRMET applies
   for (const h of hazards.filter((x) => x.kind === "MT_OBSC")) {
     dc.setStrokeColor(new Color(R.obsc, 0.85)); dc.setLineWidth(1.5);
@@ -3296,7 +3381,7 @@ function drawRoute(ctx) {
       for (let k = 0; k < 3; k++) dashedLine(dc, x - 4, Y(g + 600 + k * 900), x + 4, Y(g + 1300 + k * 900), 20, 0);
     }
     const mid = fine[h.idx[Math.floor(h.idx.length / 2)]];
-    if (mid) label(dc, "Mtn obscn", X(mid.s) - 30, Y((terrain && terrain[h.idx[0]]) || 0) - 64, 13, new Color(R.obsc));
+    if (mid) { const at = [X(mid.s) - 30, Y((terrain && terrain[h.idx[0]]) || 0) - 64]; label(dc, "Mtn obscn", ...at, 13, new Color(R.obsc)); keep.push([at[0] - 3, at[1], 82, 19]); }
   }
   // Winds aloft: barbs every 3,000 ft (5,000 on tall pictures) at every other model point, at the
   // time you'd pass it, so other altitudes can be compared at a glance
@@ -3313,6 +3398,21 @@ function drawRoute(ctx) {
       }
     });
   }
+  // The hazard boxes' labels: over the barbs, on a dark backing (S204-D29), and before everything the backing must
+  // not cover: your route line with its wind band, the altitude, 0°C and the PIREPs (drawn below)
+  const halfBand = (h) => (h === null || h === undefined ? 0 : Math.min(14, Math.abs(h) * 0.3) + 1);
+  const crossesRoute = (x, y, w, ht) => { for (let i = 1; i < fine.length; i++) { const a = fine[i - 1], b = fine[i], xa = X(a.s), xb = X(b.s); if (xb < x || xa > x + w) continue;
+    const m = Math.max(4, halfBand(a.hw), halfBand(b.hw)) + 1, ya = Y(a.alt), yb = Y(b.alt), at = (v) => ya + ((yb - ya) * (Math.max(xa, Math.min(xb, v)) - xa)) / Math.max(1e-6, xb - xa), p = at(x), q = at(x + w);
+    if (Math.min(p, q) - m < y + ht && Math.max(p, q) + m > y) return true; } return false; };
+  const frzAt = fz.length > 1 ? fz[Math.floor(fz.length / 2)] : null, topText = `${Math.round(prof.top).toLocaleString("en-US")} ft${prof.capped ? " (peak)" : ""}`;
+  if (frzAt) keep.push([X(frzAt.s) + 1, Y(frzAt.ft) - 18, 32, 19]);
+  keep.push([X(D / 2) - 63, Y(prof.top) - 22, topText.length * 15 * LABEL_EM + 6, 20]);
+  for (const r of ctx.pireps || []) if (r.ice > 0 || r.turb > 0) keep.push([X(r.s) - 14, Y(r.ft) - 10, 28, 20]);
+  const labels = placeHazardLabels(boxes, { x0: SX0, x1: SX1, y0: SY0, y1: SY1 }, (x, y, w, ht) => crossesRoute(x - 3, y, w + 6, ht + 2) || keep.some((k) => x - 3 < k[0] + k[2] && x + w + 3 > k[0] && y < k[1] + k[3] && y + ht + 2 > k[1]));
+  for (const l of labels) label(dc, l.text, l.x, l.y, LABEL_SIZE, new Color(l.box.color), "left", 200, true);
+  // Hazards drawn as boxes with no label on any stretch: their lines come first among equals (S204-D11)
+  const named = new Set(labels.map((l) => l.box.h));
+  ctx.unlabelled = new Set(boxes.map((b) => b.h).filter((h) => !named.has(h)));
   // Headwind band around your route line: red = headwind, green = tailwind, width = strength
   for (let i = 1; i < fine.length; i++) {
     const a = fine[i - 1], b = fine[i];
@@ -3329,8 +3429,8 @@ function drawRoute(ctx) {
   dc.addPath(rp); dc.setStrokeColor(new Color("#0B1220", 0.9)); dc.setLineWidth(5); dc.strokePath();   // dark edge: visible over clouds
   dc.addPath(rp); dc.setStrokeColor(R.route); dc.setLineWidth(3); dc.strokePath();
   // The labels last, each on a dark backing (drawn after the barbs and the route, so nothing crosses them)
-  if (fz.length > 1) { const lf = fz[Math.floor(fz.length / 2)]; label(dc, "0°C", X(lf.s) + 4, Y(lf.ft) - 18, 14, R.frz, "left", 200, true); }
-  label(dc, `${Math.round(prof.top).toLocaleString("en-US")} ft${prof.capped ? " (peak)" : ""}`, X(D / 2) - 60, Y(prof.top) - 22, 15, R.white, "left", 160, true);
+  if (frzAt) label(dc, "0°C", X(frzAt.s) + 4, Y(frzAt.ft) - 18, 14, R.frz, "left", 200, true);
+  label(dc, topText, X(D / 2) - 60, Y(prof.top) - 22, 15, R.white, "left", 160, true);
   // PIREPs: icing = blue dot, turbulence = yellow triangle; moderate or worse larger, white edge
   for (const r of ctx.pireps || []) {
     const x = X(r.s), y = Y(r.ft);
@@ -3457,6 +3557,11 @@ function pirepLines(pl, fine, stations, nowMs) {
   }
   return out;
 }
+// The points where a hazard is at the altitude you'd be flying there
+const atAltitude = (h, fine) => h.idx.filter((i) => {
+  const a = fine[i].alt, base = hzBase(h, fine[i].frzFt), top = h.top ?? 99999;
+  return h.kind === "IFR" || h.kind === "MT_OBSC" ? a - (fine[i].ground ?? 0) < 3000 : a >= base - 500 && a <= top + 500;
+});
 // Hazard lines, worst first: at your altitude, then near it, then elsewhere along the route
 function hazardLines(ctx) {
   const { hazards, fine, D } = ctx;
@@ -3464,15 +3569,11 @@ function hazardLines(ctx) {
   const out = [];
   for (const h of hazards) {
     const nm = Math.round(h.idx.length * step);
-    // At the altitude you'd be flying there
-    const hit = h.idx.filter((i) => {
-      const a = fine[i].alt, base = hzBase(h, fine[i].frzFt), top = h.top ?? 99999;
-      return h.kind === "IFR" || h.kind === "MT_OBSC" ? a - (fine[i].ground ?? 0) < 3000 : a >= base - 500 && a <= top + 500;
-    });
+    const hit = atAltitude(h, fine);
     const band = h.kind === "IFR" ? "surface" : h.kind === "MT_OBSC" ? "terrain" :
       `${h.base === "FZL" ? "FZL" : h.base === 0 ? "SFC" : ftText(h.base)}–${h.top ? ftText(h.top) : "?"}`;
     const rank = (h.kind.startsWith("SIG-") || h.kind.startsWith("CWA") ? 30 : h.kind === "ICE" ? 20 : h.kind.startsWith("TURB") ? 15 : 10) + (hit.length ? 10 : 0);
-    out.push({ rank, sev: hit.length ? "warn" : "info",
+    out.push({ rank, sev: hit.length ? "warn" : "info", unlabelled: !!(ctx.unlabelled && ctx.unlabelled.has(h)),
       text: `${h.kind.startsWith("SIG-") ? "⚡️" : h.kind.startsWith("CWA") ? "📢" : h.kind === "ICE" ? "🧊" : h.kind.startsWith("TURB") ? "〰️" : h.kind === "IFR" ? "☁️" : "⛰️"} ` +
         `${h.label}${h.src === "G-AIRMET" ? " AIRMET" : ""} ${band} · ${nm} nm${hit.length && !["IFR", "MT_OBSC"].includes(h.kind) ? " · at your altitude" : hit.length ? " · on your climb/descent" : ""}` });
   }
@@ -3549,10 +3650,13 @@ function rowBudget(gapsShown, problems) {
   const p = !problems ? 0 : [...String(problems)].length > ROUTE_FOOT_CHARS ? 2 : 1;
   return ROUTE_ROWS - (gapsShown ? 2 : 0) - p;
 }
-// The lines that fit the rows: the highest priorities first (the order added breaks ties), one row
-// each (a line drawn with two counts as one: see buildRoute)
+// The lines in the order they get a row: the highest priorities first; among hazards of the same priority and the
+// same rank, one with no label on the chart (S204-D11); else the order added. The order on screen doesn't change
+const claimOrder = (items) => items.map((x, i) => [x, i]).sort(([a, i], [b, j]) => b.pri - a.pri ||
+  (a.hz && b.hz && a.rank !== undefined && a.rank === b.rank ? (b.unlabelled ? 1 : 0) - (a.unlabelled ? 1 : 0) : 0) || i - j).map(([x]) => x);
+// The lines that fit the rows, in that order, one row each (a line drawn with two counts as one: see buildRoute)
 function fitRows(items, rows) {
-  return new Set(items.map((x, i) => [x, i]).sort((x, y) => y[0].pri - x[0].pri || x[1] - y[1]).slice(0, Math.max(0, rows)).map(([x]) => x));
+  return new Set(claimOrder(items).slice(0, Math.max(0, rows)));
 }
 // Rows for each line shown, in screen order: 1, or 2 for a hazard line longer than a row
 // (ROUTE_ROW_CHARS) while free rows remain. free: rows of the budget not used (0 when a line is hidden).
@@ -3591,7 +3695,7 @@ function placeLines(items, gaps, budget) {
   if (!gapsShown && hid(false)) { gapsShown = true; shown = fitRows(items, budget(true)); }
   const lastHz = [...items].reverse().find((x) => x.hz && shown.has(x)), own = !!lastHz && !lastHz.terr;
   if (!gapsShown && hid(true) && !own) {
-    const low = items.filter((x) => shown.has(x)).reduce((a, b) => (b.pri <= a.pri ? b : a));
+    const low = claimOrder(items).filter((x) => shown.has(x)).pop();
     if (low.pri < HZ_PRI) shown.delete(low);
   }
   return { shown, gapsShown, hz: hid(true), other: hid(false), lastHz, onHz: own ? hid(true) : 0 };
@@ -3640,7 +3744,7 @@ function buildRoute(ctx) {
   // up to two lines and still count as one: ROUTE_ROWS leaves about a row of slack for that on a
   // phone, and counting them as two hid the altitude-rule warning on ordinary routes (tried in the
   // review of #155, not kept).
-  const add = (pri, draw, hz = false, len = 0, terr = false) => items.push({ pri, draw, hz, len, terr });
+  const add = (pri, draw, hz = false, len = 0, terr = false, l = {}) => items.push({ pri, draw, hz, len, terr, rank: l.rank, unlabelled: l.unlabelled });
   const add2 = (pri, text, color) => add(pri, () => rtxt(w, text, 10, "semi", color, 2));
   // Winds and temperatures at cruise
   // At cruise; a route too short to level off: around its peak
@@ -3705,7 +3809,7 @@ function buildRoute(ctx) {
     : "None found: G-AIRMETs, SIGMETs, CWAs, PIREPs, model icing est. Not an all-clear.", 10, "", R.label));
   // Terrain and descent lines (rank 50+): a size larger, so they stand out from the rest (owner,
   // 13 Dec 2026, option B)
-  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? HZ_PRI : 45, (more, rows) => rtxt(w, withHidden(l.text, more), l.rank >= 50 ? 11 : 10, "semi", l.sev === "warn" ? R.warn : R.text, rows || 1), true, [...l.text].length, l.rank >= 50));
+  lines.forEach((l) => add(l.rank >= 50 ? 92 : l.sev === "warn" ? HZ_PRI : 45, (more, rows) => rtxt(w, withHidden(l.text, more), l.rank >= 50 ? 11 : 10, "semi", l.sev === "warn" ? R.warn : R.text, rows || 1), true, [...l.text].length, l.rank >= 50, l));
   // Source problems (saved copies, missing sources, a provider's limit) get their own line above the
   // data credit (owner, 13 Dec 2026, option B), so the row budget leaves room for it
   const iemNote = IEM_LIMIT ? `⚠️ Mesonet busy (too many requests): LAMP/MOS asked again after ${clockText(IEM_LIMIT.until)}. ` : "";
@@ -3812,9 +3916,11 @@ try {
   const aps = await withTimeout(Promise.all(P.codes.map((c) => airportInfo(c).catch(() => null))), Math.max(1, remainingS() - 16)).catch(() => P.codes.map(() => null));
   timeStep("airports");
   const missing = P.codes.filter((c, i) => !aps[i]).map(disp);
-  const amb = P.codes.filter((c, i) => !aps[i]).map((c) => [c, OFFLINE_AMBIGUOUS[c] || OFFLINE_AMBIGUOUS[c.replace(/^K(?=[A-Z]{3}$)/, "")]]).find((x) => x[1]);
+  const amb = P.codes.filter((c, i) => !aps[i]).map((c) => [c, OFFLINE_AMBIGUOUS[c] || OFFLINE_AMBIGUOUS[shortId(c)]]).find((x) => x[1]);
+  // Only when the airport feed answered without it (not when it couldn't be reached)
+  const notFoundHint = P.codes.filter((c, i) => !aps[i] && SOURCE_WHY[`apt-${c}`] === "incomplete answer").map((c) => codeHint(ROUTE_TOKENS, c)).find(Boolean) || "";
   if (missing.length) throw Object.assign(new Error(amb ? `${disp(amb[0])}: code used by several airports in the airport data (${amb[1].slice(0, 3).join(", ")}): use the ICAO or FAA code`
-    : `Couldn't find ${missing.join(", ")} (check the code; offline data from the Airport Directory script helps)`), { user: true });
+    : `Couldn't find ${missing.join(", ")} (check the code; offline data from the Airport Directory script helps)${notFoundHint}`), { user: true });
   const A = aps[0], B = aps[aps.length - 1];
   // Legs between the airports (a straight line when there are no waypoints); s = nm from the start
   const legs = [];
@@ -3909,7 +4015,7 @@ try {
       return { ...o, d: best, s };
     }).filter((o) => o.d <= CORRIDOR_NM);
     // The airport's own weather only when the ID matches; another station nearby is a named stand-in
-    const isEnd = (o, ap) => [ap.id, shortId(ap.id)].includes(o.id) || o.id === `K${shortId(ap.id)}`;
+    const isEnd = (o, ap) => ownStation(o.id, ap.id);
     // An airport with no weather of its own (e.g. TDW): the nearest one with a TAF or METAR within
     // 15 nm stands in for it (as the other TDW widgets use AMA for TDW), and is named in the strip
     const stand = (ap) => cand.filter((o) => (o.taf || o.m) && distNm(o, ap) <= 15).sort((x, y) => distNm(x, ap) - distNm(y, ap))[0];

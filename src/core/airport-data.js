@@ -96,7 +96,7 @@ const elevOk = (e) => e !== null && e >= -1500 && e <= 15000;
 const AIRPORT_INDEX_V = 2;
 // Preferred code for an airport: its ICAO code (Kxxx/Pxxx), else the FAA code (F21, H81)
 function bestCode(keys) {
-  return keys.find((k) => /^[KP][A-Z]{3}$/.test(k)) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
+  return keys.find(icaoLike) || keys.find((k) => /^[A-Z0-9]{3}$/.test(k) && /\d/.test(k)) ||
     keys.find((k) => /^[A-Z0-9]{3,4}$/.test(k)) || keys[0];
 }
 // Adds one shard's records to seen (ident -> { la, lo, keys }); indexOf(seen) gives the entries

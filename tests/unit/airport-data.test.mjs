@@ -25,7 +25,7 @@ const files = (aps, rws) => [
   `${AP_HEAD}\n${FILL_AP}\n${US_AP}\n${aps.map(apRow).join("\n")}\n`,
   `${RW_HEAD}\n${FILL_RW}\n${US_RW}\n${rws.map(rwRow).join("\n")}\n`];
 
-const I = loadCore(["core/airport-data.js", "core/airport-import.js"], ["buildAirportData", "parseCsvStrict", "surfaceKind"],
+const I = loadCore(["core/airport-codes.js", "core/airport-data.js", "core/airport-import.js"], ["buildAirportData", "parseCsvStrict", "surfaceKind"],
   { NET_OK: () => true });
 const OPTS = { countries: ["US"], types: ["small_airport", "medium_airport", "large_airport"], gen: "20261208T230000Z", now: Date.UTC(2026, 11, 8, 23) };
 const build = (aps, rws, extra = {}) => I.buildAirportData(...files(aps, rws), { ...OPTS, ...extra });
@@ -213,7 +213,7 @@ test("reader: schema 1 data still read (and preferred over nothing); ambiguous c
 });
 
 // ---- Install (widgets/directory.js) ----
-const D = (fm) => loadCore(["core/airport-data.js", "core/airport-import.js",
+const D = (fm) => loadCore(["core/airport-codes.js", "core/airport-data.js", "core/airport-import.js",
   "widgets/directory/install.js"], ["install", "takeUpdateLock", "genTime"], { NET_OK: () => true });
 const built = (g) => ({ shards: { A: { KAAA: [35, -100, 3000, RW(), "KAAA"] }, B: { KBBB: [36, -100, 3000, RW(), "KBBB"] } },
   manifest: { schema: 2, gen: g, files: { A: 1, B: 1 }, airports: 2 } });
@@ -418,7 +418,7 @@ test("the previous data kept beside a new install is a whole one: not the damage
 const cloudFS = () => { const fm = memFS(), re = (p) => p.replace(/^\/icloud/, "/docs"); fm.documentsDirectory = () => "/icloud";
   for (const k of ["fileExists", "isDirectory", "readString", "remove", "listContents", "createDirectory", "isFileDownloaded"]) { const f = fm[k]; fm[k] = (p) => f(re(p)); } const w = fm.writeString; fm.writeString = (p, t) => w(re(p), t); return fm; };
 const FMS = (cloud, local) => ({ iCloud: () => { if (!cloud) throw new Error("iCloud off"); return cloud; }, local: () => local });
-const put2 = (cloud, local, fm, b, start) => loadCore(["core/airport-data.js", "core/airport-import.js", "widgets/directory/install.js"], ["install"], { NET_OK: () => true, FileManager: FMS(cloud, local) }).install(fm, b, start);
+const put2 = (cloud, local, fm, b, start) => loadCore(["core/airport-codes.js", "core/airport-data.js", "core/airport-import.js", "widgets/directory/install.js"], ["install"], { NET_OK: () => true, FileManager: FMS(cloud, local) }).install(fm, b, start);
 const see = (cloud, local, id = "KAAA") => loadCore(["core/airport.js"], ["loadOffline"], { FileManager: FMS(cloud, local), args: { widgetParameter: "" }, Request: class {}, Date }).loadOffline(id);
 const noCopies = (fm) => { for (const k of [...fm.files.keys()]) if (/airport-copies|KAAA/.test(k)) fm.files.delete(k); };
 const edit = (fm, path, f) => { const j = JSON.parse(fm.files.get(path)); fm.files.set(path, JSON.stringify(f(j) || j)); };
