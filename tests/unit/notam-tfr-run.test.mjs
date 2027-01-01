@@ -21,7 +21,7 @@ const REAL = JSON.parse(fs.readFileSync(path.join(HERE, "..", "fixtures", "notam
 // Any color that looks green, text or background, whatever the widget calls it
 const isGreen = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return g > r + 30 && g > b + 30; };
 const show = (family, tfr, o = {}) => {
-  const c = { name: "x", widget: "TDW NOTAM", family, param: "", now: "2026-12-04T02:00:30Z", fixedClock: true, world: { ...NO_NOTAMS, tfr } };
+  const c = { name: "x", widget: "TDW NOTAM", family, param: "", now: "2026-12-04T02:00:30Z", fixedClock: true, world: { ...NO_NOTAMS, tfr }, ...o.run };
   // o.then: the TFR service on a second run, o.gapMin minutes later, with what the first one saved
   if (o.then) Object.assign(c, { runs: 2, gapMin: o.gapMin, worldSecondRun: { tfr: o.then } });
   fs.writeFileSync(CASES, `export const CASES = ${JSON.stringify([c])};`);
@@ -29,7 +29,9 @@ const show = (family, tfr, o = {}) => {
   assert.equal(r.status, 0, r.stderr); assert.ok(!/^CRASH /m.test(r.stdout), r.stdout.slice(0, 300));
   const body = r.stdout.split("\nrequests:")[0], text = [...body.matchAll(/^ *"(.*)"  \{/gm)].map((m) => m[1]);
   assert.ok(text.length > 3, body);
-  return { text, all: text.join("\n"), green: body.split("\n").filter((l) => (l.match(/#[0-9A-F]{6}/g) || []).some(isGreen)) };
+  const took = Number((r.stdout.match(/^run time: ([\d.]+) s$/m) || [])[1]);
+  const asked = new Set(r.stdout.match(/\/download\/detail_\w+/g)).size;       // TFR details asked for
+  return { took, asked, text, all: text.join("\n"), green: body.split("\n").filter((l) => (l.match(/#[0-9A-F]{6}/g) || []).some(isGreen)) };
 };
 
 // ---- Made-up TFRs ----
@@ -55,6 +57,10 @@ const partial = (size, r, reason, why) => {
   assert.match(r.all, size === "small" ? /Get a full briefing/ : /Can't confirm: get a full briefing/, why);
   assert.match(r.all, /^TFR check incomplete$/m, why);
 };
+
+// What the widget saves for one far-away TFR, an hour before the run
+const savedRun = () => { const t = Date.parse("2026-12-04T01:00:30Z"), L = listed(A);
+  return { "notam-tfr-list.json": JSON.stringify({ v: 2, t, list: [L] }), "notam-tfr/6_4001.xml": xml(A, area(FAR)), "notam-tfr/6_4001.xml.json": JSON.stringify({ mod: L.mod_date, t }) }; };
 
 for (const size of SIZES) {
   test(`NOTAM-001 control (${size}): every TFR's details load and none is near: green, and it says so`, () => {
@@ -189,5 +195,52 @@ for (const size of SIZES) {
       assert.match(bad.all, size === "small" ? PARTIAL.small : size === "medium" ? /^⚠️ TFRs PARTIAL \(1 unreadable area\) /m : / · TFRs PARTIAL \(1 unreadable area\) /, why);
       assert.doesNotMatch(bad.all, /unmapped/i, why);
     }
+  });
+
+  // ---- Time (the second pull request, Jan 2027): protection, no change to the widget ----
+  test(`NOTAM-001 7 (${size}): the saved TFR list is used up to 6 hours, then not at all`, () => {
+    const all = { list: [listed(A)], detail: { [A]: xml(A, area(FAR)) } };
+    for (const [min, ok] of [[359, true], [360, true], [361, false]]) {
+      const r = show(size, all, { gapMin: min, then: {} });
+      notClean(r, `${min} min`);
+      if (size !== "large") assert.match(r.all, /^TFR check incomplete$/m, `${min} min`);
+      assert.match(r.all, ok ? { small: /⚠️ NOTAMs ✓ · TFRs cached · /, medium: /^⚠️ TFRs CACHED (5 h 59 min|6 h) old/m, large: / · TFRs CACHED (5 h 59 min|6 h) old/ }[size]
+        : { small: /⚠️ NOTAMs ✓ · TFRs ✗ · /, medium: /^⚠️ TFRs UNAVAILABLE$/m, large: /^TFR check unavailable$/m }[size], `${min} min`);
+    }
+  });
+
+  // The run's own limit is 24 s, and iOS ends a widget at about 30 s
+  const RUN = { fixedClock: false, speed: 8, timeouts: true, showTime: true }, inTime = (r, why) => assert.ok(r.took > 0 && r.took < 28, `${why}: ${r.took} s`);
+  const many = (n, state) => { const ids = Array.from({ length: n }, (_, i) => `6/50${i + 10}`);
+    return { list: ids.map((id) => listed(id, state)), detail: Object.fromEntries(ids.map((id) => [id, xml(id, area(FAR))])) }; };
+  // How many weren't read: the small widget has no room for the number
+  const unread = (r, why) => { partial(size, r, "\\d+ unread", why); return size === "small" ? null : Number(r.all.match(/PARTIAL \((\d+) unread\)/)[1]); };
+
+  test(`NOTAM-001 8 (${size}): slow details: what the run's time leaves unread is counted, wherever it is listed`, () => {
+    for (const state of ["TX", "FL", "USA"]) {
+      // 9 s each, 6 at a time: 12 are read by 18 s, the next 6 run out of time, the last 2 are never asked for
+      const r = show(size, many(20, state), { run: { ...RUN, slowUrls: [["/download/detail_", 9000]] } }), n = unread(r, state);
+      inTime(r, state); assert.equal(r.asked, 18, `${state}: details asked for`);
+      if (n !== null) assert.equal(n, 8, state);
+    }
+    // Quick enough: all read, green (the same run, so only the time made the difference)
+    const ok = show(size, many(20, "FL"), { run: { ...RUN, slowUrls: [["/download/detail_", 1000]] } });
+    assert.ok(ok.green.length > 0, ok.all); inTime(ok, "quick");
+  });
+
+  test(`NOTAM-001 9 (${size}): a request that never answers`, () => {
+    for (const state of ["TX", "FL", "USA"]) {
+      const one = show(size, many(3, state), { run: { ...RUN, stuckUrls: ["/download/detail_6_5011"] } }), n = unread(one, `one, ${state}`);
+      inTime(one, `one, ${state}`); if (n !== null) assert.equal(n, 1, state);
+    }
+    const every = show(size, many(20, "USA"), { run: { ...RUN, stuckUrls: ["/download/detail_"] } }), n = unread(every, "every detail");
+    inTime(every, "every detail"); if (n !== null) assert.equal(n, 20);
+    // The list itself: nothing saved, then a copy from an hour before
+    const list = { ...RUN, stuckUrls: ["/getTfrList"] }, none = show(size, many(2, "USA"), { run: list });
+    notClean(none, "list, nothing saved"); inTime(none, "list, nothing saved");
+    assert.match(none.all, { small: /TFRs ✗/, medium: /^⚠️ TFRs UNAVAILABLE$/m, large: /^TFR check unavailable$/m }[size]);
+    const saved = show(size, null, { run: { ...list, files: savedRun() } });
+    notClean(saved, "list, saved copy"); inTime(saved, "list, saved copy");
+    assert.match(saved.all, { small: /TFRs cached/, medium: /^⚠️ TFRs CACHED 1 h old/m, large: / · TFRs CACHED 1 h old/ }[size]);
   });
 }
