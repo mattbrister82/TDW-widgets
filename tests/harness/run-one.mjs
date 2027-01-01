@@ -30,7 +30,9 @@ process.env.TZ = TZ;
 const RealDate = Date, t0 = RealDate.now(), base = RealDate.parse(C.now);
 let skip = 0;
 // C.fixedClock: the clock stands still during a run, for limits tested to the second
-const ran = () => (C.fixedClock ? 0 : RealDate.now() - t0);
+// C.speed: the clock, the timers and the waiting for answers all run this many times faster (a 24 s run in 3 s)
+const SPEED = C.speed || 1;
+const ran = () => (C.fixedClock ? 0 : (RealDate.now() - t0) * SPEED);
 const alerts = [];   // alerts shown in an in-app run (C.app)
 class FakeDate extends RealDate {
   constructor(...a) { if (a.length) super(...a); else super(base + skip + ran()); }
@@ -182,13 +184,18 @@ class Request {
     // C.slowHosts: { host: ms } answers from these hosts take this long (e.g. a slow Mesonet)
     const slow = C.slowHosts && Object.entries(C.slowHosts).find(([h]) => this.url.includes(`//${h}/`));
     // C.stuckUrls: [text]: a request whose URL contains one of these never answers (the widget's time runs out)
-    if ((C.stuckUrls || []).some((u) => this.url.includes(u))) await new Promise(() => {});
+    const stuck = (C.stuckUrls || []).some((u) => this.url.includes(u));
+    if (stuck && !C.timeouts) await new Promise(() => {});
     // C.slowUrls: [[text, ms]]: a request whose URL contains the text takes this long
     const slowUrl = (C.slowUrls || []).find(([u]) => this.url.includes(u));
     // C.writeOn: { text, files, afterMs }: another widget saves these files while a request with that text is awaited
     if (C.writeOn && this.url.includes(C.writeOn.text)) { const { files, afterMs = 0 } = C.writeOn; C.writeOn = null;
       const put = () => { for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(tmp, f), t); }; if (afterMs) setTimeout(put, afterMs); else put(); }
-    await new Promise((r) => setTimeout(r, slowUrl ? slowUrl[1] : slow ? slow[1] : C.delayMs || 5));
+    // C.timeouts: iOS gives up on a request after its timeoutInterval, as Scriptable says it does; without this
+    // option a slow request is always waited for, and a stuck one for ever
+    const wait = stuck ? Infinity : slowUrl ? slowUrl[1] : slow ? slow[1] : C.delayMs || 5, limit = C.timeouts ? this.timeoutInterval * 1000 : Infinity;
+    await new Promise((r) => setTimeout(r, Math.min(wait, limit) / SPEED));
+    if (wait > limit) throw new Error("The request timed out.");
     const a = respond(this.url, this.body);
     if (!a) { unanswered.push(this.url); throw new Error("The Internet connection appears to be offline."); }
     this.response = { statusCode: a.status, headers: {} };
@@ -204,7 +211,7 @@ const G = {
   Color, Font, LinearGradient, Point, Size, Rect, Path, DrawContext: DC, DateFormatter, Request,
   FileManager: { local: () => fileManager(tmp), iCloud: () => { if (!C.icloud) throw new Error("iCloud is off"); return fileManager(path.join(tmp, "icloud")); } },
   Location: { setAccuracyToThreeKilometers() {}, setAccuracyToHundredMeters() {}, async current() { if (!C.location) throw new Error(C.locationError || "Location services are off"); return { latitude: C.location[0], longitude: C.location[1], horizontalAccuracy: 50 }; } },
-  Timer: { schedule(ms, repeats, fn) { const h = (repeats ? setInterval : setTimeout)(fn, ms); return { invalidate() { clearTimeout(h); clearInterval(h); } }; } },
+  Timer: { schedule(ms, repeats, fn) { const h = (repeats ? setInterval : setTimeout)(fn, ms / SPEED); return { invalidate() { clearTimeout(h); clearInterval(h); } }; } },
   Device: { screenSize: () => new Size(430, 932), isPad: () => false, isPhone: () => true, locale: () => "en_US" },
   // C.keychain: Keychain items present before the run (e.g. a WeatherLink key for TDW Ranch)
   Keychain: { _k: { ...(C.keychain || {}) }, contains(k) { return k in this._k; }, get(k) { if (!(k in this._k)) throw new Error("not in Keychain"); return this._k[k]; }, set(k, v) { this._k[k] = String(v); }, remove(k) { delete this._k[k]; } },
@@ -233,7 +240,7 @@ if (C.knownPatch) {
   if (!code.includes(anchor)) throw new Error("knownPatch: anchor not found in the script");
   code = code.replace(anchor, `\n${C.knownPatch}${anchor}`);
 }
-let crash = null;
+let crash = null, tookS = null;
 // C.runs: run the script this many times on the same saved files (e.g. a refresh that reuses saved
 // data); only the last run is recorded
 for (let run = 1; run <= (C.runs || 1); run++) {
@@ -244,7 +251,8 @@ for (let run = 1; run <= (C.runs || 1); run++) {
   // C.worldSecondRun: the weather options change for the later runs (e.g. the connection lost)
   if (run > 1 && C.worldSecondRun) respond = makeWorld(base, { ...(C.world || {}), ...C.worldSecondRun });
   if (run > 1) { skip += (C.gapMin || 0) * 60000; requests.length = 0; drawings.length = 0; log.length = 0; unanswered.length = 0; shown = null; crash = null; broken.clear(); svc.awc = 0; svc.om = 0; }
-  try { await new (Object.getPrototypeOf(async function () {}).constructor)("console", code)(G.console); }
+  const from = FakeDate.now();
+  try { await new (Object.getPrototypeOf(async function () {}).constructor)("console", code)(G.console); tookS = (FakeDate.now() - from) / 1000; }
   catch (e) { crash = String(e && e.stack || e).split("\n").slice(0, 3).join(" | "); }
 }
 
@@ -262,6 +270,8 @@ if (C.savedTaf) { const f = path.join(tmp, C.savedTaf), t = fs.existsSync(f) ? J
   out.push(`saved TAF: ${one(t)}; next: ${one(t && t._nextSaved)}`); }
 // C.showFiles: [name]: the contents of these saved files after the run ("none" when there isn't one)
 for (const n of C.showFiles || []) { const f = path.join(tmp, n); out.push(`file ${n}: ${fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "none"}`); }
+// C.showTime: how long the last run took on the run's own clock
+if (C.showTime) out.push(`run time: ${tookS === null ? "none" : tookS.toFixed(1)} s`);
 if (unanswered.length) out.push("unanswered:", ...[...new Set(unanswered.map(norm))].sort().map((r) => `  ${r}`));
 if (broken.size) out.push("service rules broken:", ...[...broken].sort().map((r) => `  ${r}`));
 fs.rmSync(tmp, { recursive: true, force: true });
