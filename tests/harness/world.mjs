@@ -294,7 +294,7 @@ export function makeWorld(nowMs, o = {}) {
       if (o.tfrUnmappedMixed && p.includes("getTfrList")) return json([un("6/1207", "TX"), un("6/1208", "USA"), un("6/1205", "AZ")]);
       if (o.tfrUnmappedOnly && p.includes("getTfrList")) return json([un("6/1207", "TX")]);
       const seq = (p.match(/detail_\d+_(\d+)/) || [, "1207"])[1];
-      if (o.tfrUnmappedOnly || o.tfrUnmappedMixed) return { status: 200, text: "<XNOTAM-Update><noSeqNo>" + seq + "</noSeqNo><dateIndexYear>2026</dateIndexYear><Group><Add><Not><TFRAreaGroup><aseTFRArea><valDistVerLower>0</valDistVerLower><uomDistVerLower>FT</uomDistVerLower><valDistVerUpper>1000</valDistVerUpper><uomDistVerUpper>FT</uomDistVerUpper></aseTFRArea><dateEffective>2026-12-03T23:00:00</dateEffective><dateExpire>2026-12-06T02:00:00</dateExpire></TFRAreaGroup></Not></Add></Group></XNOTAM-Update>" };
+      if (o.tfrUnmappedOnly || o.tfrUnmappedMixed) return { status: 200, text: "<XNOTAM-Update><noSeqNo>" + seq + "</noSeqNo><dateIndexYear>2026</dateIndexYear><Group><Add><Not><TFRAreaGroup><aseTFRArea><valDistVerLower>0</valDistVerLower><uomDistVerLower>FT</uomDistVerLower><valDistVerUpper>1000</valDistVerUpper><uomDistVerUpper>FT</uomDistVerUpper><ScheduleGroup><dateEffective>2026-12-03T23:00:00</dateEffective><dateExpire>2026-12-06T02:00:00</dateExpire></ScheduleGroup></aseTFRArea></TFRAreaGroup></Not></Add></Group></XNOTAM-Update>" };
       if (p.includes("getTfrList")) return json(NOTAM.tfr_list);
       const id = (p.match(/detail_(\d+)_(\d+)/) || []).slice(1).join("/");
       return NOTAM.tfr_detail[id] ? { status: 200, text: NOTAM.tfr_detail[id] } : { status: 404, text: "" };

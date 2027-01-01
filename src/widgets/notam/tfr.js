@@ -6,6 +6,7 @@
 // UTC times (dateEffective/dateExpire), and altitudes with FT/FL units and HEI (AGL) or
 // ALT (MSL) references. A few national notices (e.g. Washington DC security rules, nationwide
 // drone rules) have no outline at all: they're counted and shown as not mapped.
+// (noMapArea: how those are told from a damaged file, and what can't be told: docs/DEVELOPMENT.md, "TFR geometry limitation")
 // <name>value</name>, also with a namespace prefix or attributes (none seen in real files)
 const tag = (x, name) => [...x.matchAll(new RegExp(`<(?:\\w+:)?${name}(?:\\s[^>]*)?>([^<]*)</(?:\\w+:)?${name}>`, "g"))].map((m) => m[1].trim());
 // "35.123N" / "101.83W" -> signed degrees; NaN when malformed or out of range
@@ -43,6 +44,21 @@ function polyArea(poly) {
     a += xj * yi - xi * yj;
   }
   return Math.abs(a / 2);
+}
+// An area the FAA published without a map (NOTAM-001, Dec 2026). The 17 in the FAA's files of 1 Jan 2027 0437Z
+// (12 nationwide, DC, TX, AZ) hold only these parts, each straight inside the area; all 55 mapped areas also hold
+// abdMergedArea, aseShapes and Aac. So an area with no outline that holds anything else, isn't closed, or has a
+// position in it, is damaged or in a form this widget doesn't know: unreadable, never "no map".
+// g: the text after the area's opening tag
+const NO_MAP_PARTS = ["aseTFRArea", "InstructionsGroup", "codeIncFRD", "codeShpPrt", "codeLclTime", "codeAuthATC"];
+function noMapArea(g) {
+  const open = [], parts = [];
+  for (const m of g.matchAll(/<(\/?)(?:[\w.-]+:)?([\w.-]+)(?:\s[^<>]*?)?(\/?)>/g)) {
+    if (!m[1]) { if (!open.length) parts.push(m[2]); if (!m[3]) open.push(m[2]); }
+    else if (open.length) { if (open.pop() !== m[2]) return false; }          // a part that isn't closed
+    else return m[2] === "TFRAreaGroup" && parts.includes("aseTFRArea") && parts.every((x) => NO_MAP_PARTS.includes(x)) && !tag(g, "geoLat").length;
+  }
+  return false;                                                               // the area isn't closed
 }
 const DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const dirOf = (b) => DIRS[Math.round(b / 45) % 8];
@@ -203,7 +219,7 @@ async function fetchTfrs(now, ap) {
     for (const g of groups) {
       // Every merged outline in the group (normally one), each checked on its own
       const outs = g.split(/<(?:\w+:)?abdMergedArea(?:\s[^>]*)?>/).slice(1).map((s) => s.split(/<\/(?:\w+:)?abdMergedArea>/)[0]);
-      if (!outs.length) { if (tag(g, "geoLat").length) broken++; else noOutline++; continue; }
+      if (!outs.length) { if (noMapArea(g)) noOutline++; else broken++; continue; }
       for (const area of outs) {
         const lats = tag(area, "geoLat"), lons = tag(area, "geoLong");
         const avx = (area.match(/<(?:\w+:)?Avx[\s>]/g) || []).length;

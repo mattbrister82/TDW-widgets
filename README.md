@@ -152,6 +152,16 @@ minimum-altitude check; oxygen (14 CFR 91.211) uses the cabin pressure altitude 
 - iOS controls refresh timing, and a widget run is limited to about 30 seconds, so a slow
   connection can leave a widget with partial or saved data (labeled).
 
+### TFR geometry limitation
+
+TDW NOTAM checks recognized FAA TFR geometry and identifies missing, malformed or unfamiliar area structures where detectable.
+
+A response from which every trace of geometry has been removed may be structurally indistinguishable from a legitimate FAA notice published without map geometry.
+
+Nationwide and distant-state notices classified as intentionally unmapped remain subject to the owner’s existing display policy. Their classification does not independently establish geographic non-applicability.
+
+A green indication means no matching restrictions were found using the available interpreted data. It does not establish that the airspace is clear or that an official briefing is unnecessary.
+
 ## For developers
 
 - Edit `src/core/` (shared code) and `src/widgets/` (one template per widget). Every script in
