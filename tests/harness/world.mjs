@@ -281,6 +281,13 @@ export function makeWorld(nowMs, o = {}) {
       return json({ station_id: id, sensors, generated_at: NOW });
     }
     if (u.host === "tfr.faa.gov") {
+      // opts.tfr: { list, detail: { "6/4001": xml } }: this TFR list and these details in place of the fixture's.
+      // No list: no answer to the list request. A TFR with no detail here: HTTP 404
+      if (o.tfr) {
+        if (p.includes("getTfrList")) return o.tfr.list ? json(o.tfr.list) : null;
+        const x = (o.tfr.detail || {})[(p.match(/detail_(\d+)_(\d+)/) || []).slice(1).join("/")];
+        return x ? { status: 200, text: x } : { status: 404, text: "" };
+      }
       // opts.tfrUnmappedOnly: one TFR, listed in Texas, with no map area (it can't be placed)
       // opts.tfrUnmappedMixed: that one, a nationwide notice (state USA) and one listed in a far state (AZ)
       const un = (id, state) => ({ notam_id: id, type: "SECURITY", state, description: "x", mod_date: "12/04/2026 01:00:00" });
