@@ -1184,20 +1184,39 @@ function polyArea(poly) {
   }
   return Math.abs(a / 2);
 }
-// An area the FAA published without a map (NOTAM-001, Dec 2026). The 17 in the FAA's files of 1 Jan 2027 0437Z
-// (12 nationwide, DC, TX, AZ) hold only these parts, each straight inside the area; all 55 mapped areas also hold
-// abdMergedArea, aseShapes and Aac. So an area with no outline that holds anything else, isn't closed, or has a
-// position in it, is damaged or in a form this widget doesn't know: unreadable, never "no map".
-// g: the text after the area's opening tag
-const NO_MAP_PARTS = ["aseTFRArea", "InstructionsGroup", "codeIncFRD", "codeShpPrt", "codeLclTime", "codeAuthATC"];
+// An area the FAA published without a map (NOTAM-001, Dec 2026). In the FAA's files of 1 Jan 2027 0437Z, the 17 such
+// areas (12 nationwide, DC, TX, AZ) hold only the parts below; all 55 mapped ones also hold abdMergedArea, aseShapes
+// and Aac. So an area with no outline is "no map" only when all of it, to its closing tag, is this layout: known
+// parts in their places (0: text only), each closed by its own name, nothing between them, one area record with its
+// number and both altitudes, and no position after it. Anything else (an attribute, a prefix, a comment, a stray "<"
+// too: none in the 72 real areas) is damaged or in a form this widget doesn't know: unreadable, never "no map".
+const NO_MAP = { InstructionsGroup: { txtInstr: 0 }, codeIncFRD: 0, codeShpPrt: 0, codeLclTime: 0, codeAuthATC: 0,
+  aseTFRArea: { AseUid: { codeType: 0, codeId: 0 }, Att: { codeWorkHr: 0 }, txtName: 0, dayCode: 0, isScheduledTfrArea: 0,
+    codeDistVerUpper: 0, valDistVerUpper: 0, uomDistVerUpper: 0, codeDistVerLower: 0, valDistVerLower: 0, uomDistVerLower: 0,
+    codeExclVerUpper: 0, codeExclVerLower: 0, ScheduleGroup: { isTimeSeparate: 0, dateEffective: 0, dateExpire: 0, startTime: 0, endTime: 0 } } };
+// g: the text after the area's opening tag, up to the next area or the end of the file
 function noMapArea(g) {
-  const open = [], parts = [];
-  for (const m of g.matchAll(/<(\/?)(?:[\w.-]+:)?([\w.-]+)(?:\s[^<>]*?)?(\/?)>/g)) {
-    if (!m[1]) { if (!open.length) parts.push(m[2]); if (!m[3]) open.push(m[2]); }
-    else if (open.length) { if (open.pop() !== m[2]) return false; }          // a part that isn't closed
-    else return m[2] === "TFRAreaGroup" && parts.includes("aseTFRArea") && parts.every((x) => NO_MAP_PARTS.includes(x)) && !tag(g, "geoLat").length;
+  const open = [], part = /([^<>]*)<(\/?)([\w.:-]+)\s*(\/?)>/y, rec = {};
+  let records = 0;
+  for (let m; (m = part.exec(g)); ) {
+    const [, text, end, name, empty] = m, top = open[open.length - 1], inText = !!top && top.may === 0;
+    if (text.trim() && !(inText && end)) return false;                         // text where only parts belong
+    if (!end) {
+      const may = top ? top.may : NO_MAP;
+      if (!may || !own(may, name)) return false;
+      if (name === "aseTFRArea") records++;
+      if (!empty) open.push({ name, may: may[name] });
+    } else if (top) {
+      if (empty || name !== top.name) return false;
+      if (inText) rec[name] = text.trim();
+      open.pop();
+    } else {
+      return name === "TFRAreaGroup" && !empty && records === 1 && !!rec.codeId && !!rec.uomDistVerLower && !!rec.uomDistVerUpper &&
+        num(rec.valDistVerLower) !== null && num(rec.valDistVerUpper) !== null &&
+        !/<[^<>]*(abdMerged|aseShapes|Aac|Avx|geoLat|geoLong)/i.test(g.slice(part.lastIndex));
+    }
   }
-  return false;                                                               // the area isn't closed
+  return false;                                                                // not closed, or not readable as parts
 }
 const DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const dirOf = (b) => DIRS[Math.round(b / 45) % 8];

@@ -121,6 +121,7 @@ for (const size of SIZES) {
 
   test(`NOTAM-001 6 (${size}): an area with no outline that isn't like the FAA's notices without a map`, () => {
     const cut = (x, t) => x.replace(new RegExp(`<${t}>.*</${t}>`, "s"), ""), M = REAL.mapped, N = REAL.USA, noOutline = cut(M.xml, "abdMergedArea");
+    const whole = (c) => N.xml.replace(/<TFRAreaGroup>.*<\/TFRAreaGroup>/s, `<TFRAreaGroup>${c}</TFRAreaGroup>`), inRecord = (c) => N.xml.replace("</aseTFRArea>", `${c}</aseTFRArea>`);
     const bad = {
       "outline and shapes missing, the linking record left": [M, cut(noOutline, "aseShapes")],
       "outline missing, shapes empty": [M, noOutline.replace(/<aseShapes>.*<\/aseShapes>/s, "<aseShapes/>")],
@@ -135,6 +136,29 @@ for (const size of SIZES) {
       "the area isn't closed": [N, N.xml.replace("</TFRAreaGroup>", "")],
       "the area isn't closed, and nothing follows it": [N, N.xml.replace(/<\/TFRAreaGroup>.*<\/TfrNot>/s, "</TfrNot>")],
       "outline missing, readable shapes left (caught before too)": [M, noOutline],
+      // Review of #211 (R01): the area's whole content replaced by each of the reviewer's seven
+      ...Object.fromEntries(["<aseTFRArea/>", "<aseTFRArea><aseShapes/></aseTFRArea>", "<aseTFRArea><geoLong>101W</geoLong></aseTFRArea>",
+        "<aseTFRArea><newShape><p>35.4 -101.8</p></newShape></aseTFRArea>", "<a:aseTFRArea></b:aseTFRArea>",
+        "<aseTFRArea><x-y:geoLat>35N</x-y:geoLat></aseTFRArea>", "<aseTFRArea><bad</aseTFRArea>"].map((c) => [`R01 ${c}`, [N, whole(c)]])),
+      // ... and the same kinds inside an area record that is otherwise the FAA's own
+      "R01 shapes inside the record": [N, inRecord("<aseShapes/>")],
+      "R01 a longitude inside the record": [N, inRecord("<geoLong>101W</geoLong>")],
+      "R01 an unknown part inside the record": [N, inRecord("<newShape><p>35.4 -101.8</p></newShape>")],
+      "R01 a position under a prefix inside the record": [N, inRecord("<x-y:geoLat>35N</x-y:geoLat>")],
+      "R01 a stray < inside the record": [N, inRecord("<bad")],
+      "R01 a known part in the wrong place": [N, inRecord("<codeIncFRD>TRUE</codeIncFRD>")],
+      "R01 a part inside a text part": [N, N.xml.replace("<codeLclTime>TRUE", "<codeLclTime><p>35.4 -101.8</p>")],
+      "R01 an empty part inside a text part": [N, N.xml.replace("<codeLclTime>TRUE", "<codeLclTime><p/>")],
+      "R01 a stray < inside a text part": [N, N.xml.replace("<codeLclTime>TRUE", "<codeLclTime>TRUE<bad")],
+      "R01 the record's tags with different prefixes": [N, N.xml.replace("<aseTFRArea>", "<a:aseTFRArea>").replace("</aseTFRArea>", "</b:aseTFRArea>")],
+      "R01 text between the parts": [N, inRecord("35.4N 101.8W")],
+      "R01 a position in an attribute": [N, N.xml.replace("<aseTFRArea>", '<aseTFRArea pos="35.4 -101.8">')],
+      "R01 two records": [N, N.xml.replace(/<aseTFRArea>.*<\/aseTFRArea>/s, "$&$&")],
+      "R01 no record number": [N, N.xml.replace(/<AseUid>.*<\/AseUid>/s, "")],
+      "R01 no upper altitude": [N, cut(N.xml, "valDistVerUpper")],
+      "R01 no lower altitude": [N, cut(N.xml, "valDistVerLower")],
+      "R01 no altitude units": [N, N.xml.replace(/<uomDistVer(Upper|Lower)>\w+</g, "<uomDistVer$1><")],
+      "R01 shapes after the area": [N, N.xml.replace("</TFRAreaGroup>", "</TFRAreaGroup><aseShapes/>")],
     };
     for (const [what, [t, x]] of Object.entries(bad)) {
       assert.notEqual(x, t.xml, what);
@@ -156,10 +180,14 @@ for (const size of SIZES) {
 
   test(`NOTAM-001 6 mixed (${size}): a mapped area beside one with no outline, each judged on its own`, () => {
     const noMap = REAL.USA.xml.match(/<TFRAreaGroup>.*<\/TFRAreaGroup>/s)[0];
-    const near = (second) => show(size, { list: [listed(A, "USA")], detail: { [A]: xml(A, area(NEAR) + second) } });
-    const ok = near(noMap), bad = near(noMap.replace("</aseTFRArea>", "</aseTFRArea><newShape/>"));
-    for (const r of [ok, bad]) { notClean(r, "mixed"); assert.match(r.all, /Hazards TFR 14 nm N/); }
-    assert.match(ok.all, /1 (TFR )?unmapped/); assert.doesNotMatch(ok.all, /partial/i);
-    assert.match(bad.all, size === "small" ? PARTIAL.small : size === "medium" ? /^⚠️ TFRs PARTIAL \(1 unreadable area\) /m : / · TFRs PARTIAL \(1 unreadable area\) /);
+    const broken = noMap.replace("</aseTFRArea>", "</aseTFRArea><newShape/>");
+    for (const mappedFirst of [true, false]) {                                   // either order (review of #211, R03)
+      const near = (x) => show(size, { list: [listed(A, "USA")], detail: { [A]: xml(A, mappedFirst ? area(NEAR) + x : x + area(NEAR)) } });
+      const ok = near(noMap), bad = near(broken), why = mappedFirst ? "mapped first" : "mapped last";
+      for (const r of [ok, bad]) { notClean(r, why); assert.match(r.all, /Hazards TFR 14 nm N/, why); }
+      assert.match(ok.all, /1 (TFR )?unmapped/, why); assert.doesNotMatch(ok.all, /partial/i, why);
+      assert.match(bad.all, size === "small" ? PARTIAL.small : size === "medium" ? /^⚠️ TFRs PARTIAL \(1 unreadable area\) /m : / · TFRs PARTIAL \(1 unreadable area\) /, why);
+      assert.doesNotMatch(bad.all, /unmapped/i, why);
+    }
   });
 }

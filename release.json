@@ -40,8 +40,8 @@
     },
     "TDW NOTAM": {
       "path": "scripts/TDW NOTAM.js",
-      "bytes": 136439,
-      "sha256": "af1af0458ba50ae06da533c8211513b4e43dbc6a924a903bf69e69f7ab6e6c30"
+      "bytes": 137717,
+      "sha256": "c1567b6fc67aa4e931c6cd98fd61ea15b6dfc3cbd3c65cd144bfe72145c5bc63"
     },
     "TDW Ranch": {
       "path": "scripts/TDW Ranch.js",
