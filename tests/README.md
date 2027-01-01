@@ -48,6 +48,8 @@ exit code is 1 whenever a case fails or differs, so GitHub marks the check faile
   distances for the `perf-*-kapa-decl-*` cases. Those runways are made up, not airport data.
 - `unit/large-run.test.mjs`: the whole built TDW Large: which report its density altitude line uses.
   `unit/ranch.test.mjs` also runs the built TDW Ranch offline with damaged saved readings.
+- `unit/notam-tfr-run.test.mjs`: the whole built TDW NOTAM in all three sizes with no NOTAMs at all, so only
+  the TFRs can hold back green: details missing, damaged, outdated, a saved list, one good and one failed.
 - `unit/airport-data.test.mjs`: Airport Directory import (download checks, record validation,
   collisions, headings, surfaces, displaced thresholds), the reader (generations, partial iCloud
   sync, files changed after they were saved, a damaged pointer, schema 1, ambiguous codes) and the versioned install, on synthetic CSV and an
