@@ -1,7 +1,8 @@
 // TDW NOTAM run whole (the built script, in the simulated Scriptable of tests/harness), small, medium and
 // large: TFRs whose details are missing, unreadable or out of date (NOTAM-001, Dec 2026). The airport has no
 // NOTAMs in any of these runs, so only the TFRs can hold back green; the control shows that green does appear.
-// Each test protects what the widget already does. The TFRs are made up, near or far from TDW.
+// Cases 1 to 5 protect what the widget already did; 6 is the correction (an area with no outline), on real FAA files,
+// trimmed (fixtures/notam-tfr-real.json). The other TFRs are made up, near or far from TDW.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "fs";
@@ -16,6 +17,7 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const SIZES = ["small", "medium", "large"];
 const NO_NOTAMS = { notamDrop: JSON.parse(fs.readFileSync(path.join(HERE, "..", "fixtures", "notam-tdw.json"), "utf8")).notam.KTDW.notamList.map((n) => n.notamNumber) };
 
+const REAL = JSON.parse(fs.readFileSync(path.join(HERE, "..", "fixtures", "notam-tfr-real.json"), "utf8"));
 // Any color that looks green, text or background, whatever the widget calls it
 const isGreen = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return g > r + 30 && g > b + 30; };
 const show = (family, tfr, o = {}) => {
@@ -44,7 +46,7 @@ const A = "6/4001", B = "6/4002";
 const PARTIAL = { small: /⚠️ NOTAMs ✓ · TFRs partial · /, medium: (why) => new RegExp(`^⚠️ TFRs PARTIAL \\(${why}\\) `, "m"), large: (why) => new RegExp(`^⚠️ NOTAMs CURRENT .* · TFRs PARTIAL \\(${why}\\) `, "m") };
 const notClean = (r, why) => {
   assert.deepEqual(r.green, [], `green: ${why}`);
-  assert.doesNotMatch(r.all, /No priority NOTAMs or mapped TFRs found|None now or within|No mapped TFRs found within 50 nm$/m, why);
+  assert.doesNotMatch(r.all, /^No priority NOTAMs or mapped TFRs found$|None now or within|No mapped TFRs found within 50 nm$/m, why);
 };
 const partial = (size, r, reason, why) => {
   notClean(r, why);
@@ -114,6 +116,78 @@ for (const size of SIZES) {
       const good = { [A]: xml(A, area(FAR)) };
       partial(size, show(size, { list, detail: good }), "1 unread", "B not loaded");
       partial(size, show(size, { list, detail: { ...good, [B]: xml(B, area(NEAR.map(() => point("35.4", "abc")))) } }), "1 unreadable area", "B damaged");
+    }
+  });
+
+  test(`NOTAM-001 6 (${size}): an area with no outline that isn't like the FAA's notices without a map`, () => {
+    const cut = (x, t) => x.replace(new RegExp(`<${t}>.*</${t}>`, "s"), ""), M = REAL.mapped, N = REAL.USA, noOutline = cut(M.xml, "abdMergedArea");
+    const whole = (c) => N.xml.replace(/<TFRAreaGroup>.*<\/TFRAreaGroup>/s, `<TFRAreaGroup>${c}</TFRAreaGroup>`), inRecord = (c) => N.xml.replace("</aseTFRArea>", `${c}</aseTFRArea>`);
+    const bad = {
+      "outline and shapes missing, the linking record left": [M, cut(noOutline, "aseShapes")],
+      "outline missing, shapes empty": [M, noOutline.replace(/<aseShapes>.*<\/aseShapes>/s, "<aseShapes/>")],
+      "outline missing, coordinates under another name": [M, noOutline.replace(/(<\/?)(geoLat|geoLong)>/g, "$1new$2>")],
+      "every geometry part under another name": [M, M.xml.replace(/(<\/?)(abdMergedArea|aseShapes|Abd|Aac|Avx|geoLat|geoLong)>/g, "$1new$2>")],
+      "an empty outline part": [N, N.xml.replace("</aseTFRArea>", "</aseTFRArea><abdMergedArea/>")],
+      "a part never seen before": [N, N.xml.replace("</aseTFRArea>", "</aseTFRArea><newShape><p>35.4 -101.8</p></newShape>")],
+      "the same, with a hyphen, a dot or a prefix in its name": [N, N.xml.replace("</aseTFRArea>", "</aseTFRArea><x:new-shape.2>35.4 -101.8</x:new-shape.2>")],
+      "no area record": [N, cut(N.xml, "aseTFRArea")],
+      "a part that isn't closed": [N, N.xml.replace("</aseTFRArea>", "")],
+      "a part closed under another name": [N, N.xml.replace("</codeLclTime>", "</codeLocalTime>")],
+      "the area isn't closed": [N, N.xml.replace("</TFRAreaGroup>", "")],
+      "the area isn't closed, and nothing follows it": [N, N.xml.replace(/<\/TFRAreaGroup>.*<\/TfrNot>/s, "</TfrNot>")],
+      "outline missing, readable shapes left (caught before too)": [M, noOutline],
+      // Review of #211 (R01): the area's whole content replaced by each of the reviewer's seven
+      ...Object.fromEntries(["<aseTFRArea/>", "<aseTFRArea><aseShapes/></aseTFRArea>", "<aseTFRArea><geoLong>101W</geoLong></aseTFRArea>",
+        "<aseTFRArea><newShape><p>35.4 -101.8</p></newShape></aseTFRArea>", "<a:aseTFRArea></b:aseTFRArea>",
+        "<aseTFRArea><x-y:geoLat>35N</x-y:geoLat></aseTFRArea>", "<aseTFRArea><bad</aseTFRArea>"].map((c) => [`R01 ${c}`, [N, whole(c)]])),
+      // ... and the same kinds inside an area record that is otherwise the FAA's own
+      "R01 shapes inside the record": [N, inRecord("<aseShapes/>")],
+      "R01 a longitude inside the record": [N, inRecord("<geoLong>101W</geoLong>")],
+      "R01 an unknown part inside the record": [N, inRecord("<newShape><p>35.4 -101.8</p></newShape>")],
+      "R01 a position under a prefix inside the record": [N, inRecord("<x-y:geoLat>35N</x-y:geoLat>")],
+      "R01 a stray < inside the record": [N, inRecord("<bad")],
+      "R01 a known part in the wrong place": [N, inRecord("<codeIncFRD>TRUE</codeIncFRD>")],
+      "R01 a part inside a text part": [N, N.xml.replace("<codeLclTime>TRUE", "<codeLclTime><p>35.4 -101.8</p>")],
+      "R01 an empty part inside a text part": [N, N.xml.replace("<codeLclTime>TRUE", "<codeLclTime><p/>")],
+      "R01 a stray < inside a text part": [N, N.xml.replace("<codeLclTime>TRUE", "<codeLclTime>TRUE<bad")],
+      "R01 the record's tags with different prefixes": [N, N.xml.replace("<aseTFRArea>", "<a:aseTFRArea>").replace("</aseTFRArea>", "</b:aseTFRArea>")],
+      "R01 text between the parts": [N, inRecord("35.4N 101.8W")],
+      "R01 a position in an attribute": [N, N.xml.replace("<aseTFRArea>", '<aseTFRArea pos="35.4 -101.8">')],
+      "R01 two records": [N, N.xml.replace(/<aseTFRArea>.*<\/aseTFRArea>/s, "$&$&")],
+      "R01 no record number": [N, N.xml.replace(/<AseUid>.*<\/AseUid>/s, "")],
+      "R01 no upper altitude": [N, cut(N.xml, "valDistVerUpper")],
+      "R01 no lower altitude": [N, cut(N.xml, "valDistVerLower")],
+      "R01 no altitude units": [N, N.xml.replace(/<uomDistVer(Upper|Lower)>\w+</g, "<uomDistVer$1><")],
+      "R01 shapes after the area": [N, N.xml.replace("</TFRAreaGroup>", "</TFRAreaGroup><aseShapes/>")],
+    };
+    for (const [what, [t, x]] of Object.entries(bad)) {
+      assert.notEqual(x, t.xml, what);
+      for (const state of ["TX", "FL", "USA"]) partial(size, show(size, { list: [{ ...t.list, state }], detail: { [t.list.notam_id]: x } }), "1 unreadable area", `${what}, ${state}`);
+    }
+  });
+
+  test(`NOTAM-001 6 protection (${size}): the FAA's real notices without a map: nationwide and far away allow green, Texas doesn't`, () => {
+    const of = (...k) => ({ list: k.map((x) => REAL[x].list), detail: Object.fromEntries(k.map((x) => [REAL[x].list.notam_id, REAL[x].xml])) });
+    const r = show(size, of("USA", "DC", "mapped"));
+    assert.ok(r.green.length > 0, r.all);
+    assert.doesNotMatch(r.all, /⚠️|partial|unread/i);
+    assert.match(r.all, { small: /^TFRs not mapped: 1 national · 1 distant$/m, medium: /: 1 nationwide · 1 far by state center /, large: / · TFRs: 1 nationwide, 1 far$/m }[size]);
+    const tx = show(size, of("USA", "DC", "TX"));
+    notClean(tx, "TX");
+    assert.doesNotMatch(tx.all, /partial|unread/i);
+    assert.match(tx.all, { small: /^⚠️ 1 unmapped TFR$/m, medium: /^⚠️ TFRs without a map area: 1 unmapped · /m, large: /^1 unmapped · none mapped within 50 nm$/m }[size]);
+  });
+
+  test(`NOTAM-001 6 mixed (${size}): a mapped area beside one with no outline, each judged on its own`, () => {
+    const noMap = REAL.USA.xml.match(/<TFRAreaGroup>.*<\/TFRAreaGroup>/s)[0];
+    const broken = noMap.replace("</aseTFRArea>", "</aseTFRArea><newShape/>");
+    for (const mappedFirst of [true, false]) {                                   // either order (review of #211, R03)
+      const near = (x) => show(size, { list: [listed(A, "USA")], detail: { [A]: xml(A, mappedFirst ? area(NEAR) + x : x + area(NEAR)) } });
+      const ok = near(noMap), bad = near(broken), why = mappedFirst ? "mapped first" : "mapped last";
+      for (const r of [ok, bad]) { notClean(r, why); assert.match(r.all, /Hazards TFR 14 nm N/, why); }
+      assert.match(ok.all, /1 (TFR )?unmapped/, why); assert.doesNotMatch(ok.all, /partial/i, why);
+      assert.match(bad.all, size === "small" ? PARTIAL.small : size === "medium" ? /^⚠️ TFRs PARTIAL \(1 unreadable area\) /m : / · TFRs PARTIAL \(1 unreadable area\) /, why);
+      assert.doesNotMatch(bad.all, /unmapped/i, why);
     }
   });
 }

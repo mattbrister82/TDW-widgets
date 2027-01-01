@@ -502,6 +502,16 @@ without an independent source.
   low have the temperature's limits, and reading times that are all today's, not ahead and fit each other; in
   doubt the day starts over.
 
+## TFR geometry limitation
+
+TDW NOTAM checks recognized FAA TFR geometry and identifies missing, malformed or unfamiliar area structures where detectable.
+
+A response from which every trace of geometry has been removed may be structurally indistinguishable from a legitimate FAA notice published without map geometry.
+
+Nationwide and distant-state notices classified as intentionally unmapped remain subject to the owner’s existing display policy. Their classification does not independently establish geographic non-applicability.
+
+A green indication means no matching restrictions were found using the available interpreted data. It does not establish that the airspace is clear or that an official briefing is unnecessary.
+
 ## Airport data (Airport Directory), December 2026
 
 - Sources: the FAA's NASR airport data (converted by the GitHub job in `tools/nasr/` and published
