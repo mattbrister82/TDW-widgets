@@ -13,7 +13,10 @@ const RUN_BUDGET_S = 24;         // whole run: airport, NOTAM pages and TFR deta
                                 // (Scriptable ends widget runs at about 30 s); what's missing is marked partial
 const T_START = Date.now();
 //@include {"file": "core/run-budget.js"}
-// Request timeout: at most 10 s, never past the run budget
+// Request timeout: at most 10 s, never past the run budget. iOS counts it from the last data received, so an
+// answer that trickles in can take far longer (owner's iPhone, 1 Jan 2027: 10 s with 3 s allowed). Each NOTAM
+// and TFR download is therefore also waited for only until the run's time is nearly up: withTimeout(...,
+// remainingS() - 1). An answer after that is never used or saved
 const timeoutS = () => Math.max(2, Math.min(10, remainingS() - 1));
 const CACHE_SCHEMA = 2;         // saved NOTAM files from another version are ignored
 const PREVIEW_SIZE = "large";   // size shown when run inside the Scriptable app

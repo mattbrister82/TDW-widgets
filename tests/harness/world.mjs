@@ -238,6 +238,9 @@ export function makeWorld(nowMs, o = {}) {
     if (u.host === "notams.aim.faa.gov") {
       const id = decodeURIComponent(((body || "").match(/designatorsForLocation=([^&]+)/) || [])[1] || "");
       const v = NOTAM.notam[id];
+      // opts.notamPage: this many NOTAMs a page (the FAA gives 30), by the offset asked for
+      if (o.notamPage && v) { const at = Number(((body || "").match(/offset=(\d+)/) || [])[1] || 0), l = v.notamList.slice(at, at + o.notamPage);
+        return json({ ...v, notamList: l, startRecordCount: at + 1, endRecordCount: at + l.length }); }
       // opts.notamMil: military-style wording (KCOS, 13 Dec 2026): the runway closure doesn't start with
       // "RWY", and a taxiway segment ends at a runway ("... AND RWY 17L/35R CLSD")
       if (o.notamMil && v) return json({ ...v, notamList: v.notamList.map((n) =>

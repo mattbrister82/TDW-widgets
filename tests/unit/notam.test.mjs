@@ -158,8 +158,8 @@ function tfrFiles(now) {
     listContents: (d) => Object.keys(files).filter((p) => p.startsWith(`${d}/`)).map((p) => p.slice(d.length + 1)),
     remove: (p) => { removed.push(p); delete files[p]; } };
   class Request { constructor(url) { this.url = url; } async loadString() { asked.push(this.url); return tfrXml(this.url.match(/_(\d+)\.xml/)[1]); } }
-  const T = loadCore(["core/airport-lookup.js", `${W}/settings.js`, `${W}/tfr.js`], ["fetchTfrs", "loadTfrDetail", "pruneTfrFiles"],
-    { config: {}, args: {}, Request, Date: fixedDate(now), FileManager: { local: () => fm } });
+  const T = loadCore(["core/airport-lookup.js", "core/with-timeout.js", `${W}/settings.js`, `${W}/tfr.js`], ["fetchTfrs", "loadTfrDetail", "pruneTfrFiles"],
+    { config: {}, args: {}, Request, Timer, Date: fixedDate(now), FileManager: { local: () => fm } });
   return { files, removed, asked, fm, T };
 }
 test("TFR files: those of TFRs no longer listed are deleted; listed ones and other files are kept", async () => {
