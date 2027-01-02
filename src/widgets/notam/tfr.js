@@ -131,7 +131,7 @@ async function loadTfrDetail(fm, id, mod, modRaw) {
     if (remainingS() < 3) throw new Error("time");      // no new request without time to finish it
     const req = new Request(TFR_DETAIL_URL(id));
     req.timeoutInterval = timeoutS();
-    const x = await req.loadString();
+    const x = await withTimeout(req.loadString(), remainingS() - 1);
     if (!tfrXmlOk(x) || !tfrIdOk(x, id)) throw new Error("bad TFR detail");
     try { fm.writeString(path, x); writeJson(fm, metaP, { mod: modRaw || null, t: Date.now() }); } catch (e) { /* cache optional */ }
     return { x, saved: false };
@@ -150,7 +150,7 @@ async function tfrList(fm) {
     if (remainingS() < 4) throw new Error("no time");
     const req = new Request(TFR_LIST_URL);
     req.timeoutInterval = timeoutS();
-    const list = await req.loadJSON();
+    const list = await withTimeout(req.loadJSON(), remainingS() - 1);
     if (!Array.isArray(list) || list.some((x) => !x || typeof x.notam_id !== "string" || !/^\d\/\d+$/.test(x.notam_id))) throw new Error("unexpected TFR list");
     // Duplicate numbers: kept once (the latest mod_date)
     const by = new Map();

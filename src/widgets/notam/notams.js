@@ -16,7 +16,7 @@ async function searchNotams(id) {
     req.headers = { "Content-Type": "application/x-www-form-urlencoded" };
     req.body = `searchType=0&designatorsForLocation=${encodeURIComponent(id)}&sortColumns=5%20false&sortDirection=true&offset=${offset}&notamsOnly=false`;
     let j;
-    try { j = await req.loadJSON(); } catch (e) { if (!page) throw e; why = "page failed"; break; }
+    try { j = await withTimeout(req.loadJSON(), remainingS() - 1); } catch (e) { if (!page) throw e; why = "page failed"; break; }
     if (!j || typeof j !== "object" || !Array.isArray(j.notamList) || (j.error && String(j.error).trim())) {
       if (!page) throw new Error(j && j.error ? String(j.error) : "unexpected NOTAM answer");
       why = "bad page"; break;

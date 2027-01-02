@@ -31,7 +31,8 @@ const show = (family, tfr, o = {}) => {
   assert.ok(text.length > 3, body);
   const took = Number((r.stdout.match(/^run time: ([\d.]+) s$/m) || [])[1]);
   const asked = new Set(r.stdout.match(/\/download\/detail_\w+/g)).size;       // TFR details asked for
-  return { took, asked, text, all: text.join("\n"), green: body.split("\n").filter((l) => (l.match(/#[0-9A-F]{6}/g) || []).some(isGreen)) };
+  const late = (r.stdout.match(/^late answers: .*$/m) || [])[0];
+  return { took, asked, late, text, all: text.join("\n"), green: body.split("\n").filter((l) => (l.match(/#[0-9A-F]{6}/g) || []).some(isGreen)) };
 };
 
 // ---- Made-up TFRs ----
@@ -225,7 +226,7 @@ for (const size of SIZES) {
     }
     // Quick enough: all read, green (the same run, so only the time made the difference)
     const ok = show(size, many(20, "FL"), { run: { ...RUN, slowUrls: [["/download/detail_", 1000]] } });
-    assert.ok(ok.green.length > 0, ok.all); inTime(ok, "quick");
+    assert.ok(ok.green.length > 0, ok.all); inTime(ok, "quick"); assert.equal(ok.asked, 20, "quick: details asked for");
   });
 
   test(`NOTAM-001 9 (${size}): a request that never answers`, () => {
@@ -242,5 +243,83 @@ for (const size of SIZES) {
     const saved = show(size, null, { run: { ...list, files: savedRun() } });
     notClean(saved, "list, saved copy"); inTime(saved, "list, saved copy");
     assert.match(saved.all, { small: /TFRs cached/, medium: /^⚠️ TFRs CACHED 1 h old/m, large: / · TFRs CACHED 1 h old/ }[size]);
+  });
+
+  // ---- Answers that trickle in (Jan 2027): iOS's own timeout doesn't end them, the run's time does ----
+  // 32 s each, unless it says otherwise. NEAR_ONE: a TFR near TDW that loads at once, in every one of these
+  const SLOW = 32000, LATE = { ...RUN, late: true }, calm = (r, n, why) => assert.equal(r.late, `late answers: ${n}; widget same, files same, log same`, why);
+  const NEAR_ONE = (state, n = 2) => { const m = many(n, state); return { list: [listed(A), ...m.list], detail: { [A]: xml(A, area(NEAR)), ...m.detail } }; };
+  const nearShown = (r, why) => assert.match(r.all, /Hazards TFR 14 nm N/, why);
+  const fixtureNotams = () => JSON.parse(fs.readFileSync(path.join(HERE, "..", "fixtures", "notam-tdw.json"), "utf8")).notam.KTDW.notamList;
+  const savedNotams = () => { const list = fixtureNotams(); return { "notam-KTDW.json": JSON.stringify({ v: 2, station: "KTDW", t: Date.parse("2026-12-04T01:00:30Z"), list, total: list.length, complete: true }) }; };
+  const clearAll = many(2, "TX");
+
+  for (const fails of [false, true]) test(`NOTAM-001 10 (${size}): one TFR's details trickle in${fails ? " and then break off" : ""}: that one is unread, the rest are kept`, () => {
+    for (const state of fails ? ["TX"] : ["TX", "FL", "USA"]) {
+      const r = show(size, NEAR_ONE(state), { run: { ...LATE, trickleUrls: [["/download/detail_6_5011", SLOW, fails]] } });
+      notClean(r, state); inTime(r, state); calm(r, 1, state); nearShown(r, state);
+      assert.match(r.all, size === "small" ? PARTIAL.small : PARTIAL[size]("1 unread"), state);
+    }
+    if (fails) return;
+    // None near: nothing to show, and still not clear
+    const r = show(size, clearAll, { run: { ...LATE, trickleUrls: [["/download/detail_6_5011", SLOW, fails]] } });
+    partial(size, r, "1 unread", "none near"); inTime(r, "none near"); calm(r, 1, "none near");
+  });
+
+  for (const fails of [false, true]) test(`NOTAM-001 11 (${size}): the TFR list trickles in${fails ? " and then breaks off" : ""}`, () => {
+    const run = { ...LATE, trickleUrls: [["/getTfrList", SLOW, fails]] };
+    const none = show(size, clearAll, { run }), saved = show(size, clearAll, { run: { ...run, files: savedRun() } });
+    for (const [r, why] of [[none, "nothing saved"], [saved, "saved copy"]]) { notClean(r, why); inTime(r, why); calm(r, 1, why); }
+    assert.match(none.all, { small: /TFRs ✗/, medium: /^⚠️ TFRs UNAVAILABLE$/m, large: /^TFR check unavailable$/m }[size]);
+    assert.match(saved.all, { small: /TFRs cached/, medium: /^⚠️ TFRs CACHED 1 h old/m, large: / · TFRs CACHED 1 h old/ }[size]);
+  });
+
+  for (const fails of [false, true]) test(`NOTAM-001 12 (${size}): the first NOTAM page trickles in${fails ? " and then breaks off" : ""}`, () => {
+    const run = { ...LATE, trickleUrls: [["notamSearch/search", SLOW, fails]] };
+    const none = show(size, NEAR_ONE("TX"), { run });
+    notClean(none, "nothing saved"); inTime(none, "nothing saved"); calm(none, 1, "nothing saved"); nearShown(none, "nothing saved");
+    assert.match(none.all, { small: /NOTAMs ✗ · TFRs ✓/, medium: /^⚠️ NOTAMs UNAVAILABLE/m, large: /^⚠️ NOTAMs UNAVAILABLE/m }[size]);
+    const saved = show(size, clearAll, { run: { ...run, world: { tfr: clearAll }, files: savedNotams() } });
+    assert.deepEqual(saved.green, [], "saved copy"); inTime(saved, "saved copy"); calm(saved, 1, "saved copy");   // the TFR check itself is complete here
+    assert.match(saved.all, size === "large" ? /RWY 05\/23 CLOSED/ : /RWY 05\/23 closed/);
+    assert.match(saved.all, { small: /NOTAMs cached · TFRs ✓/, medium: /^⚠️ NOTAMs CACHED 1 h old/m, large: /^⚠️ NOTAMs CACHED 1 h old/m }[size]);
+  });
+
+  for (const fails of [false, true]) test(`NOTAM-001 13 (${size}): the second NOTAM page trickles in${fails ? " and then breaks off" : ""}: the first page's closure and the near TFR stay`, () => {
+    const tfr = NEAR_ONE("TX"), r = show(size, tfr, { run: { ...LATE, world: { tfr, notamPage: 3 }, trickleUrls: [["offset=3&", SLOW, fails]] } });
+    notClean(r, "page 2"); inTime(r, "page 2"); calm(r, 1, "page 2");
+    assert.match(r.all, size === "large" ? /RWY 05\/23 CLOSED/ : /RWY 05\/23 closed/);
+    if (size === "small") assert.match(r.all, /^\+\d+ more: .*TFR 14 nm/m); else nearShown(r, "page 2");
+    assert.match(r.all, { small: /NOTAMs partial · TFRs ✓/, medium: /^⚠️ NOTAMs PARTIAL \(3 of 9\) /m, large: /^⚠️ NOTAMs PARTIAL \(3 of 9\) /m }[size]);
+  });
+
+  test(`NOTAM-001 14 (${size}): NOTAMs and TFRs trickling at the same time share the run's one time limit`, () => {
+    // 8 s for the first NOTAM page and for the TFR list; then what follows each has only the rest of the 24 s
+    const tfr = NEAR_ONE("TX"), run = { ...LATE, world: { tfr, notamPage: 3 }, trickleUrls: [["offset=0&", 8000], ["/getTfrList", 8000], ["offset=3&", SLOW], ["/download/detail_6_5011", SLOW]] };
+    const r = show(size, tfr, { run });
+    notClean(r, "both"); calm(r, 2, "both"); assert.ok(r.took > 20 && r.took < 26, `both: ${r.took} s`);
+    assert.match(r.all, size === "large" ? /RWY 05\/23 CLOSED/ : /RWY 05\/23 closed/);
+    if (size === "small") assert.match(r.all, /^\+\d+ more: .*TFR 14 nm/m); else nearShown(r, "both");
+    assert.match(r.all, { small: /NOTAMs partial · TFRs partial/, medium: /^⚠️ NOTAMs PARTIAL \(3 of 9\) [^]*^⚠️ TFRs PARTIAL \(1 unread\) /m, large: /^⚠️ NOTAMs PARTIAL \(3 of 9\) .* · TFRs PARTIAL \(1 unread\) /m }[size]);
+    // Every detail trickling: 6 at a time, and no more are asked for once the time is used up
+    const m = many(20, "USA"), all = show(size, m, { run: { ...LATE, trickleUrls: [["/download/detail_", SLOW], ["/getTfrList", 8000]] } }), n = unread(all, "every detail");
+    inTime(all, "every detail"); calm(all, 6, "every detail"); assert.equal(all.asked, 6); if (n !== null) assert.equal(n, 20);
+  });
+
+  test(`NOTAM-001 15 protection (${size}): a slow answer that arrives in time still counts`, () => {
+    for (const u of ["/getTfrList", "/download/detail_6_5011", "notamSearch/search"]) {
+      const r = show(size, clearAll, { run: { ...LATE, trickleUrls: [[u, 15000]] } });
+      assert.ok(r.green.length > 0, `${u}: ${r.all}`); assert.doesNotMatch(r.all, /⚠️|partial|cached|unread/i, u); assert.ok(r.took > 14 && r.took < 24, `${u}: ${r.took} s`);
+    }
+  });
+
+  test(`NOTAM-001 16 protection (${size}): the saved TFR list's age limits, to the millisecond`, () => {
+    const at = Date.parse("2026-12-04T02:00:30Z"), L = listed(A), H6 = 6 * 3600000;
+    for (const [age, ok] of [[H6 - 1, true], [H6, true], [H6 + 1, false], [0, true], [-1, false]]) {
+      const files = { ...savedRun(), "notam-tfr-list.json": JSON.stringify({ v: 2, t: at - age, list: [L] }) };
+      const r = show(size, {}, { run: { files } });
+      notClean(r, `${age} ms`);
+      assert.match(r.all, ok ? { small: /TFRs cached/, medium: /^⚠️ TFRs CACHED /m, large: / · TFRs CACHED / }[size] : { small: /TFRs ✗/, medium: /^⚠️ TFRs UNAVAILABLE$/m, large: /^TFR check unavailable$/m }[size], `${age} ms`);
+    }
   });
 }

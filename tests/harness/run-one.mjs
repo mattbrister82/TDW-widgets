@@ -41,7 +41,7 @@ class FakeDate extends RealDate {
 globalThis.Date = FakeDate;
 
 // ---------- Recording ----------
-const log = [], requests = [], unanswered = [], drawings = [];
+const log = [], requests = [], unanswered = [], drawings = [], trickling = new Set();
 // Service rules (docs/DEVELOPMENT.md, "Service limits"): a run that breaks one gets a line in its
 // output, so a snapshot can't match until it's fixed. Checked: aviationweather.gov and weather.gov
 // requests carry the shared User-Agent (AWC_AGENT); at most 100 aviationweather.gov requests a run;
@@ -191,6 +191,10 @@ class Request {
     // C.writeOn: { text, files, afterMs }: another widget saves these files while a request with that text is awaited
     if (C.writeOn && this.url.includes(C.writeOn.text)) { const { files, afterMs = 0 } = C.writeOn; C.writeOn = null;
       const put = () => { for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(tmp, f), t); }; if (afterMs) setTimeout(put, afterMs); else put(); }
+    // C.trickleUrls: [[text, ms, fails]]: the answer arrives a little at a time and is complete after this long (or,
+    // with "fails", breaks off then). iOS's own timeout never ends it. The text is looked for in the URL and the body
+    const drip = (C.trickleUrls || []).find(([u]) => `${this.url} ${this.body || ""}`.includes(u));
+    if (drip) { const p = new Promise((r) => setTimeout(r, drip[1] / SPEED)); trickling.add(p); await p; trickling.delete(p); if (drip[2]) throw new Error("The network connection was lost."); }
     // C.timeouts: iOS gives up on a request after its timeoutInterval, as Scriptable says it does; without this
     // option a slow request is always waited for, and a stuck one for ever
     const wait = stuck ? Infinity : slowUrl ? slowUrl[1] : slow ? slow[1] : C.delayMs || 5, limit = C.timeouts ? this.timeoutInterval * 1000 : Infinity;
@@ -256,6 +260,18 @@ for (let run = 1; run <= (C.runs || 1); run++) {
   catch (e) { crash = String(e && e.stack || e).split("\n").slice(0, 3).join(" | "); }
 }
 
+// C.late: stay until every answer still trickling in has arrived, then say whether any of them changed the
+// finished widget, the saved files or the log. (One that fails with nobody listening ends this process: Node's rule.)
+let late = null;
+if (C.late) {
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])).sort();
+  const now = () => ({ widget: shown ? dump(shown).join("\n") : "none", files: JSON.stringify(walk(tmp).map((f) => [f, fs.readFileSync(f, "utf8"), fs.statSync(f).mtimeMs])), log: log.join("\n") });
+  const was = now(), n = trickling.size;
+  await Promise.allSettled([...trickling]); await new Promise((r) => setTimeout(r, 100));
+  const is = now();
+  late = `late answers: ${n}; ${Object.keys(was).map((k) => `${k} ${was[k] === is[k] ? "same" : "CHANGED"}`).join(", ")}`;
+}
+
 const out = [`case ${C.name}: ${C.widget}, ${C.family}, Parameter ${JSON.stringify(C.param ?? "")}, at ${C.now}`];
 if (crash) out.push(`CRASH ${crash}`);
 out.push(...(shown ? dump(shown) : ["(no widget set)"]));
@@ -272,6 +288,7 @@ if (C.savedTaf) { const f = path.join(tmp, C.savedTaf), t = fs.existsSync(f) ? J
 for (const n of C.showFiles || []) { const f = path.join(tmp, n); out.push(`file ${n}: ${fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "none"}`); }
 // C.showTime: how long the last run took on the run's own clock
 if (C.showTime) out.push(`run time: ${tookS === null ? "none" : tookS.toFixed(1)} s`);
+if (late) out.push(late);
 if (unanswered.length) out.push("unanswered:", ...[...new Set(unanswered.map(norm))].sort().map((r) => `  ${r}`));
 if (broken.size) out.push("service rules broken:", ...[...broken].sort().map((r) => `  ${r}`));
 fs.rmSync(tmp, { recursive: true, force: true });

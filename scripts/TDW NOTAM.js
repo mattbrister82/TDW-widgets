@@ -843,7 +843,10 @@ const RUN_BUDGET_S = 24;         // whole run: airport, NOTAM pages and TFR deta
 const T_START = Date.now();
 // Seconds left in this run's budget. The widget sets RUN_BUDGET_S and T_START before this.
 const remainingS = () => RUN_BUDGET_S - (Date.now() - T_START) / 1000;
-// Request timeout: at most 10 s, never past the run budget
+// Request timeout: at most 10 s, never past the run budget. iOS counts it from the last data received, so an
+// answer that trickles in can take far longer (owner's iPhone, 1 Jan 2027: 10 s with 3 s allowed). Each NOTAM
+// and TFR download is therefore also waited for only until the run's time is nearly up: withTimeout(...,
+// remainingS() - 1). An answer after that is never used or saved
 const timeoutS = () => Math.max(2, Math.min(10, remainingS() - 1));
 const CACHE_SCHEMA = 2;         // saved NOTAM files from another version are ignored
 const PREVIEW_SIZE = "large";   // size shown when run inside the Scriptable app
@@ -892,7 +895,7 @@ async function searchNotams(id) {
     req.headers = { "Content-Type": "application/x-www-form-urlencoded" };
     req.body = `searchType=0&designatorsForLocation=${encodeURIComponent(id)}&sortColumns=5%20false&sortDirection=true&offset=${offset}&notamsOnly=false`;
     let j;
-    try { j = await req.loadJSON(); } catch (e) { if (!page) throw e; why = "page failed"; break; }
+    try { j = await withTimeout(req.loadJSON(), remainingS() - 1); } catch (e) { if (!page) throw e; why = "page failed"; break; }
     if (!j || typeof j !== "object" || !Array.isArray(j.notamList) || (j.error && String(j.error).trim())) {
       if (!page) throw new Error(j && j.error ? String(j.error) : "unexpected NOTAM answer");
       why = "bad page"; break;
@@ -1270,7 +1273,7 @@ async function loadTfrDetail(fm, id, mod, modRaw) {
     if (remainingS() < 3) throw new Error("time");      // no new request without time to finish it
     const req = new Request(TFR_DETAIL_URL(id));
     req.timeoutInterval = timeoutS();
-    const x = await req.loadString();
+    const x = await withTimeout(req.loadString(), remainingS() - 1);
     if (!tfrXmlOk(x) || !tfrIdOk(x, id)) throw new Error("bad TFR detail");
     try { fm.writeString(path, x); writeJson(fm, metaP, { mod: modRaw || null, t: Date.now() }); } catch (e) { /* cache optional */ }
     return { x, saved: false };
@@ -1289,7 +1292,7 @@ async function tfrList(fm) {
     if (remainingS() < 4) throw new Error("no time");
     const req = new Request(TFR_LIST_URL);
     req.timeoutInterval = timeoutS();
-    const list = await req.loadJSON();
+    const list = await withTimeout(req.loadJSON(), remainingS() - 1);
     if (!Array.isArray(list) || list.some((x) => !x || typeof x.notam_id !== "string" || !/^\d\/\d+$/.test(x.notam_id))) throw new Error("unexpected TFR list");
     // Duplicate numbers: kept once (the latest mod_date)
     const by = new Map();
